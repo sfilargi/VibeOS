@@ -1,0 +1,895 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 01:02:00 -0800
+Subject: [PATCH] AvatarPicker: rewrite UI and setup wizard activity to VibeOS
+ v5
+
+Link RamsDesignSystem into AvatarProviderLib and restyle AvatarPickerActivity
+and AvatarPickerSetupWizardActivity to VibeOS v5: pure black backgrounds,
+cream #F4ECDB 1.5 dp circular outlines, Inter ExtraLight/Light typography,
+orange #F26B1F selection rings with cream check badges, pill Cancel/Done
+buttons, and VibePressIndication without Material ripples. Replaces the
+light Glif setup wizard wrapper with pure Compose AvatarPickerTheme while
+preserving EXTRA_INTENTIONALLY_CANCELLED and picker/camera filtering.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/VibeTheme.kt
+- vendor/vibeos/ui/design/src/com/vibeos/ui/components/Buttons.kt
+
+Change-Id: I5a19969079ed9c9d0ea62a24de9815865e0c67e0
+---
+ Android.bp                                    |   1 +
+ AndroidManifest.xml                           |   2 +-
+ .../ui/AvatarPickerSetupWizardActivity.kt     | 253 ++++++++++--------
+ .../ui/bottombar/BottomActionBar.kt           |  63 +++--
+ .../ui/details/items/Modifiers.kt             |   8 +-
+ .../ui/details/items/SelectorWrapper.kt       |  41 +--
+ .../android/avatarpicker/ui/info/InfoCard.kt  |  31 ++-
+ .../android/avatarpicker/ui/theme/Theme.kt    |  94 +++++--
+ .../com/android/avatarpicker/ui/theme/Type.kt |  40 ++-
+ src/main/res-export/values/themes.xml         |  12 +-
+ src/main/res/values/themes.xml                |  27 +-
+ 11 files changed, 349 insertions(+), 223 deletions(-)
+
+diff --git a/Android.bp b/Android.bp
+index a2339f2..e696195 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -60,6 +60,7 @@ android_library {
+         "androidx.constraintlayout_constraintlayout-core",
+         "androidx.core_core-ktx",
+         "androidx.lifecycle_lifecycle-runtime-ktx",
++        "RamsDesignSystem",
+         "setupcompat",
+         "setupdesign",
+     ],
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index ea1c1d9..84b3a48 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -46,7 +46,7 @@
+         android:name=".ui.AvatarPickerSetupWizardActivity"
+         android:exported="true"
+         android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+-        android:theme="@style/SudThemeGlif.Light"
++        android:theme="@style/Theme.AvatarPicker"
+         android:label="@string/avatar_picker_title">
+       <intent-filter>
+         <action android:name="com.android.avatarpicker.SETUP_WIZARD_ACTIVITY" />
+diff --git a/src/main/java/com/android/avatarpicker/ui/AvatarPickerSetupWizardActivity.kt b/src/main/java/com/android/avatarpicker/ui/AvatarPickerSetupWizardActivity.kt
+index 75b001d..5be9620 100644
+--- a/src/main/java/com/android/avatarpicker/ui/AvatarPickerSetupWizardActivity.kt
++++ b/src/main/java/com/android/avatarpicker/ui/AvatarPickerSetupWizardActivity.kt
+@@ -16,69 +16,61 @@
+ 
+ package com.android.avatarpicker.ui
+ 
+-import kotlin.collections.filterNot
+-import kotlin.collections.map
+-
+ import android.content.Intent
+ import android.os.Bundle
+ import android.util.DisplayMetrics
+-import android.view.View
+-import android.widget.ScrollView
++import androidx.activity.ComponentActivity
+ import androidx.activity.OnBackPressedCallback
+-import androidx.appcompat.app.AppCompatActivity
+-import androidx.compose.foundation.layout.BoxWithConstraints
++import androidx.activity.compose.setContent
++import androidx.activity.enableEdgeToEdge
+ import androidx.compose.foundation.layout.Arrangement
+-import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.fillMaxHeight
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.padding
+-import androidx.compose.foundation.lazy.grid.GridCells
+-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.material.Divider
++import androidx.compose.material3.Button
++import androidx.compose.material3.ButtonColors
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.Surface
++import androidx.compose.material3.Text
++import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
++import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
++import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+ import androidx.compose.runtime.collectAsState
+ import androidx.compose.runtime.getValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+-import androidx.compose.ui.platform.ComposeView
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.unit.dp
+ import com.android.avatarpicker.AvatarProviderApp
+ import com.android.avatarpicker.R
+-import androidx.core.view.WindowCompat
+-import androidx.core.view.WindowInsetsControllerCompat
+ import com.android.avatarpicker.domain.CAMERA
+ import com.android.avatarpicker.domain.GroupedSelectableItemsUseCase
+ import com.android.avatarpicker.domain.PHOTO_PICKER
+ import com.android.avatarpicker.ui.details.DetailsList
+-import com.android.avatarpicker.ui.details.items.UiState
+ import com.android.avatarpicker.ui.details.items.SelectableType
+-import com.google.android.setupcompat.template.FooterBarMixin
+-import com.google.android.setupcompat.template.FooterButton
+-import com.google.android.setupcompat.template.FooterButton.ButtonType
+-import com.google.android.setupcompat.partnerconfig.PartnerConfigHelper
+-import com.google.android.setupdesign.GlifLayout
+-import com.google.android.setupdesign.template.FloatingBackButtonMixin
+-import com.google.android.setupdesign.util.ThemeHelper
+-import androidx.compose.foundation.layout.heightIn
++import com.android.avatarpicker.ui.details.items.UiState
++import com.android.avatarpicker.ui.info.InfoCard
+ import com.android.avatarpicker.ui.theme.AvatarPickerTheme
++import com.vibeos.ui.components.vibeOutline
++import com.vibeos.ui.theme.VibeAlpha
++import com.vibeos.ui.theme.VibePalette
+ 
+-class AvatarPickerSetupWizardActivity : AppCompatActivity() {
++class AvatarPickerSetupWizardActivity : ComponentActivity() {
+ 
+     private lateinit var activityViewModel: ActivityViewModel
+ 
++    @OptIn(ExperimentalMaterial3WindowSizeClassApi::class, ExperimentalMaterial3Api::class)
+     override fun onCreate(savedInstanceState: Bundle?) {
++        enableEdgeToEdge()
+         super.onCreate(savedInstanceState)
+-        setTheme(ThemeHelper.getSuwDefaultTheme(this))
+-        setContentView(R.layout.avatar_setup)
+-
+-        val layout = findViewById<GlifLayout>(R.id.setup_wizard_layout)
+-        layout.setIcon(getDrawable(R.drawable.ic_account_suw))
+-        layout.setHeaderText(R.string.avatar_picker_title)
+-        layout.setDescriptionText(R.string.avatar_picker_description)
+-
+-        val scrollView = layout.findViewById<ScrollView>(com.google.android.setupdesign.R.id.sud_scroll_view)
+-        scrollView?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+-
+-        val mixin: FooterBarMixin = layout.getMixin(FooterBarMixin::class.java)
+ 
+-        // Intercept back button / gesture to tag intentional cancellation
+         onBackPressedDispatcher.addCallback(
+             this,
+             object : OnBackPressedCallback(true) {
+@@ -88,100 +80,139 @@ class AvatarPickerSetupWizardActivity : AppCompatActivity() {
+             },
+         )
+ 
+-        layout.getMixin(FloatingBackButtonMixin::class.java)?.setOnBackPressedCallback {
+-            sendIntentionalCancelAndFinish()
+-        }
+-
+-        val primaryButton: FooterButton = FooterButton.Builder(this)
+-            .setText(R.string.next)
+-            .setButtonType(ButtonType.NEXT)
+-            .setListener(this::onNextButtonClicked)
+-            .build()
+-
+-        primaryButton.isEnabled = false
+-        mixin.setPrimaryButton(primaryButton)
+-
+         // Filter PHOTO_PICKER & CAMERA from the getGroupedSelectableItems
+-        activityViewModel = (application as AvatarProviderApp).let { app ->
+-            val originalUseCase = app.getGroupedSelectableItems(intent)
+-            val resultHandler = app.getResultHandler()
+-
+-            val filteredUseCase = object : GroupedSelectableItemsUseCase {
+-                override suspend fun invoke(): List<List<SelectableType>> {
+-                    val originalGroupedItems = originalUseCase()
++        activityViewModel =
++            (application as AvatarProviderApp).let { app ->
++                val originalUseCase = app.getGroupedSelectableItems(intent)
++                val resultHandler = app.getResultHandler()
++
++                val filteredUseCase =
++                    object : GroupedSelectableItemsUseCase {
++                        override suspend operator fun invoke(): List<List<SelectableType>> {
++                            return originalUseCase()
++                                .map { group ->
++                                    group.filterNot {
++                                        it.typeId == PHOTO_PICKER || it.typeId == CAMERA
++                                    }
++                                }
++                                .filterNot { it.isEmpty() }
++                        }
+ 
+-                    return originalGroupedItems.map { group ->
+-                        group.filter {
+-                            item -> (item.typeId != PHOTO_PICKER) && (item.typeId != CAMERA)
++                        override suspend fun description(): String? {
++                            return originalUseCase.description()
++                                ?: getString(R.string.avatar_picker_description)
+                         }
+                     }
+-                }
+ 
+-                override suspend fun description(): String? {
+-                    return originalUseCase.description()
+-                }
++                ActivityViewModel(filteredUseCase, resultHandler)
+             }
+ 
+-            ActivityViewModel(filteredUseCase, resultHandler)
++        if (savedInstanceState == null) {
++            activityViewModel.resultHandler.unselect()
+         }
+ 
+         val itemViewComposer = (application as AvatarProviderApp).getItemViewComposer()
+ 
+-        val composeView = findViewById<ComposeView>(R.id.my_compose_view)
+-
+-        composeView.setContent {
++        setContent {
+             AvatarPickerTheme {
+-                val currentResult by activityViewModel.resultHandler.uiState.collectAsState()
+-                primaryButton.isEnabled = currentResult is UiState.Success<*>
+-
+-                BoxWithConstraints {
+-                    val itemSize = 110.dp
+-                    val columns = ((maxWidth - 48.dp) / (itemSize))
+-                        .toInt()
+-                        .coerceAtLeast(1)
+-
+-                    LazyVerticalGrid(
+-                        modifier = Modifier
+-                            .heightIn(max = 5000.dp)
+-                            .padding(top = 0.dp, start = 24.dp, end = 24.dp),
+-                        columns = GridCells.FixedSize(itemSize),
+-                        horizontalArrangement = Arrangement.SpaceEvenly,
+-                        verticalArrangement = Arrangement.spacedBy(24.dp),
+-                        contentPadding = PaddingValues(bottom = 24.dp),
+-                        userScrollEnabled = false,
+-                    ) {
+-                        DetailsList(activityViewModel.detailsViewModel, itemViewComposer, columns)
++                val windowSize = calculateWindowSizeClass(this)
++                Surface(color = VibePalette.Black, contentColor = VibePalette.Cream) {
++                    val showOnePane = (windowSize.widthSizeClass != WindowWidthSizeClass.Expanded)
++                    val currentResult by activityViewModel.resultHandler.uiState.collectAsState()
++                    val nextEnabled = currentResult is UiState.Success<*>
++                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
++                        val display = LocalContext.current.resources.displayMetrics
++                        val defaultDensity =
++                            DisplayMetrics.DENSITY_DEVICE_STABLE.toFloat() /
++                                DisplayMetrics.DENSITY_DEFAULT.toFloat()
++                        val columns = (4 * defaultDensity / display.density).toInt().coerceAtLeast(1)
++                        AdaptivePane(
++                            showOnePane = showOnePane,
++                            columns = columns,
++                            startPane = { InfoCard(activityViewModel.infoViewModel) },
++                            endPane = {
++                                it.DetailsList(
++                                    activityViewModel.detailsViewModel,
++                                    itemViewComposer,
++                                    columns,
++                                )
++                            },
++                            bottom = {
++                                Column(Modifier.fillMaxWidth().fillMaxHeight()) {
++                                    Divider(
++                                        Modifier.fillMaxWidth(),
++                                        color = VibePalette.Cream.copy(alpha = VibeAlpha.Line),
++                                        thickness = 1.dp,
++                                    )
++                                    Row(
++                                        Modifier.fillMaxWidth()
++                                            .fillMaxHeight()
++                                            .padding(horizontal = 24.dp),
++                                        horizontalArrangement =
++                                            Arrangement.spacedBy(12.dp, Alignment.End),
++                                        verticalAlignment = Alignment.CenterVertically,
++                                    ) {
++                                        Button(
++                                            onClick = { sendIntentionalCancelAndFinish() },
++                                            shape = CircleShape,
++                                            modifier = Modifier.vibeOutline(CircleShape),
++                                            colors =
++                                                ButtonColors(
++                                                    containerColor = VibePalette.Black,
++                                                    contentColor = VibePalette.Cream,
++                                                    disabledContainerColor = VibePalette.Black,
++                                                    disabledContentColor =
++                                                        VibePalette.Cream.copy(
++                                                            alpha = VibeAlpha.Line
++                                                        ),
++                                                ),
++                                        ) {
++                                            Text(text = stringResource(R.string.cancel))
++                                        }
++                                        Button(
++                                            onClick = {
++                                                setResultAndFinish(activityViewModel.resultHandler)
++                                            },
++                                            enabled = nextEnabled,
++                                            shape = CircleShape,
++                                            modifier =
++                                                if (!nextEnabled) {
++                                                    Modifier.vibeOutline(
++                                                        CircleShape,
++                                                        color =
++                                                            VibePalette.Cream.copy(
++                                                                alpha = VibeAlpha.Line
++                                                            ),
++                                                    )
++                                                } else {
++                                                    Modifier
++                                                },
++                                            colors =
++                                                ButtonColors(
++                                                    containerColor = VibePalette.Cream,
++                                                    contentColor = VibePalette.Black,
++                                                    disabledContainerColor = VibePalette.Black,
++                                                    disabledContentColor =
++                                                        VibePalette.Cream.copy(
++                                                            alpha = VibeAlpha.Line
++                                                        ),
++                                                ),
++                                        ) {
++                                            Text(text = stringResource(R.string.next))
++                                        }
++                                    }
++                                }
++                            },
++                        )
+                     }
+                 }
+             }
+         }
+-
+-        // TODO(b/523269385) : use StatusBarMixin for the StatusBars
+-        if (PartnerConfigHelper.shouldApplyModalDialog(this)) {
+-            // When modal dialog is used, we assume a dark wallpaper.
+-            // Therefore, force the status and navigation bars to have a light appearance.
+-            window.decorView.post {
+-                val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+-                insetsController?.isAppearanceLightStatusBars = false
+-                insetsController?.isAppearanceLightNavigationBars = false
+-            }
+-        }
+-    }
+-
+-    @Suppress("DEPRECATION")
+-    override fun onBackPressed() {
+-        sendIntentionalCancelAndFinish()
+-    }
+-
+-    private fun onNextButtonClicked(view: View) {
+-        setResultAndFinish(activityViewModel.resultHandler)
+     }
+ 
+     /** Call this when user taps a back navigation icon, footer cancel button, or back key. */
+     private fun sendIntentionalCancelAndFinish() {
+-        val resultIntent = Intent().apply {
+-            putExtra(EXTRA_INTENTIONALLY_CANCELLED, true)
+-        }
++        val resultIntent = Intent().apply { putExtra(EXTRA_INTENTIONALLY_CANCELLED, true) }
+         setResult(RESULT_CANCELED, resultIntent)
+         finish()
+     }
+@@ -200,4 +231,4 @@ class AvatarPickerSetupWizardActivity : AppCompatActivity() {
+          */
+         const val EXTRA_INTENTIONALLY_CANCELLED = "intentionally_canceled"
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/src/main/java/com/android/avatarpicker/ui/bottombar/BottomActionBar.kt b/src/main/java/com/android/avatarpicker/ui/bottombar/BottomActionBar.kt
+index ae60251..16651ef 100644
+--- a/src/main/java/com/android/avatarpicker/ui/bottombar/BottomActionBar.kt
++++ b/src/main/java/com/android/avatarpicker/ui/bottombar/BottomActionBar.kt
+@@ -22,10 +22,10 @@ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.fillMaxHeight
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material.Divider
+ import androidx.compose.material3.Button
+ import androidx.compose.material3.ButtonColors
+-import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.ui.Alignment
+@@ -33,49 +33,66 @@ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.unit.dp
+ import com.android.avatarpicker.R
++import com.vibeos.ui.components.vibeOutline
++import com.vibeos.ui.theme.VibeAlpha
++import com.vibeos.ui.theme.VibePalette
+ 
+ @Composable
+ fun BottomActionBar(
+-    doneEndabled: Boolean, onSuccess: () -> Unit, onFail: () -> Unit
++    doneEndabled: Boolean,
++    onSuccess: () -> Unit,
++    onFail: () -> Unit,
+ ) {
+-
+     Column(Modifier.fillMaxWidth().fillMaxHeight()) {
+         Divider(
+             Modifier.fillMaxWidth(),
+-            color = MaterialTheme.colorScheme.outlineVariant,
++            color = VibePalette.Cream.copy(alpha = VibeAlpha.Line),
+             thickness = 1.dp,
+-            startIndent = 0.dp
++            startIndent = 0.dp,
+         )
+         Row(
+             Modifier.fillMaxWidth().fillMaxHeight().padding(start = 24.dp, end = 24.dp),
+-            horizontalArrangement = Arrangement.spacedBy(
+-                8.dp, Alignment.End
+-            ),
++            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+             verticalAlignment = Alignment.CenterVertically,
+         ) {
+             Button(
+-                onClick = onFail, colors = ButtonColors(
+-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+-                    contentColor = MaterialTheme.colorScheme.primary,
+-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+-                    disabledContentColor = MaterialTheme.colorScheme.primary.copy(.12f)
+-                )
++                onClick = onFail,
++                shape = CircleShape,
++                modifier = Modifier.vibeOutline(CircleShape),
++                colors =
++                    ButtonColors(
++                        containerColor = VibePalette.Black,
++                        contentColor = VibePalette.Cream,
++                        disabledContainerColor = VibePalette.Black,
++                        disabledContentColor = VibePalette.Cream.copy(alpha = VibeAlpha.Line),
++                    ),
+             ) {
+                 Text(text = stringResource(R.string.cancel))
+             }
+ 
+             Button(
+-                onClick = {
+-                    onSuccess()
+-                }, colors = ButtonColors(
+-                    containerColor = MaterialTheme.colorScheme.primary,
+-                    contentColor = MaterialTheme.colorScheme.surfaceContainer,
+-                    disabledContainerColor = MaterialTheme.colorScheme.primary.copy(.12f),
+-                    disabledContentColor = MaterialTheme.colorScheme.onPrimary
+-                ), enabled = doneEndabled
++                onClick = { onSuccess() },
++                shape = CircleShape,
++                modifier =
++                    if (!doneEndabled) {
++                        Modifier.vibeOutline(
++                            CircleShape,
++                            color = VibePalette.Cream.copy(alpha = VibeAlpha.Line),
++                        )
++                    } else {
++                        Modifier
++                    },
++                colors =
++                    ButtonColors(
++                        containerColor = VibePalette.Cream,
++                        contentColor = VibePalette.Black,
++                        disabledContainerColor = VibePalette.Black,
++                        disabledContentColor = VibePalette.Cream.copy(alpha = VibeAlpha.Line),
++                    ),
++                enabled = doneEndabled,
+             ) {
+                 Text(text = stringResource(R.string.done))
+             }
+         }
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/src/main/java/com/android/avatarpicker/ui/details/items/Modifiers.kt b/src/main/java/com/android/avatarpicker/ui/details/items/Modifiers.kt
+index d5a8419..e93a3cb 100644
+--- a/src/main/java/com/android/avatarpicker/ui/details/items/Modifiers.kt
++++ b/src/main/java/com/android/avatarpicker/ui/details/items/Modifiers.kt
+@@ -19,20 +19,22 @@ package com.android.avatarpicker.ui.details.items
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.aspectRatio
+ import androidx.compose.foundation.shape.CircleShape
+-import androidx.compose.material3.MaterialTheme
+ import androidx.compose.runtime.Composable
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.draw.scale
++import com.vibeos.ui.components.vibeOutline
++import com.vibeos.ui.theme.VibePalette
+ 
+ @Composable
+ fun GetDefaultImageModifier() =
+-    Modifier.background(MaterialTheme.colorScheme.surfaceBright, CircleShape).aspectRatio(1f)
++    Modifier.aspectRatio(1f)
+         .clip(CircleShape)
++        .background(VibePalette.Black, CircleShape)
++        .vibeOutline(CircleShape)
+ 
+ @Composable
+ fun GetCircleModifier() = GetDefaultImageModifier().scale(0.4f)
+ 
+ @Composable
+ fun GetDefaultIconModifier() = GetDefaultImageModifier().scale(1.2f)
+-
+diff --git a/src/main/java/com/android/avatarpicker/ui/details/items/SelectorWrapper.kt b/src/main/java/com/android/avatarpicker/ui/details/items/SelectorWrapper.kt
+index c5e2f5c..498e66b 100644
+--- a/src/main/java/com/android/avatarpicker/ui/details/items/SelectorWrapper.kt
++++ b/src/main/java/com/android/avatarpicker/ui/details/items/SelectorWrapper.kt
+@@ -13,28 +13,28 @@
+  * See the License for the specific language governing permissions and
+  * limitations under the License.
+  */
++
+ package com.android.avatarpicker.ui.details.items
+ 
+ import androidx.compose.animation.core.animateFloatAsState
+-import androidx.compose.animation.fadeIn
+-import androidx.compose.animation.fadeOut
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.background
++import androidx.compose.foundation.border
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.shape.CircleShape
+-import androidx.compose.material.icons.Icons
+-import androidx.compose.material.icons.filled.Done
+ import androidx.compose.material3.Icon
+-import androidx.compose.material3.MaterialTheme
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.collectAsState
++import androidx.compose.runtime.getValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.unit.dp
+-import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.collectAsState
+-import androidx.compose.runtime.getValue
++import com.vibeos.ui.icons.VibeIcons
++import com.vibeos.ui.theme.VibePalette
+ import kotlinx.coroutines.flow.StateFlow
+ 
+ @Composable
+@@ -44,20 +44,23 @@ fun SelectorWrapper(selected: StateFlow<Boolean>, content: @Composable () -> Uni
+     Box(Modifier.fillMaxSize()) {
+         content()
+         Box(
+-            modifier = Modifier.matchParentSize()
+-                .graphicsLayer(alpha = alpha)
+-                .background(MaterialTheme.colorScheme.scrim.copy(.32f), CircleShape),
+-            contentAlignment = Alignment.Center
++            modifier =
++                Modifier.matchParentSize()
++                    .graphicsLayer(alpha = alpha)
++                    .background(VibePalette.Black.copy(alpha = 0.45f), CircleShape)
++                    .border(BorderStroke(2.dp, VibePalette.Orange), CircleShape),
++            contentAlignment = Alignment.Center,
+         ) {
+             Icon(
+-                imageVector = Icons.Default.Done,
++                imageVector = VibeIcons.Check,
+                 contentDescription = null,
+-                modifier = Modifier
+-                    .graphicsLayer(alpha = alpha)
+-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+-                    .size(32.dp).padding(8.dp),
+-                tint = MaterialTheme.colorScheme.primary
++                modifier =
++                    Modifier.graphicsLayer(alpha = alpha)
++                        .background(VibePalette.Cream, CircleShape)
++                        .size(32.dp)
++                        .padding(6.dp),
++                tint = VibePalette.Black,
+             )
+         }
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/src/main/java/com/android/avatarpicker/ui/info/InfoCard.kt b/src/main/java/com/android/avatarpicker/ui/info/InfoCard.kt
+index 5131e2a..233cd62 100644
+--- a/src/main/java/com/android/avatarpicker/ui/info/InfoCard.kt
++++ b/src/main/java/com/android/avatarpicker/ui/info/InfoCard.kt
+@@ -17,35 +17,48 @@
+ package com.android.avatarpicker.ui.info
+ 
+ import androidx.compose.foundation.Image
++import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.ColorFilter
+ import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.unit.dp
++import com.vibeos.ui.components.vibeOutline
++import com.vibeos.ui.theme.VibeAlpha
++import com.vibeos.ui.theme.VibePalette
+ 
+ @Composable
+ fun InfoCard(model: InfoViewModel) {
+-    Image(
+-        painter = painterResource(id = model.icon),
+-        contentDescription = null,
+-        colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
+-        modifier = Modifier.size(48.dp)
+-    )
++    Box(
++        modifier = Modifier.size(48.dp).vibeOutline(CircleShape),
++        contentAlignment = Alignment.Center,
++    ) {
++        Image(
++            painter = painterResource(id = model.icon),
++            contentDescription = null,
++            colorFilter = ColorFilter.tint(VibePalette.Cream),
++            modifier = Modifier.size(24.dp),
++        )
++    }
+     Text(
+-        modifier = Modifier.padding(top = 24.dp),
++        modifier = Modifier.padding(top = 20.dp),
+         text = stringResource(id = model.titleId),
+         style = MaterialTheme.typography.displayMedium,
++        color = VibePalette.Cream,
+     )
+     (model.description).value?.let { desc ->
+         Text(
+-            modifier = Modifier.padding(top = 24.dp),
++            modifier = Modifier.padding(top = 12.dp),
+             text = desc,
+             style = MaterialTheme.typography.bodyLarge,
++            color = VibePalette.Cream.copy(alpha = VibeAlpha.Muted),
+         )
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/src/main/java/com/android/avatarpicker/ui/theme/Theme.kt b/src/main/java/com/android/avatarpicker/ui/theme/Theme.kt
+index 7d1b5b1..e90476c 100644
+--- a/src/main/java/com/android/avatarpicker/ui/theme/Theme.kt
++++ b/src/main/java/com/android/avatarpicker/ui/theme/Theme.kt
+@@ -17,51 +17,91 @@
+ package com.android.avatarpicker.ui.theme
+ 
+ import android.app.Activity
++import androidx.compose.foundation.LocalIndication
+ import androidx.compose.foundation.isSystemInDarkTheme
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.LocalRippleConfiguration
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.darkColorScheme
+-import androidx.compose.material3.dynamicDarkColorScheme
+-import androidx.compose.material3.dynamicLightColorScheme
+-import androidx.compose.material3.lightColorScheme
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.runtime.SideEffect
++import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.toArgb
+-import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.LocalView
+ import androidx.core.view.WindowCompat
++import com.vibeos.ui.theme.VibeAlpha
++import com.vibeos.ui.theme.VibePalette
++import com.vibeos.ui.theme.VibePressIndication
++import com.vibeos.ui.theme.VibeTheme
+ 
+-private val DarkColorScheme = darkColorScheme()
++private val VibeTintSurface = Color(0xFF22211F)
++private val VibeMutedCream = VibePalette.Cream.copy(alpha = VibeAlpha.Muted)
++private val VibeLineCream = VibePalette.Cream.copy(alpha = VibeAlpha.Line)
+ 
+-private val LightColorScheme = lightColorScheme()
++private val VibeAvatarColorScheme =
++    darkColorScheme(
++        primary = VibePalette.Cream,
++        onPrimary = VibePalette.Black,
++        primaryContainer = VibePalette.Cream,
++        onPrimaryContainer = VibePalette.Black,
++        secondary = VibePalette.Orange,
++        onSecondary = VibePalette.Black,
++        secondaryContainer = VibeTintSurface,
++        onSecondaryContainer = VibePalette.Cream,
++        tertiary = VibePalette.Orange,
++        onTertiary = VibePalette.Black,
++        background = VibePalette.Black,
++        onBackground = VibePalette.Cream,
++        surface = VibePalette.Black,
++        onSurface = VibePalette.Cream,
++        surfaceVariant = VibeTintSurface,
++        onSurfaceVariant = VibeMutedCream,
++        surfaceBright = VibePalette.Black,
++        surfaceDim = VibeTintSurface,
++        surfaceContainerLowest = VibePalette.Black,
++        surfaceContainerLow = VibePalette.Black,
++        surfaceContainer = VibePalette.Black,
++        surfaceContainerHigh = VibePalette.Black,
++        surfaceContainerHighest = VibePalette.Black,
++        outline = VibePalette.Cream,
++        outlineVariant = VibeLineCream,
++        scrim = Color(0xAA000000),
++    )
+ 
++@OptIn(ExperimentalMaterial3Api::class)
+ @Composable
+ fun AvatarPickerTheme(
+     darkTheme: Boolean = isSystemInDarkTheme(),
+-    dynamicColor: Boolean = true, content: @Composable () -> Unit
++    dynamicColor: Boolean = true,
++    content: @Composable () -> Unit,
+ ) {
+-    val colorScheme = when {
+-        dynamicColor -> {
+-            val context = LocalContext.current
+-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+-        }
+-
+-        darkTheme -> DarkColorScheme
+-        else -> LightColorScheme
+-    }
+     val view = LocalView.current
+     if (!view.isInEditMode) {
+         SideEffect {
+-            val window = (view.context as Activity).window
+-            window.statusBarColor = colorScheme.background.copy(alpha = 0f).toArgb()
+-            window.navigationBarColor = colorScheme.background.copy(alpha = 0f).toArgb()
+-            WindowCompat.setDecorFitsSystemWindows(window, false)
+-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
+-            WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars =
+-                !darkTheme
++            val activity = view.context as? Activity
++            val window = activity?.window
++            if (window != null) {
++                window.statusBarColor = Color.Transparent.toArgb()
++                window.navigationBarColor = Color.Transparent.toArgb()
++                WindowCompat.setDecorFitsSystemWindows(window, false)
++                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
++                WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars =
++                    false
++            }
+         }
+     }
+ 
+-    MaterialTheme(
+-        colorScheme = colorScheme, typography = getTypography(), content = content
+-    )
+-}
+\ No newline at end of file
++    VibeTheme {
++        MaterialTheme(
++            colorScheme = VibeAvatarColorScheme,
++            typography = getTypography(),
++        ) {
++            CompositionLocalProvider(
++                LocalIndication provides VibePressIndication,
++                LocalRippleConfiguration provides null,
++                content = content,
++            )
++        }
++    }
++}
+diff --git a/src/main/java/com/android/avatarpicker/ui/theme/Type.kt b/src/main/java/com/android/avatarpicker/ui/theme/Type.kt
+index 2fe5a2b..3e424db 100644
+--- a/src/main/java/com/android/avatarpicker/ui/theme/Type.kt
++++ b/src/main/java/com/android/avatarpicker/ui/theme/Type.kt
+@@ -18,30 +18,22 @@ package com.android.avatarpicker.ui.theme
+ 
+ import androidx.compose.material3.Typography
+ import androidx.compose.runtime.Composable
+-import androidx.compose.ui.res.stringResource
+-import androidx.compose.ui.text.font.DeviceFontFamilyName
+-import androidx.compose.ui.text.font.Font
+-import androidx.compose.ui.text.font.FontFamily
+-import com.android.avatarpicker.R
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.sp
++import com.vibeos.ui.theme.vibeTextStyle
+ 
+ @Composable
+-fun getTypography(): Typography {
+-    var default = Typography()
+-    val familyName = stringResource(id = R.string.default_font_family)
+-    val font = Font(familyName = DeviceFontFamilyName(familyName))
+-    val fontFamily = FontFamily(font)
+-
+-    return Typography(
+-        displayMedium = default.displayMedium.copy(fontFamily = fontFamily),
+-        displaySmall = default.displaySmall.copy(fontFamily = fontFamily),
+-        headlineLarge = default.headlineLarge.copy(fontFamily = fontFamily),
+-        headlineMedium = default.headlineMedium.copy(fontFamily = fontFamily),
+-        headlineSmall = default.headlineSmall.copy(fontFamily = fontFamily),
+-        bodyLarge = default.bodyLarge.copy(fontFamily = fontFamily),
+-        bodyMedium = default.bodyMedium.copy(fontFamily = fontFamily),
+-        bodySmall = default.bodySmall.copy(fontFamily = fontFamily),
+-        labelLarge = default.labelLarge.copy(fontFamily = fontFamily),
+-        labelMedium = default.labelMedium.copy(fontFamily = fontFamily),
+-        labelSmall = default.labelSmall.copy(fontFamily = fontFamily)
++fun getTypography(): Typography =
++    Typography(
++        displayMedium = vibeTextStyle(30.sp, FontWeight.ExtraLight, lineHeight = 36.sp),
++        displaySmall = vibeTextStyle(25.sp, FontWeight.ExtraLight, lineHeight = 30.sp),
++        headlineLarge = vibeTextStyle(30.sp, FontWeight.ExtraLight, lineHeight = 36.sp),
++        headlineMedium = vibeTextStyle(25.sp, FontWeight.ExtraLight, lineHeight = 30.sp),
++        headlineSmall = vibeTextStyle(22.sp, FontWeight.ExtraLight, lineHeight = 28.sp),
++        bodyLarge = vibeTextStyle(16.sp, FontWeight.Light, lineHeight = 23.sp),
++        bodyMedium = vibeTextStyle(14.sp, FontWeight.Light, lineHeight = 20.sp),
++        bodySmall = vibeTextStyle(13.sp, FontWeight.Light, lineHeight = 18.sp),
++        labelLarge = vibeTextStyle(15.sp, FontWeight.Light, lineHeight = 20.sp),
++        labelMedium = vibeTextStyle(13.sp, FontWeight.Light, lineHeight = 16.sp),
++        labelSmall = vibeTextStyle(12.sp, FontWeight.Light, lineHeight = 16.sp),
+     )
+-}
+\ No newline at end of file
+diff --git a/src/main/res-export/values/themes.xml b/src/main/res-export/values/themes.xml
+index 4a89216..28ee915 100644
+--- a/src/main/res-export/values/themes.xml
++++ b/src/main/res-export/values/themes.xml
+@@ -16,6 +16,14 @@
+   -->
+ <resources>
+ 
+-  <style name="Theme.AvatarPicker" parent="android:Theme.Material.Light.NoActionBar" />
++  <style name="Theme.AvatarPicker" parent="android:Theme.Material.NoActionBar">
++    <item name="android:windowBackground">#FF000000</item>
++    <item name="android:colorBackground">#FF000000</item>
++    <item name="android:statusBarColor">@android:color/transparent</item>
++    <item name="android:navigationBarColor">@android:color/transparent</item>
++    <item name="android:windowLightStatusBar">false</item>
++    <item name="android:windowLightNavigationBar">false</item>
++    <item name="android:forceDarkAllowed">false</item>
++  </style>
+ 
+-</resources>
+\ No newline at end of file
++</resources>
+diff --git a/src/main/res/values/themes.xml b/src/main/res/values/themes.xml
+index c61eeb7..ae001bc 100644
+--- a/src/main/res/values/themes.xml
++++ b/src/main/res/values/themes.xml
+@@ -16,8 +16,27 @@
+   -->
+ <resources>
+ 
+-  <style name="Theme.AvatarPicker" parent="android:Theme.Material.Light.NoActionBar" />
+-  <style name="Theme.AvatarPickerAppCompat" parent="Theme.AppCompat.DayNight.NoActionBar" />
+-  <style name="Theme.ComposeDialog" parent="android:Theme.Material.Dialog" />
++  <style name="Theme.AvatarPicker" parent="android:Theme.Material.NoActionBar">
++    <item name="android:windowBackground">#FF000000</item>
++    <item name="android:colorBackground">#FF000000</item>
++    <item name="android:statusBarColor">@android:color/transparent</item>
++    <item name="android:navigationBarColor">@android:color/transparent</item>
++    <item name="android:windowLightStatusBar">false</item>
++    <item name="android:windowLightNavigationBar">false</item>
++    <item name="android:forceDarkAllowed">false</item>
++  </style>
++  <style name="Theme.AvatarPickerAppCompat" parent="Theme.AppCompat.NoActionBar">
++    <item name="android:windowBackground">#FF000000</item>
++    <item name="android:colorBackground">#FF000000</item>
++    <item name="android:statusBarColor">@android:color/transparent</item>
++    <item name="android:navigationBarColor">@android:color/transparent</item>
++    <item name="android:windowLightStatusBar">false</item>
++    <item name="android:windowLightNavigationBar">false</item>
++    <item name="android:forceDarkAllowed">false</item>
++  </style>
++  <style name="Theme.ComposeDialog" parent="android:Theme.Material.Dialog">
++    <item name="android:windowBackground">#FF000000</item>
++    <item name="android:forceDarkAllowed">false</item>
++  </style>
+ 
+-</resources>
+\ No newline at end of file
++</resources>
+-- 
+2.47.3
+

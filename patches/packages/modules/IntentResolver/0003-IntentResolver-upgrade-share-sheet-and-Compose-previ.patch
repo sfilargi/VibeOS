@@ -1,0 +1,525 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 01:15:09 -0800
+Subject: [PATCH] IntentResolver: upgrade share sheet and Compose previews to
+ VibeOS v5
+
+Upgrade the RamsOS share sheet from light Paper (#F2F2F0) to VibeOS v5
+across all View layouts, drawables, and Compose surfaces:
+- Pure #000000 sheet, 72 dp hairline-divided rows (#59F4ECDB at 24 dp
+  margins), #F4ECDB Inter Light titles, and dark status/navigation bars.
+- RamsAppTileDrawable circular 44 dp IconBadge (#000000 fill, 1.5 dp
+  #F4ECDB outline, cream monoline glyph or monogram).
+- Cream-outlined 999 dp action pills, 24 dp dialog border, preview cards,
+  and v5 overrides for all 13 materialColor* tokens used in chooser layouts.
+- Replace dynamicLightColorScheme/dynamicDarkColorScheme in Shareousel
+  and TapShare with VibeIntentResolverColorScheme (#000000/#F4ECDB/#F26B1F).
+- Export public visibility on IntentResolver-core for host Robolectric tests.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+- vendor/vibeos/patches/packages/modules/IntentResolver/0001-rams-ui.patch
+
+Change-Id: Ie40284dd834c9dd68928e0ef9b1cca5220dc522e
+---
+ Android.bp                                    |  1 +
+ .../res/drawable/chooser_action_button_bg.xml | 25 ++++++++--
+ .../chooser_content_preview_rounded.xml       |  6 +--
+ .../drawable/chooser_dialog_background.xml    |  5 +-
+ java/res/drawable/chooser_rams_row_bg.xml     |  4 +-
+ java/res/layout/chooser_rams_row.xml          | 28 +++++------
+ java/res/values-night/colors.xml              |  4 +-
+ java/res/values/colors.xml                    | 47 ++++++++++++-------
+ java/res/values/styles.xml                    | 21 +++++----
+ .../intentresolver/RamsAppTileDrawable.kt     | 24 +++++-----
+ .../intentresolver/VibeIntentResolverTheme.kt | 47 +++++++++++++++++++
+ .../ShareouselContentPreviewUi.kt             | 14 +-----
+ .../ui/TapShareNotificationViewFactory.kt     | 14 +-----
+ 13 files changed, 151 insertions(+), 89 deletions(-)
+ create mode 100644 java/src/com/android/intentresolver/VibeIntentResolverTheme.kt
+
+diff --git a/Android.bp b/Android.bp
+index 2b4deced..f0bf1506 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -40,6 +40,7 @@ java_defaults {
+ 
+ android_library {
+     name: "IntentResolver-core",
++    visibility: ["//visibility:public"],
+     defaults: ["Java_Defaults"],
+     static_libs: [
+         "androidx.annotation_annotation",
+diff --git a/java/res/drawable/chooser_action_button_bg.xml b/java/res/drawable/chooser_action_button_bg.xml
+index afb49e8e..acf0beea 100644
+--- a/java/res/drawable/chooser_action_button_bg.xml
++++ b/java/res/drawable/chooser_action_button_bg.xml
+@@ -14,8 +14,22 @@
+   ~ See the License for the specific language governing permissions and
+   ~ limitations under the License
+   -->
+-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+-        android:color="?android:attr/colorControlHighlight">
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <inset
++            android:insetLeft="0dp"
++            android:insetTop="8dp"
++            android:insetRight="0dp"
++            android:insetBottom="8dp">
++            <shape android:shape="rectangle">
++                <corners android:radius="999dp" />
++                <solid android:color="#FF22211F" />
++                <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            </shape>
++        </inset>
++    </item>
+     <item>
+         <inset
+             android:insetLeft="0dp"
+@@ -23,9 +37,10 @@
+             android:insetRight="0dp"
+             android:insetBottom="8dp">
+             <shape android:shape="rectangle">
+-                <corners android:radius="@dimen/chooser_action_corner_radius" />
+-                <solid android:color="@color/chooser_action_button_bg_color"/>
++                <corners android:radius="999dp" />
++                <solid android:color="#FF000000" />
++                <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
+             </shape>
+         </inset>
+     </item>
+-</ripple>
++</selector>
+diff --git a/java/res/drawable/chooser_content_preview_rounded.xml b/java/res/drawable/chooser_content_preview_rounded.xml
+index 4db2fa3d..63282b48 100644
+--- a/java/res/drawable/chooser_content_preview_rounded.xml
++++ b/java/res/drawable/chooser_content_preview_rounded.xml
+@@ -18,9 +18,7 @@
+ <shape
+     xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="rectangle">
+-
+-    <solid
+-        android:color="@color/chooser_content_preview_rounded_color" />
+-
++    <solid android:color="#FF000000" />
++    <stroke android:width="1.5dp" android:color="#59F4ECDB" />
+     <corners android:radius="16dp" />
+ </shape>
+diff --git a/java/res/drawable/chooser_dialog_background.xml b/java/res/drawable/chooser_dialog_background.xml
+index 9c38cb37..96c316bf 100644
+--- a/java/res/drawable/chooser_dialog_background.xml
++++ b/java/res/drawable/chooser_dialog_background.xml
+@@ -16,6 +16,7 @@
+   -->
+ 
+ <shape android:shape="rectangle" xmlns:android="http://schemas.android.com/apk/res/android">
+-    <corners android:radius="?android:attr/dialogCornerRadius" />
+-    <solid android:color="?android:attr/colorBackgroundFloating" />
++    <corners android:radius="24dp" />
++    <solid android:color="#FF000000" />
++    <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
+ </shape>
+diff --git a/java/res/drawable/chooser_rams_row_bg.xml b/java/res/drawable/chooser_rams_row_bg.xml
+index 21d1d3a9..944835cf 100644
+--- a/java/res/drawable/chooser_rams_row_bg.xml
++++ b/java/res/drawable/chooser_rams_row_bg.xml
+@@ -18,9 +18,9 @@
+     android:enterFadeDuration="0"
+     android:exitFadeDuration="0">
+     <item android:state_pressed="true">
+-        <color android:color="#FFDBDBD9" />
++        <color android:color="#FF22211F" />
+     </item>
+     <item>
+-        <color android:color="#FFF2F2F0" />
++        <color android:color="#FF000000" />
+     </item>
+ </selector>
+diff --git a/java/res/layout/chooser_rams_row.xml b/java/res/layout/chooser_rams_row.xml
+index 698b65a8..b9b7e55f 100644
+--- a/java/res/layout/chooser_rams_row.xml
++++ b/java/res/layout/chooser_rams_row.xml
+@@ -25,17 +25,17 @@
+     android:focusable="true"
+     android:forceDarkAllowed="false"
+     android:orientation="vertical"
+-    app:focusInnerOutlineColor="#FF262626"
+-    app:focusOutlineColor="#FF6B6B6B"
+-    app:focusOutlineCornerRadius="10dp"
+-    app:focusOutlineWidth="1dp">
++    app:focusInnerOutlineColor="#FFF26B1F"
++    app:focusOutlineColor="#FFF4ECDB"
++    app:focusOutlineCornerRadius="12dp"
++    app:focusOutlineWidth="1.5dp">
+ 
+-    <!-- 64dp RamsOS AppRow: 24dp margin + 44dp tile + 17dp gap = 85dp text column. -->
++    <!-- 72dp VibeOS v5 ListRow: 24dp margin + 44dp circular badge + 16dp gap. -->
+     <LinearLayout
+         android:layout_width="match_parent"
+-        android:layout_height="64dp"
++        android:layout_height="72dp"
+         android:gravity="center_vertical"
+-        android:minHeight="64dp"
++        android:minHeight="72dp"
+         android:orientation="horizontal"
+         android:paddingHorizontal="24dp">
+ 
+@@ -49,7 +49,7 @@
+         <LinearLayout
+             android:layout_width="0dp"
+             android:layout_height="wrap_content"
+-            android:layout_marginStart="17dp"
++            android:layout_marginStart="16dp"
+             android:layout_weight="1"
+             android:orientation="vertical">
+ 
+@@ -58,18 +58,18 @@
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+                 android:ellipsize="end"
+-                android:fontFamily="sans-serif"
++                android:fontFamily="sans-serif-light"
+                 android:gravity="start"
+                 android:maxLines="1"
+                 android:textColor="@color/chooser_grid_item_text1_color"
+-                android:textSize="18sp" />
++                android:textSize="17sp" />
+ 
+             <TextView
+                 android:id="@android:id/text2"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+                 android:ellipsize="end"
+-                android:fontFamily="sans-serif"
++                android:fontFamily="sans-serif-light"
+                 android:gravity="start"
+                 android:maxLines="1"
+                 android:textColor="@color/chooser_grid_item_text2_color"
+@@ -78,12 +78,12 @@
+         </LinearLayout>
+     </LinearLayout>
+ 
+-    <!-- 1px Hairline starting at the 85dp text column (RowLine). -->
++    <!-- 1dp VibeOS v5 hairline divider spanning the 24dp page margins. -->
+     <View
+         android:layout_width="match_parent"
+-        android:layout_height="1px"
++        android:layout_height="1dp"
+         android:layout_marginEnd="24dp"
+-        android:layout_marginStart="85dp"
++        android:layout_marginStart="24dp"
+         android:background="@color/chooser_row_divider" />
+ 
+ </com.android.intentresolver.widget.ChooserTargetItemView>
+diff --git a/java/res/values-night/colors.xml b/java/res/values-night/colors.xml
+index 9a4738bd..e369ffc2 100644
+--- a/java/res/values-night/colors.xml
++++ b/java/res/values-night/colors.xml
+@@ -18,7 +18,7 @@
+   -->
+ <resources>
+ 
+-    <color name="chooser_row_divider">@*android:color/list_divider_color_dark</color>
+-    <color name="chooser_gradient_background">@*android:color/loading_gradient_background_color_dark</color>
++    <color name="chooser_row_divider">#59F4ECDB</color>
++    <color name="chooser_gradient_background">#FF000000</color>
+ 
+ </resources>
+diff --git a/java/res/values/colors.xml b/java/res/values/colors.xml
+index 0f5d9769..a1a244b2 100644
+--- a/java/res/values/colors.xml
++++ b/java/res/values/colors.xml
+@@ -18,22 +18,37 @@
+ */
+ -->
+ <resources>
+-    <color name="chooser_row_divider">@*android:color/list_divider_color_light</color>
+-    <color name="chooser_gradient_background">@*android:color/loading_gradient_background_color_light</color>
++    <color name="chooser_row_divider">#59F4ECDB</color>
++    <color name="chooser_gradient_background">#FF000000</color>
+ 
+-    <color name="chooser_action_button_bg_color">@color/materialColorSurfaceContainerHigh</color>
+-    <color name="chooser_action_button_drawable_tint_color">@color/materialColorOnSurface</color>
+-    <color name="chooser_action_button_text_color">@color/materialColorOnSurface</color>
+-    <color name="chooser_content_preview_rounded_color">@color/materialColorSurfaceContainerHigh</color>
+-    <color name="chooser_grid_layout_background">@color/materialColorSurfaceContainer</color>
+-    <color name="chooser_grid_preview_background">@color/materialColorSurfaceContainer</color>
+-    <color name="chooser_grid_item_text1_color">@color/materialColorOnSurface</color>
+-    <color name="chooser_grid_item_text2_color">@color/materialColorOnSurfaceVariant</color>
+-    <color name="content_preview_filename_text_color">@color/materialColorOnSurface</color>
+-    <color name="content_preview_more_files_text_color">@color/materialColorOnSurfaceVariant</color>
+-    <color name="content_preview_text_color">@color/materialColorOnSurfaceVariant</color>
+-    <color name="content_preview_copy_icon_tint">@color/materialColorOnSurfaceVariant</color>
+-    <color name="chooser_row_text_color">@color/materialColorOnSurfaceVariant</color>
+-    <color name="icon_tint_color">@color/materialColorOnSurface</color>
++    <color name="chooser_action_button_bg_color">#FF000000</color>
++    <color name="chooser_action_button_drawable_tint_color">#FFF4ECDB</color>
++    <color name="chooser_action_button_text_color">#FFF4ECDB</color>
++    <color name="chooser_content_preview_rounded_color">#FF000000</color>
++    <color name="chooser_grid_layout_background">#FF000000</color>
++    <color name="chooser_grid_preview_background">#FF000000</color>
++    <color name="chooser_grid_item_text1_color">#FFF4ECDB</color>
++    <color name="chooser_grid_item_text2_color">#B3F4ECDB</color>
++    <color name="content_preview_filename_text_color">#FFF4ECDB</color>
++    <color name="content_preview_more_files_text_color">#B3F4ECDB</color>
++    <color name="content_preview_text_color">#FFF4ECDB</color>
++    <color name="content_preview_copy_icon_tint">#FFF4ECDB</color>
++    <color name="chooser_row_text_color">#B3F4ECDB</color>
++    <color name="icon_tint_color">#FFF4ECDB</color>
+     <color name="resolver_common_window_background_color">@android:color/transparent</color>
++
++    <!-- VibeOS v5 overrides for materialColor* tokens used in chooser/resolver layouts -->
++    <color name="materialColorPrimary">#FFF4ECDB</color>
++    <color name="materialColorOnPrimary">#FF000000</color>
++    <color name="materialColorPrimaryContainer">#FF22211F</color>
++    <color name="materialColorSecondary">#FFF26B1F</color>
++    <color name="materialColorSecondaryFixed">#FF22211F</color>
++    <color name="materialColorOnSecondaryFixed">#FFF4ECDB</color>
++    <color name="materialColorOnSecondaryFixedVariant">#B3F4ECDB</color>
++    <color name="materialColorSurfaceBright">#FF000000</color>
++    <color name="materialColorSurfaceContainer">#FF000000</color>
++    <color name="materialColorSurfaceContainerHighest">#FF22211F</color>
++    <color name="materialColorOnSurface">#FFF4ECDB</color>
++    <color name="materialColorOnSurfaceVariant">#B3F4ECDB</color>
++    <color name="materialColorOutline">#FFF4ECDB</color>
+ </resources>
+diff --git a/java/res/values/styles.xml b/java/res/values/styles.xml
+index 87ff79f9..6b8bb52f 100644
+--- a/java/res/values/styles.xml
++++ b/java/res/values/styles.xml
+@@ -23,25 +23,28 @@
+         <item name="android:taskOpenExitAnimation">@anim/resolver_close_anim</item>
+     </style>
+     <style name="Theme.DeviceDefault.ResolverCommon"
+-        parent="@android:style/Theme.DeviceDefault.DayNight">
++        parent="@android:style/Theme.DeviceDefault">
+         <item name="android:windowAnimationStyle">@style/ResolverAnimation</item>
+         <item name="android:windowIsTranslucent">true</item>
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:windowBackground">@color/resolver_common_window_background_color</item>
+         <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
+         <item name="android:statusBarColor">@android:color/transparent</item>
+         <item name="android:windowContentOverlay">@null</item>
+-        <!-- TODO: finish migrating these commented-out private style attributes -->
+-<!--        <item name="colorControlActivated">?attr/colorControlHighlight</item>-->
+-<!--        <item name="listPreferredItemPaddingStart">?attr/dialogPreferredPadding</item>-->
+-<!--        <item name="listPreferredItemPaddingEnd">?attr/dialogPreferredPadding</item>-->
+         <item name="android:navigationBarColor">@android:color/transparent</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorBackgroundFloating">#FF000000</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="*android:iconfactoryIconSize">@dimen/resolver_icon_size</item>
+         <item name="*android:iconfactoryBadgeSize">@dimen/resolver_badge_size</item>
+     </style>
+     <style name="Theme.DeviceDefault.Resolver" parent="Theme.DeviceDefault.ResolverCommon">
+-        <item name="android:windowLightNavigationBar">true</item>
+-        <item name="android:windowLightStatusBar">true</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:windowLightStatusBar">false</item>
+     </style>
+     <style name="Theme.DeviceDefault.Chooser" parent="Theme.DeviceDefault.Resolver">
+         <item name="*android:iconfactoryIconSize">@dimen/chooser_icon_size</item>
+@@ -50,5 +53,7 @@
+     </style>
+ 
+     <style name="TextAppearance.ChooserDefault"
+-            parent="@android:style/TextAppearance.DeviceDefault" />
++            parent="@android:style/TextAppearance.DeviceDefault">
++        <item name="android:textColor">#FFF4ECDB</item>
++    </style>
+ </resources>
+diff --git a/java/src/com/android/intentresolver/RamsAppTileDrawable.kt b/java/src/com/android/intentresolver/RamsAppTileDrawable.kt
+index 2357eec0..5f1167db 100644
+--- a/java/src/com/android/intentresolver/RamsAppTileDrawable.kt
++++ b/java/src/com/android/intentresolver/RamsAppTileDrawable.kt
+@@ -78,18 +78,18 @@ class RamsAppTileDrawable(
+ 
+         val side = minOf(w, h)
+         val scale = side / GRID_UNITS
+-        val hairUnits = 1f / scale
++        val outlineUnits = OUTLINE_STROKE_UNITS
+ 
+         canvas.save()
+         canvas.translate(b.left + (w - side) / 2f, b.top + (h - side) / 2f)
+         canvas.scale(scale, scale)
+ 
+-        rect.set(0f, 0f, GRID_UNITS, GRID_UNITS)
+-        canvas.drawRoundRect(rect, CORNER_UNITS, CORNER_UNITS, bgPaint)
++        val center = GRID_UNITS / 2f
++        val radius = center - outlineUnits / 2f
++        canvas.drawCircle(center, center, radius, bgPaint)
+ 
+-        borderPaint.strokeWidth = hairUnits
+-        rect.set(hairUnits / 2f, hairUnits / 2f, GRID_UNITS - hairUnits / 2f, GRID_UNITS - hairUnits / 2f)
+-        canvas.drawRoundRect(rect, CORNER_UNITS, CORNER_UNITS, borderPaint)
++        borderPaint.strokeWidth = outlineUnits
++        canvas.drawCircle(center, center, radius, borderPaint)
+ 
+         drawGlyph(canvas)
+         canvas.restore()
+@@ -194,7 +194,7 @@ class RamsAppTileDrawable(
+                 canvas.drawPath(GlyphPaths.tray, strokePaint)
+             }
+             RamsGlyph.Monogram -> {
+-                textPaint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
++                textPaint.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                 textPaint.textSize = 26f
+                 canvas.drawText(monogram.uppercase(), 32f, 41f, textPaint)
+             }
+@@ -265,11 +265,11 @@ class RamsAppTileDrawable(
+ 
+     companion object {
+         private const val GRID_UNITS = 64f
+-        private const val CORNER_UNITS = 14.5f
+-        private const val GLYPH_STROKE_UNITS = 2.5f
+-        private const val COLOR_PAPER = 0xFFF2F2F0.toInt()
+-        private const val COLOR_INK = 0xFF262626.toInt()
+-        private const val COLOR_QUIET_INK = 0xFF6B6B6B.toInt()
++        private const val OUTLINE_STROKE_UNITS = 2.2f
++        private const val GLYPH_STROKE_UNITS = 2.4f
++        private const val COLOR_PAPER = 0xFF000000.toInt()
++        private const val COLOR_INK = 0xFFF4ECDB.toInt()
++        private const val COLOR_QUIET_INK = 0xFFF4ECDB.toInt()
+ 
+         @JvmStatic
+         fun create(packageName: String?, label: CharSequence?, sizePx: Int): RamsAppTileDrawable {
+diff --git a/java/src/com/android/intentresolver/VibeIntentResolverTheme.kt b/java/src/com/android/intentresolver/VibeIntentResolverTheme.kt
+new file mode 100644
+index 00000000..1e0b36cc
+--- /dev/null
++++ b/java/src/com/android/intentresolver/VibeIntentResolverTheme.kt
+@@ -0,0 +1,47 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.intentresolver
++
++import androidx.compose.material3.darkColorScheme
++import androidx.compose.ui.graphics.Color
++
++internal val VibeIntentResolverColorScheme =
++    darkColorScheme(
++        primary = Color(0xFFF4ECDB),
++        onPrimary = Color(0xFF000000),
++        primaryContainer = Color(0xFF22211F),
++        onPrimaryContainer = Color(0xFFF4ECDB),
++        secondary = Color(0xFFF26B1F),
++        onSecondary = Color(0xFF000000),
++        secondaryContainer = Color(0xFF22211F),
++        onSecondaryContainer = Color(0xFFF4ECDB),
++        tertiary = Color(0xFFF26B1F),
++        onTertiary = Color(0xFF000000),
++        background = Color(0xFF000000),
++        onBackground = Color(0xFFF4ECDB),
++        surface = Color(0xFF000000),
++        onSurface = Color(0xFFF4ECDB),
++        surfaceVariant = Color(0xFF22211F),
++        onSurfaceVariant = Color(0xB3F4ECDB),
++        surfaceContainerLowest = Color(0xFF000000),
++        surfaceContainerLow = Color(0xFF000000),
++        surfaceContainer = Color(0xFF000000),
++        surfaceContainerHigh = Color(0xFF000000),
++        surfaceContainerHighest = Color(0xFF22211F),
++        outline = Color(0xFFF4ECDB),
++        outlineVariant = Color(0x59F4ECDB),
++    )
+diff --git a/java/src/com/android/intentresolver/contentpreview/ShareouselContentPreviewUi.kt b/java/src/com/android/intentresolver/contentpreview/ShareouselContentPreviewUi.kt
+index ff52556a..5988a92b 100644
+--- a/java/src/com/android/intentresolver/contentpreview/ShareouselContentPreviewUi.kt
++++ b/java/src/com/android/intentresolver/contentpreview/ShareouselContentPreviewUi.kt
+@@ -21,15 +21,12 @@ import android.view.View
+ import android.view.ViewGroup
+ import android.widget.TextView
+ import androidx.annotation.VisibleForTesting
+-import androidx.compose.foundation.isSystemInDarkTheme
+ import androidx.compose.material3.MaterialTheme
+-import androidx.compose.material3.dynamicDarkColorScheme
+-import androidx.compose.material3.dynamicLightColorScheme
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.ui.platform.ComposeView
+-import androidx.compose.ui.platform.LocalContext
+ import androidx.lifecycle.viewmodel.compose.viewModel
+ import com.android.intentresolver.R
++import com.android.intentresolver.VibeIntentResolverColorScheme
+ import com.android.intentresolver.contentpreview.payloadtoggle.ui.composable.Shareousel
+ import com.android.intentresolver.contentpreview.payloadtoggle.ui.viewmodel.ShareouselViewModel
+ import com.android.intentresolver.ui.viewmodel.ChooserViewModel
+@@ -57,14 +54,7 @@ class ShareouselContentPreviewUi : ContentPreviewUi() {
+ 
+                 LaunchedEffect(viewModel) { bindHeader(viewModel, headlineViewParent) }
+ 
+-                MaterialTheme(
+-                    colorScheme =
+-                        if (isSystemInDarkTheme()) {
+-                            dynamicDarkColorScheme(LocalContext.current)
+-                        } else {
+-                            dynamicLightColorScheme(LocalContext.current)
+-                        },
+-                ) {
++                MaterialTheme(colorScheme = VibeIntentResolverColorScheme) {
+                     Shareousel(viewModel)
+                 }
+             }
+diff --git a/java/src/com/android/intentresolver/tapsharing/ui/TapShareNotificationViewFactory.kt b/java/src/com/android/intentresolver/tapsharing/ui/TapShareNotificationViewFactory.kt
+index d80c524b..e43f4b5f 100644
+--- a/java/src/com/android/intentresolver/tapsharing/ui/TapShareNotificationViewFactory.kt
++++ b/java/src/com/android/intentresolver/tapsharing/ui/TapShareNotificationViewFactory.kt
+@@ -20,17 +20,14 @@ import android.app.Activity
+ import android.util.Log
+ import android.view.View
+ import androidx.activity.compose.LocalActivity
+-import androidx.compose.foundation.isSystemInDarkTheme
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.material3.MaterialTheme
+-import androidx.compose.material3.dynamicDarkColorScheme
+-import androidx.compose.material3.dynamicLightColorScheme
+ import androidx.compose.runtime.SideEffect
+ import androidx.compose.runtime.getValue
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.ComposeView
+-import androidx.compose.ui.platform.LocalContext
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import com.android.intentresolver.VibeIntentResolverColorScheme
+ import com.android.intentresolver.tapsharing.ui.TapShareNotificationViewModel.Companion.TAG
+ import dagger.hilt.android.scopes.ActivityScoped
+ import javax.inject.Inject
+@@ -47,14 +44,7 @@ constructor(private val activity: Activity, private val viewModel: TapShareNotif
+                 if (educationActivityIntent != null) {
+                     SideEffect { viewModel.onShown() }
+                     val currentActivity = LocalActivity.current
+-                    MaterialTheme(
+-                        colorScheme =
+-                            if (isSystemInDarkTheme()) {
+-                                dynamicDarkColorScheme(LocalContext.current)
+-                            } else {
+-                                dynamicLightColorScheme(LocalContext.current)
+-                            }
+-                    ) {
++                    MaterialTheme(colorScheme = VibeIntentResolverColorScheme) {
+                         TapShareNotification(
+                             onCloseClick = viewModel::onCloseClicked,
+                             onHowToLinkClicked = {
+-- 
+2.47.3
+

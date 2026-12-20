@@ -1,0 +1,211 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 01:02:00 -0800
+Subject: [PATCH] EyeDropper: rewrite touchscreen reticle controls to VibeOS v5
+
+Link RamsDesignSystem into EyeDropperLib, replace dynamic Material color
+schemes in EyeDropperControllerService with VibeTheme and v5 dark colors,
+and restyle TouchscreenReticle floating controls with a 1.5 dp cream outline,
+blackHalo separation, cream-outlined cancel circle, filled cream apply circle,
+and orange focus ring.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/VibeTheme.kt
+- vendor/vibeos/ui/design/src/com/vibeos/ui/components/Buttons.kt
+
+Change-Id: Id95ff3ccbcbffd88d7704ce857d9bfc3d3323015
+---
+ Android.bp                                    |  1 +
+ .../eyedropper/EyeDropperControllerService.kt | 59 +++++++++++++------
+ .../ui/touchscreen/TouchscreenReticle.kt      | 35 ++++++++---
+ 3 files changed, 68 insertions(+), 27 deletions(-)
+
+diff --git a/Android.bp b/Android.bp
+index d263e2e..da0457b 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -27,6 +27,7 @@ android_library {
+         "androidx.compose.foundation_foundation-layout",
+ 
+         "androidx.compose.material3_material3",
++        "RamsDesignSystem",
+ 
+         // Lifecycle, ViewModel, SavedState for ComposeView
+         "androidx.lifecycle_lifecycle-service",
+diff --git a/src/com/android/eyedropper/EyeDropperControllerService.kt b/src/com/android/eyedropper/EyeDropperControllerService.kt
+index 1bed477..7236630 100644
+--- a/src/com/android/eyedropper/EyeDropperControllerService.kt
++++ b/src/com/android/eyedropper/EyeDropperControllerService.kt
+@@ -26,13 +26,19 @@ import android.util.Log
+ import android.view.KeyEvent
+ import android.view.WindowManager
+ import androidx.annotation.VisibleForTesting
+-import androidx.compose.foundation.isSystemInDarkTheme
++import androidx.compose.foundation.LocalIndication
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.LocalRippleConfiguration
+ import androidx.compose.material3.MaterialTheme
+-import androidx.compose.material3.dynamicDarkColorScheme
+-import androidx.compose.material3.dynamicLightColorScheme
++import androidx.compose.material3.darkColorScheme
++import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.platform.ComposeView
+-import androidx.compose.ui.platform.LocalContext
++import com.vibeos.ui.theme.VibeAlpha
++import com.vibeos.ui.theme.VibePalette
++import com.vibeos.ui.theme.VibePressIndication
++import com.vibeos.ui.theme.VibeTheme
+ import androidx.lifecycle.LifecycleService
+ import androidx.lifecycle.SAVED_STATE_REGISTRY_OWNER_KEY
+ import androidx.lifecycle.VIEW_MODEL_STORE_OWNER_KEY
+@@ -332,22 +338,39 @@ class EyeDropperControllerService : Hilt_EyeDropperControllerService(),
+ 
+             try {
+                 selectColorView.setContent {
+-                    val context = LocalContext.current
+-                    val colorScheme = if (isSystemInDarkTheme()) {
+-                        dynamicDarkColorScheme(context)
+-                    } else {
+-                        dynamicLightColorScheme(context)
+-                    }
+-                    MaterialTheme(colorScheme = colorScheme) {
+-                        TouchscreenReticle(
+-                            viewModel = displayComponent.touchscreenViewModel,
+-                            onDispatchKeyEvent = { event ->
+-                                activeDisplayTracker.dispatchKeyEvent(
+-                                    event,
+-                                    displayId
++                    val colorScheme = darkColorScheme(
++                        primary = VibePalette.Cream,
++                        onPrimary = VibePalette.Black,
++                        secondary = VibePalette.Orange,
++                        onSecondary = VibePalette.Black,
++                        background = VibePalette.Black,
++                        onBackground = VibePalette.Cream,
++                        surface = VibePalette.Black,
++                        onSurface = VibePalette.Cream,
++                        surfaceVariant = VibePalette.Black,
++                        onSurfaceVariant = VibePalette.Cream.copy(alpha = VibeAlpha.Muted),
++                        surfaceContainerHigh = VibePalette.Black,
++                        outline = VibePalette.Cream,
++                        outlineVariant = VibePalette.Cream,
++                    )
++                    VibeTheme {
++                        MaterialTheme(colorScheme = colorScheme) {
++                            @OptIn(ExperimentalMaterial3Api::class)
++                            CompositionLocalProvider(
++                                LocalIndication provides VibePressIndication,
++                                LocalRippleConfiguration provides null,
++                            ) {
++                                TouchscreenReticle(
++                                    viewModel = displayComponent.touchscreenViewModel,
++                                    onDispatchKeyEvent = { event ->
++                                        activeDisplayTracker.dispatchKeyEvent(
++                                            event,
++                                            displayId
++                                        )
++                                    }
+                                 )
+                             }
+-                        )
++                        }
+                     }
+                 }
+                 windowHelper.addFocusedTransparentOverlay(windowManager, selectColorView)
+diff --git a/src/com/android/eyedropper/ui/touchscreen/TouchscreenReticle.kt b/src/com/android/eyedropper/ui/touchscreen/TouchscreenReticle.kt
+index 18544c2..752c1f8 100644
+--- a/src/com/android/eyedropper/ui/touchscreen/TouchscreenReticle.kt
++++ b/src/com/android/eyedropper/ui/touchscreen/TouchscreenReticle.kt
+@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
+ import androidx.compose.material.icons.filled.KeyboardArrowUp
+ import androidx.compose.material3.FilledIconButton
+ import androidx.compose.material3.Icon
++import androidx.compose.material3.IconButtonDefaults
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+@@ -117,6 +118,7 @@ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.text.font.FontFamily
+ import androidx.compose.ui.unit.IntOffset
+ import androidx.compose.ui.unit.IntSize
++import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.round
+ import androidx.compose.ui.unit.roundToIntSize
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+@@ -132,6 +134,11 @@ import com.android.eyedropper.ui.utils.getHandleCenterOffset
+ import com.android.eyedropper.ui.utils.getReticleDrawProps
+ import com.android.eyedropper.util.InputMode
+ import com.android.eyedropper.util.getInputMode
++import com.vibeos.ui.components.blackHalo
++import com.vibeos.ui.components.vibeOutline
++import com.vibeos.ui.icons.VibeIcons
++import com.vibeos.ui.theme.VibePalette
++import com.vibeos.ui.theme.VibeTheme
+ import java.util.Locale
+ import kotlin.math.cos
+ import kotlin.math.roundToInt
+@@ -648,11 +655,12 @@ private fun Controls(
+     modifier: Modifier = Modifier
+ ) {
+     Surface(
+-        modifier = modifier,
+-        shape = RoundedCornerShape(size = dimensionResource(R.dimen.controls_corner_radius)),
+-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+-        shadowElevation = dimensionResource(R.dimen.controls_shadow_elevation),
+-        border = BorderStroke(dimensionResource(R.dimen.additional_outline_width), outlineColor)
++        modifier = modifier.blackHalo(CircleShape),
++        shape = CircleShape,
++        color = VibePalette.Black,
++        contentColor = VibePalette.Cream,
++        border = BorderStroke(VibeTheme.dimens.outline, VibePalette.Cream),
++        shadowElevation = 0.dp,
+     ) {
+         val padding = dimensionResource(R.dimen.controls_padding_small)
+         val paddingLarge = dimensionResource(R.dimen.controls_padding_large)
+@@ -703,28 +711,37 @@ private fun ControlButtons(
+     ) {
+         FilledIconButton(
+             onClick = onCancel,
++            colors = IconButtonDefaults.filledIconButtonColors(
++                containerColor = VibePalette.Black,
++                contentColor = VibePalette.Cream,
++            ),
+             modifier = Modifier
+                 .padding(dimensionResource(R.dimen.controls_padding_small))
+                 .size(dimensionResource(R.dimen.controls_icon_button_size))
++                .vibeOutline(CircleShape)
+                 .testTag(TouchscreenReticleTestTags.CANCEL_BUTTON)
+-                .focusRing(MaterialTheme.colorScheme.primary)
++                .focusRing(VibePalette.Orange)
+         ) {
+             Icon(
+-                imageVector = Icons.Default.Close,
++                imageVector = VibeIcons.Close,
+                 contentDescription = stringResource(R.string.color_picker_cancel_button_text),
+                 modifier = Modifier.size(dimensionResource(R.dimen.controls_icon_size))
+             )
+         }
+         FilledIconButton(
+             onClick = onApply,
++            colors = IconButtonDefaults.filledIconButtonColors(
++                containerColor = VibePalette.Cream,
++                contentColor = VibePalette.Black,
++            ),
+             modifier = Modifier
+                 .padding(dimensionResource(R.dimen.controls_padding_small))
+                 .size(dimensionResource(R.dimen.controls_icon_button_size))
+                 .testTag(TouchscreenReticleTestTags.APPLY_BUTTON)
+-                .focusRing(MaterialTheme.colorScheme.primary)
++                .focusRing(VibePalette.Orange)
+         ) {
+             Icon(
+-                imageVector = Icons.Default.Check,
++                imageVector = VibeIcons.Check,
+                 contentDescription = stringResource(R.string.color_picker_apply_button_text),
+                 modifier = Modifier.size(dimensionResource(R.dimen.controls_icon_size))
+             )
+-- 
+2.47.3
+

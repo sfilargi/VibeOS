@@ -1,0 +1,978 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 01:02:00 -0800
+Subject: [PATCH] DocumentsUI: rewrite SAF picker UI to VibeOS v5 design system
+
+Disable Material You dynamic color overlay in BaseActivity and restyle both
+the Material 3 flag-gated resource set (use_material3=true) and the legacy
+fallback themes, drawables, and Compose theme to VibeOS v5: pure black
+surfaces, cream #F4ECDB text and 1.5 dp outlines, orange #F26B1F accent,
+999 dp pill buttons and search chips, and dark status/navigation bars.
+
+Preserves all Storage Access Framework contracts (ACTION_OPEN_DOCUMENT,
+ACTION_CREATE_DOCUMENT, ACTION_OPEN_DOCUMENT_TREE, ACTION_GET_CONTENT) and
+remains compatible with VibeOSRamsDocumentsUIRes.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+
+Change-Id: I260b05fd2689266f1441243495e6a2761624dd59
+---
+ .../com/android/documentsui/compose/Theme.kt  |  45 ++++--
+ .../bottom_sheet_dialog_background_m3.xml     |   3 +-
+ .../drawable/docked_search_bar_background.xml |   6 +-
+ .../drawable/search_bar_background_m3.xml     |   7 +-
+ .../values-night-v31/colors_m3.xml            |  39 ++---
+ .../values-night/colors_m3.xml                |  44 ++----
+ .../values-v31/colors_m3.xml                  |  37 ++---
+ .../values/colors_m3.xml                      | 141 +++++-------------
+ .../values/styles_m3.xml                      |  16 +-
+ .../values/themes_m3.xml                      |  89 +++++++----
+ res/values-night-v31/colors.xml               |  48 ++----
+ res/values-v31/colors.xml                     |  49 ++----
+ res/values/colors.xml                         |  86 +++++------
+ res/values/themes.xml                         |  41 +++--
+ src/com/android/documentsui/BaseActivity.java |   5 +-
+ 15 files changed, 282 insertions(+), 374 deletions(-)
+
+diff --git a/compose/src/com/android/documentsui/compose/Theme.kt b/compose/src/com/android/documentsui/compose/Theme.kt
+index 323e17279..6b125ef9f 100644
+--- a/compose/src/com/android/documentsui/compose/Theme.kt
++++ b/compose/src/com/android/documentsui/compose/Theme.kt
+@@ -19,12 +19,35 @@ package com.android.documentsui.compose
+ import androidx.compose.foundation.isSystemInDarkTheme
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.darkColorScheme
+-import androidx.compose.material3.dynamicDarkColorScheme
+-import androidx.compose.material3.dynamicLightColorScheme
+-import androidx.compose.material3.lightColorScheme
+ import androidx.compose.runtime.Composable
+-import androidx.compose.ui.platform.LocalContext
+-import com.android.modules.utils.build.SdkLevel
++import androidx.compose.ui.graphics.Color
++
++private val VibeDocumentsColorScheme =
++    darkColorScheme(
++        primary = Color(0xFFF4ECDB),
++        onPrimary = Color(0xFF000000),
++        primaryContainer = Color(0xFF22211F),
++        onPrimaryContainer = Color(0xFFF4ECDB),
++        secondary = Color(0xFFF26B1F),
++        onSecondary = Color(0xFF000000),
++        secondaryContainer = Color(0xFF22211F),
++        onSecondaryContainer = Color(0xFFF4ECDB),
++        tertiary = Color(0xFFF26B1F),
++        onTertiary = Color(0xFF000000),
++        background = Color(0xFF000000),
++        onBackground = Color(0xFFF4ECDB),
++        surface = Color(0xFF000000),
++        onSurface = Color(0xFFF4ECDB),
++        surfaceVariant = Color(0xFF22211F),
++        onSurfaceVariant = Color(0xB3F4ECDB),
++        surfaceContainerLowest = Color(0xFF000000),
++        surfaceContainerLow = Color(0xFF000000),
++        surfaceContainer = Color(0xFF000000),
++        surfaceContainerHigh = Color(0xFF000000),
++        surfaceContainerHighest = Color(0xFF141311),
++        outline = Color(0xFFF4ECDB),
++        outlineVariant = Color(0x59F4ECDB),
++    )
+ 
+ @Composable
+ fun DocumentsUITheme(
+@@ -32,15 +55,5 @@ fun DocumentsUITheme(
+     dynamicColor: Boolean = true,
+     content: @Composable () -> Unit,
+ ) {
+-    val colorScheme =
+-        when {
+-            dynamicColor && SdkLevel.isAtLeastS() -> {
+-                val context = LocalContext.current
+-                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+-            }
+-            darkTheme -> darkColorScheme()
+-            else -> lightColorScheme()
+-        }
+-
+-    MaterialTheme(colorScheme = colorScheme, content = content)
++    MaterialTheme(colorScheme = VibeDocumentsColorScheme, content = content)
+ }
+diff --git a/res/flag(com.android.documentsui.flags.use_material3)/drawable/bottom_sheet_dialog_background_m3.xml b/res/flag(com.android.documentsui.flags.use_material3)/drawable/bottom_sheet_dialog_background_m3.xml
+index bc15ede73..721e46481 100644
+--- a/res/flag(com.android.documentsui.flags.use_material3)/drawable/bottom_sheet_dialog_background_m3.xml
++++ b/res/flag(com.android.documentsui.flags.use_material3)/drawable/bottom_sheet_dialog_background_m3.xml
+@@ -15,7 +15,8 @@
+ -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android">
+ 
+-    <solid android:color="?attr/colorSurfaceContainerLow" />
++    <solid android:color="#FF000000" />
++    <stroke android:width="1.5dp" android:color="#59F4ECDB" />
+ 
+     <corners
+         android:topLeftRadius="@dimen/bottom_sheet_dialog_radius"
+diff --git a/res/flag(com.android.documentsui.flags.use_material3)/drawable/docked_search_bar_background.xml b/res/flag(com.android.documentsui.flags.use_material3)/drawable/docked_search_bar_background.xml
+index 721037674..fe8362825 100644
+--- a/res/flag(com.android.documentsui.flags.use_material3)/drawable/docked_search_bar_background.xml
++++ b/res/flag(com.android.documentsui.flags.use_material3)/drawable/docked_search_bar_background.xml
+@@ -17,12 +17,12 @@
+     xmlns:app="http://schemas.android.com/apk/res-auto">
+     <item>
+         <shape android:shape="rectangle">
+-            <solid android:color="?attr/colorSurfaceContainerHigh" />
+-            <!-- The docked searchbar is a pill shape so we set the corner radius to a very high number. -->
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
+             <corners android:radius="999dp" />
+         </shape>
+     </item>
+     <item>
+         <com.google.android.material.focus.FocusRingDrawable app:focusRingsRadius="999dp" />
+     </item>
+-</layer-list>
+\ No newline at end of file
++</layer-list>
+diff --git a/res/flag(com.android.documentsui.flags.use_material3)/drawable/search_bar_background_m3.xml b/res/flag(com.android.documentsui.flags.use_material3)/drawable/search_bar_background_m3.xml
+index 11f6aa755..ba4a2db8e 100644
+--- a/res/flag(com.android.documentsui.flags.use_material3)/drawable/search_bar_background_m3.xml
++++ b/res/flag(com.android.documentsui.flags.use_material3)/drawable/search_bar_background_m3.xml
+@@ -23,8 +23,9 @@
+         android:start="@dimen/search_bar_background_margin_start_m3"
+         android:end="@dimen/search_bar_background_margin_end_m3">
+         <shape android:shape="rectangle">
+-            <solid android:color="?android:attr/colorBackgroundFloating"/>
+-            <corners android:radius="@dimen/search_bar_radius_m3"/>
++            <solid android:color="#FF000000"/>
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB"/>
++            <corners android:radius="999dp"/>
+         </shape>
+     </item>
+-</layer-list>
+\ No newline at end of file
++</layer-list>
+diff --git a/res/flag(com.android.documentsui.flags.use_material3)/values-night-v31/colors_m3.xml b/res/flag(com.android.documentsui.flags.use_material3)/values-night-v31/colors_m3.xml
+index 7e5d87af8..f63551bab 100644
+--- a/res/flag(com.android.documentsui.flags.use_material3)/values-night-v31/colors_m3.xml
++++ b/res/flag(com.android.documentsui.flags.use_material3)/values-night-v31/colors_m3.xml
+@@ -1,4 +1,5 @@
+-<?xml version="1.0" encoding="utf-8"?><!-- Copyright (C) 2024 The Android Open Source Project
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2024 The Android Open Source Project
+ 
+      Licensed under the Apache License, Version 2.0 (the "License");
+      you may not use this file except in compliance with the License.
+@@ -12,32 +13,16 @@
+      See the License for the specific language governing permissions and
+      limitations under the License.
+ -->
+-
+ <resources>
+-  <!-- ?attr/colorSurfaceContainer -->
+-  <color name="app_background_color_m3">@color/m3_ref_palette_dynamic_neutral_variant12</color>
+-  <!-- ?attr/colorPrimary -->
+-  <color name="primary_m3">@android:color/system_accent1_200</color>
+-  <!-- ?attr/colorSurfaceContainerHigh -->
+-  <color name="color_surface_header_m3">@color/m3_ref_palette_dynamic_neutral_variant17</color>
++  <color name="app_background_color_m3">#FF000000</color>
++  <color name="primary_m3">#FFF4ECDB</color>
++  <color name="color_surface_header_m3">#FF000000</color>
+ 
+-  <!-- All drag drop badge colors, we can only use system color tokens because there's no theme
+-       context inside the view.
+-  -->
+-  <!-- ?attr/colorTertiary -->
+-  <color name="drag_file_counter_background">@android:color/system_accent3_200</color>
+-  <!-- ?attr/colorOnTertiary -->
+-  <color name="drag_file_counter_text_color">@android:color/system_accent3_800</color>
+-  <!-- ?attr/colorSurfaceDim -->
+-  <color name="item_drag_shadow_background_m3">@color/m3_ref_palette_dynamic_neutral_variant6</color>
+-  <!-- ?attr/colorSurfaceContainerLowest -->
+-  <color name="drag_mime_icon_wrapper_background">
+-    @color/m3_ref_palette_dynamic_neutral_variant4
+-  </color>
+-  <!-- ?attr/colorOnSurface -->
+-  <color name="drag_content_text_color">@android:color/system_neutral1_100</color>
+-  <!-- ?attr/colorOnError -->
+-  <color name="drop_icon_reject_symbol_color">@color/m3_ref_palette_error20</color>
+-  <!-- ?attr/colorError -->
+-  <color name="drop_icon_reject_container_background">@color/m3_ref_palette_error80</color>
++  <color name="drag_file_counter_background">#FFF26B1F</color>
++  <color name="drag_file_counter_text_color">#FF000000</color>
++  <color name="item_drag_shadow_background_m3">#FF141311</color>
++  <color name="drag_mime_icon_wrapper_background">#FF000000</color>
++  <color name="drag_content_text_color">#FFF4ECDB</color>
++  <color name="drop_icon_reject_symbol_color">#FF000000</color>
++  <color name="drop_icon_reject_container_background">#FFF26B1F</color>
+ </resources>
+diff --git a/res/flag(com.android.documentsui.flags.use_material3)/values-night/colors_m3.xml b/res/flag(com.android.documentsui.flags.use_material3)/values-night/colors_m3.xml
+index 412ec9655..5fd939dc1 100644
+--- a/res/flag(com.android.documentsui.flags.use_material3)/values-night/colors_m3.xml
++++ b/res/flag(com.android.documentsui.flags.use_material3)/values-night/colors_m3.xml
+@@ -14,37 +14,23 @@
+      limitations under the License.
+ -->
+ <resources>
+-    <!-- ?attr/colorSurfaceContainer -->
+-    <color name="app_background_color_m3">#211F26</color>
++    <color name="app_background_color_m3">#FF000000</color>
++    <color name="primary_m3">#FFF4ECDB</color>
+ 
+-    <!-- ?attr/colorPrimary -->
+-    <color name="primary_m3">#D0BCFF</color>
++    <color name="success">#FFF4ECDB</color>
++    <color name="on_success">#FF000000</color>
+ 
+-    <color name="success">#3CBA5A</color>
+-    <color name="on_success">#002110</color>
++    <color name="warning">#FFF26B1F</color>
+ 
+-    <color name="warning">#E69010</color>
++    <color name="drag_file_counter_background">#FFF26B1F</color>
++    <color name="drag_file_counter_text_color">#FF000000</color>
++    <color name="item_drag_shadow_background_m3">#FF141311</color>
++    <color name="drag_mime_icon_wrapper_background">#FF000000</color>
++    <color name="drag_content_text_color">#FFF4ECDB</color>
++    <color name="drop_icon_reject_symbol_color">#FF000000</color>
++    <color name="drop_icon_reject_container_background">#FFF26B1F</color>
+ 
+-    <!-- ?attr/colorTertiary -->
+-    <color name="drag_file_counter_background">#EFB8C8</color>
+-    <!-- ?attr/colorOnTertiary -->
+-    <color name="drag_file_counter_text_color">#492532</color>
+-    <!-- ?attr/colorSurfaceDim -->
+-    <color name="item_drag_shadow_background_m3">#141218</color>
+-    <!-- ?attr/colorSurfaceContainerLowest -->
+-    <color name="drag_mime_icon_wrapper_background">#0F0D13</color>
+-    <!-- ?attr/colorOnSurface -->
+-    <color name="drag_content_text_color">#E6E0E9</color>
+-    <!-- ?attr/colorOnError -->
+-    <color name="drop_icon_reject_symbol_color">#601410</color>
+-    <!-- ?attr/colorError -->
+-    <color name="drop_icon_reject_container_background">#F2B8B5</color>
+-
+-    <color name="error_image_color_m3">@android:color/white</color>
+-
+-    <!-- ?attr/colorSurfaceContainerHigh -->
+-    <color name="color_surface_header_m3">#2B2930</color>
+-
+-    <!-- TODO(b/379776735): remove this after use_material3 flag is launched. -->
+-    <color name="search_chip_text_selected_color_m3">@android:color/black</color>
++    <color name="error_image_color_m3">#FFF4ECDB</color>
++    <color name="color_surface_header_m3">#FF000000</color>
++    <color name="search_chip_text_selected_color_m3">#FF000000</color>
+ </resources>
+diff --git a/res/flag(com.android.documentsui.flags.use_material3)/values-v31/colors_m3.xml b/res/flag(com.android.documentsui.flags.use_material3)/values-v31/colors_m3.xml
+index 649d1703c..f63551bab 100644
+--- a/res/flag(com.android.documentsui.flags.use_material3)/values-v31/colors_m3.xml
++++ b/res/flag(com.android.documentsui.flags.use_material3)/values-v31/colors_m3.xml
+@@ -1,4 +1,5 @@
+-<?xml version="1.0" encoding="utf-8"?><!-- Copyright (C) 2024 The Android Open Source Project
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2024 The Android Open Source Project
+ 
+      Licensed under the Apache License, Version 2.0 (the "License");
+      you may not use this file except in compliance with the License.
+@@ -12,30 +13,16 @@
+      See the License for the specific language governing permissions and
+      limitations under the License.
+ -->
+-
+ <resources>
+-  <!-- ?attr/colorSurfaceContainer -->
+-  <color name="app_background_color_m3">@color/m3_ref_palette_dynamic_neutral_variant94</color>
+-  <!-- ?attr/colorPrimary -->
+-  <color name="primary_m3">@android:color/system_accent1_600</color>
+-  <!-- ?attr/colorSurfaceContainerHigh -->
+-  <color name="color_surface_header_m3">@color/m3_ref_palette_dynamic_neutral_variant92</color>
++  <color name="app_background_color_m3">#FF000000</color>
++  <color name="primary_m3">#FFF4ECDB</color>
++  <color name="color_surface_header_m3">#FF000000</color>
+ 
+-  <!-- All drag drop badge colors, we can only use system color tokens because there's no theme
+-       context inside the view.
+-  -->
+-  <!-- ?attr/colorTertiary -->
+-  <color name="drag_file_counter_background">@android:color/system_accent3_600</color>
+-  <!-- ?attr/colorOnTertiary -->
+-  <color name="drag_file_counter_text_color">@android:color/system_accent3_0</color>
+-  <!-- ?attr/colorSurfaceDim -->
+-  <color name="item_drag_shadow_background_m3">@color/m3_ref_palette_dynamic_neutral_variant87</color>
+-  <!-- ?attr/colorSurfaceContainerLowest -->
+-  <color name="drag_mime_icon_wrapper_background">@android:color/system_neutral2_0</color>
+-  <!-- ?attr/colorOnSurface -->
+-  <color name="drag_content_text_color">@android:color/system_neutral1_900</color>
+-  <!-- ?attr/colorOnError -->
+-  <color name="drop_icon_reject_symbol_color">@android:color/white</color>
+-  <!-- ?attr/colorError -->
+-  <color name="drop_icon_reject_container_background">@color/m3_ref_palette_error40</color>
++  <color name="drag_file_counter_background">#FFF26B1F</color>
++  <color name="drag_file_counter_text_color">#FF000000</color>
++  <color name="item_drag_shadow_background_m3">#FF141311</color>
++  <color name="drag_mime_icon_wrapper_background">#FF000000</color>
++  <color name="drag_content_text_color">#FFF4ECDB</color>
++  <color name="drop_icon_reject_symbol_color">#FF000000</color>
++  <color name="drop_icon_reject_container_background">#FFF26B1F</color>
+ </resources>
+diff --git a/res/flag(com.android.documentsui.flags.use_material3)/values/colors_m3.xml b/res/flag(com.android.documentsui.flags.use_material3)/values/colors_m3.xml
+index 3db2315f5..71a7b9413 100644
+--- a/res/flag(com.android.documentsui.flags.use_material3)/values/colors_m3.xml
++++ b/res/flag(com.android.documentsui.flags.use_material3)/values/colors_m3.xml
+@@ -1,4 +1,5 @@
+-<?xml version="1.0" encoding="utf-8"?><!-- Copyright (C) 2024 The Android Open Source Project
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2024 The Android Open Source Project
+ 
+      Licensed under the Apache License, Version 2.0 (the "License");
+      you may not use this file except in compliance with the License.
+@@ -12,117 +13,53 @@
+      See the License for the specific language governing permissions and
+      limitations under the License.
+ -->
+-
+ <resources>
+-  <!-- This is the window background, but also the background for anything
+-       else that needs to manually declare a background matching the "default"
+-       app background (e.g. the drawer overlay). -->
+-  <!-- ?attr/colorSurfaceContainer -->
+-  <color name="app_background_color_m3">#F3EDF7</color>
+-  <!-- TODO(b/379776735): remove this after use_material3 flag is launched. -->
+-  <color name="background_floating_m3">@android:color/white</color>
+-  <!-- TODO(b/379776735): remove this after use_material3 flag is launched. -->
+-  <color name="nav_bar_translucent_m3">#99FFFFFF</color>
++  <color name="app_background_color_m3">#FF000000</color>
++  <color name="background_floating_m3">#FF000000</color>
++  <color name="nav_bar_translucent_m3">#FF000000</color>
+ 
+-  <!-- ?attr/colorPrimary -->
+-  <color name="primary_m3">#6750A4</color>
+-  <!-- TODO(b/379776735): remove this after use_material3 flag is launched. -->
+-  <color name="secondary_m3">#E3F2FD</color> <!-- Blue 50 -->
+-  <!-- TODO(b/379776735): remove this after use_material3 flag is launched. -->
+-  <color name="hairline_m3">#E0E0E0</color> <!-- Gray 300 -->
++  <color name="primary_m3">#FFF4ECDB</color>
++  <color name="secondary_m3">#FF22211F</color>
++  <color name="hairline_m3">#59F4ECDB</color>
+ 
+-  <color name="success">#187231</color>
+-  <color name="on_success">@android:color/white</color>
++  <color name="success">#FFF4ECDB</color>
++  <color name="on_success">#FF000000</color>
+ 
+-  <color name="warning">#955200</color>
++  <color name="warning">#FFF26B1F</color>
+ 
+-  <!-- TODO(b/379776735): remove this after use_material3 flag is launched. -->
+-  <color name="chip_background_disable_color_m3">#fff1f3f4</color>
++  <color name="chip_background_disable_color_m3">#FF000000</color>
+   <color name="menu_search_background_m3">@android:color/transparent</color>
+-  <!-- TODO(b/379776735): remove this after use_material3 flag is launched. -->
+-  <color name="item_breadcrumb_background_hovered_m3">#1affffff</color>
++  <color name="item_breadcrumb_background_hovered_m3">#24F4ECDB</color>
+ 
+-  <!-- All the colors used inside the drag drop badge don't support Material color attributes
+-       because the drag view and shadow are isolated views rendered without theme context, so
+-       we need to use static colors for SDK <= 30, and use system color tokens for SDK >= 31.
+-       Check the variables with the same name defined in the v31 version of colors.xml.
+-  -->
+-  <!-- static -->
+   <color name="item_drag_shadow_container_background_m3">@android:color/transparent</color>
+-  <!-- ?attr/colorTertiary -->
+-  <color name="drag_file_counter_background">#7D5260</color>
+-  <!-- ?attr/colorOnTertiary -->
+-  <color name="drag_file_counter_text_color">@android:color/white</color>
+-  <!-- ?attr/colorSurfaceDim -->
+-  <color name="item_drag_shadow_background_m3">#DED8E1</color>
+-  <!-- ?attr/colorSurfaceContainerLowest -->
+-  <color name="drag_mime_icon_wrapper_background">@android:color/white</color>
+-  <!-- ?attr/colorOnSurface -->
+-  <color name="drag_content_text_color">#1C1B1F</color>
+-  <!-- ?attr/colorOnError -->
+-  <color name="drop_icon_reject_symbol_color">@android:color/white</color>
+-  <!-- ?attr/colorError -->
+-  <color name="drop_icon_reject_container_background">#B3261E</color>
+-
+-  <!-- TODO(b/379776735): remove this after use_material3 flag is launched. -->
+-  <color name="tool_bar_gradient_max_m3">#7f000000</color>
+-
+-  <!-- drag selection box colors -->
+-  <color name="band_select_background_m3">?attr/colorPrimary</color>
+-  <color name="band_select_border_m3">?attr/colorPrimary</color>
+-
+-  <!-- TODO(b/379776735): remove this after use_material3 flag is launched.
+-       This is currently used in ic_launcher_downloads.xml (inside non flagged resource folder),
+-       the XML file is not used anymore.
+-   -->
+-  <color name="downloads_icon_background_m3">#ff4688f2</color>
+-  <!-- static color, the app icon background color in the launcher, window bar -->
+-  <color name="app_icon_background_m3">#ff4688f2</color>
+-  <!-- static color, used in the shortcut icons (triggered by long pressing the launcher icon) -->
+-  <color name="shortcut_foreground_m3">#ff3367d6</color>
+-  <color name="shortcut_background_m3">#fff5f5f5</color>
+-
+-  <color name="error_image_color_m3">?attr/colorPrimary</color>
+-
+-  <!-- TODO(b/379776735): remove this after use_material3 flag is launched. -->
+-  <color name="list_divider_color_m3">#1f000000</color>
+-
+-  <!-- TODO(b/379776735): remove this after use_material3 flag is launched. -->
+-  <color name="list_item_selected_background_color_m3">?attr/colorPrimaryContainer</color>
+-
+-  <!-- This is used when the app bar is in pinned mode inside the CollapsingToolbarLayout.
+-       The code in NavigationViewManager assume the value should be a plain color value so we can't
+-       use the theme attribute (which is a reference) here, hence using the mapped system color in
+-       both here and dark mode.
+-  -->
+-  <!-- ?attr/colorSurfaceContainerHigh -->
+-  <color name="color_surface_header_m3">#ECE6F0</color>
+-
+-  <!-- TODO(b/379776735): remove this after use_material3 flag is launched. -->
+-  <color name="search_chip_text_selected_color_m3">@android:color/white</color>
+-
+-  <!-- Use this when we need to set alpha channel on top of a theme attribute color in the
+-       color selector list, e.g. to set colorOnSecondaryContainer with a hover overlay alpha, use:
+-
+-       <shape android:tint="?attr/colorOnSecondaryContainer">
+-          <solid android:color="@color/overlay_hover_color_percentage"/>
+-       </shape>
+-   -->
+-  <color name="overlay_hover_color_percentage">#14000000</color> <!-- 8% -->
+-
+-  <!-- 20% black -->
++  <color name="drag_file_counter_background">#FFF26B1F</color>
++  <color name="drag_file_counter_text_color">#FF000000</color>
++  <color name="item_drag_shadow_background_m3">#FF141311</color>
++  <color name="drag_mime_icon_wrapper_background">#FF000000</color>
++  <color name="drag_content_text_color">#FFF4ECDB</color>
++  <color name="drop_icon_reject_symbol_color">#FF000000</color>
++  <color name="drop_icon_reject_container_background">#FFF26B1F</color>
++
++  <color name="tool_bar_gradient_max_m3">#7F000000</color>
++
++  <color name="band_select_background_m3">#33F26B1F</color>
++  <color name="band_select_border_m3">#FFF26B1F</color>
++
++  <color name="downloads_icon_background_m3">#FF000000</color>
++  <color name="app_icon_background_m3">#FF000000</color>
++  <color name="shortcut_foreground_m3">#FFF4ECDB</color>
++  <color name="shortcut_background_m3">#FF000000</color>
++
++  <color name="error_image_color_m3">#FFF4ECDB</color>
++  <color name="list_divider_color_m3">#59F4ECDB</color>
++  <color name="list_item_selected_background_color_m3">#FF22211F</color>
++  <color name="color_surface_header_m3">#FF000000</color>
++  <color name="search_chip_text_selected_color_m3">#FF000000</color>
++
++  <color name="overlay_hover_color_percentage">#24F4ECDB</color>
+   <color name="selection_shadow_black">#33000000</color>
+-
+-  <!-- 5% black -->
+   <color name="selection_circle_black">#0D000000</color>
+-
+-  <!-- Peek -->
+-  <!-- Scrim for the overlay. Static color, 80% opacity in black, defined specifically for Peek. -->
+   <color name="peek_overlay_scrim">#CC000000</color>
+-  <!-- Scrim for the Top bar. Static color, 32% opacity in black. The same scrim is used in some
+-  parts of Android SysUI, it can't be used directly here. -->
+-  <color name="peek_topbar_scrim">#52000000</color>
+-
+-  <!-- 60% black -->
++  <color name="peek_topbar_scrim">#80000000</color>
+   <color name="peek_circle_black">#99000000</color>
+ </resources>
+diff --git a/res/flag(com.android.documentsui.flags.use_material3)/values/styles_m3.xml b/res/flag(com.android.documentsui.flags.use_material3)/values/styles_m3.xml
+index 3415fe093..6f59634c2 100644
+--- a/res/flag(com.android.documentsui.flags.use_material3)/values/styles_m3.xml
++++ b/res/flag(com.android.documentsui.flags.use_material3)/values/styles_m3.xml
+@@ -123,14 +123,27 @@
+ 
+     <style name="MaterialButtonM3" parent="@style/Widget.Material3Expressive.Button">
+         <item name="android:textAppearance">@style/MaterialButtonTextAppearanceM3</item>
++        <item name="backgroundTint">#FFF4ECDB</item>
++        <item name="android:textColor">#FF000000</item>
++        <item name="cornerRadius">999dp</item>
+     </style>
+ 
+     <style name="MaterialTonalButton" parent="@style/Widget.Material3Expressive.Button.TonalButton">
+         <item name="android:textAppearance">@style/MaterialButtonTextAppearanceM3</item>
++        <item name="backgroundTint">#FF000000</item>
++        <item name="strokeColor">#FFF4ECDB</item>
++        <item name="strokeWidth">1.5dp</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="cornerRadius">999dp</item>
+     </style>
+ 
+     <style name="MaterialOutlinedButtonM3" parent="@style/Widget.Material3Expressive.Button.OutlinedButton">
+         <item name="android:textAppearance">@style/MaterialButtonTextAppearanceM3</item>
++        <item name="backgroundTint">#FF000000</item>
++        <item name="strokeColor">#FFF4ECDB</item>
++        <item name="strokeWidth">1.5dp</item>
++        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="cornerRadius">999dp</item>
+     </style>
+ 
+     <style name="DialogFilledButton" parent="@style/MaterialButtonM3">
+@@ -169,7 +182,8 @@
+         <item name="android:textAppearance">@style/SearchChipTextM3</item>
+         <item name="chipBackgroundColor">@color/search_chip_background_color_m3</item>
+         <item name="chipStrokeColor">@color/search_chip_stroke_color_m3</item>
+-        <!-- use Chip's default shape ?attr/shapeAppearanceCornerSmall -->
++        <item name="chipStrokeWidth">1.5dp</item>
++        <item name="chipCornerRadius">999dp</item>
+     </style>
+ 
+     <style name="SearchOptionsTriggerStyle" parent="@style/SearchChipItemStyle">
+diff --git a/res/flag(com.android.documentsui.flags.use_material3)/values/themes_m3.xml b/res/flag(com.android.documentsui.flags.use_material3)/values/themes_m3.xml
+index 8c577a502..9762d7211 100644
+--- a/res/flag(com.android.documentsui.flags.use_material3)/values/themes_m3.xml
++++ b/res/flag(com.android.documentsui.flags.use_material3)/values/themes_m3.xml
+@@ -16,18 +16,21 @@
+ 
+ <resources>
+     <style name="LauncherThemeM3" parent="DocumentsTheme">
+-        <item name="android:windowBackground">@drawable/launcher_screen_m3</item>
++        <item name="android:windowBackground">#FF000000</item>
+     </style>
+     <!-- DocumentsTheme is allow customize by run time overlay -->
+     <style name="DocumentsThemeM3" parent="@android:style/Theme.DeviceDefault.DocumentsUI">
+ 
+         <!-- these system bar colors are required for SDK 30 -->
+-        <item name="android:statusBarColor">@color/app_background_color_m3</item>
+-        <item name="android:navigationBarColor">@color/app_background_color_m3</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">#FF000000</item>
+ 
+-        <item name="android:windowLightStatusBar">true</item>
+-        <item name="android:windowLightNavigationBar">true</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
+         <item name="android:windowSoftInputMode">stateUnspecified|adjustUnspecified</item>
++        <item name="android:forceDarkAllowed">false</item>
+ 
+         <!-- OEM should not overlay this attr -->
+         <item name="android:windowNoTitle">true</item>
+@@ -39,10 +42,52 @@
+         <!-- This only used by support lib, not allow to overlay -->
+         <item name="windowActionBar">false</item>
+         <item name="windowActionModeOverlay">true</item>
+-
+-        <!-- For material design widget, chips, buttons, not support attr-->
+-        <item name="colorPrimary">@color/primary_m3</item>
+-        <item name="colorAccent">@color/primary_m3</item>
++        <item name="android:forceDarkAllowed">false</item>
++
++        <!-- VibeOS v5 palette: pure black surfaces, cream ink, orange live accent -->
++        <item name="colorPrimary">#FFF4ECDB</item>
++        <item name="colorOnPrimary">#FF000000</item>
++        <item name="colorPrimaryContainer">#FF22211F</item>
++        <item name="colorOnPrimaryContainer">#FFF4ECDB</item>
++        <item name="colorSecondary">#FFF26B1F</item>
++        <item name="colorOnSecondary">#FF000000</item>
++        <item name="colorSecondaryContainer">#FF22211F</item>
++        <item name="colorOnSecondaryContainer">#FFF4ECDB</item>
++        <item name="colorTertiary">#FFF26B1F</item>
++        <item name="colorOnTertiary">#FF000000</item>
++        <item name="colorTertiaryContainer">#FF22211F</item>
++        <item name="colorOnTertiaryContainer">#FFF4ECDB</item>
++        <item name="colorAccent">#FFF26B1F</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="colorOnBackground">#FFF4ECDB</item>
++        <item name="colorSurface">#FF000000</item>
++        <item name="colorOnSurface">#FFF4ECDB</item>
++        <item name="colorSurfaceVariant">#FF22211F</item>
++        <item name="colorOnSurfaceVariant">#B3F4ECDB</item>
++        <item name="colorSurfaceContainerLowest">#FF000000</item>
++        <item name="colorSurfaceContainerLow">#FF000000</item>
++        <item name="colorSurfaceContainer">#FF000000</item>
++        <item name="colorSurfaceContainerHigh">#FF000000</item>
++        <item name="colorSurfaceContainerHighest">#FF141311</item>
++        <item name="colorSurfaceBright">#FF141311</item>
++        <item name="colorSurfaceDim">#FF000000</item>
++        <item name="colorSurfaceInverse">#FFF4ECDB</item>
++        <item name="colorOnSurfaceInverse">#FF000000</item>
++        <item name="colorPrimaryInverse">#FFF26B1F</item>
++        <item name="colorOutline">#FFF4ECDB</item>
++        <item name="colorOutlineVariant">#59F4ECDB</item>
++        <item name="colorError">#FFF26B1F</item>
++        <item name="colorOnError">#FF000000</item>
++        <item name="colorErrorContainer">#FF22211F</item>
++        <item name="colorOnErrorContainer">#FFF26B1F</item>
++        <item name="colorControlHighlight">#24F4ECDB</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:textColorHint">#80F4ECDB</item>
++        <item name="android:colorBackgroundFloating">#FF000000</item>
++        <item name="android:windowBackground">#FF000000</item>
+ 
+         <!-- TODO need to solve the error handle in GridItemThumbnail -->
+         <item name="gridItemTint">@color/item_doc_grid_tint_m3</item>
+@@ -68,21 +113,18 @@
+         <item name="android:itemTextAppearance">@style/MenuItemTextAppearanceM3</item>
+ 
+         <!-- System bar colors. -->
+-        <item name="android:statusBarColor">?attr/colorSurfaceContainer</item>
+-        <item name="android:navigationBarColor">?attr/colorSurfaceContainer</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
+     </style>
+ 
+-    <!-- Similar to Widget.Material3.SideSheet.Modal.Detached, but with a different width. Manually
+-     set the background and the margin size, for consistency with the coplanar side sheet which
+-     relies on same attributes. -->
+     <style name="PeekMetadataModalSheetTheme" parent="Widget.Material3.SideSheet.Modal">
+         <item name="android:layout_margin">@dimen/space_small_1</item>
+         <item name="android:layout_width">
+             @dimen/peek_metadata_sheet_width
+         </item>
+-        <item name="android:backgroundTint">
+-            ?attr/colorSurfaceContainerHigh
+-        </item>
++        <item name="android:backgroundTint">#FF000000</item>
+         <item name="android:background">
+             @drawable/peek_metadata_sheet_background
+         </item>
+@@ -94,20 +136,7 @@
+ 
+     <style name="PickDialogTheme" parent="DocumentsThemeM3">
+         <item name="android:windowBackground">@android:color/transparent</item>
+-        <!-- Theme with windowIsTranslucent must be applied in AndroidManifest.xml to make the
+-             the window support transparency. windowIsTranslucent will impact the triggering
+-             activity's lifecycle, e.g. when a translucent pick dialog is displayed on top of
+-             another activity, the activity's state will turn into "Paused" instead of "Stopped".
+-             That's why we only apply this theme to the desktop PickActivity (check the usage of
+-             this theme in AndroidManifest.xml file).
+-         -->
+         <item name="android:windowIsTranslucent">true</item>
+-        <!-- Apps like Chrome triggers a sharesheet with a semi-transparent background when picking
+-             files, choosing DocsUI in the sharesheet will show DocsUI's semi-transparent
+-             background, the hiding of sharesheet background and showing of DocsUI's background
+-             triggers a glitchy animation. Need backgroundDimEnabled to prevent that. Check
+-             b/382123223##comment4.
+-         -->
+         <item name="android:backgroundDimEnabled">true</item>
+         <item name="android:backgroundDimAmount">@dimen/pick_dialog_background_alpha</item>
+         <item name="android:windowAnimationStyle">@style/PickDialogAnimation</item>
+diff --git a/res/values-night-v31/colors.xml b/res/values-night-v31/colors.xml
+index c5e4f6d90..8425ce318 100644
+--- a/res/values-night-v31/colors.xml
++++ b/res/values-night-v31/colors.xml
+@@ -1,4 +1,5 @@
+-<?xml version="1.0" encoding="utf-8"?><!-- Copyright (C) 2013 The Android Open Source Project
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2013 The Android Open Source Project
+ 
+      Licensed under the Apache License, Version 2.0 (the "License");
+      you may not use this file except in compliance with the License.
+@@ -12,39 +13,16 @@
+      See the License for the specific language governing permissions and
+      limitations under the License.
+ -->
+-
+ <resources>
+-  <color name="tab_selected_text_color">@android:color/black</color>
+-  <color name="work_profile_button_stroke_color">
+-    @*android:color/system_accent1_200
+-  </color> <!-- accent 200 -->
+-  <color name="empty_state_text_color">@*android:color/system_neutral1_100
+-  </color>
+-  <!-- neutral 100 -->
+-  <color name="empty_state_message_text_color">
+-    @*android:color/system_neutral2_200
+-  </color>
+-  <!-- neutral variant 200 -->
+-  <color name="tab_unselected_text_color">@*android:color/system_neutral2_200
+-  </color>
+-  <!-- neutral variant 200 -->
+-  <color name="profile_tab_default_color">@*android:color/system_neutral1_800
+-  </color>
+-  <!-- neutral 800 -->
+-  <color name="profile_tab_selected_color">@*android:color/system_neutral2_100
+-  </color>
+-  <!-- neutral variant 100 -->
+-  <color name="fragment_pick_inactive_button_color">
+-    @*android:color/system_neutral1_800
+-  </color>
+-  <!-- neutral 100 -->
+-  <color name="fragment_pick_inactive_text_color">
+-    @*android:color/system_neutral1_600
+-  </color>
+-  <!-- neutral 600 -->
+-  <color name="fragment_pick_active_button_color">
+-    @*android:color/system_neutral2_100
+-  </color>
+-  <!-- neutral variant 100 -->
+-  <color name="fragment_pick_active_text_color">@android:color/black</color>
++  <color name="tab_selected_text_color">#FFF4ECDB</color>
++  <color name="tab_unselected_text_color">#B3F4ECDB</color>
++  <color name="work_profile_button_stroke_color">#FFF4ECDB</color>
++  <color name="empty_state_text_color">#FFF4ECDB</color>
++  <color name="empty_state_message_text_color">#B3F4ECDB</color>
++  <color name="profile_tab_selected_color">#FFF26B1F</color>
++  <color name="profile_tab_default_color">#FF000000</color>
++  <color name="fragment_pick_inactive_button_color">#FF000000</color>
++  <color name="fragment_pick_inactive_text_color">#59F4ECDB</color>
++  <color name="fragment_pick_active_button_color">#FFF4ECDB</color>
++  <color name="fragment_pick_active_text_color">#FF000000</color>
+ </resources>
+diff --git a/res/values-v31/colors.xml b/res/values-v31/colors.xml
+index 72de6e574..8425ce318 100644
+--- a/res/values-v31/colors.xml
++++ b/res/values-v31/colors.xml
+@@ -1,4 +1,5 @@
+-<?xml version="1.0" encoding="utf-8"?><!-- Copyright (C) 2013 The Android Open Source Project
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2013 The Android Open Source Project
+ 
+      Licensed under the Apache License, Version 2.0 (the "License");
+      you may not use this file except in compliance with the License.
+@@ -12,40 +13,16 @@
+      See the License for the specific language governing permissions and
+      limitations under the License.
+ -->
+-
+ <resources>
+-  <color name="tab_selected_text_color">@*android:color/system_neutral1_900
+-  </color>
+-  <!-- neutral 900 -->
+-  <color name="tab_unselected_text_color">@*android:color/system_neutral2_700
+-  </color>
+-  <!-- neutral variant 700-->
+-  <color name="work_profile_button_stroke_color">
+-    @*android:color/system_accent1_600
+-  </color> <!-- primary 600 -->
+-  <color name="empty_state_text_color">@*android:color/system_neutral1_900
+-  </color>
+-  <!-- neutral 900 -->
+-  <color name="empty_state_message_text_color">
+-    @*android:color/system_neutral2_700
+-  </color>
+-  <!-- neutral variant 700 -->
+-  <color name="profile_tab_selected_color">@*android:color/system_accent1_100
+-  </color>
+-  <!-- accent 100 -->
+-  <color name="profile_tab_default_color">@*android:color/system_neutral1_10
+-  </color>
+-  <!-- neutral 10 -->
+-  <color name="fragment_pick_inactive_button_color">
+-    @*android:color/system_neutral1_100
+-  </color>
+-  <!-- neutral 100 -->
+-  <color name="fragment_pick_inactive_text_color">
+-    @*android:color/system_neutral1_400
+-  </color>
+-  <!-- neutral 400 -->
+-  <color name="fragment_pick_active_button_color">@*android:color/system_accent1_600
+-  </color>
+-  <!-- accent 600 -->
+-  <color name="fragment_pick_active_text_color">@android:color/white</color>
++  <color name="tab_selected_text_color">#FFF4ECDB</color>
++  <color name="tab_unselected_text_color">#B3F4ECDB</color>
++  <color name="work_profile_button_stroke_color">#FFF4ECDB</color>
++  <color name="empty_state_text_color">#FFF4ECDB</color>
++  <color name="empty_state_message_text_color">#B3F4ECDB</color>
++  <color name="profile_tab_selected_color">#FFF26B1F</color>
++  <color name="profile_tab_default_color">#FF000000</color>
++  <color name="fragment_pick_inactive_button_color">#FF000000</color>
++  <color name="fragment_pick_inactive_text_color">#59F4ECDB</color>
++  <color name="fragment_pick_active_button_color">#FFF4ECDB</color>
++  <color name="fragment_pick_active_text_color">#FF000000</color>
+ </resources>
+diff --git a/res/values/colors.xml b/res/values/colors.xml
+index 4ae5b2ce5..720f288fa 100644
+--- a/res/values/colors.xml
++++ b/res/values/colors.xml
+@@ -1,4 +1,5 @@
+-<?xml version="1.0" encoding="utf-8"?><!-- Copyright (C) 2013 The Android Open Source Project
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2013 The Android Open Source Project
+ 
+      Licensed under the Apache License, Version 2.0 (the "License");
+      you may not use this file except in compliance with the License.
+@@ -12,64 +13,55 @@
+      See the License for the specific language governing permissions and
+      limitations under the License.
+ -->
+-
+ <resources>
+-  <!-- This is the window background, but also the background for anything
+-       else that needs to manually declare a background matching the "default"
+-       app background (e.g. the drawer overlay). -->
+-
+-  <color name="app_background_color">@android:color/white</color>
+-  <color name="background_floating">@android:color/white</color>
+-  <color name="nav_bar_translucent">#99FFFFFF</color>
++  <color name="app_background_color">#FF000000</color>
++  <color name="background_floating">#FF000000</color>
++  <color name="nav_bar_translucent">#FF000000</color>
+ 
+-  <color name="primary">#1E88E5</color> <!-- Blue 600 -->
+-  <color name="secondary">#E3F2FD</color> <!-- Blue 50 -->
+-  <color name="hairline">#E0E0E0</color> <!-- Gray 300 -->
++  <color name="primary">#FFF4ECDB</color>
++  <color name="secondary">#FF22211F</color>
++  <color name="hairline">#59F4ECDB</color>
+ 
+-  <color name="chip_background_disable_color">#fff1f3f4</color>
++  <color name="chip_background_disable_color">#FF000000</color>
+   <color name="menu_search_background">@android:color/transparent</color>
+-  <color name="item_breadcrumb_background_hovered">#1affffff</color>
+-  <color name="item_drag_shadow_background">@android:color/white</color>
+-  <color name="item_drag_shadow_container_background">
+-    @android:color/transparent
+-  </color>
+-  <color name="tool_bar_gradient_max">#7f000000</color>
++  <color name="item_breadcrumb_background_hovered">#24F4ECDB</color>
++  <color name="item_drag_shadow_background">#FF141311</color>
++  <color name="item_drag_shadow_container_background">@android:color/transparent</color>
++  <color name="tool_bar_gradient_max">#7F000000</color>
+ 
+-  <color name="band_select_background">#88ffffff</color>
+-  <color name="band_select_border">#44000000</color>
++  <color name="band_select_background">#33F26B1F</color>
++  <color name="band_select_border">#FFF26B1F</color>
+ 
+-  <color name="search_bar_background_light">#0F000000</color>
+-  <color name="search_bar_background_dark">#1AFFFFFF</color>
++  <color name="search_bar_background_light">#FF000000</color>
++  <color name="search_bar_background_dark">#FF000000</color>
+ 
+-  <color name="downloads_icon_background">#ff4688f2</color>
+-  <color name="app_icon_background">@android:color/white</color>
+-  <color name="shortcut_foreground">#ff3367d6</color>
+-  <color name="shortcut_background">#fff5f5f5</color>
++  <color name="downloads_icon_background">#FF000000</color>
++  <color name="app_icon_background">#FF000000</color>
++  <color name="shortcut_foreground">#FFF4ECDB</color>
++  <color name="shortcut_background">#FF000000</color>
+ 
+-  <color name="empty_state_text_color">#202124</color>
+-  <color name="error_image_color">#757575</color>
++  <color name="empty_state_text_color">#FFF4ECDB</color>
++  <color name="error_image_color">#FFF4ECDB</color>
+ 
+-  <color name="edge_effect">@android:color/black</color>
++  <color name="edge_effect">#FF000000</color>
+ 
+-  <color name="doc_list_item_subtitle_enabled">#5F6368</color> <!-- Gray 700 -->
+-  <color name="doc_list_item_subtitle_disabled">#613c4043
+-  </color> <!-- 38% Grey800 -->
++  <color name="doc_list_item_subtitle_enabled">#B3F4ECDB</color>
++  <color name="doc_list_item_subtitle_disabled">#59F4ECDB</color>
+ 
+-  <color name="list_divider_color">#1f000000</color>
+-  <color name="list_item_selected_background_color">?android:colorSecondary
+-  </color>
+-  <color name="color_surface_header">@color/app_background_color</color>
++  <color name="list_divider_color">#59F4ECDB</color>
++  <color name="list_item_selected_background_color">#FF22211F</color>
++  <color name="color_surface_header">#FF000000</color>
+ 
+-  <color name="tab_selected_text_color">@color/primary</color>
+-  <color name="work_profile_button_stroke_color">@color/primary</color>
+-  <color name="profile_tab_selected_color">?android:attr/colorAccent</color>
+-  <color name="profile_tab_default_color">#E0E0E0</color>
+-  <color name="tab_unselected_text_color">#5F6368</color> <!-- Gray 700 -->
++  <color name="tab_selected_text_color">#FFF4ECDB</color>
++  <color name="work_profile_button_stroke_color">#FFF4ECDB</color>
++  <color name="profile_tab_selected_color">#FFF26B1F</color>
++  <color name="profile_tab_default_color">#FF000000</color>
++  <color name="tab_unselected_text_color">#B3F4ECDB</color>
+ 
+-  <color name="fragment_pick_inactive_button_color">#E0E0E0</color>
+-  <color name="fragment_pick_inactive_text_color">#5F6368</color>
+-  <color name="fragment_pick_active_button_color">@color/primary</color>
+-  <color name="fragment_pick_active_text_color">@android:color/white</color>
++  <color name="fragment_pick_inactive_button_color">#FF000000</color>
++  <color name="fragment_pick_inactive_text_color">#59F4ECDB</color>
++  <color name="fragment_pick_active_button_color">#FFF4ECDB</color>
++  <color name="fragment_pick_active_text_color">#FF000000</color>
+ 
+-  <color name="search_chip_text_selected_color">@android:color/white</color>
++  <color name="search_chip_text_selected_color">#FF000000</color>
+ </resources>
+diff --git a/res/values/themes.xml b/res/values/themes.xml
+index 91b36526d..bbd32a5db 100644
+--- a/res/values/themes.xml
++++ b/res/values/themes.xml
+@@ -26,22 +26,25 @@
+         <item name="android:actionModeBackground">?android:attr/colorBackground</item>
+ 
+         <!-- Color section -->
+-        <item name="android:colorAccent">@color/primary</item>
+-        <item name="android:colorBackground">@android:color/white</item>
+-        <item name="android:colorBackgroundFloating">@color/background_floating</item>
+-        <item name="android:colorControlHighlight">@color/ripple_material_light</item>
+-        <item name="android:colorControlActivated">@color/primary</item>
+-        <item name="android:colorPrimary">@color/primary</item>
+-        <item name="android:colorSecondary">@color/secondary</item>
+-        <item name="android:strokeColor">@color/hairline</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorBackgroundFloating">#FF000000</item>
++        <item name="android:colorControlHighlight">#24F4ECDB</item>
++        <item name="android:colorControlActivated">#FFF26B1F</item>
++        <item name="android:colorPrimary">#FFF4ECDB</item>
++        <item name="android:colorSecondary">#FF22211F</item>
++        <item name="android:strokeColor">#59F4ECDB</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
+ 
+         <!-- System | Widget section -->
+         <item name="android:listDivider">@drawable/list_divider</item>
+-        <item name="android:statusBarColor">?android:colorBackground</item>
+-        <item name="android:navigationBarColor">?android:colorBackground</item>
+-        <item name="android:windowBackground">?android:colorBackground</item>
+-        <item name="android:windowLightStatusBar">true</item>
+-        <item name="android:windowLightNavigationBar">true</item>
++        <item name="android:statusBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="android:windowSoftInputMode">stateUnspecified|adjustUnspecified</item>
+ 
+         <!-- OEM should not overlay this attr -->
+@@ -56,8 +59,16 @@
+         <item name="windowActionModeOverlay">true</item>
+ 
+         <!-- For material design widget, chips, buttons, not support attr-->
+-        <item name="colorPrimary">@color/primary</item>
+-        <item name="colorAccent">@color/primary</item>
++        <item name="colorPrimary">#FFF4ECDB</item>
++        <item name="colorOnPrimary">#FF000000</item>
++        <item name="colorSecondary">#FFF26B1F</item>
++        <item name="colorOnSecondary">#FF000000</item>
++        <item name="colorAccent">#FFF26B1F</item>
++        <item name="colorSurface">#FF000000</item>
++        <item name="colorOnSurface">#FFF4ECDB</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="colorOnBackground">#FFF4ECDB</item>
++        <item name="android:forceDarkAllowed">false</item>
+ 
+         <!-- TODO need to solve the error handle in GridItemThumbnail -->
+         <item name="gridItemTint">@color/item_doc_grid_tint</item>
+diff --git a/src/com/android/documentsui/BaseActivity.java b/src/com/android/documentsui/BaseActivity.java
+index e99197a86..3efb9e3df 100644
+--- a/src/com/android/documentsui/BaseActivity.java
++++ b/src/com/android/documentsui/BaseActivity.java
+@@ -291,10 +291,7 @@ public abstract class BaseActivity
+         // in case Activity continuously encounter resource not found exception.
+         getTheme().applyStyle(getRes(R.style.DocumentsDefaultTheme), false);
+ 
+-        if (isUseMaterial3FlagEnabled() && SdkLevel.isAtLeastS()) {
+-            DynamicColors.applyToActivityIfAvailable(this);
+-        }
+-
++        // VibeOS v5 uses a fixed black/cream/orange palette instead of wallpaper DynamicColors.
+         super.onCreate(savedInstanceState);
+ 
+         final Intent intent = getIntent();
+-- 
+2.47.3
+

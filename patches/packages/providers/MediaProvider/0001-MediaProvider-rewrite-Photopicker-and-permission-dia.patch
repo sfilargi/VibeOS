@@ -1,0 +1,892 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 01:02:00 -0800
+Subject: [PATCH] MediaProvider: rewrite Photopicker and permission dialogs to
+ VibeOS v5
+
+Replace dynamic Material You color schemes in Jetpack Compose Photopicker
+(ACTION_PICK_IMAGES, GET_CONTENT, USER_SELECT_IMAGES_FOR_APP, EmbeddedService)
+and legacy MediaProvider View dialogs (PermissionActivity, CacheClearingActivity,
+PhotoPickerSettingsActivity) with VibeOS v5 tokens: pure black surfaces, cream
+#F4ECDB content and 1.5 dp outlines on tab pills, banners, selection bar, and
+empty states, orange #F26B1F selection accent, Inter Light typography weights,
+and custom opacity press indication without Material ripples.
+
+Preserves CTS caller accentColor customization hook and com.android.mediaprovider
+APEX packaging and version codes.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/VibeTheme.kt
+
+Change-Id: I73f68baea922704f7e687324b9c22b3e136fd175
+---
+ photopicker/res/values/styles.xml             |   4 +-
+ photopicker/res/values/themes.xml             |   7 +-
+ .../photopicker/core/banners/Banner.kt        |   4 +-
+ .../core/components/emptystate/EmptyState.kt  |   4 +-
+ .../core/theme/PhotopickerTheme.kt            | 170 ++++++++++++------
+ .../core/theme/typography/TypefaceTokens.kt   |   4 +-
+ .../features/navigationbar/NavigationBar.kt   |  10 +-
+ .../features/selectionbar/SelectionBar.kt     |   7 +-
+ res/values-night-v31/colors.xml               |   5 +-
+ res/values-night-v31/styles.xml               |  59 +++---
+ res/values-night/colors.xml                   |  12 +-
+ res/values-night/styles.xml                   |  60 ++++---
+ res/values-v31/colors.xml                     |  13 +-
+ res/values-v31/styles.xml                     |  59 +++---
+ res/values/colors.xml                         |  24 +--
+ res/values/media_provider_styles.xml          |  12 +-
+ res/values/photopicker_styles.xml             |  60 ++++---
+ 17 files changed, 315 insertions(+), 199 deletions(-)
+
+diff --git a/photopicker/res/values/styles.xml b/photopicker/res/values/styles.xml
+index 543d377a3..72c8682ed 100644
+--- a/photopicker/res/values/styles.xml
++++ b/photopicker/res/values/styles.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <color name="icon_background">#D3E3FD</color>
+-    <color name="icon_foreground">#041E49</color>
++    <color name="icon_background">#FF000000</color>
++    <color name="icon_foreground">#FFF4ECDB</color>
+ </resources>
+diff --git a/photopicker/res/values/themes.xml b/photopicker/res/values/themes.xml
+index dd73d405e..ee395f366 100644
+--- a/photopicker/res/values/themes.xml
++++ b/photopicker/res/values/themes.xml
+@@ -14,11 +14,16 @@
+   limitations under the License.
+   -->
+ <resources>
+-  <style name="Theme.Photopicker" parent="@android:style/Theme.DeviceDefault.DayNight">
++  <style name="Theme.Photopicker" parent="@android:style/Theme.DeviceDefault">
+     <item name="android:backgroundDimEnabled">true</item>
++    <item name="android:backgroundDimAmount">0.6</item>
+     <item name="android:statusBarColor">@android:color/transparent</item>
++    <item name="android:navigationBarColor">@android:color/transparent</item>
+     <item name="android:windowBackground">@android:color/transparent</item>
+     <item name="android:windowIsTranslucent">true</item>
+     <item name="android:windowNoTitle">true</item>
++    <item name="android:windowLightStatusBar">false</item>
++    <item name="android:windowLightNavigationBar">false</item>
++    <item name="android:forceDarkAllowed">false</item>
+   </style>
+ </resources>
+diff --git a/photopicker/src/com/android/photopicker/core/banners/Banner.kt b/photopicker/src/com/android/photopicker/core/banners/Banner.kt
+index 045145703..88d01ec9e 100644
+--- a/photopicker/src/com/android/photopicker/core/banners/Banner.kt
++++ b/photopicker/src/com/android/photopicker/core/banners/Banner.kt
+@@ -17,6 +17,7 @@
+ package com.android.photopicker.core.banners
+ 
+ import android.content.Context
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.PaddingValues
+@@ -152,9 +153,10 @@ fun Banner(banner: Banner, modifier: Modifier = Modifier, onDismiss: () -> Unit
+         modifier = modifier,
+         colors =
+             CardDefaults.cardColors(
+-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
++                containerColor = MaterialTheme.colorScheme.surface,
+                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+             ),
++        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+         shape = MaterialTheme.shapes.large,
+     ) {
+         Column(Modifier.padding(MEASUREMENT_BANNER_CARD_INTERNAL_PADDING)) {
+diff --git a/photopicker/src/com/android/photopicker/core/components/emptystate/EmptyState.kt b/photopicker/src/com/android/photopicker/core/components/emptystate/EmptyState.kt
+index 29ed60950..05379fd3d 100644
+--- a/photopicker/src/com/android/photopicker/core/components/emptystate/EmptyState.kt
++++ b/photopicker/src/com/android/photopicker/core/components/emptystate/EmptyState.kt
+@@ -16,6 +16,7 @@
+ 
+ package com.android.photopicker.core.components
+ 
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+@@ -67,7 +68,8 @@ fun EmptyState(
+     ) {
+         Surface(
+             shape = CircleShape,
+-            color = MaterialTheme.colorScheme.surfaceContainerHighest,
++            color = MaterialTheme.colorScheme.surface,
++            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+             modifier = Modifier.size(MEASUREMENT_ICON_CONTAINER_SIZE)
+         ) {
+             Box {
+diff --git a/photopicker/src/com/android/photopicker/core/theme/PhotopickerTheme.kt b/photopicker/src/com/android/photopicker/core/theme/PhotopickerTheme.kt
+index 51c51b510..65bd9d967 100644
+--- a/photopicker/src/com/android/photopicker/core/theme/PhotopickerTheme.kt
++++ b/photopicker/src/com/android/photopicker/core/theme/PhotopickerTheme.kt
+@@ -17,27 +17,123 @@
+ package com.android.photopicker.core.theme
+ 
+ import android.os.Build
++import androidx.compose.foundation.IndicationNodeFactory
++import androidx.compose.foundation.LocalIndication
++import androidx.compose.foundation.interaction.InteractionSource
++import androidx.compose.foundation.interaction.PressInteraction
+ import androidx.compose.foundation.isSystemInDarkTheme
++import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
++import androidx.compose.material3.LocalRippleConfiguration
+ import androidx.compose.material3.MaterialExpressiveTheme
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.darkColorScheme
+-import androidx.compose.material3.dynamicDarkColorScheme
+-import androidx.compose.material3.dynamicLightColorScheme
+-import androidx.compose.material3.lightColorScheme
+ import androidx.compose.material3.windowsizeclass.WindowSizeClass
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.runtime.remember
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+ import androidx.compose.ui.graphics.isUnspecified
++import androidx.compose.ui.node.DelegatableNode
++import androidx.compose.ui.node.DrawModifierNode
++import androidx.compose.ui.node.invalidateDraw
+ import androidx.compose.ui.platform.LocalContext
+-import com.android.modules.utils.build.SdkLevel
+ import com.android.photopicker.core.configuration.PhotopickerConfiguration
+ import com.android.photopicker.core.theme.typography.TypeScaleTokens
+ import com.android.photopicker.core.theme.typography.TypefaceNames
+ import com.android.photopicker.core.theme.typography.TypefaceTokens
+ import com.android.photopicker.core.theme.typography.TypographyTokens
+ import com.android.photopicker.core.theme.typography.photopickerTypography
++import kotlinx.coroutines.launch
++
++private val VibeBlack = Color(0xFF000000)
++private val VibeCream = Color(0xFFF4ECDB)
++private val VibeOrange = Color(0xFFF26B1F)
++private val VibeTintSurface = Color(0xFF22211F)
++private val VibeElevatedSurface = Color(0xFF141311)
++private val VibeMutedCream = VibeCream.copy(alpha = 0.7f)
++private val VibeLineCream = VibeCream.copy(alpha = 0.35f)
++
++private val VibePhotopickerColorScheme =
++    darkColorScheme(
++        primary = VibeCream,
++        onPrimary = VibeBlack,
++        primaryContainer = VibeTintSurface,
++        onPrimaryContainer = VibeCream,
++        secondary = VibeOrange,
++        onSecondary = VibeBlack,
++        secondaryContainer = VibeTintSurface,
++        onSecondaryContainer = VibeCream,
++        tertiary = VibeOrange,
++        onTertiary = VibeBlack,
++        tertiaryContainer = VibeTintSurface,
++        onTertiaryContainer = VibeCream,
++        background = VibeBlack,
++        onBackground = VibeCream,
++        surface = VibeBlack,
++        onSurface = VibeCream,
++        surfaceVariant = VibeTintSurface,
++        onSurfaceVariant = VibeMutedCream,
++        surfaceBright = VibeElevatedSurface,
++        surfaceDim = VibeBlack,
++        surfaceContainerLowest = VibeBlack,
++        surfaceContainerLow = VibeBlack,
++        surfaceContainer = VibeBlack,
++        surfaceContainerHigh = VibeBlack,
++        surfaceContainerHighest = VibeBlack,
++        outline = VibeCream,
++        outlineVariant = VibeLineCream,
++        inverseSurface = VibeBlack,
++        inverseOnSurface = VibeCream,
++        inversePrimary = VibeOrange,
++        error = VibeOrange,
++        onError = VibeBlack,
++        errorContainer = VibeTintSurface,
++        onErrorContainer = VibeOrange,
++        scrim = Color(0x99000000),
++    )
++
++/** Subtle non-ripple press indication matching VibeOS v5. */
++private object VibePressIndication : IndicationNodeFactory {
++    override fun create(interactionSource: InteractionSource): DelegatableNode =
++        PressNode(interactionSource)
++
++    override fun equals(other: Any?): Boolean = other === this
++
++    override fun hashCode(): Int = 0x56494245
++
++    private class PressNode(private val source: InteractionSource) :
++        Modifier.Node(), DrawModifierNode {
++        private var pressed = false
++
++        override fun onAttach() {
++            coroutineScope.launch {
++                source.interactions.collect { interaction ->
++                    val next =
++                        when (interaction) {
++                            is PressInteraction.Press -> true
++                            is PressInteraction.Release,
++                            is PressInteraction.Cancel -> false
++                            else -> pressed
++                        }
++                    if (next != pressed) {
++                        pressed = next
++                        invalidateDraw()
++                    }
++                }
++            }
++        }
++
++        override fun ContentDrawScope.draw() {
++            drawContent()
++            if (pressed) {
++                drawRect(VibeCream.copy(alpha = 0.14f))
++            }
++        }
++    }
++}
+ 
+ /**
+  * This composable generates all the theme related elements and creates the wrapping [MaterialTheme]
+@@ -47,65 +143,31 @@ import com.android.photopicker.core.theme.typography.photopickerTypography
+  * composables downstream to react to WindowSize changes.
+  */
+ @Composable
+-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
++@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+ fun PhotopickerTheme(
+-    isDarkTheme: Boolean = isSystemInDarkTheme(),
++    @Suppress("UNUSED_PARAMETER") isDarkTheme: Boolean = isSystemInDarkTheme(),
+     config: PhotopickerConfiguration,
+     content: @Composable () -> Unit,
+ ) {
+     val context = LocalContext.current
+     val accentColorHelper = AccentColorHelper(config.accentColor ?: -1)
+ 
+-    // If a custom accent color hasn't been set, use a dynamic theme for colors
+-    val accentColorIsNotSpecified = remember { accentColorHelper.getAccentColor().isUnspecified }
+-
+-    // Assemble Light & Dark themes, both color sets are needed to generate the [FixedAccentColors].
+-    val darkTheme = remember {
+-        when (accentColorIsNotSpecified) {
+-            true ->
+-                if (SdkLevel.isAtLeastS()) dynamicDarkColorScheme(context) else darkColorScheme()
+-            false -> darkColorScheme()
+-        }
+-    }
+-
+-    val lightTheme = remember {
+-        when (accentColorIsNotSpecified) {
+-            true ->
+-                if (SdkLevel.isAtLeastS()) dynamicLightColorScheme(context) else lightColorScheme()
+-            false -> lightColorScheme()
+-        }
+-    }
+-
+-    // Choose which colorScheme to use based on if the device is in dark mode or not.
+     val colorScheme =
+-        remember(isDarkTheme) {
+-            when (isDarkTheme) {
+-                true ->
+-                    if (accentColorHelper.getAccentColor().isUnspecified) {
+-                        darkTheme
+-                    } else {
+-                        // When an accent color has been specified, set primary and onPrimary
+-                        // in the theme to use the accent color.
+-                        darkTheme.copy(
+-                            primary = accentColorHelper.getAccentColor(),
+-                            onPrimary = accentColorHelper.getTextColorForAccentComponents(),
+-                        )
+-                    }
+-                false ->
+-                    if (accentColorHelper.getAccentColor().isUnspecified) {
+-                        lightTheme
+-                    } else {
+-                        lightTheme.copy(
+-                            // When an accent color has been specified, set primary and onPrimary
+-                            // in the theme to use the accent color.
+-                            primary = accentColorHelper.getAccentColor(),
+-                            onPrimary = accentColorHelper.getTextColorForAccentComponents(),
+-                        )
+-                    }
++        remember(config.accentColor) {
++            if (accentColorHelper.getAccentColor().isUnspecified) {
++                VibePhotopickerColorScheme
++            } else {
++                VibePhotopickerColorScheme.copy(
++                    primary = accentColorHelper.getAccentColor(),
++                    onPrimary = accentColorHelper.getTextColorForAccentComponents(),
++                )
+             }
+         }
+     val fixedAccentColors =
+-        FixedAccentColors.build(lightColors = lightTheme, darkColors = darkTheme)
++        FixedAccentColors.build(
++            lightColors = VibePhotopickerColorScheme,
++            darkColors = VibePhotopickerColorScheme,
++        )
+ 
+     // Generate the typography for the theme based on context.
+     val typefaceNames = remember(context) { TypefaceNames.get(context) }
+@@ -120,6 +182,8 @@ fun PhotopickerTheme(
+     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+         MaterialExpressiveTheme(colorScheme = colorScheme, typography = typography) {
+             CompositionLocalProvider(
++                LocalIndication provides VibePressIndication,
++                LocalRippleConfiguration provides null,
+                 LocalWindowSizeClass provides windowSizeClass,
+                 LocalFixedAccentColors provides fixedAccentColors,
+                 CustomAccentColorScheme provides
+@@ -131,6 +195,8 @@ fun PhotopickerTheme(
+     } else {
+         MaterialTheme(colorScheme = colorScheme, typography = typography) {
+             CompositionLocalProvider(
++                LocalIndication provides VibePressIndication,
++                LocalRippleConfiguration provides null,
+                 LocalWindowSizeClass provides windowSizeClass,
+                 LocalFixedAccentColors provides fixedAccentColors,
+                 CustomAccentColorScheme provides
+diff --git a/photopicker/src/com/android/photopicker/core/theme/typography/TypefaceTokens.kt b/photopicker/src/com/android/photopicker/core/theme/typography/TypefaceTokens.kt
+index 192609929..21caa4dba 100644
+--- a/photopicker/src/com/android/photopicker/core/theme/typography/TypefaceTokens.kt
++++ b/photopicker/src/com/android/photopicker/core/theme/typography/TypefaceTokens.kt
+@@ -28,8 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
+ /** Holds a Brand and Plain font family definition for Photopicker's compose typography */
+ internal class TypefaceTokens(typefaceNames: TypefaceNames) {
+     companion object {
+-        val WeightMedium = FontWeight.Medium
+-        val WeightRegular = FontWeight.Normal
++        val WeightMedium = FontWeight.Light
++        val WeightRegular = FontWeight.Light
+     }
+ 
+     private val brandFont = DeviceFontFamilyName(typefaceNames.brand)
+diff --git a/photopicker/src/com/android/photopicker/features/navigationbar/NavigationBar.kt b/photopicker/src/com/android/photopicker/features/navigationbar/NavigationBar.kt
+index 17fd19e5c..0e08407c1 100644
+--- a/photopicker/src/com/android/photopicker/features/navigationbar/NavigationBar.kt
++++ b/photopicker/src/com/android/photopicker/features/navigationbar/NavigationBar.kt
+@@ -19,6 +19,7 @@ package com.android.photopicker.features.navigationbar
+ import android.provider.MediaStore
+ import androidx.compose.animation.expandVertically
+ import androidx.compose.animation.shrinkVertically
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+@@ -203,7 +204,10 @@ fun NavigationBarButton(
+     FilledTonalButton(
+         onClick = onClick,
+         modifier = modifier,
+-        shape = MaterialTheme.shapes.medium,
++        shape = CircleShape,
++        border =
++            if (isCurrentRouteSelected) null
++            else BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+         contentPadding = BUTTON_CONTENT_PADDING,
+         colors =
+             if (isCurrentRouteSelected) {
+@@ -220,8 +224,8 @@ fun NavigationBarButton(
+                 )
+             } else {
+                 ButtonDefaults.filledTonalButtonColors(
+-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
++                    containerColor = MaterialTheme.colorScheme.surface,
++                    contentColor = MaterialTheme.colorScheme.onSurface,
+                 )
+             },
+     ) {
+diff --git a/photopicker/src/com/android/photopicker/features/selectionbar/SelectionBar.kt b/photopicker/src/com/android/photopicker/features/selectionbar/SelectionBar.kt
+index 2380e5042..c99bfb609 100644
+--- a/photopicker/src/com/android/photopicker/features/selectionbar/SelectionBar.kt
++++ b/photopicker/src/com/android/photopicker/features/selectionbar/SelectionBar.kt
+@@ -22,6 +22,7 @@ import androidx.compose.animation.expandHorizontally
+ import androidx.compose.animation.shrinkHorizontally
+ import androidx.compose.animation.slideInVertically
+ import androidx.compose.animation.slideOutVertically
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.PaddingValues
+ import androidx.compose.foundation.layout.Row
+@@ -154,7 +155,8 @@ fun SelectionBar(modifier: Modifier = Modifier, params: LocationParams) {
+         ) {
+             Surface(
+                 modifier = Modifier.fillMaxWidth(),
+-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
++                color = MaterialTheme.colorScheme.surface,
++                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+                 shape = RoundedCornerShape(CornerSize(MEASUREMENT_SELECTION_BAR_CORNER_SIZE)),
+                 shadowElevation = ElevationTokens.Level2,
+             ) {
+@@ -224,7 +226,8 @@ fun SelectionBar(modifier: Modifier = Modifier, params: LocationParams) {
+             ) {
+                 // --- SECTION 1: SELECTION BAR SURFACE ---
+                 Surface(
+-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
++                    color = MaterialTheme.colorScheme.surface,
++                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+                     shape = RoundedCornerShape(CornerSize(MEASUREMENT_SELECTION_BAR_CORNER_SIZE)),
+                     shadowElevation = ElevationTokens.Level2,
+                     modifier =
+diff --git a/res/values-night-v31/colors.xml b/res/values-night-v31/colors.xml
+index a9e43f7e5..f4f56eabf 100644
+--- a/res/values-night-v31/colors.xml
++++ b/res/values-night-v31/colors.xml
+@@ -16,8 +16,5 @@
+   -->
+ 
+ <resources>
+-
+-    <!-- PhotoPicker -->
+-    <color name="picker_background_color">@android:color/system_neutral1_800</color>
+-
++    <color name="picker_background_color">#FF000000</color>
+ </resources>
+diff --git a/res/values-night-v31/styles.xml b/res/values-night-v31/styles.xml
+index 8e58ad7ab..6eb9d2f42 100644
+--- a/res/values-night-v31/styles.xml
++++ b/res/values-night-v31/styles.xml
+@@ -17,32 +17,41 @@
+ <resources xmlns:android="http://schemas.android.com/apk/res/android"
+            xmlns:androidprv="http://schemas.android.com/apk/prv/res/android">
+ 
+-    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.DayNight.NoActionBar">
++    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.Dark.NoActionBar">
++        <item name="colorPrimary">#FFF4ECDB</item>
++        <item name="colorOnPrimary">#FF000000</item>
++        <item name="colorSecondary">#FFF26B1F</item>
++        <item name="colorOnSecondary">#FF000000</item>
++        <item name="colorSurface">#FF000000</item>
++        <item name="colorOnSurface">#FFF4ECDB</item>
++        <item name="colorSurfaceVariant">#FF22211F</item>
++        <item name="colorOnSurfaceVariant">#B3F4ECDB</item>
++        <item name="colorOutline">#FFF4ECDB</item>
++        <item name="colorOutlineVariant">#59F4ECDB</item>
+         <item name="materialAlertDialogTheme">@style/ProfileDialogTheme</item>
+-        <item name="pickerDragBarColor">@android:color/system_neutral1_700</item>
+-        <item name="pickerHighlightColor">@android:color/system_accent1_100</item>
+-        <item name="pickerHighlightTextColor">?android:attr/textColorPrimaryInverse</item>
+-        <item name="pickerProfileButtonColor">@android:color/system_accent1_100</item>
+-        <item name="pickerDisabledProfileButtonColor">@android:color/system_neutral1_700</item>
+-        <item name="pickerProfileButtonTextColor">?android:attr/textColorPrimaryInverse</item>
+-        <item name="pickerDisabledProfileButtonTextColor">?android:attr/textColorTertiary</item>
+-        <item name="pickerSelectedTabBackgroundColor">@android:color/system_accent1_100</item>
+-        <item name="pickerSelectedTabTextColor">?android:attr/textColorPrimaryInverse</item>
+-        <item name="pickerTabBackgroundColor">?android:attr/colorBackground</item>
+-        <item name="pickerTextColor">?android:attr/textColorSecondary</item>
+-        <item name="pickerSelectedColor">@android:color/system_accent1_300</item>
+-        <item name="pickerProfileDialogButtonAndIconColor">@android:color/system_accent1_300</item>
+-        <item name="pickerProfileDialogTitleColor">?android:attr/textColorPrimary</item>
+-        <item name="pickerProfileDialogBodyColor">?android:attr/textColorSecondary</item>
+-        <item name="pickerProfileDialogBackgroundColor">@android:color/system_neutral1_800</item>
+-        <!-- TODO(b/195009152): Final banner colors to be updated once received -->
+-        <item name="pickerBannerBackgroundColor">?android:attr/colorBackground</item>
+-        <item name="pickerBannerStrokeColor">@android:color/system_neutral1_700</item>
+-        <item name="pickerBannerPrimaryTextColor">?android:attr/textColorSecondary</item>
+-        <item name="pickerBannerSecondaryTextColor">?android:attr/textColorSecondary</item>
+-        <item name="pickerBannerButtonTextColor">@android:color/system_accent1_300</item>
+-        <item name="categoryDefaultThumbnailColor">?attr/colorOnSurfaceVariant</item>
+-        <item name="categoryDefaultThumbnailCircleColor">?attr/colorSurfaceVariant</item>
++        <item name="pickerDragBarColor">#99F4ECDB</item>
++        <item name="pickerHighlightColor">#FFF4ECDB</item>
++        <item name="pickerHighlightTextColor">#FF000000</item>
++        <item name="pickerProfileButtonColor">#FF000000</item>
++        <item name="pickerDisabledProfileButtonColor">#FF000000</item>
++        <item name="pickerProfileButtonTextColor">#FFF4ECDB</item>
++        <item name="pickerDisabledProfileButtonTextColor">#59F4ECDB</item>
++        <item name="pickerSelectedTabBackgroundColor">#FFF4ECDB</item>
++        <item name="pickerSelectedTabTextColor">#FF000000</item>
++        <item name="pickerTabBackgroundColor">@color/picker_background_color</item>
++        <item name="pickerTextColor">#FFF4ECDB</item>
++        <item name="pickerSelectedColor">#FFF26B1F</item>
++        <item name="pickerProfileDialogButtonAndIconColor">#FFF26B1F</item>
++        <item name="pickerProfileDialogTitleColor">#FFF4ECDB</item>
++        <item name="pickerProfileDialogBodyColor">#B3F4ECDB</item>
++        <item name="pickerProfileDialogBackgroundColor">#FF000000</item>
++        <item name="pickerBannerBackgroundColor">@color/picker_background_color</item>
++        <item name="pickerBannerStrokeColor">#FFF4ECDB</item>
++        <item name="pickerBannerPrimaryTextColor">#B3F4ECDB</item>
++        <item name="pickerBannerSecondaryTextColor">#FFF4ECDB</item>
++        <item name="pickerBannerButtonTextColor">#FFF26B1F</item>
++        <item name="categoryDefaultThumbnailColor">#FFF4ECDB</item>
++        <item name="categoryDefaultThumbnailCircleColor">#FF22211F</item>
+     </style>
+ 
+ </resources>
+diff --git a/res/values-night/colors.xml b/res/values-night/colors.xml
+index a9516140d..3a19fd40d 100644
+--- a/res/values-night/colors.xml
++++ b/res/values-night/colors.xml
+@@ -16,12 +16,8 @@
+   -->
+ 
+ <resources>
+-    <color name="thumb_gray_color">#3C4043</color>
+-    <color name="clear_cache_icon_color">#DADCE0</color>
+-
+-    <!-- PhotoPicker -->
+-    <color name="picker_background_color">#202124</color>
+-
+-    <!-- PhotoPicker Settings Activity -->
+-    <color name="picker_settings_background_color">@android:color/black</color>
++    <color name="thumb_gray_color">#FF22211F</color>
++    <color name="clear_cache_icon_color">#FFF4ECDB</color>
++    <color name="picker_background_color">#FF000000</color>
++    <color name="picker_settings_background_color">#FF000000</color>
+ </resources>
+diff --git a/res/values-night/styles.xml b/res/values-night/styles.xml
+index dc109d152..d3e557e13 100644
+--- a/res/values-night/styles.xml
++++ b/res/values-night/styles.xml
+@@ -21,10 +21,13 @@
+            parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:windowIsTranslucent">true</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+     <style name="AlertDialogTheme"
+-           parent="@android:style/Theme.DeviceDefault.Dialog.Alert"/>
++           parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
+ 
+     <style name="CacheClearingAlertDialogTheme"
+            parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+@@ -35,33 +38,44 @@
+         <item name="android:windowIsFloating">true</item>
+         <item name="android:backgroundDimEnabled">true</item>
+         <item name="android:alertDialogTheme">@style/AlertDialogTheme</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+-    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.DayNight.NoActionBar">
++    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.Dark.NoActionBar">
++        <item name="colorPrimary">#FFF4ECDB</item>
++        <item name="colorOnPrimary">#FF000000</item>
++        <item name="colorSecondary">#FFF26B1F</item>
++        <item name="colorOnSecondary">#FF000000</item>
++        <item name="colorSurface">#FF000000</item>
++        <item name="colorOnSurface">#FFF4ECDB</item>
++        <item name="colorSurfaceVariant">#FF22211F</item>
++        <item name="colorOnSurfaceVariant">#B3F4ECDB</item>
++        <item name="colorOutline">#FFF4ECDB</item>
++        <item name="colorOutlineVariant">#59F4ECDB</item>
+         <item name="materialAlertDialogTheme">@style/ProfileDialogTheme</item>
+-        <item name="pickerDragBarColor">#686868</item>
+-        <item name="pickerHighlightColor">?android:attr/colorAccent</item>
+-        <item name="pickerHighlightTextColor">#202124</item>
+-        <item name="pickerProfileButtonColor">#1F1F1F</item>
+-        <item name="pickerDisabledProfileButtonColor">#444746</item>
+-        <item name="pickerProfileButtonTextColor">#A8C7FA</item>
+-        <item name="pickerDisabledProfileButtonTextColor">#428F8F8F</item>
+-        <item name="pickerSelectedTabBackgroundColor">#3D8AB4F8</item>
+-        <item name="pickerSelectedTabTextColor">#8AB4F8</item>
++        <item name="pickerDragBarColor">#99F4ECDB</item>
++        <item name="pickerHighlightColor">#FFF4ECDB</item>
++        <item name="pickerHighlightTextColor">#FF000000</item>
++        <item name="pickerProfileButtonColor">#FF000000</item>
++        <item name="pickerDisabledProfileButtonColor">#FF000000</item>
++        <item name="pickerProfileButtonTextColor">#FFF4ECDB</item>
++        <item name="pickerDisabledProfileButtonTextColor">#59F4ECDB</item>
++        <item name="pickerSelectedTabBackgroundColor">#FFF4ECDB</item>
++        <item name="pickerSelectedTabTextColor">#FF000000</item>
+         <item name="pickerTabBackgroundColor">@color/picker_background_color</item>
+-        <item name="pickerTextColor">?android:attr/textColorSecondary</item>
+-        <item name="pickerSelectedColor">?android:attr/colorAccent</item>
+-        <item name="pickerProfileDialogButtonAndIconColor">#669DF6</item>
+-        <item name="pickerProfileDialogTitleColor">#F1F3F4</item>
+-        <item name="pickerProfileDialogBodyColor">#DADCE0</item>
+-        <item name="pickerProfileDialogBackgroundColor">@android:color/black</item>
++        <item name="pickerTextColor">#FFF4ECDB</item>
++        <item name="pickerSelectedColor">#FFF26B1F</item>
++        <item name="pickerProfileDialogButtonAndIconColor">#FFF26B1F</item>
++        <item name="pickerProfileDialogTitleColor">#FFF4ECDB</item>
++        <item name="pickerProfileDialogBodyColor">#B3F4ECDB</item>
++        <item name="pickerProfileDialogBackgroundColor">#FF000000</item>
+         <item name="pickerBannerBackgroundColor">@color/picker_background_color</item>
+-        <item name="pickerBannerStrokeColor">#444746</item>
+-        <item name="pickerBannerPrimaryTextColor">?android:attr/textColorSecondary</item>
+-        <item name="pickerBannerSecondaryTextColor">?android:attr/textColorSecondary</item>
+-        <item name="pickerBannerButtonTextColor">?android:attr/colorAccent</item>
+-        <item name="categoryDefaultThumbnailColor">?attr/colorOnSurfaceVariant</item>
+-        <item name="categoryDefaultThumbnailCircleColor">?attr/colorSurfaceVariant</item>
++        <item name="pickerBannerStrokeColor">#FFF4ECDB</item>
++        <item name="pickerBannerPrimaryTextColor">#B3F4ECDB</item>
++        <item name="pickerBannerSecondaryTextColor">#FFF4ECDB</item>
++        <item name="pickerBannerButtonTextColor">#FFF26B1F</item>
++        <item name="categoryDefaultThumbnailColor">#FFF4ECDB</item>
++        <item name="categoryDefaultThumbnailCircleColor">#FF22211F</item>
+     </style>
+ 
+ </resources>
+diff --git a/res/values-v31/colors.xml b/res/values-v31/colors.xml
+index 53fac06ed..b372d7d29 100644
+--- a/res/values-v31/colors.xml
++++ b/res/values-v31/colors.xml
+@@ -15,14 +15,7 @@
+ -->
+ 
+ <resources>
+-
+-    <!-- PhotoPicker -->
+-    <color name="picker_background_color">@color/surface_light</color>
+-
+-    <!-- PhotoPicker check button -->
+-    <color name="picker_unselected_check_color">@android:color/system_neutral1_100</color>
+-
+-    <!-- PhotoPicker Preview -->
+-    <color name="preview_highlight_color">@android:color/system_accent1_100</color>
+-
++    <color name="picker_background_color">#FF000000</color>
++    <color name="picker_unselected_check_color">#FFF4ECDB</color>
++    <color name="preview_highlight_color">#FFF26B1F</color>
+ </resources>
+diff --git a/res/values-v31/styles.xml b/res/values-v31/styles.xml
+index 3992eba97..6eb9d2f42 100644
+--- a/res/values-v31/styles.xml
++++ b/res/values-v31/styles.xml
+@@ -17,32 +17,41 @@
+ <resources xmlns:android="http://schemas.android.com/apk/res/android"
+            xmlns:androidprv="http://schemas.android.com/apk/prv/res/android">
+ 
+-    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.DayNight.NoActionBar">
++    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.Dark.NoActionBar">
++        <item name="colorPrimary">#FFF4ECDB</item>
++        <item name="colorOnPrimary">#FF000000</item>
++        <item name="colorSecondary">#FFF26B1F</item>
++        <item name="colorOnSecondary">#FF000000</item>
++        <item name="colorSurface">#FF000000</item>
++        <item name="colorOnSurface">#FFF4ECDB</item>
++        <item name="colorSurfaceVariant">#FF22211F</item>
++        <item name="colorOnSurfaceVariant">#B3F4ECDB</item>
++        <item name="colorOutline">#FFF4ECDB</item>
++        <item name="colorOutlineVariant">#59F4ECDB</item>
+         <item name="materialAlertDialogTheme">@style/ProfileDialogTheme</item>
+-        <item name="pickerDragBarColor">@android:color/system_neutral2_100</item>
+-        <item name="pickerHighlightColor">@android:color/system_accent1_100</item>
+-        <item name="pickerHighlightTextColor">?android:attr/textColorPrimary</item>
+-        <item name="pickerProfileButtonColor">@android:color/system_accent1_100</item>
+-        <item name="pickerDisabledProfileButtonColor">?android:attr/colorBackground</item>
+-        <item name="pickerProfileButtonTextColor">?android:attr/textColorPrimary</item>
+-        <item name="pickerDisabledProfileButtonTextColor">?android:attr/textColorTertiaryInverse</item>
+-        <item name="pickerSelectedTabBackgroundColor">@android:color/system_accent1_100</item>
+-        <item name="pickerSelectedTabTextColor">?android:attr/textColorPrimary</item>
+-        <item name="pickerTabBackgroundColor">?android:attr/colorBackground</item>
+-        <item name="pickerTextColor">?android:attr/textColorPrimary</item>
+-        <item name="pickerSelectedColor">@android:color/system_accent1_600</item>
+-        <item name="pickerProfileDialogButtonAndIconColor">@android:color/system_accent1_600</item>
+-        <item name="pickerProfileDialogTitleColor">?android:attr/textColorPrimary</item>
+-        <item name="pickerProfileDialogBodyColor">?android:attr/textColorSecondary</item>
+-        <item name="pickerProfileDialogBackgroundColor">@color/surface_light</item>
+-        <!-- TODO(b/195009152): Final banner colors to be updated once received -->
+-        <item name="pickerBannerBackgroundColor">?android:attr/colorBackground</item>
+-        <item name="pickerBannerStrokeColor">?android:attr/colorBackground</item>
+-        <item name="pickerBannerPrimaryTextColor">?android:attr/textColorSecondary</item>
+-        <item name="pickerBannerSecondaryTextColor">?android:attr/textColorPrimary</item>
+-        <item name="pickerBannerButtonTextColor">@android:color/system_accent1_600</item>
+-        <item name="categoryDefaultThumbnailColor">?attr/colorOnSurfaceVariant</item>
+-        <item name="categoryDefaultThumbnailCircleColor">?attr/colorSurfaceVariant</item>
++        <item name="pickerDragBarColor">#99F4ECDB</item>
++        <item name="pickerHighlightColor">#FFF4ECDB</item>
++        <item name="pickerHighlightTextColor">#FF000000</item>
++        <item name="pickerProfileButtonColor">#FF000000</item>
++        <item name="pickerDisabledProfileButtonColor">#FF000000</item>
++        <item name="pickerProfileButtonTextColor">#FFF4ECDB</item>
++        <item name="pickerDisabledProfileButtonTextColor">#59F4ECDB</item>
++        <item name="pickerSelectedTabBackgroundColor">#FFF4ECDB</item>
++        <item name="pickerSelectedTabTextColor">#FF000000</item>
++        <item name="pickerTabBackgroundColor">@color/picker_background_color</item>
++        <item name="pickerTextColor">#FFF4ECDB</item>
++        <item name="pickerSelectedColor">#FFF26B1F</item>
++        <item name="pickerProfileDialogButtonAndIconColor">#FFF26B1F</item>
++        <item name="pickerProfileDialogTitleColor">#FFF4ECDB</item>
++        <item name="pickerProfileDialogBodyColor">#B3F4ECDB</item>
++        <item name="pickerProfileDialogBackgroundColor">#FF000000</item>
++        <item name="pickerBannerBackgroundColor">@color/picker_background_color</item>
++        <item name="pickerBannerStrokeColor">#FFF4ECDB</item>
++        <item name="pickerBannerPrimaryTextColor">#B3F4ECDB</item>
++        <item name="pickerBannerSecondaryTextColor">#FFF4ECDB</item>
++        <item name="pickerBannerButtonTextColor">#FFF26B1F</item>
++        <item name="categoryDefaultThumbnailColor">#FFF4ECDB</item>
++        <item name="categoryDefaultThumbnailCircleColor">#FF22211F</item>
+     </style>
+ 
+ </resources>
+diff --git a/res/values/colors.xml b/res/values/colors.xml
+index 11783d96a..754d67e1b 100644
+--- a/res/values/colors.xml
++++ b/res/values/colors.xml
+@@ -15,27 +15,27 @@
+ -->
+ 
+ <resources>
+-    <color name="thumb_gray_color">#1F000000</color>
+-    <color name="clear_cache_icon_color">#5F6368</color>
++    <color name="thumb_gray_color">#FF22211F</color>
++    <color name="clear_cache_icon_color">#FFF4ECDB</color>
+ 
+     <!-- PhotoPicker -->
+-    <color name="picker_background_color">@android:color/white</color>
+-    <color name="picker_default_white">@android:color/white</color>
++    <color name="picker_background_color">#FF000000</color>
++    <color name="picker_default_white">#FFF4ECDB</color>
+ 
+     <!-- PhotoPicker check button -->
+-    <color name="picker_unselected_check_color">@android:color/white</color>
++    <color name="picker_unselected_check_color">#FFF4ECDB</color>
+ 
+     <!-- PhotoPicker gradient colors -->
+-    <color name="picker_item_gradient_color">#61202124</color> <!-- 38% opacity -->
++    <color name="picker_item_gradient_color">#61000000</color>
+     <color name="preview_gradient_color_light">@android:color/transparent</color>
+-    <color name="preview_gradient_color_dark">#80202124</color>
+-    <color name="preview_scrim_solid_color">#E6000000</color> <!-- 90% opacity black -->
++    <color name="preview_gradient_color_dark">#80000000</color>
++    <color name="preview_scrim_solid_color">#E6000000</color>
+ 
+     <!-- PhotoPicker Preview -->
+-    <color name="preview_highlight_color">#8AB4F8</color>
+-    <color name="preview_default_grey">#202124</color>
+-    <color name="preview_background_color">@android:color/black</color>
++    <color name="preview_highlight_color">#FFF26B1F</color>
++    <color name="preview_default_grey">#FF22211F</color>
++    <color name="preview_background_color">#FF000000</color>
+ 
+     <!-- PhotoPicker Settings Activity -->
+-    <color name="picker_settings_background_color">@android:color/white</color>
++    <color name="picker_settings_background_color">#FF000000</color>
+ </resources>
+diff --git a/res/values/media_provider_styles.xml b/res/values/media_provider_styles.xml
+index cbd7afd72..a6329549a 100644
+--- a/res/values/media_provider_styles.xml
++++ b/res/values/media_provider_styles.xml
+@@ -20,18 +20,21 @@
+ 
+     <!-- Sets the theme of PermissionActivity -->
+     <style name="PickerDialogTheme"
+-           parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
++           parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:windowIsTranslucent">true</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+     <!-- Sets attributes for CacheClearingAlertDialogTheme -->
+     <style name="AlertDialogTheme"
+-           parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert"/>
++           parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
+ 
+     <!-- Sets the theme of CacheClearingActivity -->
+     <style name="CacheClearingAlertDialogTheme"
+-           parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
++           parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+         <item name="android:windowIsTranslucent">true</item>
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <item name="android:windowContentOverlay">@null</item>
+@@ -39,6 +42,7 @@
+         <item name="android:windowIsFloating">true</item>
+         <item name="android:backgroundDimEnabled">true</item>
+         <item name="android:alertDialogTheme">@style/AlertDialogTheme</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+-</resources>
+\ No newline at end of file
++</resources>
+diff --git a/res/values/photopicker_styles.xml b/res/values/photopicker_styles.xml
+index 5bfab7bd4..54f8ef827 100644
+--- a/res/values/photopicker_styles.xml
++++ b/res/values/photopicker_styles.xml
+@@ -20,7 +20,7 @@
+ 
+     <!-- This is the default theme for the picker extracting attributes from the device's
+          default theme -->
+-    <style name="PickerDefaultTheme" parent="@android:style/Theme.DeviceDefault.DayNight">
++    <style name="PickerDefaultTheme" parent="@android:style/Theme.DeviceDefault">
+         <!-- System | Widget section -->
+         <item name="actionOverflowButtonStyle">@style/OverflowButtonStyle</item>
+         <item name="android:backgroundDimEnabled">true</item>
+@@ -29,6 +29,9 @@
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <item name="android:windowIsTranslucent">true</item>
+         <item name="android:windowNoTitle">true</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+     <!-- Sets button attribute for PickerDefaultTheme -->
+@@ -49,32 +52,41 @@
+     </style>
+ 
+     <!-- Defines the theme of the PhotoPickerActivity -->
+-    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.DayNight.NoActionBar">
++    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.Dark.NoActionBar">
++        <item name="colorPrimary">#FFF4ECDB</item>
++        <item name="colorOnPrimary">#FF000000</item>
++        <item name="colorSecondary">#FFF26B1F</item>
++        <item name="colorOnSecondary">#FF000000</item>
++        <item name="colorSurface">#FF000000</item>
++        <item name="colorOnSurface">#FFF4ECDB</item>
++        <item name="colorSurfaceVariant">#FF22211F</item>
++        <item name="colorOnSurfaceVariant">#B3F4ECDB</item>
++        <item name="colorOutline">#FFF4ECDB</item>
++        <item name="colorOutlineVariant">#59F4ECDB</item>
+         <item name="materialAlertDialogTheme">@style/ProfileDialogTheme</item>
+-        <item name="pickerDragBarColor">#DADCE0</item>
+-        <item name="pickerHighlightColor">?android:attr/colorAccent</item>
+-        <item name="pickerHighlightTextColor">@android:color/white</item>
+-        <item name="pickerProfileButtonColor">#E8F0FE</item>
+-        <item name="pickerDisabledProfileButtonColor">@android:color/white</item>
+-        <item name="pickerProfileButtonTextColor">#0B57D0</item>
+-        <item name="pickerDisabledProfileButtonTextColor">#42757575</item>
+-        <item name="pickerSelectedTabBackgroundColor">#E8F0FE</item>
+-        <item name="pickerSelectedTabTextColor">#185ABC</item>
++        <item name="pickerDragBarColor">#99F4ECDB</item>
++        <item name="pickerHighlightColor">#FFF4ECDB</item>
++        <item name="pickerHighlightTextColor">#FF000000</item>
++        <item name="pickerProfileButtonColor">#FF000000</item>
++        <item name="pickerDisabledProfileButtonColor">#FF000000</item>
++        <item name="pickerProfileButtonTextColor">#FFF4ECDB</item>
++        <item name="pickerDisabledProfileButtonTextColor">#59F4ECDB</item>
++        <item name="pickerSelectedTabBackgroundColor">#FFF4ECDB</item>
++        <item name="pickerSelectedTabTextColor">#FF000000</item>
+         <item name="pickerTabBackgroundColor">@color/picker_background_color</item>
+-        <item name="pickerTextColor">?android:attr/textColorPrimary</item>
+-        <item name="pickerSelectedColor">?android:attr/colorAccent</item>
+-        <item name="pickerProfileDialogButtonAndIconColor">#1A73E8</item>
+-        <item name="pickerProfileDialogTitleColor">#202124</item>
+-        <item name="pickerProfileDialogBodyColor">#5F6368</item>
+-        <item name="pickerProfileDialogBackgroundColor">@android:color/white</item>
+-        <!-- TODO(b/195009152): Final banner colors to be updated once received -->
++        <item name="pickerTextColor">#FFF4ECDB</item>
++        <item name="pickerSelectedColor">#FFF26B1F</item>
++        <item name="pickerProfileDialogButtonAndIconColor">#FFF26B1F</item>
++        <item name="pickerProfileDialogTitleColor">#FFF4ECDB</item>
++        <item name="pickerProfileDialogBodyColor">#B3F4ECDB</item>
++        <item name="pickerProfileDialogBackgroundColor">#FF000000</item>
+         <item name="pickerBannerBackgroundColor">@color/picker_background_color</item>
+-        <item name="pickerBannerStrokeColor">@android:color/white</item>
+-        <item name="pickerBannerPrimaryTextColor">?android:attr/textColorSecondary</item>
+-        <item name="pickerBannerSecondaryTextColor">?android:attr/textColorPrimary</item>
+-        <item name="pickerBannerButtonTextColor">?android:attr/colorAccent</item>
+-        <item name="categoryDefaultThumbnailColor">?attr/colorOnSurfaceVariant</item>
+-        <item name="categoryDefaultThumbnailCircleColor">?attr/colorSurfaceVariant</item>
++        <item name="pickerBannerStrokeColor">#FFF4ECDB</item>
++        <item name="pickerBannerPrimaryTextColor">#B3F4ECDB</item>
++        <item name="pickerBannerSecondaryTextColor">#FFF4ECDB</item>
++        <item name="pickerBannerButtonTextColor">#FFF26B1F</item>
++        <item name="categoryDefaultThumbnailColor">#FFF4ECDB</item>
++        <item name="categoryDefaultThumbnailCircleColor">#FF22211F</item>
+     </style>
+ 
+     <!-- Sets the style of the 'view selected' button in the picker bottom bar and the
+-- 
+2.47.3
+

@@ -1,0 +1,508 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 01:02:01 -0800
+Subject: [PATCH] SoundPicker: rewrite ringtone and alarm picker dialog to
+ VibeOS v5
+
+Restyle RingtonePickerActivity dialog chrome, rows, radio buttons, Add
+ringtone footer, and OK/Cancel pill buttons to VibeOS v5: pure black rounded
+dialog with 1.5 dp cream #F4ECDB outline, hairline dividers, custom cream
+outline + orange #F26B1F dot radio checkMark, cream-outlined Cancel pill,
+and filled cream OK pill with zero Material ripples. Preserves ACTION_RINGTONE_PICKER,
+playback preview, work profile badge, and custom ringtone import.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+
+Change-Id: I5855740a873a4fc211d3156b2b9811fb9be8b6d8
+---
+ packages/SoundPicker/Android.bp               |  1 +
+ packages/SoundPicker/res/drawable/ic_add.xml  | 35 +++++--------
+ .../res/drawable/soundpicker_add_badge_bg.xml |  8 +++
+ .../res/drawable/soundpicker_btn_filled.xml   | 19 +++++++
+ .../res/drawable/soundpicker_btn_outlined.xml | 21 ++++++++
+ .../res/drawable/soundpicker_dialog_bg.xml    | 14 ++++++
+ .../res/drawable/soundpicker_divider.xml      | 11 ++++
+ .../res/drawable/soundpicker_radio.xml        | 31 ++++++++++++
+ .../res/drawable/soundpicker_row_bg.xml       | 13 +++++
+ .../res/layout/add_new_sound_item.xml         | 50 +++++++++----------
+ .../res/layout/radio_with_work_badge.xml      | 27 +++++-----
+ .../res/layout/soundpicker_static_item.xml    | 17 +++++++
+ packages/SoundPicker/res/values/styles.xml    | 15 +++++-
+ .../soundpicker/RingtonePickerActivity.java   | 40 ++++++++++++++-
+ 14 files changed, 239 insertions(+), 63 deletions(-)
+ create mode 100644 packages/SoundPicker/res/drawable/soundpicker_add_badge_bg.xml
+ create mode 100644 packages/SoundPicker/res/drawable/soundpicker_btn_filled.xml
+ create mode 100644 packages/SoundPicker/res/drawable/soundpicker_btn_outlined.xml
+ create mode 100644 packages/SoundPicker/res/drawable/soundpicker_dialog_bg.xml
+ create mode 100644 packages/SoundPicker/res/drawable/soundpicker_divider.xml
+ create mode 100644 packages/SoundPicker/res/drawable/soundpicker_radio.xml
+ create mode 100644 packages/SoundPicker/res/drawable/soundpicker_row_bg.xml
+ create mode 100644 packages/SoundPicker/res/layout/soundpicker_static_item.xml
+
+diff --git a/packages/SoundPicker/Android.bp b/packages/SoundPicker/Android.bp
+index 2c89d6dbce56..8a3c7d71c053 100644
+--- a/packages/SoundPicker/Android.bp
++++ b/packages/SoundPicker/Android.bp
+@@ -23,6 +23,7 @@ android_app {
+     ],
+ 
+     platform_apis: true,
++    min_sdk_version: "35",
+     certificate: "media",
+     privileged: true,
+ }
+diff --git a/packages/SoundPicker/res/drawable/ic_add.xml b/packages/SoundPicker/res/drawable/ic_add.xml
+index 22b3fe9176e5..d2b9438374df 100644
+--- a/packages/SoundPicker/res/drawable/ic_add.xml
++++ b/packages/SoundPicker/res/drawable/ic_add.xml
+@@ -1,24 +1,15 @@
+-<!--
+-    Copyright (C) 2016 The Android Open Source Project
+-
+-    Licensed under the Apache License, Version 2.0 (the "License");
+-    you may not use this file except in compliance with the License.
+-    You may obtain a copy of the License at
+-
+-         http://www.apache.org/licenses/LICENSE-2.0
+-
+-    Unless required by applicable law or agreed to in writing, software
+-    distributed under the License is distributed on an "AS IS" BASIS,
+-    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-    See the License for the specific language governing permissions and
+-    limitations under the License.
+--->
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+-        android:width="24.0dp"
+-        android:height="24.0dp"
+-        android:viewportWidth="48.0"
+-        android:viewportHeight="48.0">
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
+     <path
+-        android:fillColor="?android:attr/colorAccent"
+-        android:pathData="M38.0,26.0L26.0,26.0l0.0,12.0l-4.0,0.0L22.0,26.0L10.0,26.0l0.0,-4.0l12.0,0.0L22.0,10.0l4.0,0.0l0.0,12.0l12.0,0.0l0.0,4.0z"/>
+-</vector>
+\ No newline at end of file
++        android:pathData="M12,5V19M5,12H19"
++        android:strokeColor="#FFF4ECDB"
++        android:strokeWidth="1.5"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
++</vector>
+diff --git a/packages/SoundPicker/res/drawable/soundpicker_add_badge_bg.xml b/packages/SoundPicker/res/drawable/soundpicker_add_badge_bg.xml
+new file mode 100644
+index 000000000000..89f450ae0c8a
+--- /dev/null
++++ b/packages/SoundPicker/res/drawable/soundpicker_add_badge_bg.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="oval">
++    <solid android:color="#FF000000" />
++    <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++</shape>
+diff --git a/packages/SoundPicker/res/drawable/soundpicker_btn_filled.xml b/packages/SoundPicker/res/drawable/soundpicker_btn_filled.xml
+new file mode 100644
+index 000000000000..15a95334fa39
+--- /dev/null
++++ b/packages/SoundPicker/res/drawable/soundpicker_btn_filled.xml
+@@ -0,0 +1,19 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FFD8CEBC" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/SoundPicker/res/drawable/soundpicker_btn_outlined.xml b/packages/SoundPicker/res/drawable/soundpicker_btn_outlined.xml
+new file mode 100644
+index 000000000000..0ea05d6b85da
+--- /dev/null
++++ b/packages/SoundPicker/res/drawable/soundpicker_btn_outlined.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/SoundPicker/res/drawable/soundpicker_dialog_bg.xml b/packages/SoundPicker/res/drawable/soundpicker_dialog_bg.xml
+new file mode 100644
+index 000000000000..0241b5c6e927
+--- /dev/null
++++ b/packages/SoundPicker/res/drawable/soundpicker_dialog_bg.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="16dp"
++    android:insetTop="16dp"
++    android:insetRight="16dp"
++    android:insetBottom="16dp">
++    <shape android:shape="rectangle">
++        <solid android:color="#FF000000" />
++        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        <corners android:radius="24dp" />
++    </shape>
++</inset>
+diff --git a/packages/SoundPicker/res/drawable/soundpicker_divider.xml b/packages/SoundPicker/res/drawable/soundpicker_divider.xml
+new file mode 100644
+index 000000000000..5606ad81dc2d
+--- /dev/null
++++ b/packages/SoundPicker/res/drawable/soundpicker_divider.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<inset xmlns:android="http://schemas.android.com/apk/res/android"
++    android:insetLeft="24dp"
++    android:insetRight="24dp">
++    <shape android:shape="rectangle">
++        <size android:height="1dp" />
++        <solid android:color="#59F4ECDB" />
++    </shape>
++</inset>
+diff --git a/packages/SoundPicker/res/drawable/soundpicker_radio.xml b/packages/SoundPicker/res/drawable/soundpicker_radio.xml
+new file mode 100644
+index 000000000000..56c5085829fb
+--- /dev/null
++++ b/packages/SoundPicker/res/drawable/soundpicker_radio.xml
+@@ -0,0 +1,31 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_checked="true">
++        <layer-list>
++            <item>
++                <shape android:shape="oval">
++                    <size android:width="22dp" android:height="22dp" />
++                    <solid android:color="#FF000000" />
++                    <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++                </shape>
++            </item>
++            <item android:top="6dp" android:bottom="6dp" android:left="6dp" android:right="6dp">
++                <shape android:shape="oval">
++                    <size android:width="10dp" android:height="10dp" />
++                    <solid android:color="#FFF26B1F" />
++                </shape>
++            </item>
++        </layer-list>
++    </item>
++    <item>
++        <shape android:shape="oval">
++            <size android:width="22dp" android:height="22dp" />
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++        </shape>
++    </item>
++</selector>
+diff --git a/packages/SoundPicker/res/drawable/soundpicker_row_bg.xml b/packages/SoundPicker/res/drawable/soundpicker_row_bg.xml
+new file mode 100644
+index 000000000000..1c6b280b486f
+--- /dev/null
++++ b/packages/SoundPicker/res/drawable/soundpicker_row_bg.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_pressed="true">
++        <color android:color="#24F4ECDB" />
++    </item>
++    <item>
++        <color android:color="#00000000" />
++    </item>
++</selector>
+diff --git a/packages/SoundPicker/res/layout/add_new_sound_item.xml b/packages/SoundPicker/res/layout/add_new_sound_item.xml
+index 57b70d7db0a9..785293a873e8 100644
+--- a/packages/SoundPicker/res/layout/add_new_sound_item.xml
++++ b/packages/SoundPicker/res/layout/add_new_sound_item.xml
+@@ -16,32 +16,32 @@
+ -->
+ 
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+-              android:layout_width="fill_parent"
+-              android:layout_height="wrap_content"
+-              android:gravity="center_vertical"
+-              android:background="?android:attr/selectableItemBackground">
++    android:layout_width="fill_parent"
++    android:layout_height="wrap_content"
++    android:minHeight="64dp"
++    android:paddingStart="24dp"
++    android:paddingEnd="24dp"
++    android:gravity="center_vertical"
++    android:background="@drawable/soundpicker_row_bg">
+ 
+     <ImageView
+-        android:layout_width="24dp"
+-        android:layout_height="24dp"
+-        android:layout_alignParentRight="true"
+-        android:layout_centerVertical="true"
+-        android:scaleType="centerCrop"
+-        android:layout_marginRight="24dp"
+-        android:layout_marginLeft="24dp"
++        android:layout_width="36dp"
++        android:layout_height="36dp"
++        android:padding="8dp"
++        android:scaleType="centerInside"
++        android:layout_marginEnd="14dp"
++        android:background="@drawable/soundpicker_add_badge_bg"
+         android:src="@drawable/ic_add" />
+ 
+-    <TextView xmlns:android="http://schemas.android.com/apk/res/android"
+-              android:id="@+id/add_new_sound_text"
+-              android:layout_width="match_parent"
+-              android:layout_height="wrap_content"
+-              android:minHeight="?android:attr/listPreferredItemHeightSmall"
+-              android:text="@null"
+-              android:textColor="?android:attr/colorAccent"
+-              android:textAppearance="?android:attr/textAppearanceMedium"
+-              android:maxLines="3"
+-              android:gravity="center_vertical"
+-              android:paddingEnd="?android:attr/dialogPreferredPadding"
+-              android:drawablePadding="20dp"
+-              android:ellipsize="marquee" />
+-</LinearLayout>
+\ No newline at end of file
++    <TextView
++        android:id="@+id/add_new_sound_text"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:minHeight="64dp"
++        android:text="@null"
++        android:textColor="#FFF26B1F"
++        android:textSize="17sp"
++        android:maxLines="3"
++        android:gravity="center_vertical"
++        android:ellipsize="marquee" />
++</LinearLayout>
+diff --git a/packages/SoundPicker/res/layout/radio_with_work_badge.xml b/packages/SoundPicker/res/layout/radio_with_work_badge.xml
+index 2e44b6f4dd7a..16e8e43234b4 100644
+--- a/packages/SoundPicker/res/layout/radio_with_work_badge.xml
++++ b/packages/SoundPicker/res/layout/radio_with_work_badge.xml
+@@ -15,24 +15,22 @@
+ -->
+ 
+ <com.android.soundpicker.CheckedListItem xmlns:android="http://schemas.android.com/apk/res/android"
+-     android:layout_width="fill_parent"
+-     android:layout_height="wrap_content"
+-     android:gravity="center_vertical"
+-     android:background="?android:attr/selectableItemBackground"
+-    >
++    android:layout_width="fill_parent"
++    android:layout_height="wrap_content"
++    android:gravity="center_vertical"
++    android:background="@drawable/soundpicker_row_bg">
+ 
+     <CheckedTextView
+         android:id="@+id/checked_text_view"
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+-        android:minHeight="?android:attr/listPreferredItemHeightSmall"
+-        android:textAppearance="?android:attr/textAppearanceMedium"
+-        android:textColor="?android:attr/textColorAlertDialogListItem"
++        android:minHeight="60dp"
++        android:textSize="17sp"
++        android:textColor="#FFF4ECDB"
+         android:gravity="center_vertical"
+-        android:paddingStart="20dp"
+-        android:paddingEnd="?android:attr/dialogPreferredPadding"
+-        android:drawableStart="?android:attr/listChoiceIndicatorSingle"
+-        android:drawablePadding="20dp"
++        android:paddingStart="24dp"
++        android:paddingEnd="24dp"
++        android:checkMark="@drawable/soundpicker_radio"
+         android:ellipsize="marquee"
+         android:layout_toLeftOf="@+id/work_icon"
+         android:maxLines="3" />
+@@ -44,5 +42,6 @@
+         android:layout_alignParentRight="true"
+         android:layout_centerVertical="true"
+         android:scaleType="centerCrop"
+-        android:layout_marginRight="20dp" />
+-</com.android.soundpicker.CheckedListItem>
+\ No newline at end of file
++        android:tint="#FFF4ECDB"
++        android:layout_marginRight="24dp" />
++</com.android.soundpicker.CheckedListItem>
+diff --git a/packages/SoundPicker/res/layout/soundpicker_static_item.xml b/packages/SoundPicker/res/layout/soundpicker_static_item.xml
+new file mode 100644
+index 000000000000..79090731fbea
+--- /dev/null
++++ b/packages/SoundPicker/res/layout/soundpicker_static_item.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<CheckedTextView xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@android:id/text1"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:minHeight="60dp"
++    android:background="@drawable/soundpicker_row_bg"
++    android:textSize="17sp"
++    android:textColor="#FFF4ECDB"
++    android:gravity="center_vertical"
++    android:paddingStart="24dp"
++    android:paddingEnd="24dp"
++    android:checkMark="@drawable/soundpicker_radio"
++    android:ellipsize="marquee"
++    android:maxLines="3" />
+diff --git a/packages/SoundPicker/res/values/styles.xml b/packages/SoundPicker/res/values/styles.xml
+index d22d9c43d0fb..d1cdb61821db 100644
+--- a/packages/SoundPicker/res/values/styles.xml
++++ b/packages/SoundPicker/res/values/styles.xml
+@@ -16,7 +16,20 @@
+ 
+ <resources xmlns:android="http://schemas.android.com/apk/res/android">
+ 
+-    <style name="PickerDialogTheme" parent="@*android:style/Theme.DeviceDefault.Settings.Dialog">
++    <style name="PickerDialogTheme" parent="@*android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:windowBackground">@drawable/soundpicker_dialog_bg</item>
++        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorBackgroundFloating">#FF000000</item>
++        <item name="android:colorPrimary">#FFF4ECDB</item>
++        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">#FFF4ECDB</item>
++        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:textColorAlertDialogListItem">#FFF4ECDB</item>
++        <item name="android:listDivider">@drawable/soundpicker_divider</item>
++        <item name="android:listChoiceIndicatorSingle">@drawable/soundpicker_radio</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+ </resources>
+diff --git a/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java b/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
+index 8c3cce4087c1..e1c31e05a02c 100644
+--- a/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
++++ b/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
+@@ -43,6 +43,7 @@ import android.view.LayoutInflater;
+ import android.view.View;
+ import android.view.ViewGroup;
+ import android.widget.AdapterView;
++import android.widget.Button;
+ import android.widget.CursorAdapter;
+ import android.widget.ImageView;
+ import android.widget.ListView;
+@@ -260,15 +261,50 @@ public final class RingtonePickerActivity extends AlertActivity implements
+         }
+ 
+         setupAlert();
++        applyVibeAlertChrome();
+ 
+         ListView listView = mAlert.getListView();
+         if (listView != null) {
++            listView.setDivider(getDrawable(R.drawable.soundpicker_divider));
++            listView.setDividerHeight(Math.max(1, Math.round(getResources().getDisplayMetrics().density)));
++            listView.setFooterDividersEnabled(false);
+             // List view needs to gain focus in order for RSB to work.
+             if (!listView.requestFocus()) {
+                 Log.e(TAG, "Unable to gain focus! RSB may not work properly.");
+             }
+         }
+     }
++
++    private void applyVibeAlertChrome() {
++        final float density = getResources().getDisplayMetrics().density;
++        final int hPad = Math.round(20f * density);
++        final int vPad = Math.round(10f * density);
++        final int minHeight = Math.round(44f * density);
++        final int margin = Math.round(8f * density);
++
++        final Button positive = mAlert.getButton(DialogInterface.BUTTON_POSITIVE);
++        if (positive != null) {
++            positive.setBackgroundResource(R.drawable.soundpicker_btn_filled);
++            positive.setTextColor(0xFF000000);
++            positive.setAllCaps(false);
++            positive.setMinHeight(minHeight);
++            positive.setPadding(hPad, vPad, hPad, vPad);
++            if (positive.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
++                ViewGroup.MarginLayoutParams lp =
++                        (ViewGroup.MarginLayoutParams) positive.getLayoutParams();
++                lp.setMarginStart(margin);
++                positive.setLayoutParams(lp);
++            }
++        }
++        final Button negative = mAlert.getButton(DialogInterface.BUTTON_NEGATIVE);
++        if (negative != null) {
++            negative.setBackgroundResource(R.drawable.soundpicker_btn_outlined);
++            negative.setTextColor(0xFFF4ECDB);
++            negative.setAllCaps(false);
++            negative.setMinHeight(minHeight);
++            negative.setPadding(hPad, vPad, hPad, vPad);
++        }
++    }
+     @Override
+     public void onSaveInstanceState(Bundle outState) {
+         super.onSaveInstanceState(outState);
+@@ -306,6 +342,7 @@ public final class RingtonePickerActivity extends AlertActivity implements
+             installTask.execute(data.getData());
+         } else if (requestCode == ADD_FILE_REQUEST_CODE && resultCode == RESULT_CANCELED) {
+             setupAlert();
++            applyVibeAlertChrome();
+         }
+     }
+ 
+@@ -421,6 +458,7 @@ public final class RingtonePickerActivity extends AlertActivity implements
+         }
+         setCheckedItem(checkedPosition);
+         setupAlert();
++        applyVibeAlertChrome();
+     }
+ 
+     /**
+@@ -433,7 +471,7 @@ public final class RingtonePickerActivity extends AlertActivity implements
+      */
+     private int addStaticItem(ListView listView, int textResId) {
+         TextView textView = (TextView) getLayoutInflater().inflate(
+-                com.android.internal.R.layout.select_dialog_singlechoice_material, listView, false);
++                R.layout.soundpicker_static_item, listView, false);
+         textView.setText(textResId);
+         listView.addHeaderView(textView);
+         mStaticItemCount++;
+-- 
+2.47.3
+

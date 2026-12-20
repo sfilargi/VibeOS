@@ -1,0 +1,1412 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 01:02:00 -0800
+Subject: [PATCH] ContactsPicker: rewrite UI to VibeOS v5 design system
+
+Replace dynamic light/dark Material Expressive styling across ContactsPicker
+with VibeOS v5 tokens and components from vendor/vibeos/ui/design
+(RamsDesignSystem): pure black surfaces, cream #F4ECDB content and 1.5 dp
+outlines, orange #F26B1F accents, Inter typography, VibePressIndication
+without Material ripples, and dark translucent activity window chrome.
+
+Preserves all platform contracts (ACTION_PICK and android.provider.action.PICK_CONTACTS),
+single/multi-select, search, preview, profile switching, and privacy details.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/VibeTheme.kt
+- vendor/vibeos/ui/design/src/com/vibeos/ui/components/Buttons.kt
+
+Change-Id: Ia7163f0c680870b361f08adfdb842831985eff49
+---
+ Android.bp                                    |  1 +
+ res/values/styles.xml                         |  8 +-
+ .../contactspicker/ui/components/Avatar.kt    | 64 +++---------
+ .../components/ContactsPickerBottomSheet.kt   | 57 ++++++++---
+ .../ui/components/EmptyContactsScreen.kt      |  7 +-
+ .../ui/components/TitleTopBar.kt              | 19 ++--
+ .../ui/pickerscreen/ContactItem.kt            | 84 ++++++++++++----
+ .../pickerscreen/ContactsPickerSearchBar.kt   | 55 ++++++++---
+ .../ui/pickerscreen/ContactsPickerTopBar.kt   | 34 ++++++-
+ .../ui/pickerscreen/PrivacyBanner.kt          | 14 +--
+ .../ui/pickerscreen/ProfileBlockedDialog.kt   | 29 +++++-
+ .../ui/pickerscreen/ProfileSwitcher.kt        | 32 ++++--
+ .../ui/pickerscreen/SectionHeader.kt          | 12 ++-
+ .../ui/pickerscreen/SelectionBottomBar.kt     | 47 ++++++---
+ .../ui/privacydetails/PrivacyDetailsBody.kt   | 59 ++++++-----
+ .../contactspicker/ui/scrubber/Scrubber.kt    |  5 +-
+ .../ui/scrubber/ScrubberLabel.kt              | 13 ++-
+ .../ui/theme/ContactsPickerAppTheme.kt        | 99 ++++++++++++++++---
+ 18 files changed, 454 insertions(+), 185 deletions(-)
+
+diff --git a/Android.bp b/Android.bp
+index b1f03a8..29c5899 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -48,6 +48,7 @@ android_library {
+         "androidx.exifinterface_exifinterface",
+         "androidx.room_room-runtime",
+         "androidx.room_room-ktx",
++        "RamsDesignSystem",
+         "contactspicker_aconfig_flags_java_lib",
+         "glide-prebuilt",
+         "glide-ktx-prebuilt",
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index 0c24a3c..a1f0281 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -15,11 +15,17 @@
+ -->
+ 
+ <resources >
+-    <style name="Theme.ActivityTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
++    <style name="Theme.ActivityTheme" parent="Theme.AppCompat.NoActionBar">
+         <item name="android:windowIsTranslucent">true</item>
+         <item name="android:windowBackground">@android:color/transparent</item>
+         <item name="android:windowContentOverlay">@null</item>
+         <item name="android:windowNoTitle">true</item>
+         <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:statusBarColor">@android:color/transparent</item>
++        <item name="android:navigationBarColor">@android:color/transparent</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ </resources>
+diff --git a/src/com/android/contactspicker/ui/components/Avatar.kt b/src/com/android/contactspicker/ui/components/Avatar.kt
+index ef6a0d8..58bfa14 100644
+--- a/src/com/android/contactspicker/ui/components/Avatar.kt
++++ b/src/com/android/contactspicker/ui/components/Avatar.kt
+@@ -17,6 +17,7 @@ package com.android.contactspicker.ui.components
+ 
+ import android.net.Uri
+ import androidx.compose.foundation.background
++import androidx.compose.foundation.border
+ import androidx.compose.foundation.isSystemInDarkTheme
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.fillMaxSize
+@@ -44,6 +45,10 @@ import com.android.contactspicker.Flags
+ import com.android.contactspicker.R
+ import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
+ import com.bumptech.glide.integration.compose.GlideImage
++import com.vibeos.ui.theme.Inter
++import com.vibeos.ui.theme.VibePalette
++import com.vibeos.ui.theme.VibeTheme
++import androidx.compose.ui.text.font.FontWeight
+ 
+ const val AVATAR_SIZE = 40
+ internal const val AVATAR_TEST_TAG = "contact_avatar"
+@@ -99,6 +104,7 @@ private fun LazyLoadingAvatar(
+         modifier =
+             Modifier.size(AVATAR_SIZE.dp)
+                 .clip(CircleShape) // Clip the whole container
++                .border(VibeTheme.dimens.outline, VibePalette.Cream, CircleShape)
+                 .testTag(AVATAR_TEST_TAG),
+         contentAlignment = Alignment.Center,
+     ) {
+@@ -140,7 +146,11 @@ private fun LazyLoadingAvatar(
+ @Composable
+ private fun EagerLoadingAvatar(displayName: String, lookupKey: String, profilePictureUri: String?) {
+     Box(
+-        modifier = Modifier.size(AVATAR_SIZE.dp).clip(CircleShape).testTag(AVATAR_TEST_TAG),
++        modifier =
++            Modifier.size(AVATAR_SIZE.dp)
++                .clip(CircleShape)
++                .border(VibeTheme.dimens.outline, VibePalette.Cream, CircleShape)
++                .testTag(AVATAR_TEST_TAG),
+         contentAlignment = Alignment.Center,
+     ) {
+         if (!profilePictureUri.isNullOrBlank()) {
+@@ -170,13 +180,7 @@ private fun EagerLoadingAvatar(displayName: String, lookupKey: String, profilePi
+ 
+ @Composable
+ private fun rememberAvatarColors(lookupKey: String): Pair<Color, Color> {
+-    val isDark = isSystemInDarkTheme()
+-    val colorIndex =
+-        remember(lookupKey) { (lookupKey.hashCode() and 0x7FFFFFFF) % LIGHT_BG_PALETTE.size }
+-    val backgroundColor = if (isDark) DARK_BG_PALETTE[colorIndex] else LIGHT_BG_PALETTE[colorIndex]
+-    val foregroundColor =
+-        if (isDark) DARK_TEXT_PALETTE[colorIndex] else LIGHT_TEXT_PALETTE[colorIndex]
+-    return Pair(backgroundColor, foregroundColor)
++    return remember(lookupKey) { Pair(VibePalette.Black, VibePalette.Cream) }
+ }
+ 
+ @Composable
+@@ -186,53 +190,17 @@ private fun InitialsOrPersonIcon(displayName: String, foregroundColor: Color) {
+         Text(
+             text = firstChar.uppercase(),
+             color = foregroundColor,
+-            fontSize = 24.sp,
++            fontFamily = Inter,
++            fontWeight = FontWeight.Light,
++            fontSize = 18.sp,
+             textAlign = TextAlign.Center,
+         )
+     } else {
+         Icon(
+             painter = painterResource(id = R.drawable.ic_person_silhouette),
+             contentDescription = null,
+-            modifier = Modifier.fillMaxSize().testTag(AVATAR_FALLBACK_PERSON_ICON_TEST_TAG),
++            modifier = Modifier.size(22.dp).testTag(AVATAR_FALLBACK_PERSON_ICON_TEST_TAG),
+             tint = foregroundColor,
+         )
+     }
+ }
+-
+-// GM3 Color Palettes (sourced from Google Monogram library)
+-private val LIGHT_BG_PALETTE =
+-    listOf(
+-        Color(0xFFFFB3AE),
+-        Color(0xFF80DA88),
+-        Color(0xFFFCBD00),
+-        Color(0xFFD9BAFD),
+-        Color(0xFFFFAEE4),
+-        Color(0xFF60D5F3),
+-    )
+-private val LIGHT_TEXT_PALETTE =
+-    listOf(
+-        Color(0xFF60150F),
+-        Color(0xFF00381F),
+-        Color(0xFF4D2600),
+-        Color(0xFF400B84),
+-        Color(0xFF620438),
+-        Color(0xFF003641),
+-    )
+-private val DARK_BG_PALETTE =
+-    listOf(
+-        Color(0xFF8A1A16),
+-        Color(0xFF00522C),
+-        Color(0xFF6D3A01),
+-        Color(0xFF5629A4),
+-        Color(0xFF8D0053),
+-        Color(0xFF004E5D),
+-    )
+-private val DARK_TEXT_PALETTE =
+-    listOf(
+-        Color(0xFFFFF8F8),
+-        Color(0xFFF2FCEF),
+-        Color(0xFFFFFADE),
+-        Color(0xFFFDF8FF),
+-        Color(0xFFFFF7FC),
+-        Color(0xFFF0FBFF),
+-    )
+diff --git a/src/com/android/contactspicker/ui/components/ContactsPickerBottomSheet.kt b/src/com/android/contactspicker/ui/components/ContactsPickerBottomSheet.kt
+index f54ad4b..ae54f3a 100644
+--- a/src/com/android/contactspicker/ui/components/ContactsPickerBottomSheet.kt
++++ b/src/com/android/contactspicker/ui/components/ContactsPickerBottomSheet.kt
+@@ -19,12 +19,16 @@ import android.icu.text.MessageFormat
+ import androidx.compose.animation.AnimatedVisibility
+ import androidx.compose.animation.slideInVertically
+ import androidx.compose.animation.slideOutVertically
++import androidx.compose.foundation.BorderStroke
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.WindowInsets
+ import androidx.compose.foundation.layout.WindowInsetsSides
+ import androidx.compose.foundation.layout.displayCutout
+ import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.navigationBars
+ import androidx.compose.foundation.layout.offset
+ import androidx.compose.foundation.layout.only
+@@ -34,6 +38,7 @@ import androidx.compose.foundation.layout.union
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.foundation.layout.windowInsetsPadding
+ import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.BottomSheetScaffold
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.MaterialTheme
+@@ -77,6 +82,10 @@ import com.android.contactspicker.data.model.totalElementCount
+ import com.android.contactspicker.ui.pickerscreen.ContactsPickerScreen
+ import com.android.contactspicker.ui.pickerscreen.SelectionBottomBar
+ import com.android.contactspicker.viewmodel.SnackbarEvent
++import com.vibeos.ui.components.blackHalo
++import com.vibeos.ui.theme.VibeTheme
++import com.vibeos.ui.theme.VibeAlpha
++import com.vibeos.ui.theme.VibePalette
+ import java.util.Locale
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.collectLatest
+@@ -148,6 +157,7 @@ fun ContactsPickerBottomSheet(
+     Box(modifier = Modifier.fillMaxSize()) {
+         val sheetOffsetLeft = remember { mutableFloatStateOf(0f) }
+         val sheetWidth = remember { mutableFloatStateOf(0f) }
++        val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+         BottomSheetScaffold(
+             modifier =
+                 Modifier.windowInsetsPadding(
+@@ -157,18 +167,37 @@ fun ContactsPickerBottomSheet(
+                 ),
+             scaffoldState = scaffoldState,
+             sheetPeekHeight = peekHeight,
+-            sheetContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+-            sheetContentColor = MaterialTheme.colorScheme.onSurface,
+-            sheetShadowElevation = 8.dp,
++            sheetShape = sheetShape,
++            sheetContainerColor = VibePalette.Black,
++            sheetContentColor = VibePalette.Cream,
++            sheetShadowElevation = 0.dp,
++            sheetTonalElevation = 0.dp,
++            sheetDragHandle = {
++                Box(
++                    modifier = Modifier.padding(top = 12.dp, bottom = 10.dp),
++                    contentAlignment = Alignment.Center,
++                ) {
++                    Box(
++                        modifier =
++                            Modifier.width(40.dp)
++                                .height(3.dp)
++                                .background(
++                                    VibePalette.Cream.copy(alpha = VibeAlpha.Faint),
++                                    CircleShape,
++                                )
++                    )
++                }
++            },
+             containerColor = Color.Transparent,
+             sheetContent = {
+                 ContactsPickerScreen(
+                     modifier =
+-                        Modifier.testTag(BOTTOM_SHEET_TEST_TAG).onGloballyPositioned {
+-                            val bounds = it.boundsInWindow()
+-                            sheetWidth.value = bounds.width
+-                            sheetOffsetLeft.value = bounds.left
+-                        },
++                        Modifier.testTag(BOTTOM_SHEET_TEST_TAG)
++                            .onGloballyPositioned {
++                                val bounds = it.boundsInWindow()
++                                sheetWidth.value = bounds.width
++                                sheetOffsetLeft.value = bounds.left
++                            },
+                     uiState = uiState,
+                     userState = userState,
+                     onToggleContactSelection = onToggleContactSelection,
+@@ -199,18 +228,20 @@ fun ContactsPickerBottomSheet(
+             SnackbarHost(hostState = snackbarHostState) { data ->
+                 Surface(
+                     shape = CircleShape,
+-                    color = MaterialTheme.colorScheme.inverseSurface,
+-                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+-                    shadowElevation = 4.dp,
+-                    modifier = Modifier.padding(bottom = 8.dp),
++                    color = VibePalette.Black,
++                    contentColor = VibePalette.Cream,
++                    border = BorderStroke(VibeTheme.dimens.outline, VibePalette.Cream),
++                    shadowElevation = 0.dp,
++                    modifier = Modifier.padding(bottom = 8.dp).blackHalo(CircleShape),
+                 ) {
+                     Text(
+                         text = data.visuals.message,
+                         modifier =
+-                            Modifier.padding(vertical = 16.dp, horizontal = 22.dp).semantics {
++                            Modifier.padding(vertical = 14.dp, horizontal = 22.dp).semantics {
+                                 contentDescription = data.visuals.message
+                             },
+                         style = MaterialTheme.typography.bodyMedium,
++                        color = VibePalette.Cream,
+                     )
+                 }
+             }
+diff --git a/src/com/android/contactspicker/ui/components/EmptyContactsScreen.kt b/src/com/android/contactspicker/ui/components/EmptyContactsScreen.kt
+index f4e5df4..ddf64c8 100644
+--- a/src/com/android/contactspicker/ui/components/EmptyContactsScreen.kt
++++ b/src/com/android/contactspicker/ui/components/EmptyContactsScreen.kt
+@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.unit.dp
++import com.vibeos.ui.components.vibeOutline
++import com.vibeos.ui.theme.VibePalette
+ 
+ private const val TOP_SPACER_WEIGHT = 1f
+ private const val BOTTOM_SPACER_WEIGHT = 3f
+@@ -57,9 +59,10 @@ fun EmptyContactsScreen(title: String, description: String?, icon: ImageVector)
+             modifier =
+                 Modifier.size(ICON_SIZE)
+                     .clip(CircleShape)
+-                    .background(MaterialTheme.colorScheme.secondaryContainer)
++                    .background(VibePalette.Black)
++                    .vibeOutline(CircleShape)
+                     .padding(ICON_PADDING),
+-            tint = MaterialTheme.colorScheme.onSecondaryContainer,
++            tint = VibePalette.Cream,
+         )
+         Text(
+             text = title,
+diff --git a/src/com/android/contactspicker/ui/components/TitleTopBar.kt b/src/com/android/contactspicker/ui/components/TitleTopBar.kt
+index a68c9e4..1a8fdf1 100644
+--- a/src/com/android/contactspicker/ui/components/TitleTopBar.kt
++++ b/src/com/android/contactspicker/ui/components/TitleTopBar.kt
+@@ -42,6 +42,9 @@ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+ import com.android.contactspicker.R
++import com.vibeos.ui.components.vibeOutline
++import com.vibeos.ui.icons.VibeIcons
++import com.vibeos.ui.theme.VibePalette
+ 
+ @OptIn(ExperimentalMaterial3Api::class)
+ @Composable
+@@ -73,27 +76,25 @@ fun TitleTopBar(
+                 onClick = onBackPressed,
+                 modifier =
+                     Modifier.size(48.dp)
+-                        .background(
+-                            MaterialTheme.colorScheme.surfaceContainerHighest,
+-                            shape = CircleShape,
+-                        ),
++                        .background(VibePalette.Black, shape = CircleShape)
++                        .vibeOutline(CircleShape),
+             ) {
+                 Icon(
+-                    modifier = Modifier.size(24.dp),
+-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
++                    modifier = Modifier.size(20.dp),
++                    imageVector = VibeIcons.ArrowLeft,
+                     contentDescription =
+                         stringResource(id = R.string.title_top_bar_back_button_content_description),
+-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
++                    tint = VibePalette.Cream,
+                 )
+             }
+         }
+ 
+         Text(
+             text = title,
+-            color = MaterialTheme.colorScheme.onSurface,
++            color = VibePalette.Cream,
+             overflow = TextOverflow.Ellipsis,
+             maxLines = 1,
+-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
++            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraLight),
+             modifier =
+                 Modifier.weight(1.0f).semantics {
+                     if (titleContentDescription != null) {
+diff --git a/src/com/android/contactspicker/ui/pickerscreen/ContactItem.kt b/src/com/android/contactspicker/ui/pickerscreen/ContactItem.kt
+index a2c6e55..ca13ba4 100644
+--- a/src/com/android/contactspicker/ui/pickerscreen/ContactItem.kt
++++ b/src/com/android/contactspicker/ui/pickerscreen/ContactItem.kt
+@@ -25,7 +25,9 @@ import androidx.compose.animation.fadeIn
+ import androidx.compose.animation.fadeOut
+ import androidx.compose.animation.scaleIn
+ import androidx.compose.animation.scaleOut
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.background
++import androidx.compose.foundation.border
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+@@ -91,6 +93,11 @@ import com.android.contactspicker.data.model.PhoneContact
+ import com.android.contactspicker.data.model.PhoneEntry
+ import com.android.contactspicker.ui.components.AVATAR_SIZE
+ import com.android.contactspicker.ui.components.Avatar
++import com.vibeos.ui.components.bottomDivider
++import com.vibeos.ui.components.vibeOutline
++import com.vibeos.ui.icons.VibeIcons
++import com.vibeos.ui.theme.VibeAlpha
++import com.vibeos.ui.theme.VibePalette
+ import java.util.Locale
+ 
+ // TODO(b/450842541): move constants to a separate file
+@@ -210,9 +217,10 @@ fun ContactItem(
+ 
+     Surface(
+         color =
+-            if (isSelected) MaterialTheme.colorScheme.surfaceDim
+-            else MaterialTheme.colorScheme.surfaceBright,
+-        shape = calculateShape(position, isSelected),
++            if (isSelected) VibePalette.Cream.copy(alpha = VibeAlpha.Tint)
++            else VibePalette.Black,
++        shape = RoundedCornerShape(0.dp),
++        modifier = Modifier.bottomDivider(),
+     ) {
+         Column(modifier = Modifier.animateContentSize()) {
+             val isAvatarActionDeselect =
+@@ -274,7 +282,8 @@ fun ContactItem(
+                     Text(
+                         text = nameAnnotatedString,
+                         style = MaterialTheme.typography.bodyLarge,
+-                        fontWeight = FontWeight.Medium,
++                        fontWeight = FontWeight.Light,
++                        color = VibePalette.Cream,
+                         modifier = Modifier.semantics { contentDescription = contact.displayName },
+                     )
+                     // Secondary text changes based on the type, total count of contact entries, and
+@@ -300,17 +309,17 @@ fun ContactItem(
+                             onCheckedChange = { expanded = it },
+                             modifier =
+                                 Modifier.size(
+-                                    width = TOGGLE_ICON_BUTTON_WIDTH,
+-                                    height = TOGGLE_ICON_BUTTON_HEIGHT,
+-                                ),
++                                        width = TOGGLE_ICON_BUTTON_WIDTH,
++                                        height = TOGGLE_ICON_BUTTON_HEIGHT,
++                                    )
++                                    .vibeOutline(CircleShape),
+                             shape = CircleShape,
+                             colors =
+                                 IconButtonDefaults.filledIconToggleButtonColors(
+-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+-                                    checkedContainerColor =
+-                                        MaterialTheme.colorScheme.surfaceContainer,
+-                                    checkedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
++                                    containerColor = VibePalette.Black,
++                                    contentColor = VibePalette.Cream,
++                                    checkedContainerColor = VibePalette.Black,
++                                    checkedContentColor = VibePalette.Cream,
+                                 ),
+                         ) {
+                             Icon(
+@@ -484,17 +493,18 @@ private fun SelectableAvatar(
+             Box(
+                 modifier =
+                     Modifier.fillMaxSize()
+-                        .background(MaterialTheme.colorScheme.primary, shape = CircleShape),
++                        .background(VibePalette.Cream, shape = CircleShape),
+                 contentAlignment = Alignment.Center,
+             ) {
+                 Icon(
+-                    imageVector = Icons.Default.Check,
++                    imageVector = VibeIcons.Check,
+                     contentDescription =
+                         stringResource(
+                             R.string.contact_item_selected_content_description,
+                             contact.displayName,
+                         ),
+-                    tint = MaterialTheme.colorScheme.onPrimary,
++                    tint = VibePalette.Black,
++                    modifier = Modifier.size(20.dp),
+                 )
+             }
+         }
+@@ -554,10 +564,11 @@ private fun ExpandedPhoneEntry(
+         onCheckedChange = onCheckedChange,
+     ) {
+         Icon(
+-            imageVector = Icons.Outlined.Phone,
++            imageVector = VibeIcons.Phone,
+             contentDescription =
+                 stringResource(R.string.contact_item_phone_icon_content_description),
+-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
++            tint = VibePalette.Cream.copy(alpha = VibeAlpha.Muted),
++            modifier = Modifier.size(20.dp),
+         )
+     }
+ }
+@@ -583,10 +594,11 @@ private fun ExpandedEmailEntry(
+         onCheckedChange = onCheckedChange,
+     ) {
+         Icon(
+-            imageVector = Icons.Outlined.Email,
++            imageVector = VibeIcons.Mail,
+             contentDescription =
+                 stringResource(R.string.contact_item_email_icon_content_description),
+-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
++            tint = VibePalette.Cream.copy(alpha = VibeAlpha.Muted),
++            modifier = Modifier.size(20.dp),
+         )
+     }
+ }
+@@ -642,9 +654,39 @@ private fun ExpandedContactEntry(
+ private fun SelectionControl(selected: Boolean, isMultiSelect: Boolean, modifier: Modifier) {
+     Box(modifier = modifier.size(TOGGLE_ICON_BOX_SIZE), contentAlignment = Alignment.Center) {
+         if (isMultiSelect) {
+-            Checkbox(checked = selected, onCheckedChange = null)
++            val shape = RoundedCornerShape(6.dp)
++            Box(
++                modifier =
++                    Modifier.size(22.dp)
++                        .clip(shape)
++                        .background(if (selected) VibePalette.Cream else VibePalette.Black)
++                        .border(BorderStroke(1.5.dp, VibePalette.Cream), shape),
++                contentAlignment = Alignment.Center,
++            ) {
++                if (selected) {
++                    Icon(
++                        imageVector = VibeIcons.Check,
++                        contentDescription = null,
++                        tint = VibePalette.Black,
++                        modifier = Modifier.size(14.dp),
++                    )
++                }
++            }
+         } else {
+-            RadioButton(selected = selected, onClick = null)
++            Box(
++                modifier =
++                    Modifier.size(22.dp)
++                        .border(BorderStroke(1.5.dp, VibePalette.Cream), CircleShape),
++                contentAlignment = Alignment.Center,
++            ) {
++                if (selected) {
++                    Box(
++                        modifier =
++                            Modifier.size(10.dp)
++                                .background(VibePalette.Orange, CircleShape)
++                    )
++                }
++            }
+         }
+     }
+ }
+diff --git a/src/com/android/contactspicker/ui/pickerscreen/ContactsPickerSearchBar.kt b/src/com/android/contactspicker/ui/pickerscreen/ContactsPickerSearchBar.kt
+index 6b873a4..9fc09b2 100644
+--- a/src/com/android/contactspicker/ui/pickerscreen/ContactsPickerSearchBar.kt
++++ b/src/com/android/contactspicker/ui/pickerscreen/ContactsPickerSearchBar.kt
+@@ -16,14 +16,17 @@
+ package com.android.contactspicker.ui.pickerscreen
+ 
+ import androidx.activity.compose.BackHandler
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.PaddingValues
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.imePadding
+ import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.itemsIndexed
+ import androidx.compose.foundation.lazy.rememberLazyListState
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.automirrored.filled.ArrowBack
+ import androidx.compose.material.icons.filled.Close
+@@ -46,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.semantics.contentDescription
+@@ -60,6 +64,10 @@ import com.android.contactspicker.data.model.EmailContact
+ import com.android.contactspicker.data.model.PhoneContact
+ import com.android.contactspicker.data.model.SelectionSource
+ import com.android.contactspicker.ui.components.EmptyContactsScreen
++import com.vibeos.ui.components.vibeOutline
++import com.vibeos.ui.icons.VibeIcons
++import com.vibeos.ui.theme.VibeAlpha
++import com.vibeos.ui.theme.VibePalette
+ 
+ private val CollapsedSearchBarPaddingValues = PaddingValues(start = 8.dp, end = 0.dp)
+ 
+@@ -92,13 +100,23 @@ fun ContactsPickerSearchBar(
+                 onSearch = { keyboardController?.hide() },
+                 expanded = expanded,
+                 onExpandedChange = onExpandedChange,
+-                modifier = Modifier.semantics { contentDescription = "" },
++                modifier =
++                    Modifier.then(
++                            if (!expanded) {
++                                Modifier.background(VibePalette.Black, CircleShape)
++                                    .vibeOutline(CircleShape)
++                            } else {
++                                Modifier
++                            }
++                        )
++                        .semantics { contentDescription = "" },
+                 placeholder = {
+                     val hintRes =
+                         if (expanded) R.string.contacts_picker_search_expanded_hint
+                         else R.string.contacts_picker_top_bar_search_placeholder_hint
+                     Text(
+                         text = stringResource(hintRes),
++                        color = VibePalette.Cream.copy(alpha = VibeAlpha.Placeholder),
+                         maxLines = 1,
+                         overflow = TextOverflow.Ellipsis,
+                     )
+@@ -121,33 +139,37 @@ fun ContactsPickerSearchBar(
+                             }
+                         ) {
+                             Icon(
+-                                Icons.Filled.Close,
++                                VibeIcons.Close,
+                                 contentDescription =
+                                     stringResource(
+                                         id =
+                                             R.string
+                                                 .contacts_picker_top_bar_search_clear_text_content_description
+                                     ),
++                                tint = VibePalette.Cream,
++                                modifier = Modifier.size(20.dp),
+                             )
+                         }
+                     }
+                 },
+                 colors =
+                     TextFieldDefaults.colors(
+-                        unfocusedContainerColor =
+-                            if (expanded) {
+-                                MaterialTheme.colorScheme.surfaceContainer
+-                            } else {
+-                                MaterialTheme.colorScheme.surface
+-                            },
+-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
++                        focusedTextColor = VibePalette.Cream,
++                        unfocusedTextColor = VibePalette.Cream,
++                        cursorColor = VibePalette.Orange,
++                        unfocusedContainerColor = Color.Transparent,
++                        focusedContainerColor = Color.Transparent,
++                        focusedLeadingIconColor = VibePalette.Cream,
++                        unfocusedLeadingIconColor = VibePalette.Cream,
++                        focusedTrailingIconColor = VibePalette.Cream,
++                        unfocusedTrailingIconColor = VibePalette.Cream,
+                     ),
+             )
+         },
+         colors =
+             SearchBarDefaults.colors(
+-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+-                dividerColor = MaterialTheme.colorScheme.outlineVariant,
++                containerColor = VibePalette.Black,
++                dividerColor = VibePalette.Cream.copy(alpha = VibeAlpha.Line),
+             ),
+         expanded = expanded,
+         onExpandedChange = onExpandedChange,
+@@ -244,14 +266,21 @@ private fun SearchBarLeadingIcon(expanded: Boolean, onExitSearch: () -> Unit) {
+     if (expanded) {
+         IconButton(onClick = { onExitSearch() }) {
+             Icon(
+-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
++                imageVector = VibeIcons.ArrowLeft,
+                 contentDescription =
+                     stringResource(
+                         id = R.string.contacts_picker_top_bar_search_arrow_back_content_description
+                     ),
++                tint = VibePalette.Cream,
++                modifier = Modifier.size(20.dp),
+             )
+         }
+     } else {
+-        Icon(imageVector = Icons.Outlined.Search, contentDescription = null)
++        Icon(
++            imageVector = VibeIcons.Search,
++            contentDescription = null,
++            tint = VibePalette.Cream,
++            modifier = Modifier.size(20.dp),
++        )
+     }
+ }
+diff --git a/src/com/android/contactspicker/ui/pickerscreen/ContactsPickerTopBar.kt b/src/com/android/contactspicker/ui/pickerscreen/ContactsPickerTopBar.kt
+index 93fc4f8..2530a78 100644
+--- a/src/com/android/contactspicker/ui/pickerscreen/ContactsPickerTopBar.kt
++++ b/src/com/android/contactspicker/ui/pickerscreen/ContactsPickerTopBar.kt
+@@ -25,12 +25,17 @@ import androidx.compose.animation.expandHorizontally
+ import androidx.compose.animation.fadeIn
+ import androidx.compose.animation.fadeOut
+ import androidx.compose.animation.shrinkHorizontally
++import androidx.compose.foundation.BorderStroke
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.wrapContentWidth
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.filled.MoreVert
+ import androidx.compose.material3.DropdownMenu
+@@ -66,6 +71,9 @@ import com.android.contactspicker.data.model.PickerUserState
+ import com.android.contactspicker.data.model.SelectionSource
+ import com.android.contactspicker.data.model.UserProfile
+ import com.android.contactspicker.ui.components.PrivacyShieldIcon
++import com.vibeos.ui.components.vibeOutline
++import com.vibeos.ui.icons.VibeIcons
++import com.vibeos.ui.theme.VibePalette
+ 
+ const val CONTACTS_PICKER_TOP_BAR_MORE_VERTICAL_ICON_TEST_TAG =
+     "contacts_picker_top_bar_more_vertical_icon"
+@@ -192,25 +200,41 @@ private fun OverflowMenu(onClickPrivacyDetailsMenuItem: () -> Unit) {
+         ) {
+             IconButton(
+                 onClick = { showOverflowMenu = true },
+-                modifier = Modifier.testTag(CONTACTS_PICKER_TOP_BAR_MORE_VERTICAL_ICON_TEST_TAG),
++                modifier =
++                    Modifier.size(48.dp)
++                        .background(VibePalette.Black, CircleShape)
++                        .vibeOutline(CircleShape)
++                        .testTag(CONTACTS_PICKER_TOP_BAR_MORE_VERTICAL_ICON_TEST_TAG),
+             ) {
+                 Icon(
+-                    imageVector = Icons.Default.MoreVert,
++                    imageVector = VibeIcons.MoreVertical,
+                     contentDescription =
+                         stringResource(
+                             R.string.contacts_picker_top_bar_more_options_content_description
+                         ),
+-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
++                    tint = VibePalette.Cream,
++                    modifier = Modifier.size(20.dp),
+                 )
+             }
+         }
+-        DropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
++        DropdownMenu(
++            expanded = showOverflowMenu,
++            onDismissRequest = { showOverflowMenu = false },
++            containerColor = VibePalette.Black,
++            shape = RoundedCornerShape(16.dp),
++            border = BorderStroke(1.5.dp, VibePalette.Cream),
++        ) {
+             DropdownMenuItem(
+                 onClick = {
+                     showOverflowMenu = false
+                     onClickPrivacyDetailsMenuItem()
+                 },
+-                text = { Text(stringResource(R.string.privacy_details_menu_label)) },
++                text = {
++                    Text(
++                        stringResource(R.string.privacy_details_menu_label),
++                        color = VibePalette.Cream,
++                    )
++                },
+                 leadingIcon = { PrivacyShieldIcon() },
+             )
+         }
+diff --git a/src/com/android/contactspicker/ui/pickerscreen/PrivacyBanner.kt b/src/com/android/contactspicker/ui/pickerscreen/PrivacyBanner.kt
+index 27a7c25..d58b4ce 100644
+--- a/src/com/android/contactspicker/ui/pickerscreen/PrivacyBanner.kt
++++ b/src/com/android/contactspicker/ui/pickerscreen/PrivacyBanner.kt
+@@ -40,6 +40,9 @@ import androidx.compose.ui.unit.IntSize
+ import androidx.compose.ui.unit.dp
+ import com.android.contactspicker.R
+ import com.android.contactspicker.ui.components.PrivacyShieldIcon
++import com.vibeos.ui.components.vibeOutline
++import com.vibeos.ui.theme.VibeAlpha
++import com.vibeos.ui.theme.VibePalette
+ 
+ internal const val PRIVACY_BANNER_TEST_TAG = "PrivacyBanner"
+ 
+@@ -65,14 +68,13 @@ fun PrivacyBanner(
+         enter = expandVertically(animationSpec = spatialExpressiveSpec),
+         exit = shrinkVertically(animationSpec = spatialExpressiveSpec),
+     ) {
++        val bannerShape = RoundedCornerShape(20.dp)
+         Column(
+             modifier =
+                 Modifier.fillMaxWidth()
+                     .padding(16.dp)
+-                    .background(
+-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+-                        shape = RoundedCornerShape(28.dp),
+-                    )
++                    .background(color = VibePalette.Black, shape = bannerShape)
++                    .vibeOutline(bannerShape)
+                     .testTag(PRIVACY_BANNER_TEST_TAG)
+         ) {
+             PrivacyBannerDescription(
+@@ -99,7 +101,7 @@ private fun PrivacyBannerDescription(callingAppName: String, modifier: Modifier
+         Text(
+             text = stringResource(R.string.privacy_banner_description, callingAppName),
+             style = MaterialTheme.typography.bodyMedium,
+-            color = MaterialTheme.colorScheme.onSurfaceVariant,
++            color = VibePalette.Cream.copy(alpha = VibeAlpha.Muted),
+         )
+     }
+ }
+@@ -126,7 +128,7 @@ private fun ActionButton(@StringRes textResId: Int, onClick: () -> Unit) {
+         Text(
+             text = stringResource(textResId),
+             style = MaterialTheme.typography.labelLarge,
+-            color = MaterialTheme.colorScheme.primary,
++            color = VibePalette.Orange,
+             textAlign = TextAlign.Center,
+         )
+     }
+diff --git a/src/com/android/contactspicker/ui/pickerscreen/ProfileBlockedDialog.kt b/src/com/android/contactspicker/ui/pickerscreen/ProfileBlockedDialog.kt
+index 26be9d2..b24899c 100644
+--- a/src/com/android/contactspicker/ui/pickerscreen/ProfileBlockedDialog.kt
++++ b/src/com/android/contactspicker/ui/pickerscreen/ProfileBlockedDialog.kt
+@@ -15,21 +15,46 @@
+  */
+ package com.android.contactspicker.ui.pickerscreen
+ 
++import androidx.compose.foundation.background
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.Button
++import androidx.compose.material3.ButtonDefaults
+ import androidx.compose.material3.Text
+-import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.unit.dp
+ import com.android.contactspicker.data.model.ProfileBlockedDialogData
++import com.vibeos.ui.components.vibeOutline
++import com.vibeos.ui.theme.VibeAlpha
++import com.vibeos.ui.theme.VibePalette
+ 
+ @Composable
+ fun ProfileBlockedDialog(data: ProfileBlockedDialogData, onDismissRequest: () -> Unit) {
++    val dialogShape = RoundedCornerShape(24.dp)
+     AlertDialog(
++        modifier = Modifier.background(VibePalette.Black, dialogShape).vibeOutline(dialogShape),
+         onDismissRequest = onDismissRequest,
++        shape = dialogShape,
++        containerColor = Color.Transparent,
++        titleContentColor = VibePalette.Cream,
++        textContentColor = VibePalette.Cream.copy(alpha = VibeAlpha.Muted),
++        tonalElevation = 0.dp,
+         title = { Text(text = data.title) },
+         text = { Text(text = data.message) },
+         confirmButton = {
+-            TextButton(onClick = onDismissRequest) {
++            Button(
++                onClick = onDismissRequest,
++                shape = CircleShape,
++                colors =
++                    ButtonDefaults.buttonColors(
++                        containerColor = VibePalette.Cream,
++                        contentColor = VibePalette.Black,
++                    ),
++            ) {
+                 Text(text = stringResource(android.R.string.ok))
+             }
+         },
+diff --git a/src/com/android/contactspicker/ui/pickerscreen/ProfileSwitcher.kt b/src/com/android/contactspicker/ui/pickerscreen/ProfileSwitcher.kt
+index a8cfd74..f166e80 100644
+--- a/src/com/android/contactspicker/ui/pickerscreen/ProfileSwitcher.kt
++++ b/src/com/android/contactspicker/ui/pickerscreen/ProfileSwitcher.kt
+@@ -15,10 +15,13 @@
+  */
+ package com.android.contactspicker.ui.pickerscreen
+ 
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.PaddingValues
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.widthIn
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.filled.AccountCircle
+ import androidx.compose.material.icons.filled.KeyboardArrowDown
+@@ -56,6 +59,9 @@ import com.android.contactspicker.R
+ import com.android.contactspicker.data.model.PickerUserState
+ import com.android.contactspicker.data.model.UserProfile
+ import com.android.contactspicker.data.model.UserType
++import com.vibeos.ui.theme.VibeTheme
++import com.vibeos.ui.theme.VibeAlpha
++import com.vibeos.ui.theme.VibePalette
+ 
+ private val ACCOUNT_ICON_SIZE = 22.dp
+ private val DROPDOWN_ARROW_SIZE = 20.dp
+@@ -90,14 +96,18 @@ fun ProfileSwitcher(
+     Box(modifier = modifier, contentAlignment = Alignment.TopEnd) {
+         FilledTonalButton(
+             onClick = { expanded = true },
++            shape = CircleShape,
++            border = BorderStroke(VibeTheme.dimens.outline, VibePalette.Cream),
+             contentPadding = PaddingValues(start = 16.dp, end = 8.dp),
+             colors =
+                 ButtonDefaults.filledTonalButtonColors(
+-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+-                    contentColor = MaterialTheme.colorScheme.primary,
++                    containerColor = VibePalette.Black,
++                    contentColor = VibePalette.Cream,
+                 ),
+             modifier =
+-                Modifier.semantics { currentSwitchableInfo?.label?.let { stateDescription = it } },
++                Modifier.semantics {
++                    currentSwitchableInfo?.label?.let { stateDescription = it }
++                },
+         ) {
+             ProfileIcon(
+                 icon = currentSwitchableInfo?.icon,
+@@ -111,19 +121,25 @@ fun ProfileSwitcher(
+             )
+         }
+ 
+-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
++        DropdownMenu(
++            expanded = expanded,
++            onDismissRequest = { expanded = false },
++            containerColor = VibePalette.Black,
++            shape = RoundedCornerShape(16.dp),
++            border = BorderStroke(1.5.dp, VibePalette.Cream),
++        ) {
+             visibleUsers.forEach { (userProfile, switchableInfo) ->
+                 val isSelected = userProfile.userId == currentUser?.userId
+                 val surfaceColor =
+                     if (isSelected) {
+-                        MaterialTheme.colorScheme.primaryContainer
++                        VibePalette.Cream.copy(alpha = VibeAlpha.Tint)
+                     } else {
+-                        MaterialTheme.colorScheme.surfaceContainerHigh
++                        VibePalette.Black
+                     }
+-                val surfaceContentColor = contentColorFor(surfaceColor)
++                val surfaceContentColor = if (isSelected) VibePalette.Orange else VibePalette.Cream
+                 val iconColor =
+                     if (userProfile.pausedInfo != null) {
+-                        MenuDefaults.itemColors().disabledLeadingIconColor
++                        VibePalette.Cream.copy(alpha = VibeAlpha.Faint)
+                     } else {
+                         surfaceContentColor
+                     }
+diff --git a/src/com/android/contactspicker/ui/pickerscreen/SectionHeader.kt b/src/com/android/contactspicker/ui/pickerscreen/SectionHeader.kt
+index bcb44a0..b531512 100644
+--- a/src/com/android/contactspicker/ui/pickerscreen/SectionHeader.kt
++++ b/src/com/android/contactspicker/ui/pickerscreen/SectionHeader.kt
+@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
+ import com.android.contactspicker.data.model.SectionKey
+ import com.android.contactspicker.ui.SectionDisplay
+ import com.android.contactspicker.ui.getSectionDisplay
++import com.vibeos.ui.theme.VibeAlpha
++import com.vibeos.ui.theme.VibePalette
+ 
+ internal const val CONTACTS_LIST_SECTION_HEADER_TEST_TAG = "contacts_list_section_header"
+ private val SECTION_HEADER_PADDING_VALUES = PaddingValues(horizontal = 24.dp, vertical = 8.dp)
+@@ -81,11 +83,11 @@ private fun SectionHeader(title: String) {
+         text = title,
+         modifier =
+             Modifier.fillMaxWidth()
+-                .background(MaterialTheme.colorScheme.surfaceContainer)
++                .background(VibePalette.Black)
+                 .padding(SECTION_HEADER_PADDING_VALUES)
+                 .testTag(CONTACTS_LIST_SECTION_HEADER_TEST_TAG),
+         style = MaterialTheme.typography.labelLarge,
+-        color = MaterialTheme.colorScheme.onSurfaceVariant,
++        color = VibePalette.Cream.copy(alpha = VibeAlpha.Muted),
+     )
+ }
+ 
+@@ -106,7 +108,7 @@ private fun SectionHeader(
+     Row(
+         modifier =
+             Modifier.fillMaxWidth()
+-                .background(MaterialTheme.colorScheme.surfaceContainer)
++                .background(VibePalette.Black)
+                 .padding(SECTION_HEADER_PADDING_VALUES)
+                 .testTag(CONTACTS_LIST_SECTION_HEADER_TEST_TAG),
+         verticalAlignment = Alignment.CenterVertically,
+@@ -117,7 +119,7 @@ private fun SectionHeader(
+             imageVector = imageVector,
+             contentDescription = iconContentDescription,
+             modifier = modifier.size(iconSize),
+-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
++            tint = VibePalette.Cream.copy(alpha = VibeAlpha.Muted),
+         )
+         Spacer(modifier = Modifier.width(8.dp))
+ 
+@@ -125,7 +127,7 @@ private fun SectionHeader(
+             Text(
+                 text = text,
+                 style = MaterialTheme.typography.labelLarge,
+-                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                color = VibePalette.Cream.copy(alpha = VibeAlpha.Muted),
+             )
+         }
+     }
+diff --git a/src/com/android/contactspicker/ui/pickerscreen/SelectionBottomBar.kt b/src/com/android/contactspicker/ui/pickerscreen/SelectionBottomBar.kt
+index 2c939a8..63c7071 100644
+--- a/src/com/android/contactspicker/ui/pickerscreen/SelectionBottomBar.kt
++++ b/src/com/android/contactspicker/ui/pickerscreen/SelectionBottomBar.kt
+@@ -15,15 +15,16 @@
+  */
+ package com.android.contactspicker.ui.pickerscreen
+ 
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.shape.CircleShape
+-import androidx.compose.material.icons.Icons
+-import androidx.compose.material.icons.filled.Close
+ import androidx.compose.material3.Button
++import androidx.compose.material3.ButtonDefaults
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.IconButton
+ import androidx.compose.material3.MaterialTheme
+@@ -38,6 +39,10 @@ import androidx.compose.ui.semantics.contentDescription
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.unit.dp
+ import com.android.contactspicker.R
++import com.vibeos.ui.components.blackHalo
++import com.vibeos.ui.theme.VibeTheme
++import com.vibeos.ui.icons.VibeIcons
++import com.vibeos.ui.theme.VibePalette
+ 
+ /**
+  * A floating bar that appears at the bottom of the screen to show the number of selected contacts
+@@ -61,36 +66,50 @@ fun SelectionBottomBar(
+     modifier: Modifier,
+ ) {
+     Surface(
+-        modifier = modifier.fillMaxWidth(),
++        modifier = modifier.fillMaxWidth().blackHalo(CircleShape),
+         shape = CircleShape,
+-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+-        tonalElevation = 4.dp,
+-        shadowElevation = 8.dp,
++        color = VibePalette.Black,
++        contentColor = VibePalette.Cream,
++        border = BorderStroke(VibeTheme.dimens.outline, VibePalette.Cream),
++        tonalElevation = 0.dp,
++        shadowElevation = 0.dp,
+     ) {
+         Row(
+-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
++            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+             verticalAlignment = Alignment.CenterVertically,
+             horizontalArrangement = Arrangement.spacedBy(8.dp),
+         ) {
+             IconButton(onClick = onClearSelection) {
+                 Icon(
+-                    Icons.Default.Close,
++                    VibeIcons.Close,
+                     contentDescription =
+                         stringResource(
+                             R.string.selection_bottom_bar_clear_button_content_description
+                         ),
++                    tint = VibePalette.Cream,
++                    modifier = Modifier.size(20.dp),
+                 )
+             }
+-            Text(text = "$selectedCount", style = MaterialTheme.typography.headlineSmall)
++            Text(
++                text = "$selectedCount",
++                style = MaterialTheme.typography.headlineSmall,
++                color = VibePalette.Cream,
++            )
+             Spacer(modifier = Modifier.weight(1f))
+             if (isPreviewMode) {
+-                TextButton(onClick = onBackFromPreview) {
++                TextButton(
++                    onClick = onBackFromPreview,
++                    colors = ButtonDefaults.textButtonColors(contentColor = VibePalette.Cream),
++                ) {
+                     Text(stringResource(R.string.selection_bottom_bar_back_button_label))
+                 }
+             } else {
+                 val previewContentDescription =
+                     stringResource(R.string.selection_bottom_bar_preview_button_content_description)
+-                TextButton(onClick = onPreviewClicked) {
++                TextButton(
++                    onClick = onPreviewClicked,
++                    colors = ButtonDefaults.textButtonColors(contentColor = VibePalette.Cream),
++                ) {
+                     Text(
+                         text = stringResource(R.string.selection_bottom_bar_preview_button_label),
+                         modifier =
+@@ -101,6 +120,12 @@ fun SelectionBottomBar(
+             val doneButtonLabel = stringResource(R.string.selection_bottom_bar_done_button_label)
+             Button(
+                 onClick = onDoneClick,
++                shape = CircleShape,
++                colors =
++                    ButtonDefaults.buttonColors(
++                        containerColor = VibePalette.Cream,
++                        contentColor = VibePalette.Black,
++                    ),
+                 modifier = Modifier.semantics { contentDescription = doneButtonLabel },
+             ) {
+                 Text(doneButtonLabel)
+diff --git a/src/com/android/contactspicker/ui/privacydetails/PrivacyDetailsBody.kt b/src/com/android/contactspicker/ui/privacydetails/PrivacyDetailsBody.kt
+index f4bbb3c..2668181 100644
+--- a/src/com/android/contactspicker/ui/privacydetails/PrivacyDetailsBody.kt
++++ b/src/com/android/contactspicker/ui/privacydetails/PrivacyDetailsBody.kt
+@@ -17,6 +17,7 @@ package com.android.contactspicker.ui.privacydetails
+ 
+ import androidx.annotation.OpenForTesting
+ import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.PaddingValues
+ import androidx.compose.foundation.layout.Row
+@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.LazyListScope
+ import androidx.compose.foundation.lazy.itemsIndexed
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+@@ -44,6 +46,10 @@ import androidx.compose.ui.unit.dp
+ import com.android.contactspicker.R
+ import com.android.contactspicker.data.model.MimeType
+ import com.android.contactspicker.ui.utils.IconResource
++import com.vibeos.ui.components.bottomDivider
++import com.vibeos.ui.components.vibeOutline
++import com.vibeos.ui.theme.VibeAlpha
++import com.vibeos.ui.theme.VibePalette
+ 
+ // TODO(b/446118849) : Move constants to xml files
+ private val PADDING_PRIVACY_DESCRIPTION =
+@@ -117,46 +123,51 @@ fun ContactDataFieldRow(
+     modifier: Modifier = Modifier,
+ ) {
+     Surface(
+-        modifier = modifier.fillMaxWidth(),
+-        shape = cornerShape,
+-        color = MaterialTheme.colorScheme.surfaceContainerLow,
++        modifier = modifier.fillMaxWidth().bottomDivider(),
++        shape = RoundedCornerShape(0.dp),
++        color = VibePalette.Black,
+     ) {
+         Row(
+             modifier =
+-                Modifier.defaultMinSize(minHeight = 68.dp)
+-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+-            horizontalArrangement = Arrangement.spacedBy(12.dp),
++                Modifier.defaultMinSize(minHeight = 72.dp)
++                    .padding(horizontal = 8.dp, vertical = 14.dp),
++            horizontalArrangement = Arrangement.spacedBy(16.dp),
+             verticalAlignment = Alignment.CenterVertically,
+         ) {
+-            when (val iconData = data.icon) {
+-                is IconResource.Vector -> {
+-                    Icon(
+-                        modifier = Modifier.padding(8.dp).size(24.dp),
+-                        imageVector = iconData.imageVector,
+-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+-                        contentDescription = null, // disregard for accessibility
+-                    )
+-                }
+-                is IconResource.Painter -> {
+-                    Icon(
+-                        modifier = Modifier.padding(8.dp).size(24.dp),
+-                        painter = painterResource(id = iconData.id),
+-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+-                        contentDescription = null, // disregard for accessibility
+-                    )
++            Box(
++                modifier = Modifier.size(40.dp).vibeOutline(CircleShape),
++                contentAlignment = Alignment.Center,
++            ) {
++                when (val iconData = data.icon) {
++                    is IconResource.Vector -> {
++                        Icon(
++                            modifier = Modifier.size(20.dp),
++                            imageVector = iconData.imageVector,
++                            tint = VibePalette.Cream,
++                            contentDescription = null, // disregard for accessibility
++                        )
++                    }
++                    is IconResource.Painter -> {
++                        Icon(
++                            modifier = Modifier.size(20.dp),
++                            painter = painterResource(id = iconData.id),
++                            tint = VibePalette.Cream,
++                            contentDescription = null, // disregard for accessibility
++                        )
++                    }
+                 }
+             }
+             Column(modifier = Modifier.weight(1.0f)) {
+                 Text(
+                     text = stringResource(id = data.headerTextResId),
+                     style = MaterialTheme.typography.titleMedium,
+-                    color = MaterialTheme.colorScheme.onSurface,
++                    color = VibePalette.Cream,
+                 )
+                 data.descriptionTextResId?.let { descriptionResId ->
+                     Text(
+                         text = stringResource(id = descriptionResId),
+                         style = MaterialTheme.typography.bodyMedium,
+-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                        color = VibePalette.Cream.copy(alpha = VibeAlpha.Muted),
+                     )
+                 }
+             }
+diff --git a/src/com/android/contactspicker/ui/scrubber/Scrubber.kt b/src/com/android/contactspicker/ui/scrubber/Scrubber.kt
+index 1d5eaf7..1299a85 100644
+--- a/src/com/android/contactspicker/ui/scrubber/Scrubber.kt
++++ b/src/com/android/contactspicker/ui/scrubber/Scrubber.kt
+@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.unit.Constraints
+ import androidx.compose.ui.unit.dp
+ import com.android.contactspicker.R
++import com.vibeos.ui.theme.VibePalette
+ import kotlin.math.roundToInt
+ 
+ /**
+@@ -132,13 +133,13 @@ private fun Handle(draggableState: DraggableState, scrubberState: ScrubberState)
+             painter = painterResource(id = R.drawable.ic_scrubber_handle_background),
+             contentDescription = stringResource(id = R.string.scrubber_handle_content_description),
+             modifier = Modifier.matchParentSize(),
+-            tint = MaterialTheme.colorScheme.surfaceContainerLowest,
++            tint = VibePalette.Cream,
+         )
+         Icon(
+             painter = painterResource(id = R.drawable.ic_scrubber_handle_arrows),
+             contentDescription = null,
+             modifier = Modifier.matchParentSize(),
+-            tint = MaterialTheme.colorScheme.onSurface,
++            tint = VibePalette.Black,
+         )
+     }
+ }
+diff --git a/src/com/android/contactspicker/ui/scrubber/ScrubberLabel.kt b/src/com/android/contactspicker/ui/scrubber/ScrubberLabel.kt
+index 2fa8f67..398f358 100644
+--- a/src/com/android/contactspicker/ui/scrubber/ScrubberLabel.kt
++++ b/src/com/android/contactspicker/ui/scrubber/ScrubberLabel.kt
+@@ -19,6 +19,7 @@ import androidx.compose.animation.AnimatedVisibility
+ import androidx.compose.animation.fadeIn
+ import androidx.compose.animation.fadeOut
+ import androidx.compose.foundation.Image
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+@@ -34,9 +35,13 @@ import androidx.compose.ui.graphics.ColorFilter
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.unit.dp
++import androidx.compose.foundation.shape.CircleShape
+ import com.android.contactspicker.data.model.SectionKey
+ import com.android.contactspicker.ui.SectionDisplay
+ import com.android.contactspicker.ui.getSectionDisplay
++import com.vibeos.ui.components.blackHalo
++import com.vibeos.ui.theme.VibeTheme
++import com.vibeos.ui.theme.VibePalette
+ 
+ /**
+  * Displays a label that shows the current section key during fast scrolling.
+@@ -71,9 +76,11 @@ fun ScrubberLabel(sectionKey: SectionKey?) {
+     ) {
+         if (lastKnownKey != null) {
+             Surface(
+-                shape = MaterialTheme.shapes.extraLarge,
+-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+-                shadowElevation = 4.dp,
++                modifier = Modifier.blackHalo(CircleShape),
++                shape = CircleShape,
++                color = VibePalette.Black,
++                border = BorderStroke(VibeTheme.dimens.outline, VibePalette.Cream),
++                shadowElevation = 0.dp,
+             ) {
+                 Box(
+                     modifier = Modifier.padding(horizontal = 40.dp, vertical = 10.dp),
+diff --git a/src/com/android/contactspicker/ui/theme/ContactsPickerAppTheme.kt b/src/com/android/contactspicker/ui/theme/ContactsPickerAppTheme.kt
+index fa6fc88..1d03159 100644
+--- a/src/com/android/contactspicker/ui/theme/ContactsPickerAppTheme.kt
++++ b/src/com/android/contactspicker/ui/theme/ContactsPickerAppTheme.kt
+@@ -15,24 +15,99 @@
+  */
+ package com.android.contactspicker.ui.theme
+ 
+-import androidx.compose.foundation.isSystemInDarkTheme
++import androidx.compose.foundation.LocalIndication
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.LocalRippleConfiguration
+ import androidx.compose.material3.MaterialTheme
+-import androidx.compose.material3.dynamicDarkColorScheme
+-import androidx.compose.material3.dynamicLightColorScheme
++import androidx.compose.material3.Typography
++import androidx.compose.material3.darkColorScheme
+ import androidx.compose.runtime.Composable
+-import androidx.compose.ui.platform.LocalContext
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.sp
++import com.vibeos.ui.theme.Inter
++import com.vibeos.ui.theme.VibeAlpha
++import com.vibeos.ui.theme.VibePalette
++import com.vibeos.ui.theme.VibePressIndication
++import com.vibeos.ui.theme.VibeTheme
++import com.vibeos.ui.theme.vibeTextStyle
++
++private val VibeTintSurface = Color(0xFF22211F)
++private val VibeMutedCream = VibePalette.Cream.copy(alpha = VibeAlpha.Muted)
++private val VibeLineCream = VibePalette.Cream.copy(alpha = VibeAlpha.Line)
++
++private val VibeContactsColorScheme =
++    darkColorScheme(
++        primary = VibePalette.Cream,
++        onPrimary = VibePalette.Black,
++        primaryContainer = VibeTintSurface,
++        onPrimaryContainer = VibePalette.Cream,
++        secondary = VibePalette.Orange,
++        onSecondary = VibePalette.Black,
++        secondaryContainer = VibePalette.Black,
++        onSecondaryContainer = VibePalette.Cream,
++        tertiary = VibePalette.Orange,
++        onTertiary = VibePalette.Black,
++        background = VibePalette.Black,
++        onBackground = VibePalette.Cream,
++        surface = VibePalette.Black,
++        onSurface = VibePalette.Cream,
++        surfaceVariant = VibeTintSurface,
++        onSurfaceVariant = VibeMutedCream,
++        surfaceBright = VibePalette.Black,
++        surfaceDim = VibeTintSurface,
++        surfaceContainerLowest = VibePalette.Black,
++        surfaceContainerLow = VibePalette.Black,
++        surfaceContainer = VibePalette.Black,
++        surfaceContainerHigh = VibePalette.Black,
++        surfaceContainerHighest = VibePalette.Black,
++        outline = VibePalette.Cream,
++        outlineVariant = VibeLineCream,
++        inverseSurface = VibePalette.Black,
++        inverseOnSurface = VibePalette.Cream,
++        inversePrimary = VibePalette.Orange,
++        error = VibePalette.Orange,
++        onError = VibePalette.Black,
++        scrim = Color(0x99000000),
++    )
++
++private val VibeContactsTypography =
++    Typography(
++        displayLarge = vibeTextStyle(52.sp, FontWeight.ExtraLight, lineHeight = 56.sp),
++        displayMedium = vibeTextStyle(40.sp, FontWeight.ExtraLight, lineHeight = 44.sp),
++        displaySmall = vibeTextStyle(30.sp, FontWeight.ExtraLight, lineHeight = 36.sp),
++        headlineLarge = vibeTextStyle(30.sp, FontWeight.ExtraLight, lineHeight = 36.sp),
++        headlineMedium = vibeTextStyle(25.sp, FontWeight.ExtraLight, lineHeight = 30.sp),
++        headlineSmall = vibeTextStyle(22.sp, FontWeight.ExtraLight, lineHeight = 28.sp),
++        titleLarge = vibeTextStyle(25.sp, FontWeight.ExtraLight, lineHeight = 30.sp),
++        titleMedium = vibeTextStyle(18.sp, FontWeight.Light, lineHeight = 24.sp),
++        titleSmall = vibeTextStyle(15.sp, FontWeight.Light, lineHeight = 20.sp),
++        bodyLarge = vibeTextStyle(17.sp, FontWeight.Light, lineHeight = 24.sp),
++        bodyMedium = vibeTextStyle(15.sp, FontWeight.Light, lineHeight = 20.sp),
++        bodySmall = vibeTextStyle(13.sp, FontWeight.Light, lineHeight = 18.sp),
++        labelLarge = vibeTextStyle(14.sp, FontWeight.Light, lineHeight = 18.sp),
++        labelMedium = vibeTextStyle(13.sp, FontWeight.Light, lineHeight = 16.sp),
++        labelSmall = vibeTextStyle(12.sp, FontWeight.Light, lineHeight = 16.sp, letterSpacing = 0.4.sp),
++    )
+ 
+ /**
+- * Theme based on Material You dynamic colors that observes the dark or light theme of the system.
++ * VibeOS v5 theme for ContactsPicker: pure black surface, cream ink, orange live accent,
++ * Inter 4.1 typography, and non-ripple press indication.
+  */
++@OptIn(ExperimentalMaterial3Api::class)
+ @Composable
+ fun ContactsPickerAppTheme(content: @Composable () -> Unit) {
+-    val context = LocalContext.current
+-    val colorScheme =
+-        when {
+-            isSystemInDarkTheme() -> dynamicDarkColorScheme(context)
+-            else -> dynamicLightColorScheme(context)
++    VibeTheme {
++        MaterialTheme(
++            colorScheme = VibeContactsColorScheme,
++            typography = VibeContactsTypography,
++        ) {
++            CompositionLocalProvider(
++                LocalIndication provides VibePressIndication,
++                LocalRippleConfiguration provides null,
++                content = content,
++            )
+         }
+-
+-    MaterialTheme(colorScheme = colorScheme, content = content)
++    }
+ }
+-- 
+2.47.3
+

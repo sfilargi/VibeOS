@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.android.intentresolver.robotests">
+    <application android:theme="@style/Theme.DeviceDefault.Chooser">
+        <activity
+            android:name="android.app.Activity"
+            android:exported="true"
+            android:theme="@style/Theme.DeviceDefault.Chooser" />
+    </application>
+</manifest>

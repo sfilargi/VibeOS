@@ -1,0 +1,223 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: localadmin <localadmin@gpu1.lan>
+Date: Sun, 20 Dec 2026 01:02:02 -0800
+Subject: [PATCH] core/res: restyle Open With ResolverActivity buttons and rows
+ to VibeOS v5
+
+Update ResolverActivity Just Once / Always action buttons to 999 dp VibeOS v5
+pills (1.5 dp cream outlined and filled cream with black text, no ripple) and
+align resolve_list_item row height and spacing with v5 list density.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+
+Change-Id: I33fc948c40b54e46117493a9cc204bb1f2e4aae8
+---
+ core/res/res/color/resolver_button_text.xml   |  7 +--
+ core/res/res/drawable/resolver_button_bg.xml  | 45 ++++++++++---------
+ .../drawable/resolver_outlined_button_bg.xml  | 37 ++++++++++-----
+ core/res/res/layout/resolve_list_item.xml     |  2 +-
+ core/res/res/layout/resolver_list.xml         |  7 +++
+ .../res/layout/resolver_list_with_default.xml |  7 +++
+ 6 files changed, 70 insertions(+), 35 deletions(-)
+
+diff --git a/core/res/res/color/resolver_button_text.xml b/core/res/res/color/resolver_button_text.xml
+index 7c4bd08c07c5..9278eb67f6b0 100644
+--- a/core/res/res/color/resolver_button_text.xml
++++ b/core/res/res/color/resolver_button_text.xml
+@@ -1,3 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
+ <!--
+   ~ Copyright (C) 2022 The Android Open Source Project
+   ~
+@@ -14,7 +15,7 @@
+   ~ limitations under the License.
+   -->
+ 
+-<selector xmlns:android="http://schemas.android.com/apk/res/android"
+-          xmlns:androidprv="http://schemas.android.com/apk/prv/res/android">
+-    <item android:color="?androidprv:attr/textColorPrimary" />
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_enabled="false" android:color="#59F4ECDB" />
++    <item android:color="#FF000000" />
+ </selector>
+diff --git a/core/res/res/drawable/resolver_button_bg.xml b/core/res/res/drawable/resolver_button_bg.xml
+index 9ab063d4c7c6..8c28a345ebeb 100644
+--- a/core/res/res/drawable/resolver_button_bg.xml
++++ b/core/res/res/drawable/resolver_button_bg.xml
+@@ -1,4 +1,5 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
++<?xml version="1.0" encoding="utf-8"?>
++<!--
+   ~ Copyright (C) 2022 The Android Open Source Project
+   ~
+   ~ Licensed under the Apache License, Version 2.0 (the "License");
+@@ -13,28 +14,32 @@
+   ~ See the License for the specific language governing permissions and
+   ~ limitations under the License.
+   -->
+-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+-        xmlns:androidprv="http://schemas.android.com/apk/prv/res/android"
+-        android:color="@color/resolver_accent_ripple">
+-
+-    <item android:id="@android:id/mask">
+-        <shape android:shape="rectangle">
+-            <corners android:radius="12dp" />
+-            <solid android:color="@color/resolver_accent_ripple" />
+-        </shape>
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_enabled="false">
++        <inset android:insetTop="6dp" android:insetBottom="6dp">
++            <shape android:shape="rectangle">
++                <corners android:radius="999dp" />
++                <solid android:color="#FF000000" />
++                <stroke android:width="1.5dp" android:color="#59F4ECDB" />
++            </shape>
++        </inset>
++    </item>
++    <item android:state_pressed="true">
++        <inset android:insetTop="6dp" android:insetBottom="6dp">
++            <shape android:shape="rectangle">
++                <corners android:radius="999dp" />
++                <solid android:color="#FFD8CEBC" />
++            </shape>
++        </inset>
+     </item>
+-
+     <item>
+-        <inset
+-            android:insetLeft="0dp"
+-            android:insetTop="6dp"
+-            android:insetRight="0dp"
+-            android:insetBottom="6dp">
++        <inset android:insetTop="6dp" android:insetBottom="6dp">
+             <shape android:shape="rectangle">
+-                <corners android:radius="12dp" />
+-                <solid android:color="@color/resolver_profile_tab_selected_bg" />
++                <corners android:radius="999dp" />
++                <solid android:color="#FFF4ECDB" />
+             </shape>
+         </inset>
+     </item>
+-
+-</ripple>
+\ No newline at end of file
++</selector>
+diff --git a/core/res/res/drawable/resolver_outlined_button_bg.xml b/core/res/res/drawable/resolver_outlined_button_bg.xml
+index c21bf21512c5..4617f6a45fa9 100644
+--- a/core/res/res/drawable/resolver_outlined_button_bg.xml
++++ b/core/res/res/drawable/resolver_outlined_button_bg.xml
+@@ -14,19 +14,34 @@
+   ~ See the License for the specific language governing permissions and
+   ~ limitations under the License.
+   -->
+-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+-        android:color="?android:attr/colorControlHighlight">
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_enabled="false">
++        <inset android:insetTop="6dp" android:insetBottom="6dp">
++            <shape android:shape="rectangle">
++                <corners android:radius="999dp" />
++                <solid android:color="#FF000000" />
++                <stroke android:width="1.5dp" android:color="#59F4ECDB" />
++            </shape>
++        </inset>
++    </item>
++    <item android:state_pressed="true">
++        <inset android:insetTop="6dp" android:insetBottom="6dp">
++            <shape android:shape="rectangle">
++                <corners android:radius="999dp" />
++                <solid android:color="#FF22211F" />
++                <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            </shape>
++        </inset>
++    </item>
+     <item>
+-        <inset
+-            android:insetLeft="0dp"
+-            android:insetTop="6dp"
+-            android:insetRight="0dp"
+-            android:insetBottom="6dp">
++        <inset android:insetTop="6dp" android:insetBottom="6dp">
+             <shape android:shape="rectangle">
+-                <corners android:radius="8dp" />
+-                <stroke android:width="1dp"
+-                        android:color="@color/materialColorPrimaryContainer"/>
++                <corners android:radius="999dp" />
++                <solid android:color="#FF000000" />
++                <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
+             </shape>
+         </inset>
+     </item>
+-</ripple>
++</selector>
+diff --git a/core/res/res/layout/resolve_list_item.xml b/core/res/res/layout/resolve_list_item.xml
+index 6f3e7fb92153..6b7610185c35 100644
+--- a/core/res/res/layout/resolve_list_item.xml
++++ b/core/res/res/layout/resolve_list_item.xml
+@@ -21,7 +21,7 @@
+               android:orientation="horizontal"
+               android:layout_height="wrap_content"
+               android:layout_width="match_parent"
+-              android:minHeight="?attr/listPreferredItemHeightSmall"
++              android:minHeight="64dp"
+               android:background="?attr/activatedBackgroundIndicator">
+ 
+     <!-- Activity icon when presenting dialog
+diff --git a/core/res/res/layout/resolver_list.xml b/core/res/res/layout/resolver_list.xml
+index e7a35dc88db9..eedf1437b166 100644
+--- a/core/res/res/layout/resolver_list.xml
++++ b/core/res/res/layout/resolver_list.xml
+@@ -149,6 +149,10 @@
+                 android:layout_gravity="start"
+                 android:maxLines="2"
+                 style="?attr/buttonBarButtonStyle"
++                android:background="@drawable/resolver_outlined_button_bg"
++                android:textColor="#FFF4ECDB"
++                android:paddingHorizontal="20dp"
++                android:layout_marginEnd="10dp"
+                 android:fontFamily="@android:string/config_headlineFontFamilyMedium"
+                 android:layout_height="wrap_content"
+                 android:textAllCaps="false"
+@@ -162,6 +166,9 @@
+                 android:layout_gravity="end"
+                 android:maxLines="2"
+                 style="?attr/buttonBarButtonStyle"
++                android:background="@drawable/resolver_button_bg"
++                android:textColor="@color/resolver_button_text"
++                android:paddingHorizontal="20dp"
+                 android:fontFamily="@android:string/config_headlineFontFamilyMedium"
+                 android:textAllCaps="false"
+                 android:layout_height="wrap_content"
+diff --git a/core/res/res/layout/resolver_list_with_default.xml b/core/res/res/layout/resolver_list_with_default.xml
+index b90e8af55e0a..1b10242faf8a 100644
+--- a/core/res/res/layout/resolver_list_with_default.xml
++++ b/core/res/res/layout/resolver_list_with_default.xml
+@@ -122,6 +122,10 @@
+                 android:layout_gravity="start"
+                 android:maxLines="2"
+                 style="?attr/buttonBarButtonStyle"
++                android:background="@drawable/resolver_outlined_button_bg"
++                android:textColor="#FFF4ECDB"
++                android:paddingHorizontal="20dp"
++                android:layout_marginEnd="10dp"
+                 android:fontFamily="@android:string/config_headlineFontFamilyMedium"
+                 android:layout_height="wrap_content"
+                 android:enabled="false"
+@@ -135,6 +139,9 @@
+                 android:layout_gravity="end"
+                 android:maxLines="2"
+                 style="?attr/buttonBarButtonStyle"
++                android:background="@drawable/resolver_button_bg"
++                android:textColor="@color/resolver_button_text"
++                android:paddingHorizontal="20dp"
+                 android:fontFamily="@android:string/config_headlineFontFamilyMedium"
+                 android:layout_height="wrap_content"
+                 android:enabled="false"
+-- 
+2.47.3
+

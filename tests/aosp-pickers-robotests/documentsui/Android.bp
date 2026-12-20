@@ -1,0 +1,38 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+android_app {
+    name: "DocumentsUIRoboApp",
+    srcs: [],
+    static_libs: [
+        "DocumentsUI-lib",
+    ],
+    manifest: "robo-manifest.xml",
+    dont_merge_manifests: true,
+    sdk_version: "system_current",
+    min_sdk_version: "30",
+}
+
+android_robolectric_test {
+    name: "DocumentsUIRoboTests",
+    srcs: ["src/**/*.kt"],
+    static_libs: [
+        "DocumentsUI-lib",
+        "androidx.appcompat_appcompat",
+        "com.google.android.material_material",
+        "androidx.test.core",
+        "androidx.test.ext.junit",
+    ],
+    libs: [
+        "android.test.runner.stubs.system",
+        "android.test.base.stubs.system",
+        "android.test.mock.stubs.system",
+    ],
+    java_resource_dirs: ["config"],
+    instrumentation_for: "DocumentsUIRoboApp",
+    strict_mode: false,
+}
