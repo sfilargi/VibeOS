@@ -133,7 +133,7 @@ class MapPackManager(private val context: Context) {
         return if (dir.exists()) dir.deleteRecursively() else false
     }
 
-    /** Explicitly fetch static pack index from https://apk.stav.cc/vibeos/maps/index.json. */
+    /** Explicitly fetch static pack index from https://apk.lan.stavros.fi/vibeos/maps/index.json. */
     fun fetchRemoteIndex(indexUrl: String = DEFAULT_INDEX_URL): List<RemoteMapPack> {
         val conn = openValidatedConnection(indexUrl, connectTimeoutMs = 15_000, readTimeoutMs = 30_000)
         try {
@@ -403,7 +403,7 @@ class MapPackManager(private val context: Context) {
         raw.lowercase().replace(Regex("[^a-z0-9_-]"), "").ifEmpty { "region" }
 
     companion object {
-        const val ALLOWED_REMOTE_HOST = "apk.stav.cc"
+        const val ALLOWED_REMOTE_HOST = "apk.lan.stavros.fi"
         const val DEFAULT_BASE_URL = "https://$ALLOWED_REMOTE_HOST/vibeos/maps"
         const val DEFAULT_INDEX_URL = "$DEFAULT_BASE_URL/index.json"
         const val DEFAULT_NOTICE =

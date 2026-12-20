@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// VibeOS system updater: checks apk.stav.cc for releases and hands the
+// VibeOS system updater: checks apk.lan.stavros.fi for releases and hands the
 // signed payload to update_engine (which verifies it against otacerts).
 
 package {

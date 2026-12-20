@@ -28,7 +28,7 @@
 #                              signing key into OpenBao / fetch upstream / build APK / sign + stage
 #   vos release build <dev> [n]   build vibeos_<dev> with BUILD_NUMBER n (default: next YYYYMMDDNN)
 #   vos release sign <dev> <n>    sign + assemble + OTA packages (keys from OpenBao, /dev/shm only)
-#   vos release publish <dev> <n> [channel]   upload to apk.stav.cc/vibeos and verify
+#   vos release publish <dev> <n> [channel]   upload to apk.lan.stavros.fi/vibeos and verify
 #   vos cvd start|stop|logs|adb <args>
 #   vos adb|fastboot <args>    talk to a USB-attached phone (privileged container, runs as
 #                              your uid with only CAP_DAC_OVERRIDE; files land in ~/.cache/vibeos/stock)

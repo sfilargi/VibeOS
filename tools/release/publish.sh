@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# Publish a signed release to https://apk.stav.cc/vibeos/ (apps1 vibeos-releases).
+# Publish a signed release to https://apk.lan.stavros.fi/vibeos/ (apps1 vibeos-releases).
 # The upload key (OpenBao secret/vibeos/apps1-upload-key, on stdin) is forced
 # on apps1 to `rrsync -wo -no-del` into files/: it can add files, nothing else.
 #   1. updates + .properties sidecars, renamed into place only once complete
@@ -13,7 +13,7 @@
 set -euo pipefail
 dev=$1 n=$2 channel=${3:-stable}
 here=$(dirname "$(readlink -f "$0")")
-URL=https://apk.stav.cc/vibeos
+URL=https://apk.lan.stavros.fi/vibeos
 HOST=localadmin@apps1.lan
 
 umask 077

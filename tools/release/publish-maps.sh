@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Publish the offline map packs built by `vos maps build` (/releases/maps) to
-# https://apk.stav.cc/vibeos/maps/ with the same apps1 upload key as publish.sh
+# https://apk.lan.stavros.fi/vibeos/maps/ with the same apps1 upload key as publish.sh
 # (rrsync -wo -no-del into files/: it can add files, nothing else).
 #   1. every file but index.json, renamed into place only once complete
 #   2. each re-downloaded over HTTPS and checked against SHA256SUMS
 #   3. index.json (RamsMaps reads it to find packs), then SHA256SUMS, each checked
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")")
-URL=https://apk.stav.cc/vibeos/maps
+URL=https://apk.lan.stavros.fi/vibeos/maps
 HOST=localadmin@apps1.lan
 
 umask 077

@@ -10,7 +10,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!-- Used strictly on explicit user request to download offline regional packs from
-         https://apk.stav.cc/vibeos/maps/. Nothing is sent off the phone when searching or routing. -->
+         https://apk.lan.stavros.fi/vibeos/maps/. Nothing is sent off the phone when searching or routing. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application

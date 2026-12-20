@@ -5,7 +5,7 @@
 // app (org.vibeos.maps). Reads offline regional .vmap packs (PMTiles v3 MVT
 // vector tiles, SQLite FTS4 place index, VRG1 routing graph, ODbL-1.0 notice)
 // loaded from Files or downloaded on explicit request from
-// https://apk.stav.cc/vibeos/maps/. Zero Google libraries, zero telemetry,
+// https://apk.lan.stavros.fi/vibeos/maps/. Zero Google libraries, zero telemetry,
 // zero background location tracking, zero automatic rerouting.
 
 package {

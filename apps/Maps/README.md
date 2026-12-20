@@ -26,7 +26,7 @@ Replaced the entire legacy RamsOS Paper/Ink UI (`org.vibeos.rams.design`, `Theme
 - **`Your position` is off by default:** `LocationManager.GPS_PROVIDER` is bound *only* while switched on or while directions run. Tapping `Stop`, closing the app, or leaving the foreground (`onStop()`) unregisters the listener immediately and persists zero location history.
 - **Offline FTS4 search (`places.sqlite`):** exact token-prefix matching sorted strictly nearest the middle of the map first with zero typo guessing, plus alphabetical `Saved` places.
 - **Offline 4-mode routing (`routing.vrg`):** `On foot`, `Bicycle`, `Car`, `Transit` A\* solver offering candidate routes quickest first and **never auto-rerouting** when off route.
-- **Offline regional packs (`.vmap`):** self-contained verified archives (PMTiles v3 + SQLite FTS4 + VRG1 + ODbL-1.0 `NOTICE.txt`) imported from `Files` or downloaded on explicit request from `https://apk.stav.cc/vibeos/maps/`.
+- **Offline regional packs (`.vmap`):** self-contained verified archives (PMTiles v3 + SQLite FTS4 + VRG1 + ODbL-1.0 `NOTICE.txt`) imported from `Files` or downloaded on explicit request from `https://apk.lan.stavros.fi/vibeos/maps/`.
 
 ## Deviations from Mockups
 

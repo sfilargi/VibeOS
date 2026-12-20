@@ -121,7 +121,7 @@ data class InstalledMapPack(
     override fun hashCode(): Int = 31 * (31 * id.hashCode() + version.hashCode()) + dirPath.hashCode()
 }
 
-/** Remote pack entry listed in https://apk.stav.cc/vibeos/maps/index.json. */
+/** Remote pack entry listed in https://apk.lan.stavros.fi/vibeos/maps/index.json. */
 data class RemoteMapPack(
     val id: String,
     val name: String,

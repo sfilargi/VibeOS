@@ -383,7 +383,7 @@ class MapsScreenshotTest {
                             country = "United States",
                             version = "20261215",
                             file = "oregon.vmap",
-                            url = "https://apk.stav.cc/vibeos/maps/oregon.vmap",
+                            url = "https://apk.lan.stavros.fi/vibeos/maps/oregon.vmap",
                             sizeBytes = 145L * 1024 * 1024,
                             unpackedSizeBytes = 210L * 1024 * 1024,
                             sha256 = "a".repeat(64),

@@ -188,7 +188,7 @@ class MapsRepositoryAndPrivacyTest {
                   "country": "United States",
                   "version": "20261215",
                   "file": "california.vmap",
-                  "url": "https://apk.stav.cc/vibeos/maps/california.vmap",
+                  "url": "https://apk.lan.stavros.fi/vibeos/maps/california.vmap",
                   "size": 123456,
                   "unpacked_size": 234567,
                   "sha256": "$validSha",
@@ -257,9 +257,9 @@ class MapsRepositoryAndPrivacyTest {
     @Test
     fun packManagerRejectsNonHttpsUntrustedHostEmptyShaAndDisallowedManifestKeys() {
         // HTTPS & host pinning
-        MapPackManager.validateRemoteUrl("https://apk.stav.cc/vibeos/maps/california.vmap")
+        MapPackManager.validateRemoteUrl("https://apk.lan.stavros.fi/vibeos/maps/california.vmap")
         for (badUrl in listOf(
-            "http://apk.stav.cc/vibeos/maps/california.vmap",
+            "http://apk.lan.stavros.fi/vibeos/maps/california.vmap",
             "https://evil.example/vibeos/maps/california.vmap",
             "file:///etc/passwd",
         )) {
@@ -274,7 +274,7 @@ class MapsRepositoryAndPrivacyTest {
         // Empty SHA-256 in remote index must be rejected
         try {
             MapPackManager.parseRemoteIndexJson(
-                """{"packs":[{"id":"ca","name":"CA","file":"ca.vmap","url":"https://apk.stav.cc/vibeos/maps/ca.vmap","sha256":""}]}""",
+                """{"packs":[{"id":"ca","name":"CA","file":"ca.vmap","url":"https://apk.lan.stavros.fi/vibeos/maps/ca.vmap","sha256":""}]}""",
             )
             fail("Expected rejection for empty sha256 in index.json")
         } catch (_: IllegalArgumentException) {

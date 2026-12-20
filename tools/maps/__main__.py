@@ -9,7 +9,7 @@
                                 and 4-mode offline A* routing inside <region>.vmap
 
 Outputs land in /releases/maps/ (~/.cache/vibeos/releases/maps/), ready to publish
-as static files under https://apk.stav.cc/vibeos/maps/. Nothing is uploaded here.
+as static files under https://apk.lan.stavros.fi/vibeos/maps/. Nothing is uploaded here.
 """
 
 import datetime
@@ -35,7 +35,7 @@ BUILDER_CPP = os.path.join(HERE, "builder.cpp")
 HOME_DIR = os.environ.get("HOME", "/home/builder")
 MAPS_CACHE = os.environ.get("VIBEOS_MAPS_CACHE", os.path.join(HOME_DIR, "maps"))
 RELEASES_MAPS = os.environ.get("VIBEOS_MAPS_OUT", "/releases/maps")
-PUBLISH_BASE_URL = "https://apk.stav.cc/vibeos/maps"
+PUBLISH_BASE_URL = "https://apk.lan.stavros.fi/vibeos/maps"
 
 VIBEOS_REPO_URL = "https://github.com/sfilargi/VibeOS"
 

@@ -54,7 +54,7 @@ private val TabularCaptionStyle = vibeTextStyle(12.sp, FontWeight.Light, 17.sp, 
 /**
  * Offline regional map packs management screen (DECISION-7 Option A):
  *  - Shows installed packs on the phone with OpenStreetMap ODbL-1.0 attribution.
- *  - Allows explicit download from https://apk.stav.cc/vibeos/maps/ (zero background polling)
+ *  - Allows explicit download from https://apk.lan.stavros.fi/vibeos/maps/ (zero background polling)
  *    or importing `.vmap` / `.pmtiles` files directly from Files.
  *
  * Follows VibeOS v5 patterns: `SetWifi` active `AccentDot` rows, `SetStorage` sections,
