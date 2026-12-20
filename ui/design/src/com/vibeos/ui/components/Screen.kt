@@ -72,8 +72,8 @@ fun ScreenHeader(
     titleStyle: TextStyle = VibeTheme.type.titleLarge,
     spacing: Dp = 16.dp,
     halo: Boolean = true,
-    haloBlur: Dp = HaloSize.Default.blur,
-    haloSpread: Dp = HaloSize.Default.spread,
+    haloBlur: Dp = HaloSize.Header.blur,
+    haloSpread: Dp = HaloSize.Header.spread,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val d = VibeTheme.dimens

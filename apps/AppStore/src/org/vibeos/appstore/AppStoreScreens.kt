@@ -85,6 +85,7 @@ import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.vibeTextStyle
 import java.time.ZoneId
+import com.vibeos.ui.components.HaloSize
 
 /**
  * Search result presentation row: package name, display title, summary, download/installed size,
@@ -795,7 +796,7 @@ private fun StoreSearchHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .blackHalo()
+            .blackHalo(blur = HaloSize.Header.blur, spread = HaloSize.Header.spread)
             .background(VibeTheme.colors.background)
             .height(d.headerHeight)
             .padding(start = d.pageMargin, end = d.pageMargin, top = d.headerTop, bottom = d.headerBottom),

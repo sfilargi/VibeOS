@@ -43,7 +43,7 @@ private enum class PinnedScaffoldSlot {
  *    below the pinned controls. [pinnedTop] defaults to [VibeDimens.headerHeight] (16 dp below
  *    the title row via the header's bottom padding, shifting automatically with the status bar),
  *    so the header and pinned controls form a single block with no extra gap.
- * 2. A solid black [floatingSurface] backdrop (20/14 [blackHalo]) from the top of the screen down
+ * 2. A solid black [floatingSurface] backdrop ([HaloSize.Header]) from the top of the screen down
  *    to 8 dp above the bottom of the pinned bar, hiding scrolled rows behind the header-to-control
  *    gap, inter-chip gaps, and rounded corners while feathering smoothly below the entire bar.
  * 3. Drawing order (bottom to top): [content] → backdrop → [pinned] (with
@@ -108,7 +108,7 @@ fun PinnedHeaderScaffold(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(backdropHeight)
-                        .floatingSurface()
+                        .floatingSurface(blur = HaloSize.Header.blur, spread = HaloSize.Header.spread)
                         .then(headerModifier),
                 )
             }.map { it.measure(looseConstraints) }

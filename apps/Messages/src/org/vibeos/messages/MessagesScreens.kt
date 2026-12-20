@@ -100,6 +100,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.floor
+import com.vibeos.ui.components.HaloSize
 
 /**
  * Copies a 6-digit verification code to the system clipboard with `ClipDescription.EXTRA_IS_SENSITIVE = true`,
@@ -899,7 +900,7 @@ private fun MsgSearchHeader(
             .fillMaxWidth()
             .then(
                 if (halo) {
-                    Modifier.floatingSurface()
+                    Modifier.floatingSurface(blur = HaloSize.Header.blur, spread = HaloSize.Header.spread)
                 } else {
                     Modifier.background(VibeTheme.colors.background)
                 },

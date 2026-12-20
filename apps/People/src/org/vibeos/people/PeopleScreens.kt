@@ -88,6 +88,7 @@ import com.vibeos.ui.theme.interNormalLineHeight
 import com.vibeos.ui.theme.vibeTextStyle
 import java.time.LocalTime
 import java.time.ZoneId
+import com.vibeos.ui.components.HaloSize
 
 // ---------------------------------------------------------------------------
 // 1. PhoneContacts (mockup PhoneContacts) & real People contacts list
@@ -739,7 +740,7 @@ private fun MomHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .blackHalo()
+            .blackHalo(blur = HaloSize.Header.blur, spread = HaloSize.Header.spread)
             .background(VibeTheme.colors.background)
             .height(d.headerHeight)
             .padding(start = d.pageMargin, end = d.pageMargin, top = d.headerTop, bottom = d.headerBottom),

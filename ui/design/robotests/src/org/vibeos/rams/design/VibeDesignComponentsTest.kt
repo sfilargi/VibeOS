@@ -61,6 +61,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.vibeos.ui.components.vibeOutline
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.semantics.contentDescription
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -669,6 +675,89 @@ class VibeDesignComponentsTest {
             topOutline,
             0.03f,
         )
+    }
+
+    @Test
+    fun firstTileUnderThePinnedBlockIsNotDimmedByItsHalo() {
+        // Owner 2026-12-19 (v35-pinned-search DECISION, option A): the pinned block's halo is
+        // HaloSize.Header, short enough that a bordered tile starting pinnedBottomGap (12 dp)
+        // under the search bar shows its top border as bright as its bottom border at rest.
+        composeRule.setContent {
+            VibeTheme {
+                PinnedListScreen(
+                    header = { halo -> ScreenHeader(title = "Music", nav = HeaderNav.home(onClick = {}), halo = halo) },
+                    pinned = {
+                        FloatingSearchPill(
+                            height = 48.dp,
+                            floating = LocalFloatingOverlay.current,
+                            onClick = {},
+                            contentDescription = "Search music",
+                        ) {
+                            VibeIcon(VibeIcons.Search, 18.dp)
+                        }
+                    },
+                ) {
+                    Box(
+                        androidx.compose.ui.Modifier
+                            .padding(horizontal = 24.dp)
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .vibeOutline(androidx.compose.ui.graphics.RectangleShape)
+                            .then(
+                                androidx.compose.ui.Modifier.semantics { contentDescription = "First tile" },
+                            ),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val tile = composeRule.onNodeWithContentDescription("First tile").fetchSemanticsNode().boundsInRoot
+        val pixels = composeRule.onRoot().captureToImage().toPixelMap()
+        val x = tile.center.x.toInt()
+        fun brightest(y0: Int, y1: Int): Float =
+            (y0 until y1).maxOf { y -> pixels[x, y].let { it.red + it.green + it.blue } }
+        val band = 8
+        val top = brightest(tile.top.toInt(), tile.top.toInt() + band)
+        val bottom = brightest(tile.bottom.toInt() - band, tile.bottom.toInt())
+        assertTrue("First tile bottom border must be cream ($bottom)", bottom > 2.5f)
+        assertEquals("First tile top border must be as bright as its bottom border", bottom, top, 0.03f)
+    }
+
+    @Test
+    fun firstCardUnderAPlainHeaderIsNotDimmedByItsHalo() {
+        // Owner 2026-12-19: "Halo of the header is affecting the notes outline. Make the header
+        // halo smaller everywhere." A bordered card at listTop (16 dp under the header, as the
+        // Notes list) shows its top border as bright as its bottom border.
+        composeRule.setContent {
+            VibeTheme {
+                PinnedListScreen(
+                    header = { halo -> ScreenHeader(title = "Notes", nav = HeaderNav.back(onClick = {}), halo = halo) },
+                    pinned = null,
+                ) {
+                    Box(
+                        androidx.compose.ui.Modifier
+                            .padding(horizontal = 24.dp)
+                            .fillMaxWidth()
+                            .height(140.dp)
+                            .vibeOutline(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                            .then(androidx.compose.ui.Modifier.semantics { contentDescription = "First card" }),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val card = composeRule.onNodeWithContentDescription("First card").fetchSemanticsNode().boundsInRoot
+        val pixels = composeRule.onRoot().captureToImage().toPixelMap()
+        val x = card.center.x.toInt()
+        fun brightest(y0: Int, y1: Int): Float =
+            (y0 until y1).maxOf { y -> pixels[x, y].let { it.red + it.green + it.blue } }
+        val band = 8
+        val top = brightest(card.top.toInt(), card.top.toInt() + band)
+        val bottom = brightest(card.bottom.toInt() - band, card.bottom.toInt())
+        assertTrue("First card bottom border must be cream ($bottom)", bottom > 2.5f)
+        assertEquals("First card top border must be as bright as its bottom border", bottom, top, 0.03f)
     }
 
     @Test

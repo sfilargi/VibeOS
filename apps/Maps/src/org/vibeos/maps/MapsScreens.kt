@@ -72,6 +72,7 @@ import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.vibeTextStyle
+import com.vibeos.ui.components.HaloSize
 
 private val SearchTriggerShape = RoundedCornerShape(26.dp)
 private val SearchHeaderFieldShape = RoundedCornerShape(24.dp)
@@ -673,7 +674,7 @@ private fun MapsSearchHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .blackHalo()
+            .blackHalo(blur = HaloSize.Header.blur, spread = HaloSize.Header.spread)
             .background(VibeTheme.colors.background)
             .height(d.headerHeight)
             .padding(start = d.pageMargin, end = d.pageMargin, top = d.headerTop, bottom = d.headerBottom),

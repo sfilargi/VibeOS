@@ -41,6 +41,16 @@ data class HaloSize(val blur: Dp, val spread: Dp) {
          * icons instead of dimming their lower edge (owner, 2026-12-19).
          */
         val Small = HaloSize(blur = 8.dp, spread = 4.dp)
+
+        /**
+         * The halo under every header: ScreenHeader, the pinned title + search block, and the
+         * apps' own search headers. It fades out within about 12 dp, inside the 16 dp between a
+         * header and the first row of its list (listTop) and the 12 dp under a pinned search bar,
+         * so the first row's top edge (a note card's outline, a tile border) stays at full
+         * brightness while scrolled rows still fade beneath the header. Owner 2026-12-19: "Halo of
+         * the header is affecting the notes outline. Make the header halo smaller everywhere."
+         */
+        val Header = HaloSize(blur = 8.dp, spread = 4.dp)
     }
 }
 
