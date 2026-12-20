@@ -10,14 +10,14 @@ no Gradle / network fetches during the platform build.
 - **Upstream source (pinned in `vendor/vibeos/vibeos.xml`)**:
   - Path: `packages/apps/StavFido2`
   - Remote: `github` (`https://github.com/sfilargi`), repo `stavfido2`
-  - Pinned commit: `82973b012b15cb0995a868eecbc23390c82cbcc2` (`0.1.1`, `versionCode 2`)
+  - Pinned commit: `418d68d277f5acce568db55b43f68aa81d1a3100` (`0.1.2`, `versionCode 3`; 0.1.2 drops the launcher icon: `MainActivity` is the provider's `android:settingsActivity`, opened from Settings > Passwords & passkeys)
   - Upstream repo is never modified directly; all VibeOS changes live as patches
     in `vendor/vibeos/patches/packages/apps/StavFido2/` and are applied by `./vos patch`.
 - **VibeOS patches (`vendor/vibeos/patches/packages/apps/StavFido2/`)**:
   - `0001-Add-Android.bp-and-Soong-manifest-attributes-for-AOS.patch`: adds
     `Android.bp` (Soong build + `SPDX-license-identifier-GPL-3.0-only` license
     metadata pointing to `LICENSE`) and adds `package="org.stavkey.fido2"`,
-    `android:versionCode="2"`, and `android:versionName="0.1.1"` to
+    `android:versionCode="3"`, and `android:versionName="0.1.2"` to
     `app/src/main/AndroidManifest.xml` (replacing Gradle `namespace` /
     `defaultConfig`).
   - `0002-Allowlist-VibeOS-Browser-in-privileged_apps.json.patch`: appends
@@ -187,7 +187,7 @@ no Gradle / network fetches during the platform build.
    # Expected:
    #   codePath=/product/app/StavFido2
    #   versionCode=2 minSdk=34 targetSdk=37
-   #   versionName=0.1.1
+   #   versionName=0.1.2
    #   pkgFlags=[ SYSTEM ... ]   (NOT PRIVILEGED)
    #   stopped=false
    #   android.permission.NFC: granted=true

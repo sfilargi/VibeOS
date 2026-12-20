@@ -71,7 +71,7 @@ index 0000000..179edf4
 +    ],
 +}
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index ec9bf80..353fb5e 100644
+index 152fca1..c90bfc1 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -1,5 +1,8 @@
@@ -79,8 +79,8 @@ index ec9bf80..353fb5e 100644
 -<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 +<manifest xmlns:android="http://schemas.android.com/apk/res/android"
 +    package="org.stavkey.fido2"
-+    android:versionCode="2"
-+    android:versionName="0.1.1">
++    android:versionCode="3"
++    android:versionName="0.1.2">
  
      <uses-permission android:name="android.permission.NFC" />
      <!-- Digital Asset Links check for native-app requests only (README "Decisions"). -->

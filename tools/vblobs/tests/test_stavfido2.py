@@ -36,7 +36,7 @@ KOTLINC = os.path.join(TREE, "external", "kotlinc", "bin", "kotlinc")
 JDK = os.path.join(TREE, "prebuilts", "jdk", "jdk21", "linux-x86", "bin", "java")
 JAVAC = os.path.join(TREE, "prebuilts", "jdk", "jdk21", "linux-x86", "bin", "javac")
 
-EXPECTED_REV = "82973b012b15cb0995a868eecbc23390c82cbcc2"
+EXPECTED_REV = "418d68d277f5acce568db55b43f68aa81d1a3100"
 EXPECTED_COMPONENT = "org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService"
 
 

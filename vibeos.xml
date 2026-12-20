@@ -26,6 +26,6 @@
        from source at a pinned revision; VibeOS build/allowlist changes live in
        vendor/vibeos/patches/packages/apps/StavFido2/. -->
   <project path="packages/apps/StavFido2" name="stavfido2" remote="github"
-           revision="82973b012b15cb0995a868eecbc23390c82cbcc2"
+           revision="418d68d277f5acce568db55b43f68aa81d1a3100"
            upstream="refs/heads/main" />
 </manifest>
