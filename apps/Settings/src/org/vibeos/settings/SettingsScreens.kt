@@ -597,7 +597,7 @@ fun SettingsLockScreen(
             }
         }
         ListRow(
-            title = "Change PIN",
+            title = "Screen lock",
             subtitle = state.pinSummary,
             leading = { IconBadge(VibeIcons.Lock) },
             onClick = onChangePin,

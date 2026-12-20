@@ -4,6 +4,7 @@
  */
 package org.vibeos.settings
 
+import android.app.admin.DevicePolicyManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
@@ -11,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
+import android.hardware.fingerprint.FingerprintManager
 import android.media.AudioManager
 import android.media.RingtoneManager
 import android.net.Uri
@@ -21,11 +23,13 @@ import android.os.Looper
 import android.os.UserHandle
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -57,6 +61,16 @@ class SettingsActivity : ComponentActivity() {
     private var notifRevision: Int by mutableIntStateOf(0)
     private var dndRevision: Int by mutableIntStateOf(0)
     private var appsRevision: Int by mutableIntStateOf(0)
+    private var securityRevision: Int by mutableIntStateOf(0)
+    private var confirmCredState: ConfirmCredentialUiState by mutableStateOf(ConfirmCredentialUiState())
+    private var chooseSecretState: ChoosePinPasswordUiState by mutableStateOf(ChoosePinPasswordUiState())
+    private var chooseSecretAutoConfirmManual: Boolean = false
+    private var firstSecretDraft: CharArray? = null
+    private var choosePatternState: ChoosePatternUiState by mutableStateOf(ChoosePatternUiState())
+    private var firstPatternDraft: List<Int>? = null
+    private var drawnPatternCells: List<Int> by mutableStateOf(emptyList())
+    private var removingFingerprintId: Int? by mutableStateOf(null)
+    private var enrollState: FingerprintEnrollUiState by mutableStateOf(FingerprintEnrollUiState())
     private var allAppsUserId: Int by mutableIntStateOf(-1)
     private var allAppsFilter: AppsSettingsLogic.AllAppsFilter by mutableStateOf(AppsSettingsLogic.AllAppsFilter.ALL)
     private var allAppsSort: AppsSettingsLogic.AllAppsSort by mutableStateOf(AppsSettingsLogic.AllAppsSort.NAME)
@@ -154,6 +168,10 @@ class SettingsActivity : ComponentActivity() {
         setContent {
             BackHandler(enabled = backStack.size > 1 || launchedDirectly) {
                 navigateBack()
+            }
+            val curRoute = currentRoute
+            LaunchedEffect(curRoute) {
+                updateWindowSecureFlag(curRoute)
             }
             VibeTheme {
                 SettingsActionErrorHost(
@@ -1532,11 +1550,191 @@ class SettingsActivity : ComponentActivity() {
                             state = uiState.lock,
                             onBack = { navigateBack() },
                             onLockAfterChoose = { idx -> runAction { repo.setLockAfterChoice(idx) } },
-                            onChangePin = { runAction(refresh = false) { repo.launchChangePin() } },
-                            onFingerprint = { runAction(refresh = false) { repo.launchFingerprintEnroll() } },
+                            onChangePin = { openScreenLockFlow() },
+                            onFingerprint = { openFingerprintFlow(startInEnroll = false) },
                             onPasswordsAndPasskeys = {
                                 runAction(refresh = false) { repo.launchCredentialProviderSettings() }
                             },
+                        )
+                        is SettingsRoute.ConfirmCredential -> SetConfirmCredentialScreen(
+                            state = confirmCredState,
+                            onCancel = { cancelSecurityFlow() },
+                            onSubmitPinOrPassword = { chars ->
+                                submitConfirmCredential(
+                                    route = current,
+                                    input = SecurityPlatformBridge.CredentialInput(
+                                        kind = confirmCredState.currentKind,
+                                        secretChars = chars,
+                                    ),
+                                )
+                            },
+                            onSubmitPattern = { cells ->
+                                submitConfirmCredential(
+                                    route = current,
+                                    input = SecurityPlatformBridge.CredentialInput(
+                                        kind = SecuritySettingsLogic.ScreenLockKind.PATTERN,
+                                        patternCells = cells,
+                                    ),
+                                )
+                            },
+                            onLockoutExpired = {
+                                confirmCredState = repo.securityBackend.loadConfirmCredentialState()
+                            },
+                        )
+                        is SettingsRoute.ScreenLock -> {
+                            val pickerState = remember(current, securityRevision, uiState.lock) {
+                                repo.securityBackend.loadScreenLockPickerState(
+                                    hideInsecure = current.hideInsecure,
+                                    forFingerprintSetup = current.forFingerprintSetup,
+                                    requestedMinComplexity = current.requestedMinComplexity,
+                                    devicePasswordRequirementOnly = current.devicePasswordRequirementOnly,
+                                )
+                            }
+                            SetScreenLockScreen(
+                                state = pickerState,
+                                onBack = { navigateBack() },
+                                onSelectLockKind = { kind ->
+                                    when (kind) {
+                                        SecuritySettingsLogic.ScreenLockKind.NONE,
+                                        SecuritySettingsLogic.ScreenLockKind.SWIPE -> {
+                                            clearScreenLockNow(
+                                                disableLockScreen = kind == SecuritySettingsLogic.ScreenLockKind.NONE,
+                                            )
+                                        }
+                                        SecuritySettingsLogic.ScreenLockKind.PIN -> {
+                                            openChooseSecret(
+                                                isAlphaMode = false,
+                                                forFingerprintSetup = current.forFingerprintSetup,
+                                                requestedMinComplexity = current.requestedMinComplexity,
+                                                devicePasswordRequirementOnly = current.devicePasswordRequirementOnly,
+                                            )
+                                        }
+                                        SecuritySettingsLogic.ScreenLockKind.PASSWORD -> {
+                                            openChooseSecret(
+                                                isAlphaMode = true,
+                                                forFingerprintSetup = current.forFingerprintSetup,
+                                                requestedMinComplexity = current.requestedMinComplexity,
+                                                devicePasswordRequirementOnly = current.devicePasswordRequirementOnly,
+                                            )
+                                        }
+                                        SecuritySettingsLogic.ScreenLockKind.PATTERN -> {
+                                            openChoosePattern(forFingerprintSetup = current.forFingerprintSetup)
+                                        }
+                                    }
+                                },
+                                onConfirmRemoveLock = { disableLockScreen ->
+                                    clearScreenLockNow(disableLockScreen = disableLockScreen)
+                                },
+                                onToggleVisiblePattern = { on ->
+                                    runSecurityAction { repo.securityBackend.setVisiblePattern(on) }
+                                },
+                                onToggleEnhancedPinPrivacy = { on ->
+                                    runSecurityAction { repo.securityBackend.setPinEnhancedPrivacy(on) }
+                                },
+                                onToggleAutoPinConfirm = { on ->
+                                    runSecurityAction { repo.securityBackend.setAutoPinConfirm(on) }
+                                },
+                                onTogglePowerButtonLocks = { on ->
+                                    runSecurityAction { repo.securityBackend.setPowerButtonInstantlyLocks(on) }
+                                },
+                                onLockAfterChoose = { idx ->
+                                    runSecurityAction { repo.securityBackend.setLockAfterChoice(idx) }
+                                },
+                            )
+                        }
+                        is SettingsRoute.ChoosePinPassword -> SetChoosePinPasswordScreen(
+                            state = chooseSecretState,
+                            onInputChanged = { chars ->
+                                updateChooseSecretValidation(current, chars)
+                            },
+                            onToggleAutoPinConfirm = { checked ->
+                                chooseSecretAutoConfirmManual = true
+                                chooseSecretState = chooseSecretState.copy(autoPinConfirmChecked = checked)
+                            },
+                            onSubmitFirst = { chars ->
+                                handleChooseSecretFirstSubmit(current, chars)
+                            },
+                            onSubmitConfirm = { chars ->
+                                handleChooseSecretConfirmSubmit(current, chars)
+                            },
+                            onCancel = { cancelChooseSecretOrPattern() },
+                        )
+                        is SettingsRoute.ChoosePattern -> SetChoosePatternScreen(
+                            state = choosePatternState,
+                            drawnCells = drawnPatternCells,
+                            onCellsChange = { cells ->
+                                drawnPatternCells = cells
+                                if (choosePatternState.stage == ChoosePatternStage.TOO_SHORT) {
+                                    choosePatternState = choosePatternState.copy(stage = ChoosePatternStage.DRAW)
+                                } else if (choosePatternState.stage == ChoosePatternStage.CONFIRM_MISMATCH) {
+                                    choosePatternState = choosePatternState.copy(stage = ChoosePatternStage.CONFIRM)
+                                }
+                            },
+                            onPatternDragComplete = { cells ->
+                                handleChoosePatternComplete(current, cells, fromButton = false)
+                            },
+                            onClear = {
+                                drawnPatternCells = emptyList()
+                                if (choosePatternState.stage == ChoosePatternStage.FIRST_VALID) {
+                                    firstPatternDraft = null
+                                    choosePatternState = choosePatternState.copy(stage = ChoosePatternStage.DRAW)
+                                } else if (choosePatternState.stage == ChoosePatternStage.CONFIRMED) {
+                                    choosePatternState = choosePatternState.copy(stage = ChoosePatternStage.CONFIRM)
+                                }
+                            },
+                            onNextOrConfirm = {
+                                handleChoosePatternComplete(current, drawnPatternCells, fromButton = true)
+                            },
+                            onCancel = { cancelChooseSecretOrPattern() },
+                        )
+                        SettingsRoute.FingerprintSettings -> {
+                            val fpState = remember(securityRevision, removingFingerprintId, uiState.lock) {
+                                repo.securityBackend.loadFingerprintSettingsState(
+                                    removingId = removingFingerprintId,
+                                )
+                            }
+                            SetFingerprintSettingsScreen(
+                                state = fpState,
+                                onBack = { navigateBack() },
+                                onAddFingerprint = { startFingerprintEnrollRoute(skipIntro = false) },
+                                onRenameFingerprint = { id, newName ->
+                                    runSecurityAction { repo.securityBackend.renameFingerprint(id, newName) }
+                                },
+                                onDeleteFingerprint = { entry ->
+                                    removingFingerprintId = entry.biometricId
+                                    repo.securityBackend.removeFingerprint(entry) { res ->
+                                        removingFingerprintId = null
+                                        reportResult(res)
+                                        securityRevision++
+                                        refreshState()
+                                    }
+                                },
+                                onToggleKeyguardUnlock = { on ->
+                                    runSecurityAction { repo.securityBackend.setFingerprintKeyguardEnabled(on) }
+                                },
+                                onToggleAppVerify = { on ->
+                                    runSecurityAction { repo.securityBackend.setFingerprintAppEnabled(on) }
+                                },
+                                onToggleScreenOffUdfps = { on ->
+                                    runSecurityAction { repo.securityBackend.setScreenOffUdfpsEnabled(on) }
+                                },
+                            )
+                        }
+                        is SettingsRoute.FingerprintEnroll -> SetFingerprintEnrollScreen(
+                            state = enrollState,
+                            onCancel = { cancelFingerprintEnroll() },
+                            onAgreeIntro = {
+                                enrollState = enrollState.copy(step = FingerprintEnrollStep.FIND_SENSOR)
+                            },
+                            onStartEnrolling = { beginHardwareEnrollment() },
+                            onRetry = { beginHardwareEnrollment() },
+                            onAddAnother = {
+                                enrollState = FingerprintEnrollUiState(
+                                    step = FingerprintEnrollStep.FIND_SENSOR,
+                                    sensor = repo.securityBackend.bridge.getFingerprintSensorInfo(),
+                                )
+                            },
+                            onDone = { finishFingerprintEnroll() },
                         )
                         SettingsRoute.Location -> SetLocationScreen(
                             state = uiState.location,
@@ -1776,7 +1974,18 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onStop() {
         unregisterObservers()
+        if (!isChangingConfigurations && isPrivilegedSecurityRoute(currentRoute)) {
+            clearSecurityDraftsAndSession()
+            while (backStack.size > 1 && isPrivilegedSecurityRoute(backStack.last())) {
+                backStack.removeAt(backStack.lastIndex)
+            }
+        }
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        clearSecurityDraftsAndSession()
+        super.onDestroy()
     }
 
     private fun reportResult(result: SettingsActionResult) {
@@ -1830,6 +2039,613 @@ class SettingsActivity : ComponentActivity() {
             refreshState()
         }
         return result
+    }
+
+    private inline fun runSecurityAction(
+        refresh: Boolean = true,
+        block: () -> SettingsActionResult,
+    ): SettingsActionResult {
+        val result = block()
+        reportResult(result)
+        securityRevision++
+        if (refresh || !result.isOk) {
+            refreshState()
+        }
+        return result
+    }
+
+    private fun isCredentialEntryRoute(route: SettingsRoute): Boolean = when (route) {
+        is SettingsRoute.ConfirmCredential,
+        is SettingsRoute.ChoosePinPassword,
+        is SettingsRoute.ChoosePattern -> true
+        else -> false
+    }
+
+    private fun isPrivilegedSecurityRoute(route: SettingsRoute): Boolean = when (route) {
+        is SettingsRoute.ConfirmCredential,
+        is SettingsRoute.ScreenLock,
+        is SettingsRoute.ChoosePinPassword,
+        is SettingsRoute.ChoosePattern,
+        SettingsRoute.FingerprintSettings,
+        is SettingsRoute.FingerprintEnroll -> true
+        else -> false
+    }
+
+    private fun updateWindowSecureFlag(route: SettingsRoute) {
+        if (isCredentialEntryRoute(route)) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    private fun clearSecurityDrafts() {
+        firstSecretDraft?.fill('\u0000')
+        firstSecretDraft = null
+        firstPatternDraft = null
+        drawnPatternCells = emptyList()
+        chooseSecretAutoConfirmManual = false
+    }
+
+    private fun clearSecurityDraftsAndSession() {
+        clearSecurityDrafts()
+        repo.securityBackend.clearSession()
+    }
+
+    private fun openScreenLockFlow(
+        requestedMinComplexity: Int = SecuritySettingsLogic.PASSWORD_COMPLEXITY_NONE,
+        devicePasswordRequirementOnly: Boolean = false,
+        hideInsecure: Boolean = false,
+    ) {
+        actionError = null
+        clearSecurityDrafts()
+        if (repo.securityBackend.isDeviceSecure()) {
+            confirmCredState = repo.securityBackend.loadConfirmCredentialState()
+            navigateTo(
+                SettingsRoute.ConfirmCredential(
+                    purpose = SecurityConfirmPurpose.OPEN_SCREEN_LOCK,
+                    requestedMinComplexity = requestedMinComplexity,
+                    devicePasswordRequirementOnly = devicePasswordRequirementOnly,
+                    hideInsecure = hideInsecure,
+                ),
+            )
+        } else {
+            navigateTo(
+                SettingsRoute.ScreenLock(
+                    forFingerprintSetup = false,
+                    requestedMinComplexity = requestedMinComplexity,
+                    devicePasswordRequirementOnly = devicePasswordRequirementOnly,
+                    hideInsecure = hideInsecure,
+                ),
+            )
+        }
+    }
+
+    private fun openFingerprintFlow(startInEnroll: Boolean) {
+        actionError = null
+        clearSecurityDrafts()
+        if (!repo.securityBackend.bridge.hasFingerprintHardware()) {
+            reportResult(
+                SettingsActionResult.failed(
+                    "Fingerprint unavailable",
+                    detail = "no fingerprint sensor detected",
+                ),
+            )
+            return
+        }
+        if (repo.securityBackend.isDeviceSecure()) {
+            confirmCredState = repo.securityBackend.loadConfirmCredentialState()
+            navigateTo(
+                SettingsRoute.ConfirmCredential(
+                    purpose = if (startInEnroll) {
+                        SecurityConfirmPurpose.START_FINGERPRINT_ENROLL
+                    } else {
+                        SecurityConfirmPurpose.OPEN_FINGERPRINT_SETTINGS
+                    },
+                ),
+            )
+        } else {
+            // AOSP FingerprintSettings.launchChooseOrConfirmLock: require a secure screen lock
+            // before enrolling fingerprints.
+            navigateTo(
+                SettingsRoute.ScreenLock(
+                    forFingerprintSetup = true,
+                    hideInsecure = true,
+                ),
+            )
+        }
+    }
+
+    private fun submitConfirmCredential(
+        route: SettingsRoute.ConfirmCredential,
+        input: SecurityPlatformBridge.CredentialInput,
+    ) {
+        confirmCredState = confirmCredState.copy(verifying = true, errorMessage = null)
+        val needGkHandle = route.purpose != SecurityConfirmPurpose.OPEN_SCREEN_LOCK
+        repo.securityBackend.verifyCurrentCredential(
+            input = input,
+            requestGatekeeperPasswordHandle = needGkHandle,
+        ) { result ->
+            input.zeroize()
+            if (result.matched) {
+                confirmCredState = confirmCredState.copy(verifying = false, errorMessage = null)
+                when (route.purpose) {
+                    SecurityConfirmPurpose.OPEN_SCREEN_LOCK -> {
+                        replaceTopRoute(
+                            SettingsRoute.ScreenLock(
+                                forFingerprintSetup = false,
+                                requestedMinComplexity = route.requestedMinComplexity,
+                                devicePasswordRequirementOnly = route.devicePasswordRequirementOnly,
+                                hideInsecure = route.hideInsecure,
+                            ),
+                        )
+                    }
+                    SecurityConfirmPurpose.OPEN_FINGERPRINT_SETTINGS,
+                    SecurityConfirmPurpose.START_FINGERPRINT_ENROLL -> {
+                        repo.securityBackend.ensureFingerprintChallengeAndHat { hatRes ->
+                            if (!hatRes.isOk) {
+                                reportResult(hatRes)
+                                cancelSecurityFlow()
+                            } else if (route.purpose == SecurityConfirmPurpose.START_FINGERPRINT_ENROLL) {
+                                replaceTopRoute(SettingsRoute.FingerprintEnroll(skipIntro = false))
+                                initEnrollState(skipIntro = false)
+                            } else {
+                                replaceTopRoute(SettingsRoute.FingerprintSettings)
+                                securityRevision++
+                            }
+                        }
+                    }
+                }
+            } else {
+                val wrongLabel = when (confirmCredState.currentKind) {
+                    SecuritySettingsLogic.ScreenLockKind.PATTERN -> "Wrong pattern"
+                    SecuritySettingsLogic.ScreenLockKind.PASSWORD -> "Wrong password"
+                    else -> "Wrong PIN"
+                }
+                val lockoutMs = maxOf(result.timeoutMs, repo.securityBackend.bridge.getLockoutRemainingMs(repo.securityBackend.myUserId()))
+                confirmCredState = confirmCredState.copy(
+                    verifying = false,
+                    errorMessage = result.errorMessage ?: wrongLabel,
+                    lockoutRemainingMs = lockoutMs,
+                    failedAttempts = repo.securityBackend.bridge.getCurrentFailedPasswordAttempts(
+                        repo.securityBackend.myUserId(),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun clearScreenLockNow(disableLockScreen: Boolean) {
+        repo.securityBackend.clearScreenLock(disableLockScreen = disableLockScreen) { res ->
+            reportResult(res)
+            securityRevision++
+            refreshState()
+            if (res.isOk) {
+                if (backStack.size > 1) {
+                    backStack.removeAt(backStack.lastIndex)
+                } else if (launchedDirectly) {
+                    setResult(RESULT_OK)
+                    finish()
+                }
+            }
+        }
+    }
+
+    private fun openChooseSecret(
+        isAlphaMode: Boolean,
+        forFingerprintSetup: Boolean,
+        requestedMinComplexity: Int,
+        devicePasswordRequirementOnly: Boolean,
+    ) {
+        clearSecurityDrafts()
+        val initialMessages = repo.securityBackend.validateNewPinOrPassword(
+            chars = CharArray(0),
+            isAlphaMode = isAlphaMode,
+            requestedMinComplexity = requestedMinComplexity,
+            devicePasswordRequirementOnly = devicePasswordRequirementOnly,
+        )
+        chooseSecretState = ChoosePinPasswordUiState(
+            isAlphaMode = isAlphaMode,
+            stage = ChooseSecretStage.ENTER,
+            validationMessages = initialMessages,
+            isCurrentInputValid = false,
+            showAutoPinConfirmOption = false,
+            autoPinConfirmChecked = false,
+            saving = false,
+            forFingerprintSetup = forFingerprintSetup,
+        )
+        navigateTo(
+            SettingsRoute.ChoosePinPassword(
+                isAlphaMode = isAlphaMode,
+                forFingerprintSetup = forFingerprintSetup,
+                requestedMinComplexity = requestedMinComplexity,
+                devicePasswordRequirementOnly = devicePasswordRequirementOnly,
+            ),
+        )
+    }
+
+    private fun updateChooseSecretValidation(
+        route: SettingsRoute.ChoosePinPassword,
+        chars: CharArray,
+    ) {
+        val messages = repo.securityBackend.validateNewPinOrPassword(
+            chars = chars,
+            isAlphaMode = route.isAlphaMode,
+            requestedMinComplexity = route.requestedMinComplexity,
+            devicePasswordRequirementOnly = route.devicePasswordRequirementOnly,
+        )
+        val valid = messages.isEmpty() && chars.isNotEmpty()
+        val showAutoConfirm = valid &&
+            !route.isAlphaMode &&
+            chars.size >= SecuritySettingsLogic.MIN_AUTO_PIN_CONFIRM_LENGTH
+        val autoChecked = if (!showAutoConfirm) {
+            false
+        } else if (chooseSecretAutoConfirmManual) {
+            chooseSecretState.autoPinConfirmChecked
+        } else {
+            chars.size == SecuritySettingsLogic.MIN_AUTO_PIN_CONFIRM_LENGTH
+        }
+        chooseSecretState = chooseSecretState.copy(
+            validationMessages = messages,
+            isCurrentInputValid = valid,
+            showAutoPinConfirmOption = showAutoConfirm,
+            autoPinConfirmChecked = autoChecked,
+            errorMessage = null,
+        )
+    }
+
+    private fun handleChooseSecretFirstSubmit(
+        route: SettingsRoute.ChoosePinPassword,
+        chars: CharArray,
+    ) {
+        val messages = repo.securityBackend.validateNewPinOrPassword(
+            chars = chars,
+            isAlphaMode = route.isAlphaMode,
+            requestedMinComplexity = route.requestedMinComplexity,
+            devicePasswordRequirementOnly = route.devicePasswordRequirementOnly,
+        )
+        if (messages.isNotEmpty()) {
+            chars.fill('\u0000')
+            chooseSecretState = chooseSecretState.copy(
+                validationMessages = messages,
+                isCurrentInputValid = false,
+            )
+            return
+        }
+        firstSecretDraft?.fill('\u0000')
+        firstSecretDraft = chars
+        chooseSecretState = chooseSecretState.copy(
+            stage = ChooseSecretStage.CONFIRM,
+            validationMessages = emptyList(),
+            errorMessage = null,
+        )
+    }
+
+    private fun handleChooseSecretConfirmSubmit(
+        route: SettingsRoute.ChoosePinPassword,
+        chars: CharArray,
+    ) {
+        val first = firstSecretDraft
+        if (first == null || !first.contentEquals(chars)) {
+            chars.fill('\u0000')
+            chooseSecretState = chooseSecretState.copy(stage = ChooseSecretStage.CONFIRM_MISMATCH)
+            return
+        }
+        chooseSecretState = chooseSecretState.copy(saving = true, errorMessage = null)
+        val input = SecurityPlatformBridge.CredentialInput(
+            kind = if (route.isAlphaMode) {
+                SecuritySettingsLogic.ScreenLockKind.PASSWORD
+            } else {
+                SecuritySettingsLogic.ScreenLockKind.PIN
+            },
+            secretChars = chars,
+        )
+        val autoConfirm = if (!route.isAlphaMode) chooseSecretState.autoPinConfirmChecked else null
+        repo.securityBackend.saveNewCredential(
+            newInput = input,
+            autoPinConfirm = autoConfirm,
+            requestGatekeeperPasswordHandle = route.forFingerprintSetup,
+        ) { res ->
+            input.zeroize()
+            clearSecurityDrafts()
+            chooseSecretState = chooseSecretState.copy(saving = false)
+            reportResult(res)
+            securityRevision++
+            refreshState()
+            if (res.isOk) {
+                completeCredentialCreation(forFingerprintSetup = route.forFingerprintSetup)
+            } else {
+                chooseSecretState = chooseSecretState.copy(
+                    stage = ChooseSecretStage.ENTER,
+                    errorMessage = (res as? SettingsActionResult.Failed)?.message,
+                )
+            }
+        }
+    }
+
+    private fun openChoosePattern(forFingerprintSetup: Boolean) {
+        clearSecurityDrafts()
+        choosePatternState = ChoosePatternUiState(
+            stage = ChoosePatternStage.DRAW,
+            saving = false,
+            forFingerprintSetup = forFingerprintSetup,
+        )
+        navigateTo(SettingsRoute.ChoosePattern(forFingerprintSetup = forFingerprintSetup))
+    }
+
+    private fun handleChoosePatternComplete(
+        route: SettingsRoute.ChoosePattern,
+        cells: List<Int>,
+        fromButton: Boolean,
+    ) {
+        when (choosePatternState.stage) {
+            ChoosePatternStage.DRAW,
+            ChoosePatternStage.TOO_SHORT -> {
+                if (!SecuritySettingsLogic.isPatternValid(cells)) {
+                    drawnPatternCells = emptyList()
+                    choosePatternState = choosePatternState.copy(stage = ChoosePatternStage.TOO_SHORT)
+                    return
+                }
+                firstPatternDraft = cells.toList()
+                if (fromButton) {
+                    drawnPatternCells = emptyList()
+                    choosePatternState = choosePatternState.copy(stage = ChoosePatternStage.CONFIRM)
+                } else {
+                    choosePatternState = choosePatternState.copy(stage = ChoosePatternStage.FIRST_VALID)
+                }
+            }
+            ChoosePatternStage.FIRST_VALID -> {
+                if (fromButton && firstPatternDraft != null) {
+                    drawnPatternCells = emptyList()
+                    choosePatternState = choosePatternState.copy(stage = ChoosePatternStage.CONFIRM)
+                }
+            }
+            ChoosePatternStage.CONFIRM,
+            ChoosePatternStage.CONFIRM_MISMATCH -> {
+                val first = firstPatternDraft
+                if (first == null || cells != first) {
+                    drawnPatternCells = emptyList()
+                    choosePatternState = choosePatternState.copy(stage = ChoosePatternStage.CONFIRM_MISMATCH)
+                    return
+                }
+                if (!fromButton) {
+                    choosePatternState = choosePatternState.copy(stage = ChoosePatternStage.CONFIRMED)
+                    return
+                }
+                saveConfirmedPattern(route, first)
+            }
+            ChoosePatternStage.CONFIRMED -> {
+                val first = firstPatternDraft
+                if (fromButton && first != null) {
+                    saveConfirmedPattern(route, first)
+                }
+            }
+        }
+    }
+
+    private fun saveConfirmedPattern(
+        route: SettingsRoute.ChoosePattern,
+        cells: List<Int>,
+    ) {
+        choosePatternState = choosePatternState.copy(saving = true, errorMessage = null)
+        val input = SecurityPlatformBridge.CredentialInput(
+            kind = SecuritySettingsLogic.ScreenLockKind.PATTERN,
+            patternCells = cells,
+        )
+        repo.securityBackend.saveNewCredential(
+            newInput = input,
+            autoPinConfirm = null,
+            requestGatekeeperPasswordHandle = route.forFingerprintSetup,
+        ) { res ->
+            clearSecurityDrafts()
+            choosePatternState = choosePatternState.copy(saving = false)
+            reportResult(res)
+            securityRevision++
+            refreshState()
+            if (res.isOk) {
+                completeCredentialCreation(forFingerprintSetup = route.forFingerprintSetup)
+            } else {
+                choosePatternState = choosePatternState.copy(
+                    stage = ChoosePatternStage.DRAW,
+                    errorMessage = (res as? SettingsActionResult.Failed)?.message,
+                )
+            }
+        }
+    }
+
+    private fun completeCredentialCreation(forFingerprintSetup: Boolean) {
+        if (forFingerprintSetup) {
+            repo.securityBackend.ensureFingerprintChallengeAndHat { hatRes ->
+                if (!hatRes.isOk) {
+                    reportResult(hatRes)
+                    cancelSecurityFlow()
+                } else {
+                    popSecuritySetupRoutes()
+                    navigateTo(SettingsRoute.FingerprintEnroll(skipIntro = false))
+                    initEnrollState(skipIntro = false)
+                }
+            }
+        } else {
+            popSecuritySetupRoutes()
+            repo.securityBackend.clearSession()
+            if (launchedDirectly) {
+                setResult(RESULT_OK)
+                finish()
+            }
+        }
+    }
+
+    private fun popSecuritySetupRoutes() {
+        while (backStack.size > 1 && (
+                backStack.last() is SettingsRoute.ChoosePinPassword ||
+                    backStack.last() is SettingsRoute.ChoosePattern ||
+                    backStack.last() is SettingsRoute.ScreenLock ||
+                    backStack.last() is SettingsRoute.ConfirmCredential
+                )
+        ) {
+            backStack.removeAt(backStack.lastIndex)
+        }
+    }
+
+    private fun cancelChooseSecretOrPattern() {
+        clearSecurityDrafts()
+        navigateBack()
+    }
+
+    private fun cancelSecurityFlow() {
+        clearSecurityDraftsAndSession()
+        navigateBack()
+    }
+
+    private fun startFingerprintEnrollRoute(skipIntro: Boolean) {
+        initEnrollState(skipIntro = skipIntro)
+        navigateTo(SettingsRoute.FingerprintEnroll(skipIntro = skipIntro))
+    }
+
+    private fun initEnrollState(skipIntro: Boolean) {
+        val sensor = repo.securityBackend.bridge.getFingerprintSensorInfo()
+        enrollState = FingerprintEnrollUiState(
+            step = if (skipIntro) FingerprintEnrollStep.FIND_SENSOR else FingerprintEnrollStep.INTRO,
+            sensor = sensor,
+        )
+    }
+
+    private fun beginHardwareEnrollment() {
+        val sensor = repo.securityBackend.bridge.getFingerprintSensorInfo()
+        enrollState = FingerprintEnrollUiState(
+            step = FingerprintEnrollStep.ENROLLING,
+            sensor = sensor,
+            totalSteps = -1,
+            remainingSteps = -1,
+            progressFraction = 0f,
+            stageTitle = SecuritySettingsLogic.UdfpsEnrollStage.UNKNOWN.title,
+            stageDescription = SecuritySettingsLogic.UdfpsEnrollStage.UNKNOWN.description,
+            overlayShown = !sensor.isUdfps,
+        )
+        val listener = object : SecurityPlatformBridge.EnrollListener {
+            override fun onEnrollmentHelp(helpMsgId: Int, helpString: String?) {
+                if (!helpString.isNullOrBlank()) {
+                    mainHandler.post {
+                        enrollState = enrollState.copy(helpMessage = helpString)
+                    }
+                }
+            }
+
+            override fun onEnrollmentError(errMsgId: Int, errString: String?) {
+                mainHandler.post {
+                    if (errMsgId == FingerprintManager.FINGERPRINT_ERROR_CANCELED) {
+                        return@post
+                    }
+                    enrollState = enrollState.copy(
+                        step = FingerprintEnrollStep.ERROR,
+                        errorMessage = errString?.takeIf { it.isNotBlank() }
+                            ?: "Fingerprint enrollment error ($errMsgId)",
+                        pointerDown = false,
+                    )
+                }
+            }
+
+            override fun onEnrollmentProgress(remaining: Int) {
+                mainHandler.post {
+                    val total = if (enrollState.totalSteps <= 0) remaining.coerceAtLeast(1) else enrollState.totalSteps
+                    if (remaining == 0) {
+                        repo.securityBackend.cancelEnrollment()
+                        val enrolled = repo.securityBackend.bridge.getEnrolledFingerprints(
+                            repo.securityBackend.myUserId(),
+                        ).size
+                        val maxT = enrollState.sensor.maxTemplates
+                        enrollState = enrollState.copy(
+                            step = FingerprintEnrollStep.FINISH,
+                            totalSteps = total,
+                            remainingSteps = 0,
+                            progressFraction = 1f,
+                            helpMessage = null,
+                            pointerDown = false,
+                            enrolledCount = enrolled,
+                            canAddAnother = enrolled < maxT,
+                        )
+                        securityRevision++
+                        refreshState()
+                    } else {
+                        val stage = SecuritySettingsLogic.udfpsEnrollStage(
+                            totalSteps = total,
+                            remainingSteps = remaining,
+                            thresholds = enrollState.sensor.stageThresholds,
+                        )
+                        enrollState = enrollState.copy(
+                            totalSteps = total,
+                            remainingSteps = remaining,
+                            progressFraction = SecuritySettingsLogic.enrollmentProgressFraction(total, remaining),
+                            stageTitle = stage.title,
+                            stageDescription = stage.description,
+                            helpMessage = null,
+                        )
+                    }
+                }
+            }
+
+            override fun onAcquired(isAcquiredGood: Boolean) {
+                mainHandler.post {
+                    enrollState = enrollState.copy(pointerDown = false)
+                }
+            }
+
+            override fun onUdfpsPointerDown(sensorId: Int) {
+                mainHandler.post {
+                    enrollState = enrollState.copy(pointerDown = true)
+                }
+            }
+
+            override fun onUdfpsPointerUp(sensorId: Int) {
+                mainHandler.post {
+                    enrollState = enrollState.copy(pointerDown = false)
+                }
+            }
+
+            override fun onUdfpsOverlayShown() {
+                mainHandler.post {
+                    enrollState = enrollState.copy(overlayShown = true)
+                }
+            }
+        }
+        val res = repo.securityBackend.startEnrollment(listener)
+        if (!res.isOk) {
+            enrollState = enrollState.copy(
+                step = FingerprintEnrollStep.ERROR,
+                errorMessage = (res as? SettingsActionResult.Failed)?.message,
+            )
+            reportResult(res)
+        }
+    }
+
+    private fun cancelFingerprintEnroll() {
+        repo.securityBackend.cancelEnrollment()
+        navigateBack()
+    }
+
+    private fun finishFingerprintEnroll() {
+        repo.securityBackend.cancelEnrollment()
+        securityRevision++
+        refreshState()
+        if (backStack.size > 1 && backStack[backStack.lastIndex - 1] == SettingsRoute.FingerprintSettings) {
+            navigateBack()
+        } else if (launchedDirectly) {
+            setResult(RESULT_OK)
+            clearSecurityDraftsAndSession()
+            finish()
+        } else {
+            replaceTopRoute(SettingsRoute.FingerprintSettings)
+        }
+    }
+
+    private fun replaceTopRoute(target: SettingsRoute) {
+        actionError = null
+        if (backStack.isEmpty()) {
+            backStack.add(target)
+        } else {
+            backStack[backStack.lastIndex] = target
+        }
+        refreshState()
     }
 
     private inline fun runNotifAction(
@@ -1914,10 +2730,24 @@ class SettingsActivity : ComponentActivity() {
 
     private fun navigateBack() {
         actionError = null
+        val leaving = backStack.lastOrNull()
+        if (leaving is SettingsRoute.FingerprintEnroll) {
+            repo.securityBackend.cancelEnrollment()
+        }
+        if (leaving is SettingsRoute.ChoosePinPassword || leaving is SettingsRoute.ChoosePattern) {
+            clearSecurityDrafts()
+        }
         if (backStack.size > 1) {
             backStack.removeAt(backStack.lastIndex)
+            val next = backStack.lastOrNull()
+            if (leaving != null && isPrivilegedSecurityRoute(leaving) &&
+                (next == null || !isPrivilegedSecurityRoute(next))
+            ) {
+                clearSecurityDraftsAndSession()
+            }
             refreshState()
         } else {
+            clearSecurityDraftsAndSession()
             finish()
         }
     }
@@ -2015,15 +2845,91 @@ class SettingsActivity : ComponentActivity() {
                 }
             }
             else -> {
-                val resolvedApps = resolveAppsRouteFromIntent(intent)
-                if (resolvedApps != null) {
-                    backStack.add(resolvedApps)
+                val resolvedSecurity = resolveSecurityRouteFromIntent(intent)
+                if (resolvedSecurity != null) {
+                    backStack.add(resolvedSecurity)
                     launchedDirectly = true
                 } else {
-                    backStack.add(SettingsRoute.Main)
-                    launchedDirectly = false
+                    val resolvedApps = resolveAppsRouteFromIntent(intent)
+                    if (resolvedApps != null) {
+                        backStack.add(resolvedApps)
+                        launchedDirectly = true
+                    } else {
+                        backStack.add(SettingsRoute.Main)
+                        launchedDirectly = false
+                    }
                 }
             }
+        }
+    }
+
+    private fun resolveSecurityRouteFromIntent(intent: Intent?): SettingsRoute? {
+        if (intent == null) return null
+        val requestedMinComplexity = intent.getIntExtra(
+            DevicePolicyManager.EXTRA_PASSWORD_COMPLEXITY,
+            SecuritySettingsLogic.PASSWORD_COMPLEXITY_NONE,
+        )
+        val deviceOnly = intent.getBooleanExtra(
+            DevicePolicyManager.EXTRA_DEVICE_PASSWORD_REQUIREMENT_ONLY,
+            false,
+        )
+        return when (
+            val dest = SecuritySettingsLogic.resolveSecurityIntent(
+                action = intent.action,
+                requestedMinComplexity = requestedMinComplexity,
+                devicePasswordRequirementOnly = deviceOnly,
+            )
+        ) {
+            SecuritySettingsLogic.ResolvedSecurityDestination.Security -> SettingsRoute.Security
+            is SecuritySettingsLogic.ResolvedSecurityDestination.ScreenLock -> {
+                if (repo.securityBackend.isDeviceSecure()) {
+                    confirmCredState = repo.securityBackend.loadConfirmCredentialState()
+                    SettingsRoute.ConfirmCredential(
+                        purpose = SecurityConfirmPurpose.OPEN_SCREEN_LOCK,
+                        requestedMinComplexity = dest.requestedMinComplexity,
+                        devicePasswordRequirementOnly = dest.devicePasswordRequirementOnly,
+                        hideInsecure = dest.hideInsecure,
+                    )
+                } else {
+                    SettingsRoute.ScreenLock(
+                        forFingerprintSetup = false,
+                        requestedMinComplexity = dest.requestedMinComplexity,
+                        devicePasswordRequirementOnly = dest.devicePasswordRequirementOnly,
+                        hideInsecure = dest.hideInsecure,
+                    )
+                }
+            }
+            SecuritySettingsLogic.ResolvedSecurityDestination.FingerprintSettings -> {
+                if (!repo.securityBackend.bridge.hasFingerprintHardware()) {
+                    SettingsRoute.Lock
+                } else if (repo.securityBackend.isDeviceSecure()) {
+                    confirmCredState = repo.securityBackend.loadConfirmCredentialState()
+                    SettingsRoute.ConfirmCredential(
+                        purpose = SecurityConfirmPurpose.OPEN_FINGERPRINT_SETTINGS,
+                    )
+                } else {
+                    SettingsRoute.ScreenLock(
+                        forFingerprintSetup = true,
+                        hideInsecure = true,
+                    )
+                }
+            }
+            SecuritySettingsLogic.ResolvedSecurityDestination.FingerprintEnroll -> {
+                if (!repo.securityBackend.bridge.hasFingerprintHardware()) {
+                    SettingsRoute.Lock
+                } else if (repo.securityBackend.isDeviceSecure()) {
+                    confirmCredState = repo.securityBackend.loadConfirmCredentialState()
+                    SettingsRoute.ConfirmCredential(
+                        purpose = SecurityConfirmPurpose.START_FINGERPRINT_ENROLL,
+                    )
+                } else {
+                    SettingsRoute.ScreenLock(
+                        forFingerprintSetup = true,
+                        hideInsecure = true,
+                    )
+                }
+            }
+            null -> null
         }
     }
 

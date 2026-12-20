@@ -170,6 +170,7 @@ class SettingsRepository(
     private val context: Context,
     dndBridge: DndPlatformBridge = AndroidDndPlatformBridge(context),
     appsBridge: AppsPlatformBridge = AndroidAppsPlatformBridge(context),
+    securityBridge: SecurityPlatformBridge = PlatformSecurityBridge(context),
 ) {
 
     private val cr = context.contentResolver
@@ -177,6 +178,7 @@ class SettingsRepository(
     val notificationsBackend = NotificationBackendRepository(context)
     val dndBackend = DndBackendRepository(context, dndBridge)
     val appsBackend = AppsBackendRepository(context, appsBridge, notificationsBackend)
+    val securityBackend = SecurityBackendRepository(securityBridge)
 
     private val displayManager: DisplayManager? =
         context.getSystemService(DisplayManager::class.java)
@@ -501,10 +503,11 @@ class SettingsRepository(
             userId,
         )
         val deviceSecure = try {
-            keyguardManager?.isDeviceSecure(userId) ?: false
+            securityBackend.isDeviceSecure(userId) || (keyguardManager?.isDeviceSecure(userId) == true)
         } catch (_: Throwable) {
             false
         }
+        val lockKind = securityBackend.currentLockKind(userId)
         val (hasFp, fpCount) = readFingerprintInfo(userId)
         val credentialProviderSummary = readCredentialProviderSummary(userId)
 
@@ -523,7 +526,7 @@ class SettingsRepository(
         val about = readAboutState(safety.medicalInfoSummary ?: safety.emergencyContactsSummary)
         val battery = readBatteryState(userId, hardware, powerSaveMode)
         val storage = readStorageState(userId)
-        val security = readSecurityState(userId, deviceSecure, hasFp, fpCount, about.securityPatch, system.systemUpdateSummary)
+        val security = readSecurityState(userId, deviceSecure, lockKind, hasFp, fpCount, about.securityPatch, system.systemUpdateSummary)
         val location = readLocationState()
         val passwords = readPasswordsState(userId, credentialProviderSummary)
         val accessibility = readAccessibilityState(userId)
@@ -602,7 +605,7 @@ class SettingsRepository(
             ),
             lock = LockState(
                 lockAfterChoice = SettingsLogic.lockAfterChoiceForMs(lockAfterMs),
-                pinSummary = if (deviceSecure) "PIN or lock set" else "Not set up",
+                pinSummary = SecuritySettingsLogic.formatScreenLockSubtitle(lockKind),
                 hasFingerprintHardware = hasFp,
                 fingerprintEnrolledCount = fpCount,
                 showFingerprintRow = hasFp,
@@ -2738,6 +2741,7 @@ class SettingsRepository(
     private fun readSecurityState(
         userId: Int,
         deviceSecure: Boolean,
+        lockKind: SecuritySettingsLogic.ScreenLockKind,
         hasFp: Boolean,
         fpCount: Int,
         securityPatch: String,
@@ -2755,11 +2759,15 @@ class SettingsRepository(
             0,
             userId,
         ) != 0
-        val unlockSummary = when {
-            deviceSecure && hasFp && fpCount > 0 -> "PIN and fingerprint"
-            deviceSecure -> "PIN or screen lock set"
-            else -> "Not set up"
-        }
+        val unlockSummary = SecuritySettingsLogic.formatDeviceUnlockSummary(
+            lockKind = if (deviceSecure && !lockKind.isSecure) {
+                SecuritySettingsLogic.ScreenLockKind.PIN
+            } else {
+                lockKind
+            },
+            hasFingerprintHardware = hasFp,
+            enrolledFingerprints = fpCount,
+        )
         return SecurityState(
             summaryTitle = if (deviceSecure) "Protected" else "Unprotected",
             summaryCaption = if (securityPatch.isNotEmpty()) {

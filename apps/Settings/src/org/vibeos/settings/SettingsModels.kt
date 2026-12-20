@@ -98,6 +98,31 @@ sealed interface SettingsRoute {
     data object Accessibility : SettingsRoute
     data object Security : SettingsRoute
     data object Lock : SettingsRoute
+    data class ConfirmCredential(
+        val purpose: SecurityConfirmPurpose,
+        val requestedMinComplexity: Int = SecuritySettingsLogic.PASSWORD_COMPLEXITY_NONE,
+        val devicePasswordRequirementOnly: Boolean = false,
+        val hideInsecure: Boolean = false,
+    ) : SettingsRoute
+    data class ScreenLock(
+        val forFingerprintSetup: Boolean = false,
+        val requestedMinComplexity: Int = SecuritySettingsLogic.PASSWORD_COMPLEXITY_NONE,
+        val devicePasswordRequirementOnly: Boolean = false,
+        val hideInsecure: Boolean = false,
+    ) : SettingsRoute
+    data class ChoosePinPassword(
+        val isAlphaMode: Boolean,
+        val forFingerprintSetup: Boolean = false,
+        val requestedMinComplexity: Int = SecuritySettingsLogic.PASSWORD_COMPLEXITY_NONE,
+        val devicePasswordRequirementOnly: Boolean = false,
+    ) : SettingsRoute
+    data class ChoosePattern(
+        val forFingerprintSetup: Boolean = false,
+    ) : SettingsRoute
+    data object FingerprintSettings : SettingsRoute
+    data class FingerprintEnroll(
+        val skipIntro: Boolean = false,
+    ) : SettingsRoute
     data object Location : SettingsRoute
     data object Safety : SettingsRoute
     data object Passwords : SettingsRoute

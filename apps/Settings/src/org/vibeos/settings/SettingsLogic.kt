@@ -55,6 +55,11 @@ object SettingsActions {
     const val ACTION_UNUSED_APPS = "org.vibeos.settings.ACTION_UNUSED_APPS"
     const val ACTION_SPECIAL_APP_ACCESS = "org.vibeos.settings.ACTION_SPECIAL_APP_ACCESS"
     const val EXTRA_SPECIAL_ACCESS_KEY = "org.vibeos.settings.EXTRA_SPECIAL_ACCESS_KEY"
+
+    /** Native v5 Security / Screen lock / Fingerprint sub-pages (`v36-native-security`). */
+    const val ACTION_SECURITY = "org.vibeos.settings.ACTION_SECURITY"
+    const val ACTION_SCREEN_LOCK = "org.vibeos.settings.ACTION_SCREEN_LOCK"
+    const val ACTION_FINGERPRINT = "org.vibeos.settings.ACTION_FINGERPRINT"
 }
 
 /**
