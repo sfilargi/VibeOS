@@ -15,8 +15,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
@@ -120,9 +122,6 @@ fun AllAppsDrawer(
     onSetPrivateSpaceLocked: (Boolean) -> Unit = {},
     hiddenDuringDragToHome: Boolean = false,
     onStartDragToHome: ((InstalledApp, Offset) -> Unit)? = null,
-    onDragToHomeDelta: ((Offset) -> Unit)? = null,
-    onDragToHomeEnd: (() -> Unit)? = null,
-    onDragToHomeCancel: (() -> Unit)? = null,
 ) {
     // Back closes the embedded keyboard first; a second Back is handled by LauncherRoot's
     // PredictiveBackHandler to dismiss the drawer.
@@ -216,9 +215,6 @@ fun AllAppsDrawer(
                 privateSpace = privateSpace,
                 onSetPrivateSpaceLocked = onSetPrivateSpaceLocked,
                 onStartDragToHome = onStartDragToHome,
-                onDragToHomeDelta = onDragToHomeDelta,
-                onDragToHomeEnd = onDragToHomeEnd,
-                onDragToHomeCancel = onDragToHomeCancel,
                 modifier = Modifier.weight(1f),
             )
 
@@ -263,9 +259,6 @@ fun AllAppsDrawerBody(
     privateSpace: PrivateSpaceState? = null,
     onSetPrivateSpaceLocked: (Boolean) -> Unit = {},
     onStartDragToHome: ((InstalledApp, Offset) -> Unit)? = null,
-    onDragToHomeDelta: ((Offset) -> Unit)? = null,
-    onDragToHomeEnd: (() -> Unit)? = null,
-    onDragToHomeCancel: (() -> Unit)? = null,
 ) {
     val view = LocalView.current
     val badgeSizePx = with(LocalDensity.current) { VibeTheme.dimens.badge.roundToPx() }
@@ -366,19 +359,17 @@ fun AllAppsDrawerBody(
                         val boundsHolder = remember(app.storageKey) { TileBoundsHolder() }
                         var rowRootPos by remember(app.storageKey) { mutableStateOf(Offset.Zero) }
                         val dragToHomeModifier = if (onStartDragToHome != null && !app.isPrivateProfile) {
+                            // A long-press starts the drag and nothing more, as Launcher3's
+                            // onAllAppsItemLongClick hands it to the DragController: the drag
+                            // layer in LauncherRoot owns it from here to the drop.
                             Modifier.pointerInput(app.storageKey) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { localOffset ->
-                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                        onStartDragToHome(app, rowRootPos + localOffset)
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        onDragToHomeDelta?.invoke(dragAmount)
-                                    },
-                                    onDragEnd = { onDragToHomeEnd?.invoke() },
-                                    onDragCancel = { onDragToHomeCancel?.invoke() },
-                                )
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val longPress = awaitLongPressOrCancellation(down.id)
+                                        ?: return@awaitEachGesture
+                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                    onStartDragToHome(app, rowRootPos + longPress.position)
+                                }
                             }
                         } else {
                             Modifier

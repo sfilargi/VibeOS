@@ -28,6 +28,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -273,6 +277,39 @@ fun LauncherRoot(
                 .onSizeChanged { size ->
                     val heightPx = size.height.toFloat().coerceAtLeast(1f)
                     drawer.travelPx = heightPx
+                }
+                // The drag layer, as Launcher3's DragLayer: once a drawer app's long-press starts
+                // a drag (onAllAppsItemLongClick -> beginDragShared), BaseDragLayer.
+                // onInterceptTouchEvent hands every later touch to the DragController's DragDriver.
+                // Here the Initial pass sees the touch before anything below it and consumes it, so
+                // the drawer row that started the drag stops, and it may leave the screen when the
+                // drawer resets. Like DragDriver, it follows the primary pointer: a move moves the
+                // drag (ACTION_MOVE), a lift drops it (ACTION_UP), and a lift Compose has already
+                // consumed, its synthetic cancel (as in waitForUpOrCancellation), cancels it
+                // (ACTION_CANCEL).
+                .pointerInput(externalDragBridge) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (!drawerDraggingToHome) continue
+                            val change = event.changes.firstOrNull() ?: continue
+                            val delta = change.position - change.previousPosition
+                            if (change.changedToUpIgnoreConsumed()) {
+                                val cancelled = change.isConsumed
+                                change.consume()
+                                drawerDraggingToHome = false
+                                if (cancelled) {
+                                    externalDragBridge.cancel()
+                                } else {
+                                    if (delta != Offset.Zero) externalDragBridge.moveBy(delta)
+                                    externalDragBridge.end()
+                                }
+                            } else if (change.pressed) {
+                                change.consume()
+                                if (delta != Offset.Zero) externalDragBridge.moveBy(delta)
+                            }
+                        }
+                    }
                 },
         ) {
             if (!recentsOpen) {
@@ -450,21 +487,11 @@ fun LauncherRoot(
                         privateSpace = privateSpace,
                         onSetPrivateSpaceLocked = onSetPrivateSpaceLocked,
                         hiddenDuringDragToHome = drawerDraggingToHome,
+                        // The row only starts the drag; the drag layer above owns it to the drop.
                         onStartDragToHome = { app, startPos ->
                             drawerDraggingToHome = true
                             drawer.animateTo(0f)
                             externalDragBridge.start(app, startPos)
-                        },
-                        onDragToHomeDelta = { delta ->
-                            externalDragBridge.moveBy(delta)
-                        },
-                        onDragToHomeEnd = {
-                            externalDragBridge.end()
-                            drawerDraggingToHome = false
-                        },
-                        onDragToHomeCancel = {
-                            externalDragBridge.cancel()
-                            drawerDraggingToHome = false
                         },
                     )
                 }

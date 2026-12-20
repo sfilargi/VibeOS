@@ -12,6 +12,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -445,6 +449,85 @@ class FreeHomeInteractionTest {
             "Expected Fennec to be added to workspace after drag from AllAppsDrawer",
             workspaceState.value.items.any { it is WorkspaceItem.App && it.packageName == "org.mozilla.fennec_fdroid" },
         )
+    }
+
+    /**
+     * Owner 2026-12-19: dragging StavMail (far down the drawer) to Home did nothing: closing the
+     * drawer scrolled it back to the top and disposed the dragged row, which owned the gesture.
+     * The drag layer in LauncherRoot owns it now (Launcher3 DragLayer), and the drawer still
+     * resets when the drag starts (Launcher.onStateSetEnd resets the apps view).
+     */
+    @Test
+    fun appFarDownTheDrawerCanBeDraggedToHome() {
+        val user = Process.myUserHandle()
+        val filler = (1..30).map { i ->
+            val label = "Filler %02d".format(i)
+            InstalledApp(
+                componentName = ComponentName("org.example.filler$i", ".Main"),
+                userHandle = user,
+                userSerialNumber = 0L,
+                label = label,
+                tool = LauncherCatalogSpec.resolveTool("org.example.filler$i"),
+                monogram = LauncherCatalogSpec.monogramChar(label),
+                isWorkProfile = false,
+            )
+        }
+        val last = InstalledApp(
+            componentName = ComponentName("com.stavmail.mail", ".MainActivity"),
+            userHandle = user,
+            userSerialNumber = 0L,
+            label = "StavMail",
+            tool = LauncherCatalogSpec.resolveTool("com.stavmail.mail"),
+            monogram = LauncherCatalogSpec.monogramChar("StavMail"),
+            isWorkProfile = false,
+        )
+        val apps = (sampleInstalledApps() + filler + last).sortedBy { it.label }
+        val workspaceState = mutableStateOf(seededWorkspace())
+        val allAppsTriggers = mutableIntStateOf(1)
+        val rule = screenshotRule.composeRule
+        rule.setContent {
+            LauncherRoot(
+                allApps = apps,
+                homePresses = 0,
+                allAppsTriggers = allAppsTriggers.intValue,
+                workspace = workspaceState.value,
+                onLaunchApp = { _, _ -> },
+                onDropDrawerApp = { app, container, screen, x, y, merge ->
+                    workspaceState.value = WorkspaceGridEngine.addApp(
+                        state = workspaceState.value,
+                        app = app.toSpec(),
+                        targetContainer = container,
+                        preferredScreen = screen,
+                        preferredX = x,
+                        preferredY = y,
+                        allowFolderMerge = merge,
+                    )
+                },
+                onExpandNotifications = {},
+            )
+        }
+        rule.waitForIdle()
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("StavMail"))
+        rule.waitForIdle()
+
+        rule.onNodeWithText("StavMail").assertIsDisplayed().performTouchInput {
+            down(center)
+            advanceEventTime(700L)
+            moveBy(Offset(0f, -300f))
+            advanceEventTime(100L)
+            up()
+        }
+        rule.waitForIdle()
+
+        assertTrue(
+            "Expected StavMail to be added to the workspace after a drag from the bottom of the drawer",
+            workspaceState.value.items.any { it is WorkspaceItem.App && it.packageName == "com.stavmail.mail" },
+        )
+
+        // The drawer reset when the drag started: opened again, it shows the top of the list.
+        allAppsTriggers.intValue++
+        rule.waitForIdle()
+        rule.onNodeWithText(apps.first().label).assertIsDisplayed()
     }
 
     @Test
