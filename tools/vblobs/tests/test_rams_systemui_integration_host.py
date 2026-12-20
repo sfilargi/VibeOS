@@ -178,7 +178,20 @@ class RamsSystemUiIntegrationHostTests(unittest.TestCase):
         self.assertIn("bouncerInteractor.authenticate(", bouncer)
         self.assertNotIn("authenticationInteractor.authenticate(", bouncer)
         self.assertIn("bouncerInteractor.onIntentionalUserInput()", bouncer)
-        self.assertNotIn("bouncerInteractor.onDown()", bouncer)
+        # Release 19 review A-5: user interaction must call onIntentionalUserInput (screen
+        # timeout, face auth), not onDown. onDown (falsing avoidGesture) belongs only to pointer
+        # downs, as in AOSP PinBouncerViewModel.onDigitButtonDown (release 36 PIN lock-out fix).
+        interaction = re.search(
+            r"override fun onUserInteraction\(\) \{(.*?)\n                \}", bouncer, re.S
+        )
+        self.assertIsNotNone(interaction)
+        self.assertNotIn("onDown()", interaction.group(1))
+        pointer_down = re.search(
+            r"override fun onPointerDown\(\) \{(.*?)\n                \}", bouncer, re.S
+        )
+        self.assertIsNotNone(pointer_down)
+        self.assertIn("bouncerInteractor.onDown()", pointer_down.group(1))
+        self.assertEqual(1, bouncer.count("bouncerInteractor.onDown()"))
         self.assertIn("authenticationInteractor.triggerAuthWarmUp()", bouncer)
         self.assertIn("authTickFlow.update", bouncer)
         self.assertIn("it !is AuthenticationMethodModel.Biometric", bouncer)
