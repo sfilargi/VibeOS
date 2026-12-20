@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,10 +39,13 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
@@ -199,13 +201,23 @@ private val Layouts = mapOf(
     ),
 )
 
-/** One key cap: plain keys are tinted caps, special keys are outlined, Enter is filled. */
+/** One key cap: plain keys are tinted caps, special keys have no fill or outline, Enter is filled. */
 private enum class KeyLook { Plain, Special, Enter }
 
+private class VibeKeySpec(
+    val look: KeyLook,
+    val label: String,
+    val weight: Float,
+    val dot: Boolean = false,
+    val onClick: () -> Unit,
+    val content: @Composable () -> Unit,
+)
+
 /**
- * The VibeOS keyboard, docked at the bottom: suggestion strip, four rows of keys, home bar.
- * 316 tall with a hairline on top. [enterLabel] names the Enter key for talkback ("Send");
- * [onEnter] replaces the default new line.
+ * The VibeOS keyboard, docked at the bottom: suggestion strip, four full-width rows of 58 dp keys
+ * (0 dp outer padding, 3 dp key gap, 6 dp row gap, 1.5x edge keys on 9-key English row 2), home
+ * bar. 344 dp tall with a hairline on top, matching the system IME (`RamsKeyboard`). [enterLabel]
+ * names the Enter key for talkback ("Send"); [onEnter] replaces the default new line.
  */
 @Composable
 fun VibeKeyboard(
@@ -224,22 +236,33 @@ fun VibeKeyboard(
     }
     val upper = state.shift && letters
 
+    fun letterSpec(ch: String, weight: Float = 1f): VibeKeySpec =
+        if (ch == "΄") {
+            VibeKeySpec(KeyLook.Plain, "Accent", weight, dot = state.accent, onClick = state::toggleAccent) {
+                KeyText("΄", 21.sp)
+            }
+        } else {
+            val label = if (upper) ch.uppercase() else ch
+            VibeKeySpec(KeyLook.Plain, label, weight, onClick = { state.type(ch) }) {
+                KeyText(label, 21.sp)
+            }
+        }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(316.dp)
+            .height(344.dp)
             .background(colors.background)
             .topDivider()
             .padding(top = 5.dp)
             .semantics { contentDescription = "${state.language.label} keyboard" },
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         // Suggestions
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(44.dp)
-                .padding(horizontal = 6.dp),
+                .height(42.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             state.suggestions.forEachIndexed { i, word ->
@@ -257,97 +280,140 @@ fun VibeKeyboard(
             }
         }
 
-        // Rows 1 and 2
+        // Rows 1 and 2 (9-key English row 2 turns side indents into 1.5x edge keys, matching AOSP)
         layout.take(2).forEachIndexed { r, keys ->
-            KeyRow(padding = if (r == 1 && keys.size == 9) 26.dp else 6.dp) {
-                keys.forEach { LetterKey(it, state, upper) }
-            }
+            VibeKeyRow(
+                specs = keys.mapIndexed { index, ch ->
+                    val weight = if (r == 1 && keys.size == 9 && (index == 0 || index == keys.lastIndex)) {
+                        1.5f
+                    } else {
+                        1f
+                    }
+                    letterSpec(ch, weight = weight)
+                },
+            )
         }
         // Row 3: shift (or more symbols), letters, delete
-        KeyRow {
-            if (letters) {
-                Key(KeyLook.Special, if (state.capsLock) "Caps lock on" else "Shift", 1.5f, onClick = { state.pressShift() }, dot = state.shift) {
-                    VibeIcon(VibeIcons.Shift, 20.dp)
+        VibeKeyRow(
+            specs = buildList {
+                if (letters) {
+                    add(
+                        VibeKeySpec(
+                            look = KeyLook.Special,
+                            label = if (state.capsLock) "Caps lock on" else "Shift",
+                            weight = 1.5f,
+                            dot = state.shift,
+                            onClick = { state.pressShift() },
+                        ) { VibeIcon(VibeIcons.Shift, 20.dp) },
+                    )
+                } else {
+                    add(
+                        VibeKeySpec(
+                            look = KeyLook.Special,
+                            label = "More symbols",
+                            weight = 1.5f,
+                            onClick = state::toggleMoreSymbols,
+                        ) { KeyText(if (state.mode == KeyboardMode.Symbols) "=\\<" else "?123", 15.sp) },
+                    )
                 }
-            } else {
-                Key(KeyLook.Special, "More symbols", 1.5f, onClick = state::toggleMoreSymbols) {
-                    KeyText(if (state.mode == KeyboardMode.Symbols) "=\\<" else "?123", 15.sp)
-                }
-            }
-            layout[2].forEach { LetterKey(it, state, upper) }
-            Key(KeyLook.Special, "Delete", 1.5f, onClick = state::backspace) { VibeIcon(VibeIcons.Backspace, 20.dp) }
-        }
+                layout[2].forEach { add(letterSpec(it)) }
+                add(
+                    VibeKeySpec(
+                        look = KeyLook.Special,
+                        label = "Delete",
+                        weight = 1.5f,
+                        onClick = state::backspace,
+                    ) { VibeIcon(VibeIcons.Backspace, 20.dp) },
+                )
+            },
+        )
         // Row 4: mode, comma, globe, space, period, enter
-        KeyRow {
-            Key(KeyLook.Special, if (letters) "Symbols" else "Letters", 1.5f, onClick = state::toggleSymbols) {
-                KeyText(if (letters) "?123" else state.language.lettersKey, 15.sp)
-            }
-            Key(KeyLook.Plain, ",", 1f, onClick = { state.type(",") }) { KeyText(",", 21.sp) }
-            Key(KeyLook.Special, if (greek) "Switch to English" else "Switch to Greek", 1f, onClick = state::switchLanguage) {
-                VibeIcon(VibeIcons.Globe, 19.dp)
-            }
-            Key(KeyLook.Plain, "Space", 4.5f, onClick = state::space) {
-                KeyText(state.language.spaceLabel, 14.sp, alpha = VibeAlpha.Muted)
-            }
-            Key(KeyLook.Plain, ".", 1f, onClick = { state.type(".") }) { KeyText(".", 21.sp) }
-            Key(KeyLook.Enter, enterLabel, 1.5f, onClick = onEnter ?: state::newLine) {
-                VibeIcon(VibeIcons.Enter, 20.dp, tint = colors.onContent)
-            }
-        }
+        VibeKeyRow(
+            specs = listOf(
+                VibeKeySpec(
+                    look = KeyLook.Special,
+                    label = if (letters) "Symbols" else "Letters",
+                    weight = 1.5f,
+                    onClick = state::toggleSymbols,
+                ) { KeyText(if (letters) "?123" else state.language.lettersKey, 15.sp) },
+                VibeKeySpec(KeyLook.Plain, ",", 1f, onClick = { state.type(",") }) { KeyText(",", 21.sp) },
+                VibeKeySpec(
+                    look = KeyLook.Special,
+                    label = if (greek) "Switch to English" else "Switch to Greek",
+                    weight = 1f,
+                    onClick = state::switchLanguage,
+                ) { VibeIcon(VibeIcons.Globe, 19.dp) },
+                VibeKeySpec(KeyLook.Plain, "Space", 4.5f, onClick = state::space) {
+                    KeyText(state.language.spaceLabel, 14.sp, alpha = VibeAlpha.Muted)
+                },
+                VibeKeySpec(KeyLook.Plain, ".", 1f, onClick = { state.type(".") }) { KeyText(".", 21.sp) },
+                VibeKeySpec(
+                    look = KeyLook.Enter,
+                    label = enterLabel,
+                    weight = 1.5f,
+                    onClick = onEnter ?: state::newLine,
+                ) { VibeIcon(VibeIcons.Enter, 20.dp, tint = colors.onContent) },
+            ),
+        )
         HomeBar(Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
 @Composable
-private fun RowScope.LetterKey(ch: String, state: KeyboardState, upper: Boolean) {
-    if (ch == "΄") {
-        Key(KeyLook.Plain, "Accent", 1f, onClick = state::toggleAccent, dot = state.accent) { KeyText("΄", 21.sp) }
-    } else {
-        val label = if (upper) ch.uppercase() else ch
-        Key(KeyLook.Plain, label, 1f, onClick = { state.type(ch) }) { KeyText(label, 21.sp) }
-    }
-}
-
-@Composable
-private fun KeyRow(padding: Dp = 6.dp, content: @Composable RowScope.() -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = padding),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        content = content,
-    )
-}
-
-@Composable
-private fun RowScope.Key(
-    look: KeyLook,
-    label: String,
-    weight: Float,
-    onClick: () -> Unit,
-    dot: Boolean = false,
-    content: @Composable () -> Unit,
-) {
+private fun VibeKeyRow(specs: List<VibeKeySpec>) {
     val colors = VibeTheme.colors
     val shape = RoundedCornerShape(10.dp)
-    Box(
-        Modifier
-            .weight(weight)
-            .height(48.dp)
-            .clip(shape)
-            .then(
-                when (look) {
-                    KeyLook.Plain -> Modifier.background(colors.content.copy(alpha = VibeAlpha.KeyCap))
-                    // No outline on shift, ?123, backspace and language (owner, 2026-12-19).
-                    KeyLook.Special -> Modifier
-                    KeyLook.Enter -> Modifier.background(colors.content)
-                },
-            )
-            .vibeClickable(onClick, label = label),
-        contentAlignment = Alignment.Center,
-    ) {
-        content()
-        if (dot) AccentDot(Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 6.dp), size = 6.dp)
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = {
+            specs.forEach { spec ->
+                Box(
+                    Modifier
+                        .clip(shape)
+                        .then(
+                            when (spec.look) {
+                                KeyLook.Plain -> Modifier.background(colors.content.copy(alpha = VibeAlpha.KeyCap))
+                                // No outline on shift, ?123, backspace and language (owner, 2026-12-19).
+                                KeyLook.Special -> Modifier
+                                KeyLook.Enter -> Modifier.background(colors.content)
+                            },
+                        )
+                        .vibeClickable(spec.onClick, label = spec.label),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    spec.content()
+                    if (spec.dot) AccentDot(Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 6.dp), size = 6.dp)
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val totalWidth = constraints.maxWidth
+        val keyHeight = 58.dp.roundToPx()
+        val gapPx = 3.dp.roundToPx()
+        val totalGap = gapPx * (specs.size - 1).coerceAtLeast(0)
+        val totalWeight = specs.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
+        val freeSpace = (totalWidth - totalGap).coerceAtLeast(0).toFloat()
+
+        var cursorF = 0f
+        val xs = IntArray(specs.size)
+        val ws = IntArray(specs.size)
+        for (i in specs.indices) {
+            val wF = freeSpace * (specs[i].weight / totalWeight)
+            val startPx = if (i == 0) 0 else cursorF.roundToInt()
+            val endPx = if (i == specs.lastIndex) totalWidth else (cursorF + wF).roundToInt()
+            xs[i] = startPx
+            ws[i] = (endPx - startPx).coerceAtLeast(0)
+            cursorF += wF + gapPx
+        }
+
+        val placeables = measurables.mapIndexed { i, m ->
+            m.measure(Constraints.fixed(ws[i], keyHeight))
+        }
+        layout(totalWidth, keyHeight) {
+            placeables.forEachIndexed { i, p ->
+                p.placeRelative(xs[i], 0)
+            }
+        }
     }
 }
 
