@@ -1,8 +1,36 @@
-# Prebuilt apps VibeOS ships unmodified, with their publishers' signatures (so the
-# F-Droid client can update them). Checked by `vos apks fetch` (sha256 and signer)
-# and against F-Droid's signed repository index by `vos apks index`: index-v1.jar is
-# signed by the f-droid.org repo key (cert sha256 43238d51...9ccab) and lists each
-# file's sha256 and signer. Files are downloaded from https://f-droid.org/repo/.
+# Prebuilt apps VibeOS ships unmodified, with their publishers' signatures (so
+# F-Droid / Google Play can update them). Checked by `vos apks fetch` (sha256
+# and signer) and against signed repository metadata by `vos apks index`:
+#   - fdroid (default): index-v1.jar signed by the f-droid.org repo key
+#     (cert sha256 43238d51...9ccab), downloaded from https://f-droid.org/repo/.
+#   - grapheneos: metadata.1.0.sjson signed with GrapheneOS's Signify Ed25519
+#     key (RWQtZwEu1br1lMh911L3yPOs97cQb9LOks/ALBbqGl21ul695ocWR/ir),
+#     downloaded from https://apps.grapheneos.org/packages/<pkg>/<vc>/<file>.
+#     Multiple lines sharing the same <module> form one split-APK bundle.
 #
-# <module> <package> <versionCode> <file> <sha256> <signer cert sha256> [abi]
+# <module> <package> <versionCode> <file> <sha256> <signer cert sha256> [abi] [source]
 FDroid  org.fdroid.fdroid  2000053  org.fdroid.fdroid_2000053.apk  dac55a0d17b1edf7e7286b48cfbd70c7c52fbb32a00af062c68830a437c47959  43238d512c1e5eb2d6569f4a3afbf5523418b82e0a3ed1552770abb9a9c9ccab
+
+# Google Play services 26.40.32 (260400-995630914) — arm64, minSdk 35, xxhdpi + en splits
+# Google v3 rotated signing cert 5f239127... (lineage from 7ce83c1b...); GSF not required on SDK 35+.
+GmsCore  com.google.android.gms  264032035  base.apk  1bfbf0c0ddab74708e723d1fd9080dc16e8623b161973edcb08b257bddce42f0  5f2391277b1dbd489000467e4c2fa6af802430080457dce2f618992e9dfb5402  arm64  grapheneos
+GmsCore  com.google.android.gms  264032035  split_AdsDynamite_installtime.apk  96af9f318d2bf5e44ac38b384996c7fb410f6549933fbdba55a40ed297a9ba2e  5f2391277b1dbd489000467e4c2fa6af802430080457dce2f618992e9dfb5402  arm64  grapheneos
+GmsCore  com.google.android.gms  264032035  split_CronetDynamite_installtime.apk  dd60dbd510ee71e67de5d7eae64056df18d7eaa431ac51780ef6272bfd1ccf00  5f2391277b1dbd489000467e4c2fa6af802430080457dce2f618992e9dfb5402  arm64  grapheneos
+GmsCore  com.google.android.gms  264032035  split_DynamiteLoader_installtime.apk  0e83b44d634c06f6eb4772d85aa9a0fa2bf7dc32a45061fa7c6f7d66134d1aad  5f2391277b1dbd489000467e4c2fa6af802430080457dce2f618992e9dfb5402  arm64  grapheneos
+GmsCore  com.google.android.gms  264032035  split_DynamiteModulesA_installtime.apk  be2538df07533753b31f6c044923a5d6419cccb963fbc07e33f63c9cee1521b7  5f2391277b1dbd489000467e4c2fa6af802430080457dce2f618992e9dfb5402  arm64  grapheneos
+GmsCore  com.google.android.gms  264032035  split_DynamiteModulesC_installtime.apk  5515e89634734fe23acf5acb99e2f69da6414a4ed51f8e82644f2c94a9cc11ea  5f2391277b1dbd489000467e4c2fa6af802430080457dce2f618992e9dfb5402  arm64  grapheneos
+GmsCore  com.google.android.gms  264032035  split_GoogleCertificates_installtime.apk  1af0ac3783c651498a186557dacae3de0b1bea666274fd45d8e89213e0f2d8d2  5f2391277b1dbd489000467e4c2fa6af802430080457dce2f618992e9dfb5402  arm64  grapheneos
+GmsCore  com.google.android.gms  264032035  split_MapsDynamite_installtime.apk  217f3b6810a8d61256794928727cee4785afc3a7d67c3a1ddaa3240bcb7dc661  5f2391277b1dbd489000467e4c2fa6af802430080457dce2f618992e9dfb5402  arm64  grapheneos
+GmsCore  com.google.android.gms  264032035  split_MeasurementDynamite_installtime.apk  c7afa5cc6c882cf52805fe0b371a1029abf02a16b7b04971d43c049c8052398c  5f2391277b1dbd489000467e4c2fa6af802430080457dce2f618992e9dfb5402  arm64  grapheneos
+GmsCore  com.google.android.gms  264032035  split_config.en.apk  9875a23824068061ee519875c19bf630695f2697d5999d3e553b964fe20a3724  5f2391277b1dbd489000467e4c2fa6af802430080457dce2f618992e9dfb5402  arm64  grapheneos
+GmsCore  com.google.android.gms  264032035  split_config.xxhdpi.apk  92336e65d9d5bf432dc6bde84da8dcbccb11d93156b62822c94c06f2864266b1  5f2391277b1dbd489000467e4c2fa6af802430080457dce2f618992e9dfb5402  arm64  grapheneos
+GmsCore  com.google.android.gms  264032035  split_maps_core_dynamite_ondemand.apk  6fbd28233392c4417ca9e6718c698dc550043cfa5a2766ef7e02009cdb812b51  5f2391277b1dbd489000467e4c2fa6af802430080457dce2f618992e9dfb5402  arm64  grapheneos
+
+# Google Play Store 53.5.48-34 [0] [PR] 995634172 — arm64, minSdk 34, en splits
+PlayStore  com.android.vending  85354840  base.apk  99e272eb43df794fb96c5c60ca5dfc0b7b96b16465e120b00eda374c559ea272  7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053  arm64  grapheneos
+PlayStore  com.android.vending  85354840  split_config.arm64_v8a.apk  56b167c87af7a7a2c046da2b0ac8aad3790c2c563eb5cd8736bdd68a6da098a3  7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053  arm64  grapheneos
+PlayStore  com.android.vending  85354840  split_config.en.apk  a3525adb4f7fcc22c9d88f614a737b9fcfdc08ce8e2e48b1bdf82b19899f043b  7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053  arm64  grapheneos
+PlayStore  com.android.vending  85354840  split_phonesky_data_loader.apk  5f4eb035a8d302bfd1ec4d10da305a6a7cc690b382a002aee7e7ddba17bdffa5  7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053  arm64  grapheneos
+PlayStore  com.android.vending  85354840  split_phonesky_data_loader.config.arm64_v8a.apk  da27ec1f71343d4c4595590e09358c27ba8c7643fc85f264741cfd7598638d9d  7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053  arm64  grapheneos
+PlayStore  com.android.vending  85354840  split_phonesky_webrtc_native_lib.apk  53b2a25b01cc27dfb7f378b4109c024a873fa7e3b2c959d916a6af2c6b190901  7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053  arm64  grapheneos
+PlayStore  com.android.vending  85354840  split_phonesky_webrtc_native_lib.config.arm64_v8a.apk  2eca7377b287d0751cacf6e54ca4baf165f88687dd251315cad2986daaa960f6  7ce83c1b71f3d572fed04c8d40c5cb10ff75e6d87d9df6fbd53f0468c2905053  arm64  grapheneos

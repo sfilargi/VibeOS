@@ -33,3 +33,6 @@ endif
 
 # NFC FIDO2 security-key Credential Manager provider (stavfido2/README.md).
 $(call inherit-product, vendor/vibeos/stavfido2/stavfido2.mk)
+
+# GrapheneOS Sandboxed Google Play compatibility layer (third_party/grapheneos/README.md).
+$(call inherit-product, vendor/vibeos/third_party/grapheneos/gmscompat.mk)

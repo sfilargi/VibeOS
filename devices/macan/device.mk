@@ -137,6 +137,9 @@ PRODUCT_PACKAGES += VibeOSMacanCharging
 # RamsAppStore (vendor/vibeos/ui/rams.mk) instead of preinstall_FDroid (DECISION-6);
 # existing installs upgrading from Release 18 keep their user-installed F-Droid.
 PRODUCT_PACKAGES += VibeOSPreinstall
+PRODUCT_PACKAGES += \
+    preinstall_GmsCore \
+    preinstall_PlayStore
 
 # Browser, VibeOS's web browser (prebuilts/browser.txt, staged by `vos browser stage`):
 # a system app signed with its own key, updated with the OS.

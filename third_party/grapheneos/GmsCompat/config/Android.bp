@@ -1,0 +1,16 @@
+// Built from GrapheneOS GmsCompat config-holder + gmscompat_config (version 179).
+// Pinned to GrapheneOS/platform_packages_apps_GmsCompat (17-qpr2, commit 1e9a644, tag 2026121600).
+
+android_app {
+    name: "GmsCompatConfig",
+    manifest: "AndroidManifest.xml",
+    resource_dirs: ["res"],
+    java_resource_dirs: ["java_res"],
+    sdk_version: "current",
+    min_sdk_version: "32",
+    target_sdk_version: "37",
+    dex_preopt: {
+        // no code
+        enabled: false,
+    },
+}
