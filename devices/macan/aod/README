@@ -1,147 +1,27 @@
-Always-on display (AOD) panel plumbing and auto-brightness (virtual light sensor
-with CWB screen-light compensation) for OnePlus 15R (macan).
-See ~/.cache/vibeos/home/review/aod-spec-2026-12-14.md for reverse-engineering evidence.
+Always-on display (AOD) panel plumbing and AOSP ambient display overlays for
+OnePlus 15R (macan / CPH2771).
 
-What was ported
----------------
-1. Always-on display panel plumbing and system overlays (W5.10, W5.11 system parts)
-   - Persistent system app VibeOSMacanAod (android.uid.system, directBootAware):
-     * Talks to vendor.oplus.hardware.displaypanelfeature.IDisplayPanelFeature/default
-       (frozen AIDL V1, hash 39afca22ac77253421ad681eeb2bae0c6ff62c13).
-     * Sets classic Longrui AOD mode at boot (feature 217 = 0; macan DTBO
-       oplus,ofp-longrui-aod-config = 6 -> ON -> OFF -> DOZE).
-     * Monitors Display.DEFAULT_DISPLAY state transitions. While in STATE_DOZE or
-       STATE_DOZE_SUSPEND, registers vendor QSH sensor qti.sensor.lux_aod (type
-       33171032, thresholds 12/50 lux) and drives panel feature 7 (SetDisplayPanelAod):
-       values[0] = 1.0 (>=50 lux) -> 0 (high mode, DBV 0x03da = 986, ~50 nit),
-       values[0] = 0.0 (<=12 lux) -> 1 (low mode, DBV 0x01b9 = 441, ~10 nit).
-     * Applies the first lux_aod reading after entering doze immediately and debounces
-       subsequent switches by 500 ms (matching stock OplusPowerManagerHelper). Never
-       writes feature 7 when the display is OFF or ON (matching OplusOSAodManager).
-     * Mirrors Settings.System.SCREEN_BRIGHTNESS_MODE to panel feature 245
-       (OMMDP_AUTO_BRIGHTNESS: 0 = manual, 1 = auto).
-     * Only caches written feature values when IDisplayPanelFeature returns 0, and
-       subscribes to ServiceManager.registerForNotifications + linkToDeath to re-sync
-       features 217, 245, and (while dozing) 7 after a display panel HAL restart.
-   - Framework overlay VibeOSMacanAodFrameworkRes (priority 960):
-     * Enables config_dozeAfterScreenOffByDefault,
-       config_powerDecoupleAutoSuspendModeFromDisplay, and
-       config_powerDecoupleInteractiveModeFromDisplay (matching stock OplusFeatureAOD).
-     * Keeps stock default AOD off (config_dozeAlwaysOnDisplayAvailable=true,
-       config_dozeAlwaysOnEnabled=false) and sets config_screenBrightnessDozeFloat to
-       0.125490 (stock levelOfDark 32/255).
-   - SystemUI overlay VibeOSMacanAodSystemUIRes (priority 960):
-     * Enables doze_display_state_supported and doze_suspend_display_state_supported
-       (DSC command-mode OLED self-refresh in STATE_DOZE_SUSPEND).
-     * Points doze_brightness_sensor_type at qti.sensor.lux_aod with stock dark/light
-       levels [32, 71], zero alpha scrims [0, 0] (hardware DBV handles dimming), and
-       doze_pulse_duration_visible = 10000 ms (stock 10 s power-saving show time).
+Thin HAL client (`VibeOSMacanAod`, system_ext, android.uid.system, directBootAware)
+-----------------------------------------------------------------------------------
+- Talks to vendor.oplus.hardware.displaypanelfeature.IDisplayPanelFeature/default
+  (frozen AIDL V1, hash 39afca22ac77253421ad681eeb2bae0c6ff62c13):
+  * Feature 217 = 0 at boot: classic OLED AOD mode (ON -> OFF -> DOZE).
+  * Feature 7 while in Display.STATE_DOZE / STATE_DOZE_SUSPEND: reads vendor QSH
+    sensor qti.sensor.lux_aod (type 33171032, 12/50 lux thresholds) and switches
+    panel AOD brightness between high (0, DBV 986, ~50 nit) and low (1, DBV 441,
+    ~10 nit), applying the first event immediately and debouncing subsequent
+    changes by 500 ms. Never writes feature 7 while OFF or ON.
+  * Feature 245: mirrors Settings.System.SCREEN_BRIGHTNESS_MODE (0=manual, 1=auto).
+  * Re-syncs features 217, 245, and (while dozing) 7 on HAL restart via
+    ServiceManager.registerForNotifications + linkToDeath.
+- Standard AOSP overlays:
+  * VibeOSMacanAodFrameworkRes (priority 960): enables doze-after-screen-off and
+    power decoupling, sets config_dozeAlwaysOnDisplayAvailable=true,
+    config_dozeAlwaysOnEnabled=false, and config_screenBrightnessDozeFloat=0.125490.
+  * VibeOSMacanAodSystemUIRes (priority 960): enables doze_display_state_supported
+    and doze_suspend_display_state_supported, maps doze_brightness_sensor_type to
+    qti.sensor.lux_aod with hardware DBV dimming ([32, 71], zero scrim), and
+    sets doze_pulse_duration_visible = 10000 ms.
 
-2. Auto-brightness: virtual TYPE_LIGHT sensor with CWB compensation (W5.7)
-   - SensorService virtual sensor OplusFusionLightSensor (frameworks/native patch):
-     * Activated when ro.vibeos.sensor.fusionlight_profile is set, no HAL TYPE_LIGHT
-       exists, and vendor sensor 33171070 (qti.sensor.high_pwm_rgb) is present.
-     * Exposes standard SENSOR_TYPE_LIGHT (5, "android.sensor.light",
-       "OPLUS Fusion Light Sensor Next Gen", SENSOR_FLAG_ON_CHANGE_MODE).
-     * Reads macan's panel+TCS3720 calibration tables from
-       /product/etc/vibeos/fusionlight_profile.json (macan_fusionlight_profile.json).
-     * Polls vendor.oplus.hardware.cwb.ICwbService/default (AIDL V2, hash
-       4fb4cb02257f0df716d661457e6c7f315e5eea4a, tx 11 getCwbValue, featureId=1,
-       rect 764,68,808,118) every 240 ms ONLY while active, backlight > 0, and
-       display power state is STATE_ON / STATE_VR (propagated from system_server
-       SensorService DisplayListener via JNI, zero CWB polling during OFF/DOZE/AOD).
-     * Never falls back to raw screen-contaminated lux when profile or CWB is
-       unavailable while backlight > 0; logs ALOGE and holds last valid
-       compensated lux instead.
-     * Subscribes to vendor.oplus.hardware.oplusSensor.ISensorFeature/default
-       via IServiceManager::registerForNotifications (AIDL V1, hash
-       11597a0080b32caa5e6b8494d84965bb46d77eb6, tx 2 getSensorCalibrationData)
-       to apply per-device factory leak calibration on service registration
-       without polling retries.
-     * Implements stock OplusFusionLightNextGen 3-tier cubic RGB+greyscale leakage
-       subtraction, 9-segment cubic linearity, IR-ratio bands (LIR/HIR/SuperHIR),
-       screen-off and low-C channel-count policies, LowLightAccuracy (1.5 lux) clamp,
-       and stock LuxMedianFiltering (window 8, immediate reset on >2 s gap or >60 lux
-       jump).
-   - SELinux (devices/macan/sepolicy/local/private/oem_core.te):
-     * Adds system_server to hal_oplus_sensor_aidl_client (matching stock
-       system_ext_sepolicy.cil) so SensorService can query ISensorFeature.
-       (Vendor policy already grants system_server hal_cwb_client.)
-   - Display config (devices/macan/device.json + regenerated display_port_147.xml and
-     brightness.xml):
-     * Points DisplayDeviceConfig <lightSensor> at android.sensor.light
-       ("OPLUS Fusion Light Sensor Next Gen") and enables auto_brightness.
-
-Deviations from stock
----------------------
-- AOD UI uses AOSP SystemUI's built-in ambient display clock, burn-in shifting, and
-  proximity pause instead of OnePlus's custom SystemUI AOD engine.
-- Stock drives IDisplayPanelFeature id 7 and id 245 from oplus-services.jar and
-  SystemUI; VibeOS isolates all vendor display-panel HAL calls in VibeOSMacanAod so
-  frameworks/base requires no AOD patch.
-- Stock's OplusFusionLightNextGen also handles FOD-specific CWB overrides and CCT
-  estimation; on macan FODForceSFScreenShotSupported / FODLinearityParasSegmentSupported /
-  FODCWBWithMaxBrightnessSupported / CCTQuadraticAlgoSupported are all false in
-  fusionlight_Main_2_3.json, so only the active lux compensation pipeline is ported.
-- High-brightness boost above manual max (784 nit) remains disabled ("hbm": false in
-  device.json) per prior owner decision; auto-brightness tracks stock's expressiveness
-  curve up to 784 nit until the owner enables HBM.
-
-Left out (and why)
-------------------
-- OnePlus AOD content: clock-style store / theme downloads, seedling cards, canvas /
-  portrait wallpaper AOD, and panoramic all-day wallpaper AOD (SF 23332 / Longrui
-  non-zero modes). These are OnePlus content/UI rather than panel plumbing.
-- Unused panel HAL features on macan: feature 192 (SetDisplayPanelAodArea, ramless AOD
-  not declared on macan), feature 195 (SetDisplayUltraLowPowerAOD, LTPO OHA not
-  declared on macan), feature 213 / SF 23331 (sub-display fake AOD, no sub-display).
-- Stock AOD scheduled hours (08:00-23:00) and power-saving tap-to-show-for-10s toggle
-  UI: AOSP provides standard "Always show time and info" plus tap/notification ambient
-  pulse (configured to stock's 10 s duration via doze_pulse_duration_visible).
-- Telemetry/statistics uploads (AOD usage tracking, DCS/OTrack events).
-
-On-phone verification checks
-----------------------------
-1. Verify virtual TYPE_LIGHT sensor is registered and exposed:
-     adb shell dumpsys sensorservice | grep -A 6 "OPLUS Fusion Light Sensor Next Gen"
-   Expected: type 5 (android.sensor.light), vendor OPLUS, on-change mode, active when
-   auto-brightness is on.
-
-2. Verify CWB compensation and calibration loading in logcat:
-     adb shell logcat -d -s SensorService | grep OplusFusionLight
-   Expected:
-     OplusFusionLight: loaded profile /product/etc/vibeos/fusionlight_profile.json (rect=764,68-808,118 period=240ms)
-     OplusFusionLight: vendor.oplus.hardware.cwb.ICwbService/default version=2 hash=4fb4cb02257f0df716d661457e6c7f315e5eea4a
-   And in a dark room with full-white screen at high brightness, reported TYPE_LIGHT lux
-   stays near 0 (< 5 lux) instead of spiking from screen light.
-
-3. Verify auto-brightness is enabled and wired to the virtual sensor:
-     adb shell dumpsys display | grep -E "mAutoBrightness|mLightSensor|SCREEN_BRIGHTNESS_MODE"
-     adb shell settings put system screen_brightness_mode 1
-     adb shell logcat -d -s VibeOSAod | grep "panel feature 245"
-   Expected: light sensor is "OPLUS Fusion Light Sensor Next Gen" (android.sensor.light),
-   VibeOSAod logs "panel feature 245 <- 1 (ret=0)" (and "<- 0 (ret=0)" when switched back).
-
-4. Verify AOD overlays, default-off state, and panel feature 7 transitions:
-     adb shell cmd overlay list | grep VibeOSMacanAod
-     adb shell settings get secure doze_always_on
-   Expected: both VibeOSMacanAodFrameworkRes and VibeOSMacanAodSystemUIRes are [x] enabled;
-   doze_always_on is null/0 by default.
-   Enable AOD and lock the phone:
-     adb shell settings put secure doze_always_on 1
-     adb shell input keyevent KEYCODE_POWER
-     sleep 2
-     adb shell dumpsys display | grep -E "mState=|mDoze"
-     adb shell logcat -d -s VibeOSAod
-   Expected:
-     - Display transitions ON -> OFF -> DOZE / DOZE_SUSPEND.
-     - VibeOSAod logs "panel feature 217 <- 0 (ret=0)" at boot.
-     - In bright ambient light (>= 50 lux): "panel feature 7 <- 0 (ret=0)" (~50 nit).
-     - Cover the top of the phone (dark <= 12 lux): after 500 ms debounce,
-       "panel feature 7 <- 1 (ret=0)" (~10 nit); screen visibly dims without flicker.
-     - Uncover the phone (>= 50 lux): after 500 ms, "panel feature 7 <- 0 (ret=0)".
-     - Wake the phone (KEYCODE_POWER): no feature 7 writes occur while OFF or ON.
-
-5. Verify zero SELinux denials for sensorservice / CWB / displaypanelfeature:
-     adb shell dmesg | grep "avc:.*denied" | grep -E "hal_cwb|hal_oplus_sensor|displaypanel"
-   Expected: empty output.
+Note: macan's virtual TYPE_LIGHT and ambient colour sensors live in
+devices/macan/sensors/ (libvibeos_macan_sensors.so).

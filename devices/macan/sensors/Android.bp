@@ -1,0 +1,88 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Device-layer ISensorHalWrapper plugin for OnePlus 15R (macan / CPH2771):
+// synthesizes standard SENSOR_TYPE_LIGHT (5) and fused ambient colour sensor
+// qti.sensor.rgb (33171001) from macan's under-display TCS3720 and rear
+// STK37600 sensors using reverse-engineered OxygenOS CWB compensation math.
+
+cc_library_static {
+    name: "libvibeos_macan_sensors_core",
+    host_supported: true,
+    vendor_available: false,
+    system_ext_specific: true,
+    srcs: [
+        "src/FusionLightMath.cpp",
+        "src/MacanSensorPlugin.cpp",
+    ],
+    export_include_dirs: ["include"],
+    header_libs: [
+        "libhardware_headers",
+        "libsensorservice_plugin_headers",
+    ],
+    export_header_lib_headers: [
+        "libhardware_headers",
+        "libsensorservice_plugin_headers",
+    ],
+    target: {
+        android: {
+            shared_libs: ["liblog"],
+        },
+    },
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+cc_library_shared {
+    name: "libvibeos_macan_sensors",
+    system_ext_specific: true,
+    srcs: [
+        "src/BinderCwbAndCalClient.cpp",
+    ],
+    static_libs: [
+        "libvibeos_macan_sensors_core",
+    ],
+    shared_libs: [
+        "libbase",
+        "libbinder",
+        "libbinder_ndk",
+        "liblog",
+        "libutils",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-fvisibility=hidden",
+    ],
+    required: [
+        "macan_fusionlight_profile.json",
+    ],
+}
+
+prebuilt_etc {
+    name: "macan_fusionlight_profile.json",
+    src: "fusionlight_profile.json",
+    filename: "fusionlight_profile.json",
+    sub_dir: "vibeos",
+    product_specific: true,
+}
+
+cc_test_host {
+    name: "MacanSensorsHalTest",
+    srcs: [
+        "tests/MacanSensorsHalTest.cpp",
+    ],
+    static_libs: [
+        "libvibeos_macan_sensors_core",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+    test_suites: ["general-tests"],
+}

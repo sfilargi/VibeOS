@@ -19,5 +19,6 @@ sys.vibeos.zram.                             u:object_r:vibeos_zram_boot_prop:s0
 # Face unlock compat/fill-light and orientation solution properties (face-rotate/, face-filllight/).
 ro.vibeos.face.                              u:object_r:exported_system_prop:s0
 ro.vibeos.sensor.                            u:object_r:exported_system_prop:s0
-# Display brightness slider, refresh rate, and CCT/Adaptive tone gate properties (display/).
+# Display brightness slider and SurfaceFlinger vendor render-intent pairing (display/).
 ro.vibeos.display.                           u:object_r:exported_system_prop:s0
+ro.vibeos.sf.                                u:object_r:exported_system_prop:s0

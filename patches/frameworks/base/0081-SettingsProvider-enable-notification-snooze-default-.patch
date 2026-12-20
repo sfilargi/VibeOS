@@ -143,9 +143,9 @@ index 092c838298b2..a00abb4a06ce 100644
                  maybeUpgradeDefaultCredentialServiceLocked(updatedSecureSettings);
                  maybeUpgradeRamsDefaultImeLocked(updatedSecureSettings);
 +                maybeUpgradeRamsNotificationSnoozeLocked(updatedSecureSettings);
-                 final SettingsState updatedSystemSettings =
-                         getSettingsLocked(SETTINGS_TYPE_SYSTEM, mUserId, mDeviceId);
-                 maybeUpgradeOplusNaturalToneLocked(updatedSecureSettings, updatedSystemSettings);
+                 if (mUserId == UserHandle.USER_SYSTEM) {
+                     final SettingsState updatedGlobalSettings =
+                             getSettingsLocked(SETTINGS_TYPE_GLOBAL, mUserId, mDeviceId);
 @@ -4608,6 +4609,67 @@ public class SettingsProvider extends ContentProvider {
                  }
              }

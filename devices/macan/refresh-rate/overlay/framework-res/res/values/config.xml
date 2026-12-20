@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Standard AOSP DisplayModeDirector configuration for macan's LTPS OLED panel
+         (60 / 90 / 120 / 144 / 165 Hz DTBO modes; standard Smooth Display switches
+         between 60 Hz and 120 Hz). -->
+    <integer name="config_defaultRefreshRate">60</integer>
+    <integer name="config_defaultPeakRefreshRate">120</integer>
+    <integer name="config_defaultRefreshRateInHbmSunlight">120</integer>
+    <integer name="config_defaultRefreshRateInHbmHdr">120</integer>
+
+    <!-- LTPS low-brightness anti-flicker zone (matching macan's panel hardware limit
+         hw_nit_limit=110 nits in stock oplus_vrr_config.json): below ~110 nits
+         (105/255 on macan's normalized Apollo brightness scale), hold 120 Hz steady
+         when Smooth Display is enabled so idle 120<->60 Hz switching does not cause
+         gamma flicker. PRIORITY_FLICKER_REFRESH_RATE (1) is lower than
+         PRIORITY_USER_SETTING_PEAK_REFRESH_RATE (10) and LOW_POWER_MODE (20), so
+         60 Hz mode and Battery Saver still lock cleanly to 60 Hz. -->
+    <integer-array name="config_brightnessThresholdsOfPeakRefreshRate">
+        <item>105</item>
+    </integer-array>
+    <integer-array name="config_ambientThresholdsOfPeakRefreshRate">
+        <item>-1</item>
+    </integer-array>
+    <integer name="config_defaultRefreshRateInZone">120</integer>
+</resources>

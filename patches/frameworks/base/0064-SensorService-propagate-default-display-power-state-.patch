@@ -1,19 +1,32 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: VibeOS <vibeos@users.noreply.github.com>
-Date: Wed, 16 Dec 2026 00:00:00 +0000
+Date: Sun, 20 Dec 2026 12:33:38 -0800
 Subject: [PATCH] SensorService: propagate default display power state to
  native SensorService
 
-Register a DisplayManager.DisplayListener at PHASE_SYSTEM_SERVICES_READY in com.android.server.sensors.SensorService and forward Display.DEFAULT_DISPLAY power state changes via JNI to android::SensorService::setDisplayState() so OplusFusionLightSensor gates CWB screen capture on STATE_ON/STATE_VR (zero CWB wakeups during OFF/DOZE/AOD), matching stock SensorServiceExtImpl::onScreenChanged.
+Query native android::SensorService::needsDisplayState() at
+PHASE_SYSTEM_SERVICES_READY in com.android.server.sensors.SensorService. Only
+when a native sensor HAL wrapper plugin requests display power state (e.g. to
+gate display-emission compensation on STATE_ON/STATE_VR), register a
+DisplayManager.DisplayListener and forward Display.DEFAULT_DISPLAY power state
+changes via JNI to android::SensorService::setDisplayState().
 
-Change-Id: I696c0df04166fe9645e8110db2558bca89a0b549
+When no HAL wrapper plugin requests display state, no DisplayListener is
+registered (zero runtime overhead on standard devices).
+
+AOSP reference: frameworks/base/services/core/java/com/android/server/sensors/SensorService.java,
+frameworks/base/services/core/jni/com_android_server_sensor_SensorService.cpp.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: Idb7b34bf016d467f14fd53c529829baa24cbc056
 ---
- .../android/server/sensors/SensorService.java | 51 +++++++++++++++++++
- ...om_android_server_sensor_SensorService.cpp | 14 +++++
- 2 files changed, 65 insertions(+)
+ .../android/server/sensors/SensorService.java | 58 +++++++++++++++++++
+ ...om_android_server_sensor_SensorService.cpp | 25 ++++++++
+ 2 files changed, 83 insertions(+)
 
 diff --git a/services/core/java/com/android/server/sensors/SensorService.java b/services/core/java/com/android/server/sensors/SensorService.java
-index 0d31b22e2020..941ea010b8ce 100644
+index 0d31b22e2020..922c0762f8d2 100644
 --- a/services/core/java/com/android/server/sensors/SensorService.java
 +++ b/services/core/java/com/android/server/sensors/SensorService.java
 @@ -21,10 +21,13 @@ import static com.android.server.sensors.SensorManagerInternal.ProximityActiveLi
@@ -38,23 +51,30 @@ index 0d31b22e2020..941ea010b8ce 100644
  
  
      /** Start the sensor service. This is a blocking call and can take time. */
-@@ -65,6 +69,7 @@ public class SensorService extends SystemService {
+@@ -65,6 +69,8 @@ public class SensorService extends SystemService {
              long timestampNanos, float[] values);
      private static native boolean sendRuntimeSensorAdditionalInfoNative(long ptr, int handle,
              int type, int serial, long timestampNanos, float[] values);
++    private static native boolean needsDisplayStateNative(long ptr);
 +    private static native void setDisplayStateNative(long ptr, int displayId, int state);
  
  
      public SensorService(Context ctx) {
-@@ -95,9 +100,55 @@ public class SensorService extends SystemService {
+@@ -95,7 +101,59 @@ public class SensorService extends SystemService {
              synchronized (mLock) {
                  mSensorServiceStart = null;
              }
 +        } else if (phase == SystemService.PHASE_SYSTEM_SERVICES_READY) {
-+            registerDisplayStateListener();
-         }
-     }
- 
++            final long ptr;
++            synchronized (mLock) {
++                ptr = mPtr;
++            }
++            if (ptr != 0 && needsDisplayStateNative(ptr)) {
++                registerDisplayStateListener();
++            }
++        }
++    }
++
 +    private void registerDisplayStateListener() {
 +        final DisplayManager dm = getContext().getSystemService(DisplayManager.class);
 +        if (dm == null) {
@@ -95,29 +115,32 @@ index 0d31b22e2020..941ea010b8ce 100644
 +            }
 +            mLastDefaultDisplayState = state;
 +            ptr = mPtr;
-+        }
+         }
 +        setDisplayStateNative(ptr, Display.DEFAULT_DISPLAY, state);
-+    }
-+
+     }
+ 
      class LocalService extends SensorManagerInternal {
-         @Override
-         public int createRuntimeSensor(int deviceId, int type, @NonNull String name,
 diff --git a/services/core/jni/com_android_server_sensor_SensorService.cpp b/services/core/jni/com_android_server_sensor_SensorService.cpp
-index 156e08d1dfeb..f269caadd143 100644
+index 156e08d1dfeb..781aa4217cbc 100644
 --- a/services/core/jni/com_android_server_sensor_SensorService.cpp
 +++ b/services/core/jni/com_android_server_sensor_SensorService.cpp
-@@ -63,6 +63,7 @@ public:
+@@ -63,6 +63,8 @@ public:
                                      jfloatArray values);
      jboolean sendRuntimeSensorAdditionalInfo(JNIEnv* env, jint handle, jint type, jint serial,
                                               jlong timestamp, jfloatArray values);
++    jboolean needsDisplayState() const;
 +    void setDisplayState(jint displayId, jint state);
  
  private:
      sp<SensorService> mService;
-@@ -284,6 +285,13 @@ jboolean NativeSensorService::sendRuntimeSensorAdditionalInfo(JNIEnv* env, jint
+@@ -284,6 +286,17 @@ jboolean NativeSensorService::sendRuntimeSensorAdditionalInfo(JNIEnv* env, jint
      return err == OK;
  }
  
++jboolean NativeSensorService::needsDisplayState() const {
++    return (mService != nullptr && mService->needsDisplayState()) ? JNI_TRUE : JNI_FALSE;
++}
++
 +void NativeSensorService::setDisplayState(jint displayId, jint state) {
 +    if (mService == nullptr) {
 +        return;
@@ -128,10 +151,15 @@ index 156e08d1dfeb..f269caadd143 100644
  NativeSensorService::ProximityActiveListenerDelegate::ProximityActiveListenerDelegate(
          JNIEnv* env, jobject listener)
        : mListener(env->NewGlobalRef(listener)) {}
-@@ -383,6 +391,11 @@ static jboolean sendRuntimeSensorAdditionalInfoNative(JNIEnv* env, jclass, jlong
+@@ -383,6 +396,16 @@ static jboolean sendRuntimeSensorAdditionalInfoNative(JNIEnv* env, jclass, jlong
      return service->sendRuntimeSensorAdditionalInfo(env, handle, type, serial, timestamp, values);
  }
  
++static jboolean needsDisplayStateNative(JNIEnv* /*env*/, jclass, jlong ptr) {
++    auto* service = reinterpret_cast<NativeSensorService*>(ptr);
++    return service->needsDisplayState();
++}
++
 +static void setDisplayStateNative(JNIEnv* /*env*/, jclass, jlong ptr, jint displayId, jint state) {
 +    auto* service = reinterpret_cast<NativeSensorService*>(ptr);
 +    service->setDisplayState(displayId, state);
@@ -140,10 +168,11 @@ index 156e08d1dfeb..f269caadd143 100644
  static const JNINativeMethod methods[] = {
          {"startSensorServiceNative", "(L" PROXIMITY_ACTIVE_CLASS ";)J",
           reinterpret_cast<void*>(startSensorServiceNative)},
-@@ -399,6 +412,7 @@ static const JNINativeMethod methods[] = {
+@@ -399,6 +422,8 @@ static const JNINativeMethod methods[] = {
           reinterpret_cast<void*>(sendRuntimeSensorEventNative)},
          {"sendRuntimeSensorAdditionalInfoNative", "(JIIIJ[F)Z",
           reinterpret_cast<void*>(sendRuntimeSensorAdditionalInfoNative)},
++        {"needsDisplayStateNative", "(J)Z", reinterpret_cast<void*>(needsDisplayStateNative)},
 +        {"setDisplayStateNative", "(JII)V", reinterpret_cast<void*>(setDisplayStateNative)},
  };
  

@@ -1,58 +1,62 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Runs the refresh-rate framework & UI Java host tests with the tree's JDK."""
+"""Host tests verifying AOSP DisplayModeDirector overlays for macan and zero Oplus
+refresh-rate code in frameworks/base."""
+
 import os
-import subprocess
 import unittest
+import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TOP = os.path.abspath(os.path.join(HERE, "../../../../.."))
-RUN = os.path.join(TOP, "vendor/vibeos/devices/macan/refresh-rate/tests/run.sh")
-JAVAC = os.path.join(TOP, "prebuilts/jdk/jdk21/linux-x86/bin/javac")
+VIBEOS = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+TOP = os.path.abspath(os.path.join(VIBEOS, "..", ".."))
 
 
-class RefreshRateJavaTests(unittest.TestCase):
-    @unittest.skipUnless(os.path.exists(JAVAC) and os.path.exists(RUN),
-                         "needs the source tree's JDK")
-    def test_junit(self):
-        r = subprocess.run(["bash", RUN], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("OK (", r.stdout)
-
-    def test_framework_and_manifest_regression_invariants(self):
+class RefreshRateOverlayTests(unittest.TestCase):
+    def test_zero_oplus_refresh_rate_in_frameworks_base(self):
+        dmd_path = os.path.join(
+            TOP,
+            "frameworks/base/services/core/java/com/android/server/display/mode/DisplayModeDirector.java",
+        )
         rrp_path = os.path.join(
             TOP,
             "frameworks/base/services/core/java/com/android/server/wm/RefreshRatePolicy.java",
         )
-        with open(rrp_path, "r", encoding="utf-8") as f:
-            rrp = f.read()
-        # B-2: traversal callback must bounce through mWmService.mH with mGlobalLock.
-        self.assertNotIn("setRequestTraversalCallback(mWmService::requestTraversal)", rrp)
-        self.assertIn("synchronized (mWmService.mGlobalLock)", rrp)
-        # B-14: occluded keyguard activities must not be forced to 60 Hz.
-        self.assertNotIn("mPolicy.isKeyguardShowing()", rrp)
-        self.assertIn("isKeyguardShowingAndNotOccluded()", rrp)
-
-        ctrl_path = os.path.join(
-            TOP,
-            "frameworks/base/services/core/java/com/android/server/display/mode/"
-            "OplusRefreshRateController.java",
+        with open(dmd_path, encoding="utf-8") as f:
+            self.assertNotIn("OplusRefreshRate", f.read())
+        with open(rrp_path, encoding="utf-8") as f:
+            self.assertNotIn("OplusRefreshRate", f.read())
+        self.assertFalse(
+            os.path.exists(
+                os.path.join(
+                    TOP,
+                    "frameworks/base/services/core/java/com/android/server/display/mode/OplusRefreshRateController.java",
+                )
+            )
         )
-        with open(ctrl_path, "r", encoding="utf-8") as f:
-            ctrl = f.read()
-        # B-12: horae IPCs must run on BackgroundThread, not DisplayThread.
-        self.assertIn("BackgroundThread.getHandler()", ctrl)
-        # B-15: observe Settings.Global.LOW_POWER_MODE for LTPS 60 Hz physical lock.
-        self.assertIn("Settings.Global.LOW_POWER_MODE", ctrl)
-        # W-04: horae subscribed via ServiceManager.registerForNotifications; no fallback trackers.
-        self.assertIn("ServiceManager.registerForNotifications(", ctrl)
-        self.assertIn("mThermalGear = -1;", ctrl)
-        self.assertNotIn("HoraeGearTracker", ctrl)
-        self.assertNotIn("NonShellThermalFallbackTracker", ctrl)
 
-        manifest_path = os.path.join(
-            TOP, "vendor/vibeos/devices/macan/refresh-rate/AndroidManifest.xml"
+    def test_macan_refresh_rate_overlays(self):
+        fw_cfg = os.path.join(
+            VIBEOS, "devices/macan/refresh-rate/overlay/framework-res/res/values/config.xml"
         )
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            manifest = f.read()
-        # B-29: RefreshRateSummaryProvider must not be singleUser=true.
-        self.assertNotIn('android:singleUser="true"', manifest)
+        root = ET.parse(fw_cfg).getroot()
+        ints = {e.attrib["name"]: int(e.text) for e in root.findall("integer")}
+        int_arrays = {
+            e.attrib["name"]: [int(i.text) for i in e.findall("item")]
+            for e in root.findall("integer-array")
+        }
+        self.assertEqual(ints.get("config_defaultRefreshRate"), 60)
+        self.assertEqual(ints.get("config_defaultPeakRefreshRate"), 120)
+        self.assertEqual(ints.get("config_defaultRefreshRateInZone"), 120)
+        self.assertEqual(int_arrays.get("config_brightnessThresholdsOfPeakRefreshRate"), [105])
+        self.assertEqual(int_arrays.get("config_ambientThresholdsOfPeakRefreshRate"), [-1])
+
+        st_cfg = os.path.join(
+            VIBEOS, "devices/macan/refresh-rate/overlay/settings-res/res/values/config.xml"
+        )
+        st_root = ET.parse(st_cfg).getroot()
+        bools = {e.attrib["name"]: e.text for e in st_root.findall("bool")}
+        self.assertEqual(bools.get("config_show_smooth_display"), "true")
+
+
+if __name__ == "__main__":
+    unittest.main()

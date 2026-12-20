@@ -1,0 +1,47 @@
+Device-layer sensors HAL wrapper plugin for OnePlus 15R (macan / CPH2771)
+=========================================================================
+
+Stock macan's immutable vendor sensor HAL (/vendor/bin/hw/android.hardware.sensors-service.multihal,
+loading /vendor/lib64/sensors.qsh.so) suppresses standard SENSOR_TYPE_LIGHT (5)
+when ro.vendor.oplus.sensor.high_pwm_rgb=true and exposes only the under-display
+TCS3720 sensor 33171070 (qti.sensor.high_pwm_rgb), whose readings include OLED
+screen-light leakage.
+
+Because /vendor and /odm stay byte-identical to stock (so /vendor/etc/sensors/hals.conf
+cannot be edited, ISensors/default is owned by vendor multihal, and vendor_sepolicy.cil
+grants hal_cwb_service:service_manager find only to system_server among core domains),
+macan plugs libvibeos_macan_sensors.so into AOSP SensorDevice's generic C ABI
+wrapper hook (ro.vibeos.sensor.hal_wrapper_lib, unset on Pixel and other devices).
+
+What lives here
+---------------
+- FusionLightMath.{h,cpp}: reverse-engineered calibration math from stock
+  CPH2771_17.0.1.200EX01:
+  * /system_ext/lib64/libsensorserviceextimpl.so:
+      OplusFusionLightNextGen::{calculateLinearity, calculate_comp_channel_data,
+      calculate_cwb_compensation_value, calculate_ir_ratio, calculate_lux,
+      calculate_cct (0x84c70..0x852dc)}, LuxMedianFiltering::getNextLux
+      (0x54720..0x548b0), OplusFusionRGBSensor::process (0x92c38..0x92f7c)
+  * /my_product/etc/fusionlight_profile/fusionlight_Main_2_3.json
+    (packaged as /product/etc/vibeos/fusionlight_profile.json)
+  * /my_product/vendor/etc/p_7_a0020_sensor_lock.xml (Hbm_Lux=7775, Hbm_Cct=78)
+  * /system_ext/framework/oplus-services.jar:
+      OplusColorAmbientAdapter::{onSingleSensorChanged, onDualSensorChanged,
+      decisionDataUsage}, OplusFeatureAmbientColor::applyHbmCctOffset
+- MacanSensorPlugin.{h,cpp}: SensorHalPlugin decorator synthesizing:
+  1. Standard SENSOR_TYPE_LIGHT (5, "android.sensor.light", ON_CHANGE) for AOSP
+     AutomaticBrightnessController.
+  2. Fused ambient colour sensor qti.sensor.rgb (33171001, ON_CHANGE, data[0]=Kelvin)
+     combining front CWB-compensated CCT (33171070/33171074) and rear STK37600
+     RGB (33171052) for AOSP DisplayWhiteBalanceController.
+- BinderCwbAndCalClient.cpp: Binder client for stock
+  vendor.oplus.hardware.cwb.ICwbService/default (AIDL V2, hash checked) and
+  vendor.oplus.hardware.oplusSensor.ISensorFeature/default (AIDL V1, hash checked).
+  CWB polling is strictly gated on Display.STATE_ON / STATE_VR (respecting
+  ro.vendor.oplus.display.cwb.aod_forbidden=1); never falls back to raw
+  screen-contaminated lux.
+
+Tests
+-----
+  ./vos build MacanSensorsHalTest
+  ./vos shell bash vendor/vibeos/devices/macan/sensors/tests/run.sh

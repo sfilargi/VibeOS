@@ -200,16 +200,13 @@ diff --git a/packages/SettingsProvider/src/com/android/providers/settings/Settin
 index c001fc63b036..092c838298b2 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-@@ -4556,7 +4556,7 @@ public class SettingsProvider extends ContentProvider {
+@@ -4553,49 +4553,58 @@ public class SettingsProvider extends ContentProvider {
                  if (mUserId == UserHandle.USER_SYSTEM) {
                      final SettingsState updatedGlobalSettings =
                              getSettingsLocked(SETTINGS_TYPE_GLOBAL, mUserId, mDeviceId);
 -                    maybeUpgradeRamsHeadsUpLocked(updatedGlobalSettings);
 +                    maybeRestoreRamsHeadsUpLocked(updatedGlobalSettings);
                  }
-             }
- 
-@@ -4609,44 +4609,53 @@ public class SettingsProvider extends ContentProvider {
              }
  
              @SuppressWarnings("GuardedBy")

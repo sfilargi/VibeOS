@@ -154,10 +154,15 @@ class DisplayConfig(unittest.TestCase):
         tvals = [f32(b) for _, b in tpts]
         self.assertEqual(tidx, sorted(set(tidx)))
         self.assertTrue(all(tvals[i] > tvals[i + 1] for i in range(len(tvals) - 1)))
-        # Thermal refresh-rate throttling is driven directly by horae gear 9 / 11 in
-        # OplusRefreshRateController (exact 43 C / 47 C with stock hysteresis), not AOSP
-        # SkinThermalStatusObserver.
-        self.assertNotIn("<refreshRateThrottlingMap", xml)
+        # Thermal refresh-rate throttling is driven by AOSP SkinThermalStatusObserver via
+        # <refreshRateThrottlingMap id="default"> in display_port_147.xml.
+        self.assertIn('<refreshRateThrottlingMap id="default">', xml)
+        self.assertIn("<maximum>90</maximum>", xml)
+        self.assertIn("<maximum>60</maximum>", xml)
+        self.assertIn("<idleScreenRefreshRateTimeout>", xml)
+        self.assertIn("<timeout>2500</timeout>", xml)
+        self.assertIn("<colorSensor>", xml)
+        self.assertIn("<type>qti.sensor.rgb</type>", xml)
         # Reduce bright colours overlay matches stock s(p) = (1 - 0.5*p)^(1/2.2) over 10..100%.
         for arr in ("config_reduceBrightColorsCoefficients", "config_reduceBrightColorsCoefficientsNonlinear"):
             m = re.search(rf'name="{arr}"[^>]*>(.*?)</string-array>', other, re.S)

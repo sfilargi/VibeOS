@@ -1,23 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
-    <!-- The three modes stock offers (Settings > Display > Colours): Natural (Recommended),
-         stock's default, then Pro and Vivid. Each is the sRGB render intent of a vendor
-         calibration; SurfaceFlinger pairs it with the P3 one for wide-gamut content
-         (ro.vibeos.sf.oplus_intent_pairing). The first is the default when the setting is
-         unset. Stock's overlay lists every vendor intent (overlay-keys.txt), which AOSP
-         Settings would show as unnamed rows. -->
+    <!-- The three panel colour modes offered on macan (Settings > Display > Colours):
+         Natural (Recommended) 303, Pro 301, and Vivid 307. Each is the sRGB render intent
+         of a per-unit vendor PanelChaplin calibration; SurfaceFlinger pairs it with its
+         P3/BT2020 partner via ro.vibeos.sf.vendor_render_intent_pairs. The first entry is
+         the default when unset. -->
     <integer-array name="config_availableColorModes">
         <item>303</item>
         <item>301</item>
         <item>307</item>
     </integer-array>
 
-    <!-- Night light: a quadratic fit of stock's eye comfort table for the default mode
-         (EyeProtect p_7_a0020 _cm2_vivid_standard, 2372..7435 K, max error 1.5%). Range:
-         stock eye comfort's warmest (2700 K) up to 6500 K (stock's weakest setting is cooler
-         than the panel's own white, which a night light cannot do); default: stock's at its
-         default intensity (4475 K). -->
+    <!-- Night Light: quadratic fit of stock's eye comfort table for Natural mode
+         (EyeProtect p_7_a0020_cm2_vivid_standard_eyeprotect_data.xml, 2372..7435 K,
+         max error 1.5%). Range 2700..6500 K, default 4475 K. -->
     <string-array name="config_nightDisplayColorTemperatureCoefficients" translatable="false">
         <item>0.0</item>
         <item>0.0</item>
@@ -44,12 +41,11 @@
     <integer name="config_nightDisplayColorTemperatureMax">6500</integer>
     <integer name="config_nightDisplayColorTemperatureDefault">4475</integer>
 
-    <!-- Reduce bright colours (Extra dim): quadratic fit to stock's Reduce White Point
-         curve s(p) = (1 - 0.5*p)^(1/2.2) over the stock slider range 10..100% (default 60%,
-         max error 0.00076). Both arrays carry the same coefficients because vendor colour
-         modes 303/301/307 make DisplayTransformManager.needsLinearColorMatrix() true while
-         HWC PCC applies the 4x4 matrix in gamma-encoded space (panel feature 249 is a no-op
-         on macan's DTBO). -->
+    <!-- Reduce bright colours (Extra dim): quadratic fit to macan's panel curve
+         s(p) = (1 - 0.5*p)^(1/2.2) over 10..100% (default 60%, max error 0.00076).
+         Both arrays carry the same coefficients because vendor colour modes 303/301/307
+         make DisplayTransformManager.needsLinearColorMatrix() true while HWC PCC applies
+         the 4x4 matrix in gamma-encoded space. -->
     <string-array name="config_reduceBrightColorsCoefficients" translatable="false">
         <item>-0.0524177118</item>
         <item>-0.2155111827</item>
@@ -63,4 +59,144 @@
     <integer name="config_reduceBrightColorsStrengthMin">10</integer>
     <integer name="config_reduceBrightColorsStrengthMax">100</integer>
     <integer name="config_reduceBrightColorsStrengthDefault">60</integer>
+
+    <!-- Adaptive / Natural tone via standard AOSP DisplayWhiteBalance
+         (frameworks/base/services/core/java/com/android/server/display/whitebalance/
+         DisplayWhiteBalanceController.java + DisplayWhiteBalanceTintController.java).
+         Backed by devices/macan/sensors (qti.sensor.rgb, fusing front CWB-compensated
+         TCS3720 CCT and rear STK37600 RGB with +78 K HBM offset > 7775 lux).
+         Panel white point (7435 K) from p_7_a0020_cm2_vivid_standard_eyeprotect_data.xml;
+         31-point ambient -> display CCT curve from stock oplus-services.jar
+         DefaultConfig / ColorSplinePointAntiShake; primaries from macan DTBO
+         qcom,mdss_dsi_panel_AA607_P_7_A0020_dsc_cmd (Display P3). -->
+    <bool name="config_displayWhiteBalanceAvailable">true</bool>
+    <bool name="config_displayWhiteBalanceEnabledDefault">true</bool>
+    <integer name="config_displayWhiteBalanceColorTemperatureMin">5300</integer>
+    <integer name="config_displayWhiteBalanceColorTemperatureMax">7515</integer>
+    <integer name="config_displayWhiteBalanceColorTemperatureDefault">7435</integer>
+    <integer name="config_displayWhiteBalanceDisplayNominalWhiteCct">7435</integer>
+    <string-array name="config_displayWhiteBalanceDisplayNominalWhite" translatable="false">
+        <item>0.949375</item>
+        <item>1.000000</item>
+        <item>1.216817</item>
+    </string-array>
+    <string-array name="config_displayWhiteBalanceDisplayPrimaries" translatable="false">
+        <!-- Red X, Y, Z (DTBO Display P3: 0.680, 0.320) -->
+        <item>0.486571</item>
+        <item>0.228975</item>
+        <item>0.000000</item>
+        <!-- Green X, Y, Z (DTBO Display P3: 0.265, 0.690) -->
+        <item>0.265668</item>
+        <item>0.691739</item>
+        <item>0.045113</item>
+        <!-- Blue X, Y, Z (DTBO Display P3: 0.150, 0.060) -->
+        <item>0.198217</item>
+        <item>0.079287</item>
+        <item>1.043944</item>
+        <!-- White X, Y, Z (DTBO D65: 0.3127, 0.3290) -->
+        <item>0.950456</item>
+        <item>1.000000</item>
+        <item>1.089058</item>
+    </string-array>
+    <string name="config_displayWhiteBalanceColorTemperatureSensorName" translatable="false">qti.sensor.rgb</string>
+    <integer name="config_displayWhiteBalanceTransitionTime">2000</integer>
+    <integer name="config_displayWhiteBalanceTransitionTimeIncrease">4000</integer>
+    <integer name="config_displayWhiteBalanceTransitionTimeDecrease">30000</integer>
+    <integer name="config_displayWhiteBalanceIncreaseDebounce">3000</integer>
+    <integer name="config_displayWhiteBalanceDecreaseDebounce">3000</integer>
+    <array name="config_displayWhiteBalanceBaseThresholds">
+        <item>0.0</item>
+    </array>
+    <array name="config_displayWhiteBalanceIncreaseThresholds">
+        <item>0.01</item>
+    </array>
+    <array name="config_displayWhiteBalanceDecreaseThresholds">
+        <item>0.01</item>
+    </array>
+    <!-- Low-light lock matching stock SensorDataFilter (<=30 lux -> 5300 K; >=70 lux -> live). -->
+    <array name="config_displayWhiteBalanceLowLightAmbientBrightnesses">
+        <item>30.0</item>
+        <item>70.0</item>
+    </array>
+    <array name="config_displayWhiteBalanceLowLightAmbientBiases">
+        <item>0.0</item>
+        <item>1.0</item>
+    </array>
+    <array name="config_displayWhiteBalanceLowLightAmbientBrightnessesStrong">
+        <item>30.0</item>
+        <item>70.0</item>
+    </array>
+    <array name="config_displayWhiteBalanceLowLightAmbientBiasesStrong">
+        <item>0.0</item>
+        <item>1.0</item>
+    </array>
+    <item name="config_displayWhiteBalanceLowLightAmbientColorTemperature" format="float" type="dimen">5300.0</item>
+    <item name="config_displayWhiteBalanceLowLightAmbientColorTemperatureStrong" format="float" type="dimen">5300.0</item>
+    <!-- Stock 31-point ambient (2500..10000 K) -> display (5329..7515 K) CCT curve. -->
+    <array name="config_displayWhiteBalanceAmbientColorTemperatures">
+        <item>2500.0</item>
+        <item>2750.0</item>
+        <item>3000.0</item>
+        <item>3250.0</item>
+        <item>3500.0</item>
+        <item>3750.0</item>
+        <item>4000.0</item>
+        <item>4250.0</item>
+        <item>4500.0</item>
+        <item>4750.0</item>
+        <item>5000.0</item>
+        <item>5250.0</item>
+        <item>5500.0</item>
+        <item>5750.0</item>
+        <item>6000.0</item>
+        <item>6250.0</item>
+        <item>6500.0</item>
+        <item>6750.0</item>
+        <item>7000.0</item>
+        <item>7250.0</item>
+        <item>7500.0</item>
+        <item>7750.0</item>
+        <item>8000.0</item>
+        <item>8250.0</item>
+        <item>8500.0</item>
+        <item>8750.0</item>
+        <item>9000.0</item>
+        <item>9250.0</item>
+        <item>9500.0</item>
+        <item>9750.0</item>
+        <item>10000.0</item>
+    </array>
+    <array name="config_displayWhiteBalanceDisplayColorTemperatures">
+        <item>5329.0</item>
+        <item>5329.0</item>
+        <item>5329.0</item>
+        <item>5329.0</item>
+        <item>5329.0</item>
+        <item>5353.0</item>
+        <item>5400.0</item>
+        <item>5500.0</item>
+        <item>5622.0</item>
+        <item>5748.0</item>
+        <item>5888.0</item>
+        <item>6044.0</item>
+        <item>6224.0</item>
+        <item>6427.0</item>
+        <item>6604.0</item>
+        <item>6760.0</item>
+        <item>6901.0</item>
+        <item>7020.0</item>
+        <item>7121.0</item>
+        <item>7224.0</item>
+        <item>7310.0</item>
+        <item>7390.0</item>
+        <item>7430.0</item>
+        <item>7459.0</item>
+        <item>7474.0</item>
+        <item>7492.0</item>
+        <item>7510.0</item>
+        <item>7515.0</item>
+        <item>7515.0</item>
+        <item>7515.0</item>
+        <item>7515.0</item>
+    </array>
 </resources>

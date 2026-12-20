@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Expose AOSP Settings > Display > Smooth Display (60 / 120 Hz). -->
+    <bool name="config_show_smooth_display">true</bool>
+</resources>

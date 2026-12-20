@@ -47,7 +47,14 @@
     "panel_max": 4094,
     "curve_file": "/vendor/etc/multimedia_display_brightness_config.xml",
     "curve": "expressiveness",
-    "light_sensor": {"type": "android.sensor.light", "name": "OPLUS Fusion Light Sensor Next Gen"},
+    "light_sensor": {"type": "android.sensor.light", "name": "Macan Fusion Light Sensor"},
+    "color_sensor": {"type": "qti.sensor.rgb", "name": "Macan Ambient Color Sensor"},
+    "idle_refresh_rate_timeout_ms": 2500,
+    "refresh_rate_throttling": {
+      "moderate": [0, 90],
+      "severe": [0, 60],
+      "critical": [0, 60]
+    },
     "_hbm": "owner 2026-12-14: no boost above the manual maximum (784 nit) for now; auto-brightness enabled on virtual TYPE_LIGHT with CWB compensation",
     "hbm": false,
     "auto_brightness": true,

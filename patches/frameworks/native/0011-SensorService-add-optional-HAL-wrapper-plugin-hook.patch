@@ -1,0 +1,734 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 12:32:51 -0800
+Subject: [PATCH] SensorService: add optional HAL wrapper plugin hook
+
+Allow a device layer to install a shared library implementing the versioned C
+ABI in <sensorservice/SensorHalPlugin.h> (configured via read-only property
+ro.vibeos.sensor.hal_wrapper_lib) to wrap ISensorHalWrapper inside
+SensorService without putting vendor-specific sensor math or binder clients
+into frameworks/native.
+
+When ro.vibeos.sensor.hal_wrapper_lib is unset, SensorDevice uses the standard
+AOSP ISensorHalWrapper directly and SensorService::needsDisplayState() returns
+false (zero runtime overhead on standard devices).
+
+AOSP reference: frameworks/native/services/sensorservice/{SensorDevice.cpp,ISensorHalWrapper.h,SensorService.cpp}.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: Ibad6422e3c278137a6c1954912e74c4ccee2db3e
+---
+ services/sensorservice/Android.bp             |  11 +
+ services/sensorservice/ISensorHalWrapper.h    |   4 +
+ .../sensorservice/PluginSensorHalWrapper.cpp  | 339 ++++++++++++++++++
+ .../sensorservice/PluginSensorHalWrapper.h    | 101 ++++++
+ services/sensorservice/SensorDevice.cpp       |  15 +-
+ services/sensorservice/SensorDevice.h         |   3 +
+ services/sensorservice/SensorService.cpp      |   8 +
+ services/sensorservice/SensorService.h        |   2 +
+ .../include/sensorservice/SensorHalPlugin.h   | 103 ++++++
+ 9 files changed, 584 insertions(+), 2 deletions(-)
+ create mode 100644 services/sensorservice/PluginSensorHalWrapper.cpp
+ create mode 100644 services/sensorservice/PluginSensorHalWrapper.h
+ create mode 100644 services/sensorservice/include/sensorservice/SensorHalPlugin.h
+
+diff --git a/services/sensorservice/Android.bp b/services/sensorservice/Android.bp
+index f0eab38a59..726e14b2f4 100644
+--- a/services/sensorservice/Android.bp
++++ b/services/sensorservice/Android.bp
+@@ -33,6 +33,7 @@ cc_library {
+         "LimitedAxesImuSensor.cpp",
+         "LinearAccelerationSensor.cpp",
+         "OrientationSensor.cpp",
++        "PluginSensorHalWrapper.cpp",
+         "RecentEventLogger.cpp",
+         "RotationVectorSensor.cpp",
+         "SensorDevice.cpp",
+@@ -115,6 +116,16 @@ cc_library_headers {
+     visibility: ["//frameworks/native/services/sensorservice/fuzzer"],
+ }
+ 
++cc_library_headers {
++    name: "libsensorservice_plugin_headers",
++    export_include_dirs: ["include"],
++    host_supported: true,
++    visibility: [
++        "//frameworks/native/services/sensorservice:__subpackages__",
++        "//vendor:__subpackages__",
++    ],
++}
++
+ cc_binary {
+     name: "sensorservice",
+ 
+diff --git a/services/sensorservice/ISensorHalWrapper.h b/services/sensorservice/ISensorHalWrapper.h
+index 891dfe5a77..77dd73ec27 100644
+--- a/services/sensorservice/ISensorHalWrapper.h
++++ b/services/sensorservice/ISensorHalWrapper.h
+@@ -96,6 +96,10 @@ public:
+ 
+     virtual void writeWakeLockHandled(uint32_t count) = 0;
+ 
++    virtual bool needsDisplayState() const { return false; }
++
++    virtual void onDisplayStateChanged(int32_t /*displayId*/, int32_t /*state*/) {}
++
+     std::atomic_bool mReconnecting = false;
+ 
+     std::atomic_bool mInHalBypassMode = false;
+diff --git a/services/sensorservice/PluginSensorHalWrapper.cpp b/services/sensorservice/PluginSensorHalWrapper.cpp
+new file mode 100644
+index 0000000000..4347858c1f
+--- /dev/null
++++ b/services/sensorservice/PluginSensorHalWrapper.cpp
+@@ -0,0 +1,339 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "PluginSensorHalWrapper.h"
++
++#include <android-base/properties.h>
++#include <dlfcn.h>
++#include <log/log.h>
++
++#include <algorithm>
++#include <cstring>
++
++namespace android {
++namespace {
++
++constexpr char kSensorHalWrapperLibProp[] = "ro.vibeos.sensor.hal_wrapper_lib";
++
++}  // namespace
++
++std::unique_ptr<ISensorHalWrapper> PluginSensorHalWrapper::maybeWrap(
++        std::unique_ptr<ISensorHalWrapper> baseWrapper, SensorDeviceCallback* callback) {
++    const std::string libPath = base::GetProperty(kSensorHalWrapperLibProp, "");
++    if (libPath.empty()) {
++        return baseWrapper;
++    }
++
++    void* dlHandle = dlopen(libPath.c_str(), RTLD_NOW);
++    if (dlHandle == nullptr) {
++        ALOGE("PluginSensorHalWrapper: dlopen(%s) failed: %s", libPath.c_str(), dlerror());
++        return baseWrapper;
++    }
++
++    auto createFn = reinterpret_cast<CreateSensorHalPluginFn>(
++            dlsym(dlHandle, SENSOR_HAL_PLUGIN_CREATE_SYMBOL));
++    if (createFn == nullptr) {
++        ALOGE("PluginSensorHalWrapper: dlsym(%s) in %s failed: %s",
++              SENSOR_HAL_PLUGIN_CREATE_SYMBOL, libPath.c_str(), dlerror());
++        dlclose(dlHandle);
++        return baseWrapper;
++    }
++
++    std::unique_ptr<PluginSensorHalWrapper> wrapper(
++            new PluginSensorHalWrapper(std::move(baseWrapper), callback, dlHandle));
++    if (!wrapper->initPlugin(createFn)) {
++        ALOGE("PluginSensorHalWrapper: failed to initialize plugin from %s", libPath.c_str());
++        std::unique_ptr<ISensorHalWrapper> recovered = std::move(wrapper->mBase);
++        return recovered;
++    }
++
++    ALOGI("PluginSensorHalWrapper: loaded sensor HAL plugin %s", libPath.c_str());
++    return wrapper;
++}
++
++PluginSensorHalWrapper::PluginSensorHalWrapper(std::unique_ptr<ISensorHalWrapper> baseWrapper,
++                                               SensorDeviceCallback* callback, void* dlHandle)
++    : mBase(std::move(baseWrapper)), mCallback(callback), mDlHandle(dlHandle) {
++    mBackend = SensorHalBackend{
++            .ctx = this,
++            .connect = &PluginSensorHalWrapper::backendConnect,
++            .prepareForReconnect = &PluginSensorHalWrapper::backendPrepareForReconnect,
++            .supportsPolling = &PluginSensorHalWrapper::backendSupportsPolling,
++            .supportsMessageQueues = &PluginSensorHalWrapper::backendSupportsMessageQueues,
++            .poll = &PluginSensorHalWrapper::backendPoll,
++            .pollFmq = &PluginSensorHalWrapper::backendPollFmq,
++            .getSensorsList = &PluginSensorHalWrapper::backendGetSensorsList,
++            .setOperationMode = &PluginSensorHalWrapper::backendSetOperationMode,
++            .activate = &PluginSensorHalWrapper::backendActivate,
++            .batch = &PluginSensorHalWrapper::backendBatch,
++            .flush = &PluginSensorHalWrapper::backendFlush,
++            .injectSensorData = &PluginSensorHalWrapper::backendInjectSensorData,
++            .registerDirectChannel = &PluginSensorHalWrapper::backendRegisterDirectChannel,
++            .unregisterDirectChannel = &PluginSensorHalWrapper::backendUnregisterDirectChannel,
++            .configureDirectChannel = &PluginSensorHalWrapper::backendConfigureDirectChannel,
++            .writeWakeLockHandled = &PluginSensorHalWrapper::backendWriteWakeLockHandled,
++    };
++}
++
++PluginSensorHalWrapper::~PluginSensorHalWrapper() {
++    if (mPlugin != nullptr && mPlugin->destroy != nullptr) {
++        mPlugin->destroy(mPlugin->ctx);
++        mPlugin = nullptr;
++    }
++    if (mDlHandle != nullptr) {
++        dlclose(mDlHandle);
++        mDlHandle = nullptr;
++    }
++}
++
++bool PluginSensorHalWrapper::initPlugin(CreateSensorHalPluginFn createFn) {
++    SensorHalPlugin* plugin = createFn(&mBackend);
++    if (plugin == nullptr) {
++        return false;
++    }
++    if (plugin->abiVersion != kSensorHalPluginAbiVersion) {
++        ALOGE("PluginSensorHalWrapper: ABI mismatch (got %u, expected %u)", plugin->abiVersion,
++              kSensorHalPluginAbiVersion);
++        if (plugin->destroy != nullptr) {
++            plugin->destroy(plugin->ctx);
++        }
++        return false;
++    }
++    mPlugin = plugin;
++    return true;
++}
++
++void PluginSensorHalWrapper::syncFlagsToBase() {
++    mBase->mReconnecting = mReconnecting.load();
++    mBase->mInHalBypassMode = mInHalBypassMode.load();
++}
++
++void PluginSensorHalWrapper::syncFlagsFromBase() {
++    mReconnecting = mBase->mReconnecting.load();
++    mInHalBypassMode = mBase->mInHalBypassMode.load();
++}
++
++bool PluginSensorHalWrapper::connect(SensorDeviceCallback* callback) {
++    mCallback = callback;
++    syncFlagsToBase();
++    bool ok = (mPlugin->connect != nullptr) ? mPlugin->connect(mPlugin->ctx)
++                                            : mBase->connect(callback);
++    syncFlagsFromBase();
++    return ok;
++}
++
++void PluginSensorHalWrapper::prepareForReconnect() {
++    if (mPlugin->prepareForReconnect != nullptr) {
++        mPlugin->prepareForReconnect(mPlugin->ctx);
++    } else {
++        mBase->prepareForReconnect();
++    }
++    syncFlagsFromBase();
++}
++
++bool PluginSensorHalWrapper::supportsPolling() {
++    return (mPlugin->supportsPolling != nullptr) ? mPlugin->supportsPolling(mPlugin->ctx)
++                                                 : mBase->supportsPolling();
++}
++
++bool PluginSensorHalWrapper::supportsMessageQueues() {
++    return (mPlugin->supportsMessageQueues != nullptr) ? mPlugin->supportsMessageQueues(mPlugin->ctx)
++                                                       : mBase->supportsMessageQueues();
++}
++
++ssize_t PluginSensorHalWrapper::poll(sensors_event_t* buffer, size_t count) {
++    syncFlagsToBase();
++    ssize_t ret = (mPlugin->poll != nullptr) ? mPlugin->poll(mPlugin->ctx, buffer, count)
++                                             : mBase->poll(buffer, count);
++    syncFlagsFromBase();
++    return ret;
++}
++
++ssize_t PluginSensorHalWrapper::pollFmq(sensors_event_t* buffer, size_t maxNumEventsToRead) {
++    syncFlagsToBase();
++    ssize_t ret = (mPlugin->pollFmq != nullptr)
++                          ? mPlugin->pollFmq(mPlugin->ctx, buffer, maxNumEventsToRead)
++                          : mBase->pollFmq(buffer, maxNumEventsToRead);
++    syncFlagsFromBase();
++    return ret;
++}
++
++std::vector<sensor_t> PluginSensorHalWrapper::getSensorsList() {
++    if (mPlugin->getSensorsList == nullptr) {
++        return mBase->getSensorsList();
++    }
++    const size_t count = mPlugin->getSensorsList(mPlugin->ctx, nullptr, 0);
++    std::vector<sensor_t> list(count);
++    if (count > 0) {
++        const size_t copied = mPlugin->getSensorsList(mPlugin->ctx, list.data(), list.size());
++        list.resize(std::min(count, copied));
++    }
++    return list;
++}
++
++status_t PluginSensorHalWrapper::setOperationMode(SensorService::Mode mode) {
++    return (mPlugin->setOperationMode != nullptr)
++                   ? mPlugin->setOperationMode(mPlugin->ctx, static_cast<uint32_t>(mode))
++                   : mBase->setOperationMode(mode);
++}
++
++status_t PluginSensorHalWrapper::activate(int32_t sensorHandle, bool enabled) {
++    return (mPlugin->activate != nullptr) ? mPlugin->activate(mPlugin->ctx, sensorHandle, enabled)
++                                          : mBase->activate(sensorHandle, enabled);
++}
++
++status_t PluginSensorHalWrapper::batch(int32_t sensorHandle, int64_t samplingPeriodNs,
++                                       int64_t maxReportLatencyNs) {
++    return (mPlugin->batch != nullptr)
++                   ? mPlugin->batch(mPlugin->ctx, sensorHandle, samplingPeriodNs,
++                                    maxReportLatencyNs)
++                   : mBase->batch(sensorHandle, samplingPeriodNs, maxReportLatencyNs);
++}
++
++status_t PluginSensorHalWrapper::flush(int32_t sensorHandle) {
++    return (mPlugin->flush != nullptr) ? mPlugin->flush(mPlugin->ctx, sensorHandle)
++                                       : mBase->flush(sensorHandle);
++}
++
++status_t PluginSensorHalWrapper::injectSensorData(const sensors_event_t* event) {
++    return (mPlugin->injectSensorData != nullptr) ? mPlugin->injectSensorData(mPlugin->ctx, event)
++                                                  : mBase->injectSensorData(event);
++}
++
++status_t PluginSensorHalWrapper::registerDirectChannel(const sensors_direct_mem_t* memory,
++                                                       int32_t* channelHandle) {
++    return (mPlugin->registerDirectChannel != nullptr)
++                   ? mPlugin->registerDirectChannel(mPlugin->ctx, memory, channelHandle)
++                   : mBase->registerDirectChannel(memory, channelHandle);
++}
++
++status_t PluginSensorHalWrapper::unregisterDirectChannel(int32_t channelHandle) {
++    return (mPlugin->unregisterDirectChannel != nullptr)
++                   ? mPlugin->unregisterDirectChannel(mPlugin->ctx, channelHandle)
++                   : mBase->unregisterDirectChannel(channelHandle);
++}
++
++status_t PluginSensorHalWrapper::configureDirectChannel(int32_t sensorHandle,
++                                                        int32_t channelHandle,
++                                                        const struct sensors_direct_cfg_t* config) {
++    return (mPlugin->configureDirectChannel != nullptr)
++                   ? mPlugin->configureDirectChannel(mPlugin->ctx, sensorHandle, channelHandle,
++                                                     config)
++                   : mBase->configureDirectChannel(sensorHandle, channelHandle, config);
++}
++
++void PluginSensorHalWrapper::writeWakeLockHandled(uint32_t count) {
++    if (mPlugin->writeWakeLockHandled != nullptr) {
++        mPlugin->writeWakeLockHandled(mPlugin->ctx, count);
++    } else {
++        mBase->writeWakeLockHandled(count);
++    }
++}
++
++bool PluginSensorHalWrapper::needsDisplayState() const {
++    return mPlugin != nullptr && mPlugin->needsDisplayState != nullptr &&
++           mPlugin->needsDisplayState(mPlugin->ctx);
++}
++
++void PluginSensorHalWrapper::onDisplayStateChanged(int32_t displayId, int32_t state) {
++    if (mPlugin != nullptr && mPlugin->onDisplayStateChanged != nullptr) {
++        mPlugin->onDisplayStateChanged(mPlugin->ctx, displayId, state);
++    }
++}
++
++bool PluginSensorHalWrapper::backendConnect(void* ctx) {
++    auto* self = static_cast<PluginSensorHalWrapper*>(ctx);
++    return self->mBase->connect(self->mCallback);
++}
++
++void PluginSensorHalWrapper::backendPrepareForReconnect(void* ctx) {
++    static_cast<PluginSensorHalWrapper*>(ctx)->mBase->prepareForReconnect();
++}
++
++bool PluginSensorHalWrapper::backendSupportsPolling(void* ctx) {
++    return static_cast<PluginSensorHalWrapper*>(ctx)->mBase->supportsPolling();
++}
++
++bool PluginSensorHalWrapper::backendSupportsMessageQueues(void* ctx) {
++    return static_cast<PluginSensorHalWrapper*>(ctx)->mBase->supportsMessageQueues();
++}
++
++ssize_t PluginSensorHalWrapper::backendPoll(void* ctx, sensors_event_t* buffer, size_t count) {
++    return static_cast<PluginSensorHalWrapper*>(ctx)->mBase->poll(buffer, count);
++}
++
++ssize_t PluginSensorHalWrapper::backendPollFmq(void* ctx, sensors_event_t* buffer,
++                                               size_t maxNumEventsToRead) {
++    return static_cast<PluginSensorHalWrapper*>(ctx)->mBase->pollFmq(buffer, maxNumEventsToRead);
++}
++
++size_t PluginSensorHalWrapper::backendGetSensorsList(void* ctx, sensor_t* outList,
++                                                     size_t maxCount) {
++    auto list = static_cast<PluginSensorHalWrapper*>(ctx)->mBase->getSensorsList();
++    if (outList != nullptr && maxCount > 0) {
++        const size_t n = std::min(list.size(), maxCount);
++        std::memcpy(outList, list.data(), n * sizeof(sensor_t));
++    }
++    return list.size();
++}
++
++int32_t PluginSensorHalWrapper::backendSetOperationMode(void* ctx, uint32_t mode) {
++    return static_cast<PluginSensorHalWrapper*>(ctx)->mBase->setOperationMode(
++            static_cast<SensorService::Mode>(mode));
++}
++
++int32_t PluginSensorHalWrapper::backendActivate(void* ctx, int32_t sensorHandle, bool enabled) {
++    return static_cast<PluginSensorHalWrapper*>(ctx)->mBase->activate(sensorHandle, enabled);
++}
++
++int32_t PluginSensorHalWrapper::backendBatch(void* ctx, int32_t sensorHandle,
++                                             int64_t samplingPeriodNs,
++                                             int64_t maxReportLatencyNs) {
++    return static_cast<PluginSensorHalWrapper*>(ctx)->mBase->batch(sensorHandle, samplingPeriodNs,
++                                                                   maxReportLatencyNs);
++}
++
++int32_t PluginSensorHalWrapper::backendFlush(void* ctx, int32_t sensorHandle) {
++    return static_cast<PluginSensorHalWrapper*>(ctx)->mBase->flush(sensorHandle);
++}
++
++int32_t PluginSensorHalWrapper::backendInjectSensorData(void* ctx, const sensors_event_t* event) {
++    return static_cast<PluginSensorHalWrapper*>(ctx)->mBase->injectSensorData(event);
++}
++
++int32_t PluginSensorHalWrapper::backendRegisterDirectChannel(void* ctx,
++                                                             const sensors_direct_mem_t* memory,
++                                                             int32_t* channelHandle) {
++    return static_cast<PluginSensorHalWrapper*>(ctx)->mBase->registerDirectChannel(memory,
++                                                                                   channelHandle);
++}
++
++int32_t PluginSensorHalWrapper::backendUnregisterDirectChannel(void* ctx, int32_t channelHandle) {
++    return static_cast<PluginSensorHalWrapper*>(ctx)->mBase->unregisterDirectChannel(channelHandle);
++}
++
++int32_t PluginSensorHalWrapper::backendConfigureDirectChannel(
++        void* ctx, int32_t sensorHandle, int32_t channelHandle,
++        const struct sensors_direct_cfg_t* config) {
++    return static_cast<PluginSensorHalWrapper*>(ctx)->mBase->configureDirectChannel(
++            sensorHandle, channelHandle, config);
++}
++
++void PluginSensorHalWrapper::backendWriteWakeLockHandled(void* ctx, uint32_t count) {
++    static_cast<PluginSensorHalWrapper*>(ctx)->mBase->writeWakeLockHandled(count);
++}
++
++}  // namespace android
+diff --git a/services/sensorservice/PluginSensorHalWrapper.h b/services/sensorservice/PluginSensorHalWrapper.h
+new file mode 100644
+index 0000000000..71984bb17d
+--- /dev/null
++++ b/services/sensorservice/PluginSensorHalWrapper.h
+@@ -0,0 +1,101 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#ifndef ANDROID_PLUGIN_SENSOR_HAL_WRAPPER_H
++#define ANDROID_PLUGIN_SENSOR_HAL_WRAPPER_H
++
++#include <memory>
++#include <string>
++#include <vector>
++
++#include "ISensorHalWrapper.h"
++#include "include/sensorservice/SensorHalPlugin.h"
++
++namespace android {
++
++/**
++ * Generic ISensorHalWrapper decorator that delegates to a device-provided
++ * shared library configured via ro.vibeos.sensor.hal_wrapper_lib.
++ * Inactive (returns the underlying wrapper unchanged) when the property is unset.
++ */
++class PluginSensorHalWrapper : public ISensorHalWrapper {
++public:
++    static std::unique_ptr<ISensorHalWrapper> maybeWrap(
++            std::unique_ptr<ISensorHalWrapper> baseWrapper, SensorDeviceCallback* callback);
++
++    ~PluginSensorHalWrapper() override;
++
++    bool connect(SensorDeviceCallback* callback) override;
++    void prepareForReconnect() override;
++    bool supportsPolling() override;
++    bool supportsMessageQueues() override;
++    ssize_t poll(sensors_event_t* buffer, size_t count) override;
++    ssize_t pollFmq(sensors_event_t* buffer, size_t maxNumEventsToRead) override;
++    std::vector<sensor_t> getSensorsList() override;
++    status_t setOperationMode(SensorService::Mode mode) override;
++    status_t activate(int32_t sensorHandle, bool enabled) override;
++    status_t batch(int32_t sensorHandle, int64_t samplingPeriodNs,
++                   int64_t maxReportLatencyNs) override;
++    status_t flush(int32_t sensorHandle) override;
++    status_t injectSensorData(const sensors_event_t* event) override;
++    status_t registerDirectChannel(const sensors_direct_mem_t* memory,
++                                   int32_t* channelHandle) override;
++    status_t unregisterDirectChannel(int32_t channelHandle) override;
++    status_t configureDirectChannel(int32_t sensorHandle, int32_t channelHandle,
++                                    const struct sensors_direct_cfg_t* config) override;
++    void writeWakeLockHandled(uint32_t count) override;
++    bool needsDisplayState() const override;
++    void onDisplayStateChanged(int32_t displayId, int32_t state) override;
++
++private:
++    PluginSensorHalWrapper(std::unique_ptr<ISensorHalWrapper> baseWrapper,
++                           SensorDeviceCallback* callback, void* dlHandle);
++
++    bool initPlugin(CreateSensorHalPluginFn createFn);
++    void syncFlagsToBase();
++    void syncFlagsFromBase();
++
++    static bool backendConnect(void* ctx);
++    static void backendPrepareForReconnect(void* ctx);
++    static bool backendSupportsPolling(void* ctx);
++    static bool backendSupportsMessageQueues(void* ctx);
++    static ssize_t backendPoll(void* ctx, sensors_event_t* buffer, size_t count);
++    static ssize_t backendPollFmq(void* ctx, sensors_event_t* buffer, size_t maxNumEventsToRead);
++    static size_t backendGetSensorsList(void* ctx, sensor_t* outList, size_t maxCount);
++    static int32_t backendSetOperationMode(void* ctx, uint32_t mode);
++    static int32_t backendActivate(void* ctx, int32_t sensorHandle, bool enabled);
++    static int32_t backendBatch(void* ctx, int32_t sensorHandle, int64_t samplingPeriodNs,
++                                int64_t maxReportLatencyNs);
++    static int32_t backendFlush(void* ctx, int32_t sensorHandle);
++    static int32_t backendInjectSensorData(void* ctx, const sensors_event_t* event);
++    static int32_t backendRegisterDirectChannel(void* ctx, const sensors_direct_mem_t* memory,
++                                                int32_t* channelHandle);
++    static int32_t backendUnregisterDirectChannel(void* ctx, int32_t channelHandle);
++    static int32_t backendConfigureDirectChannel(void* ctx, int32_t sensorHandle,
++                                                 int32_t channelHandle,
++                                                 const struct sensors_direct_cfg_t* config);
++    static void backendWriteWakeLockHandled(void* ctx, uint32_t count);
++
++    std::unique_ptr<ISensorHalWrapper> mBase;
++    SensorDeviceCallback* mCallback;
++    void* mDlHandle;
++    SensorHalBackend mBackend;
++    SensorHalPlugin* mPlugin = nullptr;
++};
++
++}  // namespace android
++
++#endif  // ANDROID_PLUGIN_SENSOR_HAL_WRAPPER_H
+diff --git a/services/sensorservice/SensorDevice.cpp b/services/sensorservice/SensorDevice.cpp
+index f4d14bda6a..89e1035654 100644
+--- a/services/sensorservice/SensorDevice.cpp
++++ b/services/sensorservice/SensorDevice.cpp
+@@ -36,6 +36,7 @@
+ 
+ #include "AidlSensorHalWrapper.h"
+ #include "HidlSensorHalWrapper.h"
++#include "PluginSensorHalWrapper.h"
+ #include "android/hardware/sensors/2.0/types.h"
+ #include "android/hardware/sensors/2.1/types.h"
+ #include "convertV2_1.h"
+@@ -140,13 +141,13 @@ SensorDevice::~SensorDevice() {}
+ bool SensorDevice::connectHalService() {
+     std::unique_ptr<ISensorHalWrapper> aidl_wrapper = std::make_unique<AidlSensorHalWrapper>();
+     if (aidl_wrapper->connect(this)) {
+-        mHalWrapper = std::move(aidl_wrapper);
++        mHalWrapper = PluginSensorHalWrapper::maybeWrap(std::move(aidl_wrapper), this);
+         return true;
+     }
+ 
+     std::unique_ptr<ISensorHalWrapper> hidl_wrapper = std::make_unique<HidlSensorHalWrapper>();
+     if (hidl_wrapper->connect(this)) {
+-        mHalWrapper = std::move(hidl_wrapper);
++        mHalWrapper = PluginSensorHalWrapper::maybeWrap(std::move(hidl_wrapper), this);
+         return true;
+     }
+ 
+@@ -154,6 +155,16 @@ bool SensorDevice::connectHalService() {
+     return false;
+ }
+ 
++bool SensorDevice::needsDisplayState() const {
++    return mHalWrapper != nullptr && mHalWrapper->needsDisplayState();
++}
++
++void SensorDevice::onDisplayStateChanged(int32_t displayId, int32_t state) {
++    if (mHalWrapper != nullptr) {
++        mHalWrapper->onDisplayStateChanged(displayId, state);
++    }
++}
++
+ void SensorDevice::prepareForReconnect() {
+     mHalWrapper->prepareForReconnect();
+ }
+diff --git a/services/sensorservice/SensorDevice.h b/services/sensorservice/SensorDevice.h
+index f74b4762e0..2065cc4ddd 100644
+--- a/services/sensorservice/SensorDevice.h
++++ b/services/sensorservice/SensorDevice.h
+@@ -111,6 +111,9 @@ public:
+ 
+     bool isSensorActive(int handle) const;
+ 
++    bool needsDisplayState() const;
++    void onDisplayStateChanged(int32_t displayId, int32_t state);
++
+     // To update the BatchParams of a SensorEventConnection when the mic toggle changes its state
+     // while the Sensors Off toggle is on.
+     void onMicSensorAccessChanged(void* ident, int handle, nsecs_t samplingPeriodNs);
+diff --git a/services/sensorservice/SensorService.cpp b/services/sensorservice/SensorService.cpp
+index ec77091614..a50832fcb8 100644
+--- a/services/sensorservice/SensorService.cpp
++++ b/services/sensorservice/SensorService.cpp
+@@ -252,6 +252,14 @@ status_t SensorService::sendRuntimeSensorEvent(const sensors_event_t& event) {
+     return OK;
+ }
+ 
++bool SensorService::needsDisplayState() const {
++    return SensorDevice::getInstance().needsDisplayState();
++}
++
++void SensorService::setDisplayState(int32_t displayId, int32_t state) {
++    SensorDevice::getInstance().onDisplayStateChanged(displayId, state);
++}
++
+ bool SensorService::initializeHmacKey() {
+     int fd = open(SENSOR_SERVICE_HMAC_KEY_FILE, O_RDONLY|O_CLOEXEC);
+     if (fd != -1) {
+diff --git a/services/sensorservice/SensorService.h b/services/sensorservice/SensorService.h
+index dd425e83dd..020b3f95ce 100644
+--- a/services/sensorservice/SensorService.h
++++ b/services/sensorservice/SensorService.h
+@@ -206,6 +206,8 @@ public:
+                               sp<RuntimeSensorCallback> callback) ANDROID_API;
+     status_t unregisterRuntimeSensor(int handle) ANDROID_API;
+     status_t sendRuntimeSensorEvent(const sensors_event_t& event) ANDROID_API;
++    bool needsDisplayState() const ANDROID_API;
++    void setDisplayState(int32_t displayId, int32_t state) ANDROID_API;
+ 
+     int configureRuntimeSensorDirectChannel(int sensorHandle, const SensorDirectConnection* c,
+                                             const sensors_direct_cfg_t* config);
+diff --git a/services/sensorservice/include/sensorservice/SensorHalPlugin.h b/services/sensorservice/include/sensorservice/SensorHalPlugin.h
+new file mode 100644
+index 0000000000..e387464c7c
+--- /dev/null
++++ b/services/sensorservice/include/sensorservice/SensorHalPlugin.h
+@@ -0,0 +1,103 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#ifndef ANDROID_SENSOR_HAL_PLUGIN_H
++#define ANDROID_SENSOR_HAL_PLUGIN_H
++
++#include <hardware/sensors.h>
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <sys/types.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/**
++ * Pure C ABI for an optional device-layer ISensorHalWrapper decorator loaded by
++ * SensorDevice from the shared library named in ro.vibeos.sensor.hal_wrapper_lib.
++ *
++ * Modeled after AOSP's multi-HAL sub-HAL entry point pattern
++ * (hardware/interfaces/sensors/common/default/2.X/multihal/include/SubHal.h)
++ * while preserving a clean C ABI across the -fvisibility=hidden libsensorservice
++ * boundary.
++ */
++static const uint32_t kSensorHalPluginAbiVersion = 1;
++
++struct SensorHalBackend {
++    void* ctx;
++    bool (*connect)(void* ctx);
++    void (*prepareForReconnect)(void* ctx);
++    bool (*supportsPolling)(void* ctx);
++    bool (*supportsMessageQueues)(void* ctx);
++    ssize_t (*poll)(void* ctx, sensors_event_t* buffer, size_t count);
++    ssize_t (*pollFmq)(void* ctx, sensors_event_t* buffer, size_t maxNumEventsToRead);
++    /**
++     * Copies up to maxCount sensors into outList (if non-null) and returns the
++     * total number of sensors provided by the underlying HAL.
++     */
++    size_t (*getSensorsList)(void* ctx, sensor_t* outList, size_t maxCount);
++    int32_t (*setOperationMode)(void* ctx, uint32_t mode);
++    int32_t (*activate)(void* ctx, int32_t sensorHandle, bool enabled);
++    int32_t (*batch)(void* ctx, int32_t sensorHandle, int64_t samplingPeriodNs,
++                     int64_t maxReportLatencyNs);
++    int32_t (*flush)(void* ctx, int32_t sensorHandle);
++    int32_t (*injectSensorData)(void* ctx, const sensors_event_t* event);
++    int32_t (*registerDirectChannel)(void* ctx, const sensors_direct_mem_t* memory,
++                                     int32_t* channelHandle);
++    int32_t (*unregisterDirectChannel)(void* ctx, int32_t channelHandle);
++    int32_t (*configureDirectChannel)(void* ctx, int32_t sensorHandle, int32_t channelHandle,
++                                      const struct sensors_direct_cfg_t* config);
++    void (*writeWakeLockHandled)(void* ctx, uint32_t count);
++};
++
++struct SensorHalPlugin {
++    uint32_t abiVersion;
++    void* ctx;
++    void (*destroy)(void* ctx);
++    bool (*connect)(void* ctx);
++    void (*prepareForReconnect)(void* ctx);
++    bool (*supportsPolling)(void* ctx);
++    bool (*supportsMessageQueues)(void* ctx);
++    ssize_t (*poll)(void* ctx, sensors_event_t* buffer, size_t count);
++    ssize_t (*pollFmq)(void* ctx, sensors_event_t* buffer, size_t maxNumEventsToRead);
++    size_t (*getSensorsList)(void* ctx, sensor_t* outList, size_t maxCount);
++    int32_t (*setOperationMode)(void* ctx, uint32_t mode);
++    int32_t (*activate)(void* ctx, int32_t sensorHandle, bool enabled);
++    int32_t (*batch)(void* ctx, int32_t sensorHandle, int64_t samplingPeriodNs,
++                     int64_t maxReportLatencyNs);
++    int32_t (*flush)(void* ctx, int32_t sensorHandle);
++    int32_t (*injectSensorData)(void* ctx, const sensors_event_t* event);
++    int32_t (*registerDirectChannel)(void* ctx, const sensors_direct_mem_t* memory,
++                                     int32_t* channelHandle);
++    int32_t (*unregisterDirectChannel)(void* ctx, int32_t channelHandle);
++    int32_t (*configureDirectChannel)(void* ctx, int32_t sensorHandle, int32_t channelHandle,
++                                      const struct sensors_direct_cfg_t* config);
++    void (*writeWakeLockHandled)(void* ctx, uint32_t count);
++    bool (*needsDisplayState)(void* ctx);
++    void (*onDisplayStateChanged)(void* ctx, int32_t displayId, int32_t state);
++};
++
++typedef struct SensorHalPlugin* (*CreateSensorHalPluginFn)(const struct SensorHalBackend* backend);
++
++#define SENSOR_HAL_PLUGIN_CREATE_SYMBOL "createSensorHalPlugin"
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif  // ANDROID_SENSOR_HAL_PLUGIN_H
+-- 
+2.47.3
+

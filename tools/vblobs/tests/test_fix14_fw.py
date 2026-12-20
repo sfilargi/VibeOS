@@ -58,65 +58,29 @@ class Fix14FwRegressionTest(unittest.TestCase):
         self.assertIn("mVolumeCameraProximityNear = false;", src[unreg_idx:launch_idx])
         self.assertIn("mVolumeKeyCameraWakeLock.acquire(VOLUME_CAMERA_PROXIMITY_DELAY_MS + 200L);", src)
 
-    def test_a4_b4_a13_b9_fusion_light_sensor_and_backoff_math(self) -> None:
-        cpp = _read("frameworks/native/services/sensorservice/OplusFusionLightSensor.cpp")
-        act_idx = cpp.index("status_t OplusFusionLightSensor::activate(")
-        self.assertNotIn(".join()", cpp[act_idx:])
-        self.assertIn("mCwbWakeRequested", cpp)
-        self.assertIn("isDisplayStateCwbAllowed(", cpp)
-        self.assertIn("registerForNotifications(", cpp)
-        self.assertIn("unregisterForNotifications(", cpp)
-        self.assertNotIn("computeCwbPollDelayMs(", cpp)
-        self.assertNotIn("kMaxDeviceCalRetries", cpp)
-
-        # Compile and run a C++ host unit test for display-state CWB gating & RGB mode routing.
-        cxx = shutil.which("g++")
-        if not cxx:
-            clangs = sorted((TREE_ROOT / "prebuilts" / "clang" / "host" / "linux-x86").glob("clang-r*/bin/clang++"))
-            self.assertTrue(clangs, "No C++ host compiler found")
-            cxx = str(clangs[-1])
-
+    def test_a4_b4_a13_b9_macan_sensors_plugin_and_zero_oplus_in_sensorservice(self) -> None:
+        # SensorService in frameworks/native must contain no Oplus virtual sensor code;
+        # macan's light & ambient colour calibration lives in devices/macan/sensors/.
         ss_dir = TREE_ROOT / "frameworks" / "native" / "services" / "sensorservice"
-        test_src = r"""
-#include <cassert>
-#include "OplusFusionLightMath.h"
+        self.assertFalse((ss_dir / "OplusFusionLightSensor.cpp").exists())
+        self.assertFalse((ss_dir / "OplusFusionLightMath.cpp").exists())
+        self.assertFalse((ss_dir / "OplusFusionRgbSensor.cpp").exists())
+        ss_cpp = _read("frameworks/native/services/sensorservice/SensorService.cpp")
+        self.assertNotIn("OplusFusion", ss_cpp)
 
-int main() {
-    using android::fusionRgbNeedsCwbPath;
-    using android::isDisplayStateCwbAllowed;
-    assert(isDisplayStateCwbAllowed(android::kDisplayStateOn));
-    assert(isDisplayStateCwbAllowed(android::kDisplayStateVr));
-    assert(!isDisplayStateCwbAllowed(android::kDisplayStateOff));
-    assert(!isDisplayStateCwbAllowed(android::kDisplayStateDoze));
-    assert(!isDisplayStateCwbAllowed(android::kDisplayStateDozeSuspend));
-    assert(!fusionRgbNeedsCwbPath(0, 1));
-    assert(fusionRgbNeedsCwbPath(0, android::kHighPwmCctAlgoFusion));
-    assert(fusionRgbNeedsCwbPath(1, 0));
-    assert(fusionRgbNeedsCwbPath(2, 1));
-    return 0;
-}
-"""
-        with tempfile.TemporaryDirectory() as tmp:
-            src_path = pathlib.Path(tmp) / "fusion_gate_test.cpp"
-            bin_path = pathlib.Path(tmp) / "fusion_gate_test"
-            src_path.write_text(test_src, encoding="utf-8")
-            subprocess.run(
-                [
-                    cxx,
-                    "-std=c++17",
-                    "-Wall",
-                    "-Wextra",
-                    "-Werror",
-                    f"-I{ss_dir}",
-                    str(ss_dir / "OplusFusionLightMath.cpp"),
-                    str(src_path),
-                    "-o",
-                    str(bin_path),
-                    "-lm",
-                ],
-                check=True,
-            )
-            subprocess.run([str(bin_path)], check=True)
+        plugin_cpp = _read(
+            "vendor/vibeos/devices/macan/sensors/src/MacanSensorPlugin.cpp"
+        )
+        act_idx = plugin_cpp.index("int32_t MacanSensorPlugin::activate(")
+        self.assertNotIn(".join()", plugin_cpp[act_idx:])
+        self.assertIn("mCwbWakeRequested", plugin_cpp)
+        self.assertIn("isDisplayStateCwbAllowed(", plugin_cpp)
+
+        binder_cpp = _read(
+            "vendor/vibeos/devices/macan/sensors/src/BinderCwbAndCalClient.cpp"
+        )
+        self.assertIn("registerForNotifications(", binder_cpp)
+        self.assertIn("unregisterForNotifications(", binder_cpp)
 
     def test_a5_a6_a14_c10_secure_element_fixes(self) -> None:
         manifest = _read("packages/apps/SecureElement/AndroidManifest.xml")

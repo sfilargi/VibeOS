@@ -656,6 +656,29 @@
                 <brightness>0.344317</brightness>
             </brightnessThrottlingPoint>
         </brightnessThrottlingMap>
+        <refreshRateThrottlingMap id="default">
+            <refreshRateThrottlingPoint>
+                <thermalStatus>moderate</thermalStatus>
+                <refreshRateRange>
+                    <minimum>0</minimum>
+                    <maximum>90</maximum>
+                </refreshRateRange>
+            </refreshRateThrottlingPoint>
+            <refreshRateThrottlingPoint>
+                <thermalStatus>severe</thermalStatus>
+                <refreshRateRange>
+                    <minimum>0</minimum>
+                    <maximum>60</maximum>
+                </refreshRateRange>
+            </refreshRateThrottlingPoint>
+            <refreshRateThrottlingPoint>
+                <thermalStatus>critical</thermalStatus>
+                <refreshRateRange>
+                    <minimum>0</minimum>
+                    <maximum>60</maximum>
+                </refreshRateRange>
+            </refreshRateThrottlingPoint>
+        </refreshRateThrottlingMap>
     </thermalThrottling>
     <autoBrightness enabled="true">
         <luxToBrightnessMapping>
@@ -815,6 +838,18 @@
     </autoBrightness>
     <lightSensor>
         <type>android.sensor.light</type>
-        <name>OPLUS Fusion Light Sensor Next Gen</name>
+        <name>Macan Fusion Light Sensor</name>
     </lightSensor>
+    <colorSensor>
+        <type>qti.sensor.rgb</type>
+        <name>Macan Ambient Color Sensor</name>
+    </colorSensor>
+    <idleScreenRefreshRateTimeout>
+        <luxThresholds>
+            <point>
+                <lux>0</lux>
+                <timeout>2500</timeout>
+            </point>
+        </luxThresholds>
+    </idleScreenRefreshRateTimeout>
 </displayConfiguration>

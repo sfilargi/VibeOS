@@ -2,9 +2,8 @@
 package org.vibeos.macan.aod;
 
 /**
- * Pure state machine driving macan's panel AOD light mode and auto-brightness mode through
- * IDisplayPanelFeature, matching stock OplusPowerManagerHelper, OplusOSAodManager,
- * SmoothTransitionController and DisplayPowerController.
+ * Pure state machine driving macan's OLED panel AOD light mode and auto-brightness flag
+ * through vendor.oplus.hardware.displaypanelfeature.IDisplayPanelFeature/default.
  *
  * Host-tested without Android dependencies (see tests/).
  */
@@ -27,7 +26,7 @@ public final class AodPanelLogic {
     public static final int SENSOR_TYPE_LUX_AOD = 33171032;
     public static final String SENSOR_STRING_TYPE_LUX_AOD = "qti.sensor.lux_aod";
 
-    /** Stock OplusPowerManagerHelper.handleLightSensorEvent debounce after initial apply. */
+    /** Panel AOD brightness switch debounce after initial apply while dozing. */
     public static final long LIGHT_DEBOUNCE_MS = 500L;
 
     // Matches android.view.Display.STATE_* constants so this class stays plain Java.
@@ -149,7 +148,7 @@ public final class AodPanelLogic {
 
     /** Handles qti.sensor.lux_aod event while dozing (immediate first apply, 500 ms debounce). */
     public void onLuxAodEvent(float sensorValue) {
-        // Stock OplusOSAodManager.setAODLightMode: never write id 7 while display is OFF/ON.
+        // Panel driver expects feature id 7 writes only while in DOZE / DOZE_SUSPEND.
         if (!mInDoze) {
             return;
         }

@@ -107,19 +107,19 @@ $(call inherit-product, vendor/vibeos/devices/macan/cellular-sar/cellular-sar.mk
 # build.prop enables it.
 PRODUCT_SYSTEM_EXT_PROPERTIES += persist.sys.horae.enable=1
 
-# The panel's colour and brightness as stock sets them (display/README): AOSP's
-# display config and overlays, the P3 render-intent pairing (frameworks/native
-# patch) and the linear brightness slider (frameworks/base patch). The panel seed
-# is set by VibeOSMacanTouch (touch/PanelSeed).
+# Built-in panel colour, white balance, brightness, and thermal config (display/README):
+# AOSP DisplayDeviceConfig and overlays (DisplayWhiteBalance, Night Light, Extra Dim,
+# colour modes), generic SurfaceFlinger vendor render-intent pairing, and linear
+# brightness slider for vendor Apollo backlight mapping. Panel DDIC seed is synced by
+# VibeOSMacanTouch (touch/PanelSeed).
 PRODUCT_PACKAGES += \
     display_port_147.xml \
     VibeOSMacanDisplayFrameworkRes \
     VibeOSMacanDisplaySettingsProviderRes \
     VibeOSMacanDisplaySettingsRes
 PRODUCT_PRODUCT_PROPERTIES += \
-    ro.vibeos.sf.oplus_intent_pairing=true \
+    ro.vibeos.sf.vendor_render_intent_pairs=301:302:352,303:304:354,307:308:358,401:402:452,403:404:454,407:408:458 \
     ro.vibeos.display.brightness_slider_linear=true \
-    ro.vibeos.display.oplus_cct=true \
     persist.sys.sf.native_mode=303
 
 # Tap to wake (touch/README): AOSP's Settings switch, the panel's gesture key handed to
@@ -164,9 +164,12 @@ $(call inherit-product, vendor/vibeos/devices/macan/lights/lights.mk)
 # AIDL vibrator wrapper HAL for macan's linear motor (haptics/README).
 $(call inherit-product, vendor/vibeos/devices/macan/haptics/haptics.mk)
 
-# Always-on display panel plumbing and auto-brightness virtual light sensor
-# with CWB screen-light compensation (aod/README).
+# Always-on display panel plumbing and AOSP ambient display overlays (aod/README).
 $(call inherit-product, vendor/vibeos/devices/macan/aod/aod.mk)
+
+# Sensors HAL wrapper plugin: standard SENSOR_TYPE_LIGHT and fused ambient
+# colour sensor qti.sensor.rgb with CWB screen-light compensation (sensors/README).
+$(call inherit-product, vendor/vibeos/devices/macan/sensors/sensors.mk)
 
 # Audio parameter layer, stepless volume, and audio policies (audio/README).
 $(call inherit-product, vendor/vibeos/devices/macan/audio/audio.mk)
@@ -211,7 +214,7 @@ $(call inherit-product, vendor/vibeos/devices/macan/esim-switch/esim-switch.mk)
 # 5G/NR (W1.13) and Dual-SIM (W1.14) controller and Settings UI (nr-dualsim/README).
 $(call inherit-product, vendor/vibeos/devices/macan/nr-dualsim/nr-dualsim.mk)
 
-# Refresh-rate policy, per-app/scene rates, touch-idle drop, and Settings UI (refresh-rate/README).
+# Standard AOSP DisplayModeDirector & Smooth Display overlays (refresh-rate/README).
 $(call inherit-product, vendor/vibeos/devices/macan/refresh-rate/refresh-rate.mk)
 
 # RamsOS UI Phase 1 overlays, property, and sysconfig skeleton (ui/README.md).

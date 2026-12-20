@@ -1,0 +1,133 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 12:32:51 -0800
+Subject: [PATCH] SurfaceFlinger: pair vendor render intents with the dataspace
+
+Some vendor display composers calibrate each colour mode as separate vendor
+render intents per output gamut (one intent for sRGB, a partner intent for
+DISPLAY_P3, and an optional partner for BT2020). AOSP passes the user-selected
+sRGB vendor intent through unchanged, so a non-HDR wide-gamut frame asks the
+composer for an unsupported (DISPLAY_P3, srgbIntent) combination and falls back
+to uncalibrated COLORIMETRIC, shifting the whole screen colour whenever wide-
+gamut content is visible.
+
+Read optional device-configured pairs from ro.vibeos.sf.vendor_render_intent_pairs
+(format: "srgb:p3[:bt2020],..."). When set, Output::pickColorProfile maps a
+selected sRGB vendor intent to its configured P3 (or BT2020) partner for
+non-HDR P3/BT2020 content when the display reports support for the partner.
+Unset by default; zero effect on devices using standard AOSP render intents.
+
+AOSP reference: frameworks/native/services/surfaceflinger/CompositionEngine/src/Output.cpp (Output::pickColorProfile).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: I931d9ec91551a6afd7de9915b2c05cd23c5d3a24
+---
+ .../CompositionEngine/src/Output.cpp          | 77 +++++++++++++++++++
+ 1 file changed, 77 insertions(+)
+
+diff --git a/services/surfaceflinger/CompositionEngine/src/Output.cpp b/services/surfaceflinger/CompositionEngine/src/Output.cpp
+index 046441b902..ce6545a673 100644
+--- a/services/surfaceflinger/CompositionEngine/src/Output.cpp
++++ b/services/surfaceflinger/CompositionEngine/src/Output.cpp
+@@ -38,6 +38,7 @@
+ 
+ #include <com_android_graphics_libgui_flags.h>
+ 
++#include <cstdio>
+ #include <optional>
+ #include <thread>
+ 
+@@ -1095,6 +1096,80 @@ ui::Dataspace Output::getBestDataspace(ui::Dataspace* outHdrDataSpace,
+     return bestDataSpace;
+ }
+ 
++namespace {
++
++struct VendorRenderIntentPair {
++    int32_t srgb = 0;
++    int32_t p3 = 0;
++    int32_t bt2020 = -1;
++};
++
++// Device-configured vendor render-intent pairing
++// (ro.vibeos.sf.vendor_render_intent_pairs, format "srgb:p3[:bt2020],...").
++// Some vendor composers calibrate each display colour mode as separate vendor
++// render intents per output gamut (sRGB vs P3 vs BT2020). AOSP's colour mode
++// setting stores only the base (sRGB) vendor intent; without pairing, wide-gamut
++// frames ask the composer for an unsupported (DISPLAY_P3, srgbIntent) tuple and
++// fall back to uncalibrated COLORIMETRIC. Empty/unset on devices whose composer
++// handles all dataspaces under a single render intent.
++std::vector<VendorRenderIntentPair> parseVendorRenderIntentPairs(const std::string& spec) {
++    std::vector<VendorRenderIntentPair> pairs;
++    size_t pos = 0;
++    while (pos < spec.size()) {
++        size_t comma = spec.find(',', pos);
++        if (comma == std::string::npos) {
++            comma = spec.size();
++        }
++        const std::string item = spec.substr(pos, comma - pos);
++        pos = comma + 1;
++        if (item.empty()) {
++            continue;
++        }
++        int32_t srgb = 0;
++        int32_t p3 = 0;
++        int32_t bt2020 = -1;
++        const int parsed = std::sscanf(item.c_str(), "%d:%d:%d", &srgb, &p3, &bt2020);
++        if (parsed >= 2) {
++            pairs.push_back(VendorRenderIntentPair{srgb, p3, parsed >= 3 ? bt2020 : -1});
++        }
++    }
++    return pairs;
++}
++
++ui::RenderIntent pairVendorIntentWithDataspace(ui::RenderIntent intent, ui::Dataspace dataspace,
++                                               bool isHdr,
++                                               const compositionengine::DisplayColorProfile& profile) {
++    static const std::vector<VendorRenderIntentPair> kPairs = parseVendorRenderIntentPairs(
++            base::GetProperty("ro.vibeos.sf.vendor_render_intent_pairs", ""));
++    if (kPairs.empty() || isHdr) {
++        return intent;
++    }
++    const int32_t value = static_cast<int32_t>(intent);
++    for (const auto& pair : kPairs) {
++        if (pair.srgb != value) {
++            continue;
++        }
++        const auto wide = static_cast<ui::RenderIntent>(pair.p3);
++        switch (dataspace) {
++            case ui::Dataspace::DISPLAY_P3:
++                return profile.hasRenderIntent(wide) ? wide : intent;
++            case ui::Dataspace::DISPLAY_BT2020:
++                if (pair.bt2020 >= 0) {
++                    const auto bt = static_cast<ui::RenderIntent>(pair.bt2020);
++                    if (profile.hasRenderIntent(bt)) {
++                        return bt;
++                    }
++                }
++                return profile.hasRenderIntent(wide) ? wide : intent;
++            default:
++                return intent;
++        }
++    }
++    return intent;
++}
++
++} // namespace
++
+ compositionengine::Output::ColorProfile Output::pickColorProfile(
+         const compositionengine::CompositionRefreshArgs& refreshArgs) const {
+     if (refreshArgs.outputColorSetting == OutputColorSetting::kUnmanaged) {
+@@ -1136,6 +1211,8 @@ compositionengine::Output::ColorProfile Output::pickColorProfile(
+             break;
+         default: // vendor display color setting
+             intent = static_cast<ui::RenderIntent>(refreshArgs.outputColorSetting);
++            intent = pairVendorIntentWithDataspace(intent, bestDataSpace, isHdr,
++                                                   *mDisplayColorProfile);
+             break;
+     }
+ 
+-- 
+2.47.3
+

@@ -1,9 +1,8 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// Always-on display panel plumbing (IDisplayPanelFeature + qti.sensor.lux_aod),
-// AOSP ambient display overlays, and virtual light sensor CWB calibration data.
-// See README.
+// Always-on display panel plumbing (IDisplayPanelFeature + qti.sensor.lux_aod)
+// and AOSP ambient display overlays. See README.
 
 android_app {
     name: "VibeOSMacanAod",
@@ -29,8 +28,8 @@ filegroup {
     srcs: ["core/**/*.java"],
 }
 
-// Framework doze/power decoupling and stock AOD defaults (above generated stock
-// overlays at 900 and display overlay at 950).
+// Framework doze/power decoupling and AOD defaults (above generated overlays
+// at 900 and display overlay at 950).
 runtime_resource_overlay {
     name: "VibeOSMacanAodFrameworkRes",
     manifest: "overlay/framework-res/AndroidManifest.xml",
@@ -39,21 +38,11 @@ runtime_resource_overlay {
     certificate: "platform",
 }
 
-// SystemUI doze suspend, lux_aod brightness sensor mapping, and stock 10 s show duration.
+// SystemUI doze suspend, lux_aod brightness sensor mapping, and 10 s pulse duration.
 runtime_resource_overlay {
     name: "VibeOSMacanAodSystemUIRes",
     manifest: "overlay/systemui-res/AndroidManifest.xml",
     resource_dirs: ["overlay/systemui-res/res"],
     product_specific: true,
     certificate: "platform",
-}
-
-// Panel + TCS3720 calibration tables for SensorService OplusFusionLightSensor
-// (screen-light CWB compensation).
-prebuilt_etc {
-    name: "macan_fusionlight_profile.json",
-    src: "fusionlight_profile.json",
-    filename: "fusionlight_profile.json",
-    sub_dir: "vibeos",
-    product_specific: true,
 }
