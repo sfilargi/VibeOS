@@ -1,0 +1,27 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// VibeOS integration for Passwords (com.x8bit.bitwarden, built from source via
+// `vos bitwarden build|stage` into vendor/vibeos-bitwarden):
+// - Static framework RRO (priority 956, above VibeOSStavFido2FrameworkRes 955)
+//   setting Passwords as the primary Credential Manager provider and default
+//   Autofill service while keeping stavfido2 enabled as an additional provider
+//   on first boot and for new users (SettingsProvider v144 / v216 / v219).
+// - Sysconfig initial-package-state exempting com.x8bit.bitwarden from AOSP 17's
+//   config_stopSystemPackagesByDefault so Autofill and CredentialProviderService
+//   are ready on first boot without requiring a prior launcher launch.
+
+runtime_resource_overlay {
+    name: "VibeOSBitwardenFrameworkRes",
+    manifest: "framework-res/AndroidManifest.xml",
+    resource_dirs: ["framework-res/res"],
+    product_specific: true,
+    certificate: "platform",
+}
+
+prebuilt_etc {
+    name: "sysconfig-com.x8bit.bitwarden.xml",
+    src: "sysconfig-com.x8bit.bitwarden.xml",
+    sub_dir: "sysconfig",
+    product_specific: true,
+}

@@ -114,10 +114,15 @@ NON_COPYLEFT_META_LIC_PROJECTS = frozenset(
 )
 
 # Staged prebuilt directories/APKs whose corresponding source is verified and
-# bundled separately by check_prebuilts() (e.g. `browser/` for VibeOSBrowser)
-# rather than copied as an AOSP `trees/` directory.
-PREBUILT_SOURCE_BUNDLED_PROJECTS = frozenset({"vendor/vibeos-browser"})
-PREBUILT_SOURCE_BUNDLED_FILES = frozenset({"/product/app/VibeOSBrowser/VibeOSBrowser.apk"})
+# bundled separately by check_prebuilts() (e.g. `browser/` for VibeOSBrowser,
+# `bitwarden/` for VibeOSBitwarden) rather than copied as an AOSP `trees/` dir.
+PREBUILT_SOURCE_BUNDLED_PROJECTS = frozenset({"vendor/vibeos-browser", "vendor/vibeos-bitwarden"})
+PREBUILT_SOURCE_BUNDLED_FILES = frozenset(
+    {
+        "/product/app/VibeOSBrowser/VibeOSBrowser.apk",
+        "/product/app/VibeOSBitwarden/VibeOSBitwarden.apk",
+    }
+)
 
 # Fallback mapping from NOTICE `lib=` base name (or prefix) to AOSP tree path
 # when module-info.json is unavailable or omits a generated/hyphenation asset.
@@ -192,6 +197,33 @@ def parse_browser_lock(text: str) -> dict[str, str] | None:
 
 
 def browser_source_filename(version_name: str, apk_sha256: str) -> str:
+    return f"source-{version_name}-{apk_sha256[:12]}.tar.gz"
+
+
+def parse_bitwarden_lock(text: str) -> dict[str, str] | None:
+    """Parse vendor/vibeos/prebuilts/bitwarden.txt."""
+    rows = []
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line:
+            rows.append(line.split())
+    if not rows:
+        return None
+    if len(rows) > 1 or len(rows[0]) != 7:
+        raise ValueError("malformed prebuilts/bitwarden.txt")
+    r = rows[0]
+    return {
+        "versionName": r[0],
+        "versionCode": r[1],
+        "tag": r[2],
+        "commit": r[3],
+        "sdkCommit": r[4],
+        "sha256": r[5],
+        "signer": r[6],
+    }
+
+
+def bitwarden_source_filename(version_name: str, apk_sha256: str) -> str:
     return f"source-{version_name}-{apk_sha256[:12]}.tar.gz"
 
 
@@ -931,21 +963,24 @@ def _cmd_derive_trees(args: list[str]) -> int:
 
 
 def _cmd_check_prebuilts(args: list[str]) -> int:
-    """Verify F-Droid and VibeOSBrowser corresponding source archives exist and match pins.
+    """Verify F-Droid, VibeOSBrowser, and VibeOSBitwarden corresponding source archives exist and match pins.
 
     Prints TSV lines: <kind>\t<name>\t<archive_path>\t<sha256>\t<description>
     """
-    if len(args) != 6:
+    if len(args) not in (6, 8):
         print(
             "usage: source_bundle.py check-prebuilts <target_files_zip|-> <apks_txt> "
-            "<prebuilt_sources_txt> <browser_txt> <apks_cache_dir> <browser_cache_dir>",
+            "<prebuilt_sources_txt> <browser_txt> <apks_cache_dir> <browser_cache_dir> "
+            "[<bitwarden_txt> <bitwarden_cache_dir>]",
             file=sys.stderr,
         )
         return 2
     tf = None if args[0] == "-" else pathlib.Path(args[0])
     apks_txt, prebuilt_src_txt, browser_txt, apks_cache, browser_cache = [
-        pathlib.Path(a) for a in args[1:]
+        pathlib.Path(a) for a in args[1:6]
     ]
+    bitwarden_txt = pathlib.Path(args[6]) if len(args) == 8 else None
+    bitwarden_cache = pathlib.Path(args[7]) if len(args) == 8 else None
 
     prebuilt_sources = parse_prebuilt_sources(prebuilt_src_txt.read_text(encoding="utf-8"))
 
@@ -1003,6 +1038,37 @@ def _cmd_check_prebuilts(args: list[str]) -> int:
             f"APK input sha256 {browser['sha256'][:12]}...)"
         )
         print(f"browser\tVibeOSBrowser\t{src_path}\t{got}\t{desc}")
+
+    # 3. Check VibeOSBitwarden (Passwords, GPL-3.0-only).
+    if bitwarden_txt is not None and bitwarden_cache is not None:
+        bw = (
+            parse_bitwarden_lock(bitwarden_txt.read_text(encoding="utf-8"))
+            if bitwarden_txt.is_file()
+            else None
+        )
+        bw_shipped = (
+            target_files_contains(tf, "PRODUCT/app/VibeOSBitwarden/VibeOSBitwarden.apk")
+            if tf is not None
+            else (bw is not None and bw["sha256"] != "PENDING_BUILD")
+        )
+        if bw_shipped:
+            if not bw or bw["sha256"] == "PENDING_BUILD":
+                raise RuntimeError(
+                    "source-bundle: VibeOSBitwarden.apk shipped but prebuilts/bitwarden.txt is unpinned"
+                )
+            fname = bitwarden_source_filename(bw["versionName"], bw["sha256"])
+            src_path = bitwarden_cache / fname
+            if not src_path.is_file():
+                raise RuntimeError(
+                    f"source-bundle: missing VibeOSBitwarden corresponding source archive {src_path} "
+                    f"(run `vos bitwarden build` before signing)"
+                )
+            got = sha256_file(src_path)
+            desc = (
+                f"VibeOSBitwarden (Passwords) {bw['versionName']} (versionCode {bw['versionCode']}, "
+                f"GPL-3.0-only, upstream {bw['tag']}, APK sha256 {bw['sha256'][:12]}...)"
+            )
+            print(f"bitwarden\tVibeOSBitwarden\t{src_path}\t{got}\t{desc}")
 
     return 0
 

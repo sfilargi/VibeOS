@@ -33,6 +33,9 @@ $(call inherit-product, vendor/vibeos/config/common.mk)
 # arm64 only).
 PRODUCT_PACKAGES += VibeOSBrowser
 
+# Passwords (Bitwarden Android, GPL-3.0-only, prebuilts/bitwarden.txt; arm64 only).
+$(call inherit-product, vendor/vibeos/bitwarden/bitwarden.mk)
+
 PRODUCT_NAME := vibeos_gsi_arm64
 PRODUCT_DEVICE := generic_arm64
 PRODUCT_BRAND := VibeOS

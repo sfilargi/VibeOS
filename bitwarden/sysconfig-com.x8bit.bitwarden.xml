@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+     Exempt Passwords (com.x8bit.bitwarden) from AOSP 17's
+     config_stopSystemPackagesByDefault so AutofillService and
+     CredentialProviderService are ready on first boot without requiring a prior
+     launcher launch. -->
+<config>
+    <initial-package-state package="com.x8bit.bitwarden" stopped="false" />
+</config>

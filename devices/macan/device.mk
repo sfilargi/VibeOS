@@ -142,6 +142,10 @@ PRODUCT_PACKAGES += VibeOSPreinstall
 # a system app signed with its own key, updated with the OS.
 PRODUCT_PACKAGES += VibeOSBrowser
 
+# Passwords (Bitwarden Android, GPL-3.0-only, prebuilts/bitwarden.txt): default
+# password manager, passkey manager (alongside stavfido2), and Autofill service.
+$(call inherit-product, vendor/vibeos/bitwarden/bitwarden.mk)
+
 # OnePlus's camera-service contract (camera/README): stock's two permissions, which
 # cameraserver checks for its private media.camera codes (frameworks/av patch), and
 # stock's names of the system camera app and of the privileged third-party camera

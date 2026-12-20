@@ -5,4 +5,5 @@
 packages/apps/OpenEUICC  GPL-3.0-only; libs/lpac-jni and lpac LGPL-2.1-only; cJSON MIT
 external/zxing-android-embedded  Apache-2.0 (built from source with our Android.bp patch)
 packages/apps/StavFido2  GPL-3.0-only
+vendor/vibeos/bitwarden  GPL-3.0-only (VibeOS Passwords patch series and integration; upstream Bitwarden Android + GPL-3.0 sdk-internal tarball bundled under bitwarden/)
 vendor/vibeos/apps/Keyboard  Apache-2.0; assets/dict/{en.txt,el.txt} CC-BY-SA-4.0 (FrequencyWords / OpenSubtitles; generator tools/build_dictionaries.py)

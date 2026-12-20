@@ -69,16 +69,19 @@ out_prod="/src/out/target/product/$dev"
 python3 -I "$here/source_bundle.py" derive-trees \
   "$tf" "$out_prod" /src "$here/gpl-sources.txt" > "$w/derived-trees.tsv"
 
-# 3. Verify copyleft prebuilts (F-Droid) and VibeOSBrowser source archives.
+# 3. Verify copyleft prebuilts (F-Droid), VibeOSBrowser, and VibeOSBitwarden source archives.
 apks_cache="${VIBEOS_APKS_CACHE:-$HOME/apks}"
 browser_cache="${VIBEOS_BROWSER_CACHE:-$HOME/browser}"
+bitwarden_cache="${VIBEOS_BITWARDEN_CACHE:-$HOME/bitwarden}"
 python3 -I "$here/source_bundle.py" check-prebuilts \
   "$tf" \
   /src/vendor/vibeos/prebuilts/apks.txt \
   "$here/prebuilt-sources.txt" \
   /src/vendor/vibeos/prebuilts/browser.txt \
   "$apks_cache" \
-  "$browser_cache" > "$w/prebuilts.tsv"
+  "$browser_cache" \
+  /src/vendor/vibeos/prebuilts/bitwarden.txt \
+  "$bitwarden_cache" > "$w/prebuilts.tsv"
 
 # 4. Copy all derived source trees (excluding .git).
 while IFS=$'\t' read -r path _; do
@@ -97,6 +100,9 @@ while IFS=$'\t' read -r kind mod src_path sha desc; do
   elif [ "$kind" = "browser" ]; then
     mkdir -p "$w/$name/browser"
     tar -C "$w/$name/browser" -xzf "$src_path"
+  elif [ "$kind" = "bitwarden" ]; then
+    mkdir -p "$w/$name/bitwarden"
+    tar -C "$w/$name/bitwarden" -xzf "$src_path"
   fi
 done < "$w/prebuilts.tsv"
 
@@ -128,6 +134,12 @@ done < "$w/prebuilts.tsv"
         echo "    $desc"
         if [ -f "$w/$name/browser/METADATA.txt" ]; then
           sed 's/^/    /' "$w/$name/browser/METADATA.txt"
+        fi
+      elif [ "$kind" = "bitwarden" ]; then
+        echo "  bitwarden/"
+        echo "    $desc"
+        if [ -f "$w/$name/bitwarden/METADATA.txt" ]; then
+          sed 's/^/    /' "$w/$name/bitwarden/METADATA.txt"
         fi
       fi
     done < "$w/prebuilts.tsv"

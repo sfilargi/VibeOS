@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Default Autofill service on first boot and for new users
+         (SettingsProvider.java DB upgrade v144 reads
+         com.android.internal.R.string.config_defaultAutofillService when
+         Settings.Secure.AUTOFILL_SERVICE is null). -->
+    <string name="config_defaultAutofillService" translatable="false">com.x8bit.bitwarden/com.x8bit.bitwarden.Autofill.AutofillService</string>
+
+    <!-- Primary and enabled Credential Manager providers on first boot and for
+         new users (SettingsProvider.java DB upgrades v216 and v219). Passwords
+         is the primary provider; stavfido2 (NFC security keys) stays enabled as
+         an additional provider. -->
+    <string-array name="config_primaryCredentialProviderService" translatable="false">
+        <item>com.x8bit.bitwarden/com.x8bit.bitwarden.Autofill.CredentialProviderService</item>
+    </string-array>
+    <string-array name="config_enabledCredentialProviderService" translatable="false">
+        <item>com.x8bit.bitwarden/com.x8bit.bitwarden.Autofill.CredentialProviderService</item>
+        <item>org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService</item>
+    </string-array>
+
+    <!-- Retain both stavfido2 and Passwords inside Work Profiles so default
+         Credential Manager and Autofill services remain available there. -->
+    <string-array name="vendor_required_apps_managed_profile" translatable="false">
+        <item>org.stavkey.fido2</item>
+        <item>com.x8bit.bitwarden</item>
+    </string-array>
+</resources>
