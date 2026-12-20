@@ -17,6 +17,41 @@ sealed interface SettingsRoute {
     ) : SettingsRoute
     data object Bluetooth : SettingsRoute
     data object Apps : SettingsRoute
+    data object AllApps : SettingsRoute
+    data class AppInfo(
+        val packageName: String,
+        val userId: Int = 0,
+    ) : SettingsRoute
+    data class AppStorage(
+        val packageName: String,
+        val userId: Int = 0,
+    ) : SettingsRoute
+    data class AppDataUsage(
+        val packageName: String,
+        val userId: Int = 0,
+    ) : SettingsRoute
+    data class AppBattery(
+        val packageName: String,
+        val userId: Int = 0,
+    ) : SettingsRoute
+    data class AppOpenByDefault(
+        val packageName: String,
+        val userId: Int = 0,
+    ) : SettingsRoute
+    data class AppLanguage(
+        val packageName: String,
+        val userId: Int = 0,
+    ) : SettingsRoute
+    data object UnusedApps : SettingsRoute
+    data object SpecialAccess : SettingsRoute
+    data class SpecialAccessList(
+        val type: AppsSettingsLogic.SpecialAccessType,
+    ) : SettingsRoute
+    data class SpecialAccessDetail(
+        val type: AppsSettingsLogic.SpecialAccessType,
+        val packageName: String,
+        val userId: Int = 0,
+    ) : SettingsRoute
     data object Notifications : SettingsRoute
     data object AppNotifications : SettingsRoute
     data class AppNotificationDetail(

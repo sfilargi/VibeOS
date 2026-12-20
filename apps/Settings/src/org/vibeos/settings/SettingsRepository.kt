@@ -169,12 +169,14 @@ object SettingsIntents {
 class SettingsRepository(
     private val context: Context,
     dndBridge: DndPlatformBridge = AndroidDndPlatformBridge(context),
+    appsBridge: AppsPlatformBridge = AndroidAppsPlatformBridge(context),
 ) {
 
     private val cr = context.contentResolver
     private val pm = context.packageManager
     val notificationsBackend = NotificationBackendRepository(context)
     val dndBackend = DndBackendRepository(context, dndBridge)
+    val appsBackend = AppsBackendRepository(context, appsBridge, notificationsBackend)
 
     private val displayManager: DisplayManager? =
         context.getSystemService(DisplayManager::class.java)
@@ -2599,14 +2601,17 @@ class SettingsRepository(
             .sortedBy { it.label.lowercase() }
     }
 
-    private fun readAppsState(entries: List<AppEntry>, wellbeing: WellbeingState): AppsState = AppsState(
-        recentApps = entries.take(4),
-        totalInstalledCount = entries.size,
-        defaultAppsSummary = "Phone, messages, browser",
-        screenTimeSummary = "${wellbeing.screenTimeValue} today",
-        unusedAppsSummary = "Manage unused apps",
-        specialAccessSummary = "Manage special app access",
-    )
+    private fun readAppsState(entries: List<AppEntry>, wellbeing: WellbeingState): AppsState {
+        val unusedCount = appsBackend.loadUnusedAppsCount()
+        return AppsState(
+            recentApps = entries.take(4),
+            totalInstalledCount = entries.size,
+            defaultAppsSummary = "Phone, messages, browser",
+            screenTimeSummary = "${wellbeing.screenTimeValue} today",
+            unusedAppsSummary = AppsSettingsLogic.formatUnusedAppsSummary(unusedCount),
+            specialAccessSummary = "Manage special app access",
+        )
+    }
 
     private fun readNotificationsState(
         userId: Int,

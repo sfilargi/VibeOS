@@ -468,6 +468,27 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         val matched = allApps.firstOrNull {
             it.packageName == item.packageName && it.userSerialNumber == item.userSerialNumber
         } ?: allApps.firstOrNull { it.packageName == item.packageName }
+        // Route directly to VibeOS Settings' native v5 App info page (single Settings task in Recents),
+        // keeping the platform LauncherApps / APPLICATION_DETAILS_SETTINGS fallback for anything not
+        // handled by RamsSettings.
+        val vibeAppInfo = Intent(
+            "org.vibeos.settings.ACTION_APP_INFO",
+            Uri.fromParts("package", item.packageName, null),
+        ).apply {
+            setPackage("org.vibeos.settings")
+            if (matched != null) {
+                putExtra(Intent.EXTRA_USER, matched.userHandle)
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (packageManager.resolveActivity(vibeAppInfo, 0) != null) {
+            try {
+                startActivity(vibeAppInfo)
+                return
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Failed to open VibeOS App info for ${item.packageName}", e)
+            }
+        }
         if (matched != null && repository.openAppInfo(matched)) {
             return
         }

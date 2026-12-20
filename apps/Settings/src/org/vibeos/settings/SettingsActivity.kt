@@ -18,6 +18,7 @@ import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.UserHandle
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import androidx.activity.ComponentActivity
@@ -55,6 +56,13 @@ class SettingsActivity : ComponentActivity() {
     private var uiState: SettingsUiState by mutableStateOf(SettingsUiState())
     private var notifRevision: Int by mutableIntStateOf(0)
     private var dndRevision: Int by mutableIntStateOf(0)
+    private var appsRevision: Int by mutableIntStateOf(0)
+    private var allAppsUserId: Int by mutableIntStateOf(-1)
+    private var allAppsFilter: AppsSettingsLogic.AllAppsFilter by mutableStateOf(AppsSettingsLogic.AllAppsFilter.ALL)
+    private var allAppsSort: AppsSettingsLogic.AllAppsSort by mutableStateOf(AppsSettingsLogic.AllAppsSort.NAME)
+    private var allAppsShowSystem: Boolean by mutableStateOf(false)
+    private var specialAccessUserId: Int by mutableIntStateOf(-1)
+    private var specialAccessShowSystem: Boolean by mutableStateOf(false)
     private var showAllChannelsForPkg: String? by mutableStateOf(null)
     private var pendingSoundChannel: SettingsRoute.ChannelNotificationDetail? = null
     private var historySnoozed: List<StatusBarNotification> by mutableStateOf(emptyList())
@@ -94,6 +102,22 @@ class SettingsActivity : ComponentActivity() {
     private val settingsObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
             refreshState()
+        }
+    }
+
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            appsRevision++
+            val pkg = intent.data?.schemeSpecificPart
+            val cur = currentRoute
+            if (intent.action == Intent.ACTION_PACKAGE_FULLY_REMOVED &&
+                cur is SettingsRoute.AppInfo &&
+                cur.packageName == pkg
+            ) {
+                navigateBack()
+            } else {
+                refreshState()
+            }
         }
     }
 
@@ -282,30 +306,368 @@ class SettingsActivity : ComponentActivity() {
                         SettingsRoute.Apps -> SetAppsScreen(
                             state = uiState.apps,
                             onBack = { navigateBack() },
-                            onOpenApp = { pkg -> runAction(refresh = false) { repo.launchAppDetails(pkg) } },
-                            onSeeAllApps = {
-                                runAction(refresh = false) {
-                                    repo.launchAospAction(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS)
-                                }
+                            onOpenApp = { pkg ->
+                                navigateTo(SettingsRoute.AppInfo(pkg, repo.appsBackend.myUserId()))
                             },
+                            onSeeAllApps = { navigateTo(SettingsRoute.AllApps) },
                             onOpenDefaultApps = {
                                 runAction(refresh = false) {
                                     repo.launchAospAction(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
                                 }
                             },
                             onOpenScreenTime = { navigateTo(SettingsRoute.Wellbeing) },
-                            onOpenUnusedApps = {
-                                runAction(refresh = false) {
-                                    repo.launchAospAction(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)
-                                }
-                            },
+                            onOpenUnusedApps = { navigateTo(SettingsRoute.UnusedApps) },
                             onOpenBatteryUsage = { navigateTo(SettingsRoute.BatteryUsage) },
-                            onOpenSpecialAccess = {
-                                runAction(refresh = false) {
-                                    repo.launchAospAction(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS)
-                                }
-                            },
+                            onOpenSpecialAccess = { navigateTo(SettingsRoute.SpecialAccess) },
                         )
+                        SettingsRoute.AllApps -> {
+                            val selectedUser = if (allAppsUserId >= 0) allAppsUserId else repo.appsBackend.myUserId()
+                            val allAppsState = remember(
+                                appsRevision,
+                                selectedUser,
+                                allAppsFilter,
+                                allAppsSort,
+                                allAppsShowSystem,
+                            ) {
+                                repo.appsBackend.loadAllAppsState(
+                                    selectedUserId = selectedUser,
+                                    filter = allAppsFilter,
+                                    sort = allAppsSort,
+                                    showSystem = allAppsShowSystem,
+                                )
+                            }
+                            SetAllAppsScreen(
+                                state = allAppsState,
+                                onBack = { navigateBack() },
+                                onSelectProfile = { uid -> allAppsUserId = uid },
+                                onSelectFilter = { filter -> allAppsFilter = filter },
+                                onSelectSort = { sort -> allAppsSort = sort },
+                                onToggleShowSystem = { show -> allAppsShowSystem = show },
+                                onOpenApp = { pkg, userId ->
+                                    navigateTo(SettingsRoute.AppInfo(pkg, userId))
+                                },
+                                onResetAppPreferences = {
+                                    runAppsAction { repo.appsBackend.resetAppPreferences(allAppsState.selectedUserId) }
+                                },
+                            )
+                        }
+                        is SettingsRoute.AppInfo -> {
+                            val appInfoState = remember(current, appsRevision, notifRevision, uiState.apps) {
+                                repo.appsBackend.loadAppInfoState(current.packageName, current.userId)
+                            }
+                            SetAppInfoScreen(
+                                state = appInfoState,
+                                onBack = { navigateBack() },
+                                onOpenApp = {
+                                    runAppsAction(refresh = false) {
+                                        repo.appsBackend.launchApp(current.packageName, current.userId)
+                                    }
+                                },
+                                onUninstall = {
+                                    runAppsAction(refresh = false) {
+                                        repo.appsBackend.uninstallApp(current.packageName, current.userId)
+                                    }
+                                },
+                                onDisable = {
+                                    runAppsAction {
+                                        repo.appsBackend.setAppEnabled(current.packageName, current.userId, enabled = false)
+                                    }
+                                },
+                                onEnable = {
+                                    runAppsAction {
+                                        repo.appsBackend.setAppEnabled(current.packageName, current.userId, enabled = true)
+                                    }
+                                },
+                                onForceStop = {
+                                    runAppsAction {
+                                        repo.appsBackend.forceStopApp(
+                                            current.packageName,
+                                            appInfoState.uid,
+                                            current.userId,
+                                        )
+                                    }
+                                },
+                                onUninstallUpdates = {
+                                    runAppsAction(refresh = false) {
+                                        repo.appsBackend.uninstallApp(
+                                            current.packageName,
+                                            current.userId,
+                                            forAllUsers = false,
+                                        )
+                                    }
+                                },
+                                onUninstallForAllUsers = {
+                                    runAppsAction(refresh = false) {
+                                        repo.appsBackend.uninstallApp(
+                                            current.packageName,
+                                            current.userId,
+                                            forAllUsers = true,
+                                        )
+                                    }
+                                },
+                                onAllowRestrictedSettings = {
+                                    runAppsAction {
+                                        repo.appsBackend.allowRestrictedSettings(current.packageName, appInfoState.uid)
+                                    }
+                                },
+                                onOpenInAppSettings = {
+                                    runAppsAction(refresh = false) {
+                                        repo.appsBackend.launchInAppSettings(current.packageName, current.userId)
+                                    }
+                                },
+                                onOpenNotifications = {
+                                    showAllChannelsForPkg = null
+                                    navigateTo(
+                                        SettingsRoute.AppNotificationDetail(
+                                            packageName = current.packageName,
+                                            uid = appInfoState.uid,
+                                        ),
+                                    )
+                                },
+                                onOpenPermissions = {
+                                    runAppsAction(refresh = false) {
+                                        repo.appsBackend.launchManagePermissions(current.packageName, current.userId)
+                                    }
+                                },
+                                onOpenStorage = {
+                                    navigateTo(SettingsRoute.AppStorage(current.packageName, current.userId))
+                                },
+                                onOpenDataUsage = {
+                                    navigateTo(SettingsRoute.AppDataUsage(current.packageName, current.userId))
+                                },
+                                onOpenScreenTime = { navigateTo(SettingsRoute.Wellbeing) },
+                                onOpenBattery = {
+                                    navigateTo(SettingsRoute.AppBattery(current.packageName, current.userId))
+                                },
+                                onOpenAppLanguage = {
+                                    navigateTo(SettingsRoute.AppLanguage(current.packageName, current.userId))
+                                },
+                                onOpenOpenByDefault = {
+                                    navigateTo(SettingsRoute.AppOpenByDefault(current.packageName, current.userId))
+                                },
+                                onToggleHibernation = { checked ->
+                                    runAppsAction {
+                                        repo.appsBackend.setHibernationSwitch(
+                                            current.packageName,
+                                            appInfoState.uid,
+                                            current.userId,
+                                            checked,
+                                        )
+                                    }
+                                },
+                                onOpenSpecialAccessDetail = { type ->
+                                    navigateTo(
+                                        SettingsRoute.SpecialAccessDetail(
+                                            type = type,
+                                            packageName = current.packageName,
+                                            userId = current.userId,
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                        is SettingsRoute.AppStorage -> {
+                            val storageState = remember(current, appsRevision) {
+                                repo.appsBackend.loadAppStorageState(current.packageName, current.userId)
+                            }
+                            SetAppStorageScreen(
+                                state = storageState,
+                                onBack = { navigateBack() },
+                                onClearStorage = {
+                                    runAppsAction {
+                                        repo.appsBackend.clearAppStorage(current.packageName, current.userId)
+                                    }
+                                },
+                                onManageSpace = {
+                                    runAppsAction(refresh = false) {
+                                        repo.appsBackend.launchManageSpace(current.packageName, current.userId)
+                                    }
+                                },
+                                onClearCache = {
+                                    runAppsAction {
+                                        repo.appsBackend.clearAppCache(current.packageName, current.userId)
+                                    }
+                                },
+                            )
+                        }
+                        is SettingsRoute.AppDataUsage -> {
+                            val dataState = remember(current, appsRevision) {
+                                repo.appsBackend.loadAppDataUsageState(current.packageName, current.userId)
+                            }
+                            SetAppDataUsageScreen(
+                                state = dataState,
+                                onBack = { navigateBack() },
+                                onToggleBackgroundData = { allowed ->
+                                    runAppsAction {
+                                        repo.appsBackend.setBackgroundDataAllowed(dataState.uid, allowed)
+                                    }
+                                },
+                                onToggleUnrestrictedData = { allowed ->
+                                    runAppsAction {
+                                        repo.appsBackend.setUnrestrictedDataAllowed(dataState.uid, allowed)
+                                    }
+                                },
+                            )
+                        }
+                        is SettingsRoute.AppBattery -> {
+                            val batteryState = remember(current, appsRevision) {
+                                repo.appsBackend.loadAppBatteryState(current.packageName, current.userId)
+                            }
+                            SetAppBatteryScreen(
+                                state = batteryState,
+                                onBack = { navigateBack() },
+                                onToggleAllowBackground = { allow ->
+                                    val nextMode = if (allow) {
+                                        AppsSettingsLogic.BatteryOptimizationMode.OPTIMIZED
+                                    } else {
+                                        AppsSettingsLogic.BatteryOptimizationMode.RESTRICTED
+                                    }
+                                    runAppsAction {
+                                        repo.appsBackend.setBatteryOptimizationMode(
+                                            current.packageName,
+                                            batteryState.uid,
+                                            nextMode,
+                                        )
+                                    }
+                                },
+                                onSelectMode = { mode ->
+                                    runAppsAction {
+                                        repo.appsBackend.setBatteryOptimizationMode(
+                                            current.packageName,
+                                            batteryState.uid,
+                                            mode,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        is SettingsRoute.AppOpenByDefault -> {
+                            val openState = remember(current, appsRevision) {
+                                repo.appsBackend.loadAppOpenByDefaultState(current.packageName, current.userId)
+                            }
+                            SetAppOpenByDefaultScreen(
+                                state = openState,
+                                onBack = { navigateBack() },
+                                onToggleOpenSupportedLinks = { allowed ->
+                                    runAppsAction {
+                                        repo.appsBackend.setDomainLinkHandlingAllowed(
+                                            current.packageName,
+                                            current.userId,
+                                            allowed,
+                                        )
+                                    }
+                                },
+                                onToggleDomain = { domain, selected ->
+                                    runAppsAction {
+                                        repo.appsBackend.setDomainSelected(
+                                            current.packageName,
+                                            current.userId,
+                                            domain,
+                                            selected,
+                                        )
+                                    }
+                                },
+                                onClearDefaults = {
+                                    runAppsAction {
+                                        repo.appsBackend.clearDefaultPreferences(current.packageName, current.userId)
+                                    }
+                                },
+                            )
+                        }
+                        is SettingsRoute.AppLanguage -> {
+                            val langState = remember(current, appsRevision) {
+                                repo.appsBackend.loadAppLanguageState(current.packageName, current.userId)
+                            }
+                            SetAppLanguageScreen(
+                                state = langState,
+                                onBack = { navigateBack() },
+                                onSelectLocale = { tag ->
+                                    runAppsAction {
+                                        repo.appsBackend.setAppLanguage(current.packageName, current.userId, tag)
+                                    }
+                                },
+                            )
+                        }
+                        SettingsRoute.UnusedApps -> {
+                            val unusedState = remember(appsRevision, uiState.apps) {
+                                repo.appsBackend.loadUnusedAppsState()
+                            }
+                            SetUnusedAppsScreen(
+                                state = unusedState,
+                                onBack = { navigateBack() },
+                                onOpenApp = { pkg, userId ->
+                                    navigateTo(SettingsRoute.AppInfo(pkg, userId))
+                                },
+                                onUninstallApp = { pkg, userId ->
+                                    runAppsAction(refresh = false) {
+                                        repo.appsBackend.uninstallApp(pkg, userId)
+                                    }
+                                },
+                                onRemoveFromUnused = { pkg, userId ->
+                                    runAppsAction {
+                                        repo.appsBackend.removeFromUnused(pkg, userId)
+                                    }
+                                },
+                            )
+                        }
+                        SettingsRoute.SpecialAccess -> {
+                            val overviewState = remember(appsRevision) {
+                                repo.appsBackend.loadSpecialAccessOverview()
+                            }
+                            SetSpecialAccessScreen(
+                                state = overviewState,
+                                onBack = { navigateBack() },
+                                onOpenCategory = { type ->
+                                    navigateTo(SettingsRoute.SpecialAccessList(type))
+                                },
+                            )
+                        }
+                        is SettingsRoute.SpecialAccessList -> {
+                            val selectedUser = if (specialAccessUserId >= 0) {
+                                specialAccessUserId
+                            } else {
+                                repo.appsBackend.myUserId()
+                            }
+                            val listState = remember(current, appsRevision, selectedUser, specialAccessShowSystem) {
+                                repo.appsBackend.loadSpecialAccessList(
+                                    type = current.type,
+                                    selectedUserId = selectedUser,
+                                    showSystem = specialAccessShowSystem,
+                                )
+                            }
+                            SetSpecialAccessListScreen(
+                                state = listState,
+                                onBack = { navigateBack() },
+                                onSelectProfile = { uid -> specialAccessUserId = uid },
+                                onToggleShowSystem = { show -> specialAccessShowSystem = show },
+                                onOpenApp = { pkg, userId ->
+                                    navigateTo(SettingsRoute.SpecialAccessDetail(current.type, pkg, userId))
+                                },
+                            )
+                        }
+                        is SettingsRoute.SpecialAccessDetail -> {
+                            val detailState = remember(current, appsRevision) {
+                                repo.appsBackend.loadSpecialAccessDetail(
+                                    type = current.type,
+                                    packageName = current.packageName,
+                                    userId = current.userId,
+                                )
+                            }
+                            SetSpecialAccessDetailScreen(
+                                state = detailState,
+                                onBack = { navigateBack() },
+                                onToggleAllowed = { allowed ->
+                                    runAppsAction {
+                                        repo.appsBackend.setSpecialAccessAllowed(
+                                            type = current.type,
+                                            packageName = current.packageName,
+                                            uid = detailState.uid,
+                                            allowed = allowed,
+                                        )
+                                    }
+                                },
+                            )
+                        }
                         SettingsRoute.Notifications -> SetNotificationsScreen(
                             state = uiState.notifications,
                             dndOn = uiState.silenceOn,
@@ -1457,6 +1819,19 @@ class SettingsActivity : ComponentActivity() {
         return result
     }
 
+    private inline fun runAppsAction(
+        refresh: Boolean = true,
+        block: () -> SettingsActionResult,
+    ): SettingsActionResult {
+        val result = block()
+        reportResult(result)
+        appsRevision++
+        if (refresh || !result.isOk) {
+            refreshState()
+        }
+        return result
+    }
+
     private inline fun runNotifAction(
         refresh: Boolean = true,
         block: () -> Boolean,
@@ -1640,9 +2015,45 @@ class SettingsActivity : ComponentActivity() {
                 }
             }
             else -> {
-                backStack.add(SettingsRoute.Main)
-                launchedDirectly = false
+                val resolvedApps = resolveAppsRouteFromIntent(intent)
+                if (resolvedApps != null) {
+                    backStack.add(resolvedApps)
+                    launchedDirectly = true
+                } else {
+                    backStack.add(SettingsRoute.Main)
+                    launchedDirectly = false
+                }
             }
+        }
+    }
+
+    private fun resolveAppsRouteFromIntent(intent: Intent?): SettingsRoute? {
+        if (intent == null) return null
+        val pkgFromUri = intent.data?.takeIf { it.scheme == "package" }?.schemeSpecificPart
+            ?: intent.getStringExtra(Intent.EXTRA_PACKAGE_NAME)
+        val userHandle = intent.getParcelableExtra(Intent.EXTRA_USER, UserHandle::class.java)
+        val userId = userHandle?.identifier
+            ?: intent.getIntExtra(Intent.EXTRA_USER_HANDLE, repo.appsBackend.myUserId())
+        val specialKey = intent.getStringExtra(SettingsActions.EXTRA_SPECIAL_ACCESS_KEY)
+        return when (val dest = AppsSettingsLogic.resolveAppsIntent(intent.action, pkgFromUri, userId, specialKey)) {
+            is AppsSettingsLogic.ResolvedAppsDestination.AppInfo ->
+                SettingsRoute.AppInfo(dest.packageName, dest.userId)
+            AppsSettingsLogic.ResolvedAppsDestination.AllApps -> SettingsRoute.AllApps
+            AppsSettingsLogic.ResolvedAppsDestination.UnusedApps -> SettingsRoute.UnusedApps
+            AppsSettingsLogic.ResolvedAppsDestination.SpecialAccess -> SettingsRoute.SpecialAccess
+            is AppsSettingsLogic.ResolvedAppsDestination.SpecialAccessList ->
+                SettingsRoute.SpecialAccessList(dest.type)
+            is AppsSettingsLogic.ResolvedAppsDestination.SpecialAccessDetail ->
+                SettingsRoute.SpecialAccessDetail(dest.type, dest.packageName, dest.userId)
+            is AppsSettingsLogic.ResolvedAppsDestination.AppStorage ->
+                SettingsRoute.AppStorage(dest.packageName, dest.userId)
+            is AppsSettingsLogic.ResolvedAppsDestination.AppDataUsage ->
+                SettingsRoute.AppDataUsage(dest.packageName, dest.userId)
+            is AppsSettingsLogic.ResolvedAppsDestination.AppOpenByDefault ->
+                SettingsRoute.AppOpenByDefault(dest.packageName, dest.userId)
+            is AppsSettingsLogic.ResolvedAppsDestination.AppLanguage ->
+                SettingsRoute.AppLanguage(dest.packageName, dest.userId)
+            null -> null
         }
     }
 
@@ -1698,6 +2109,16 @@ class SettingsActivity : ComponentActivity() {
             addAction(AudioManager.VOLUME_CHANGED_ACTION)
         }
         registerReceiver(systemReceiver, filter, RECEIVER_NOT_EXPORTED)
+        val pkgFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_FULLY_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addAction(Intent.ACTION_PACKAGE_RESTARTED)
+            addDataScheme("package")
+        }
+        registerReceiver(packageReceiver, pkgFilter, RECEIVER_NOT_EXPORTED)
         repo.registerTetheringObserver { refreshState() }
     }
 
@@ -1709,6 +2130,10 @@ class SettingsActivity : ComponentActivity() {
         }
         try {
             unregisterReceiver(systemReceiver)
+        } catch (_: Throwable) {
+        }
+        try {
+            unregisterReceiver(packageReceiver)
         } catch (_: Throwable) {
         }
     }

@@ -22,5 +22,12 @@
         <permission name="android.permission.BACKUP" />
         <permission name="android.permission.QUERY_USERS" />
         <permission name="android.permission.MODIFY_DAY_NIGHT_MODE" />
+        <!-- Native v5 Apps pages (v36-native-apps, AOSP packages/apps/Settings/AndroidManifest.xml) -->
+        <permission name="android.permission.FORCE_STOP_PACKAGES" />
+        <permission name="android.permission.DELETE_PACKAGES" />
+        <permission name="android.permission.CHANGE_CONFIGURATION" />
+        <permission name="android.permission.BATTERY_STATS" />
+        <permission name="android.permission.READ_NETWORK_USAGE_HISTORY" />
+        <permission name="android.permission.MODIFY_APPWIDGET_BIND_PERMISSIONS" />
     </privapp-permissions>
 </permissions>

@@ -48,6 +48,13 @@ object SettingsActions {
     const val ACTION_DND_SCHEDULES = "org.vibeos.settings.ACTION_DND_SCHEDULES"
     const val ACTION_DND_DURATION = "org.vibeos.settings.ACTION_DND_DURATION"
     const val ACTION_DND_DISPLAY = "org.vibeos.settings.ACTION_DND_DISPLAY"
+
+    /** Native v5 Apps sub-pages (`v36-native-apps`, Launcher App info & internal jumps). */
+    const val ACTION_APP_INFO = "org.vibeos.settings.ACTION_APP_INFO"
+    const val ACTION_ALL_APPS = "org.vibeos.settings.ACTION_ALL_APPS"
+    const val ACTION_UNUSED_APPS = "org.vibeos.settings.ACTION_UNUSED_APPS"
+    const val ACTION_SPECIAL_APP_ACCESS = "org.vibeos.settings.ACTION_SPECIAL_APP_ACCESS"
+    const val EXTRA_SPECIAL_ACCESS_KEY = "org.vibeos.settings.EXTRA_SPECIAL_ACCESS_KEY"
 }
 
 /**
