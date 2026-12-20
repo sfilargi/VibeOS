@@ -5,4 +5,4 @@
 # `vos bitwarden stage`.
 #
 # <versionName> <versionCode> <upstreamTag> <upstreamCommit> <sdkCommit> <unsignedApkSha256> <signerCertSha256>
-2026.12.0 22118 v2026.12.0-bwpm ea356b94ff090bde8329fd0a73589deeff7b8d0e 569e77563934bc7ad4a2d685c5bce2ed0e95c398 4be88caa1c5265f087991c4f3d4fc2de99c71b193786f35d7dfe52a6403c9e87 PENDING_KEY_INIT
+2026.12.0 22118 v2026.12.0-bwpm ea356b94ff090bde8329fd0a73589deeff7b8d0e 569e77563934bc7ad4a2d685c5bce2ed0e95c398 4be88caa1c5265f087991c4f3d4fc2de99c71b193786f35d7dfe52a6403c9e87 3375958b42d8eefc7ad8ab14d0ea074e0a54ca6cb111d3617b2f49997ccf264b
