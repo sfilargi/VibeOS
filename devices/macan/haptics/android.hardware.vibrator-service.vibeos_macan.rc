@@ -1,0 +1,5 @@
+service vibeos.macan.vibrator-manager /system_ext/bin/hw/android.hardware.vibrator-service.vibeos_macan
+    class hal
+    user system
+    group system
+    shutdown critical

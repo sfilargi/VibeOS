@@ -1,0 +1,21 @@
+# Standard AOSP AIDL V5 IVibratorManager / IVibrator wrapper HAL for macan
+# (devices/macan/haptics). Runs from /system_ext/bin/hw, registers
+# android.hardware.vibrator.IVibratorManager/default, and wraps the immutable
+# stock vendor IVibrator/default + IOplusVibrator V2 extension.
+# Reference: system/sepolicy/private/hal_keymint_system.te,
+#            system/sepolicy/private/virtual_fingerprint.te.
+
+type vibeos_macan_vibrator, domain, coredomain;
+type vibeos_macan_vibrator_exec, system_file_type, exec_type, file_type;
+
+init_daemon_domain(vibeos_macan_vibrator)
+
+# Serve android.hardware.vibrator.IVibratorManager/default to system_server and
+# connect as a client to the immutable stock vendor IVibrator/default service.
+hal_server_domain(vibeos_macan_vibrator, hal_vibrator)
+hal_client_domain(vibeos_macan_vibrator, hal_vibrator)
+
+binder_use(vibeos_macan_vibrator)
+
+# Read stock hardware waveform tables from /system_ext/etc/vibrator/.
+allow vibeos_macan_vibrator system_file:file r_file_perms;

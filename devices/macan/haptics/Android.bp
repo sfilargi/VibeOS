@@ -1,68 +1,76 @@
+//
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// Stock OxygenOS vibration intensity, ringtone pattern, and touch-style settings
-// for OnePlus 15R (macan), rendered in the VibeOS v5 design system. See README.
+// Standard AOSP AIDL V5 IVibratorManager / IVibrator wrapper HAL for OnePlus 15R (macan).
+// Modeled on hardware/interfaces/vibrator/aidl/default/Android.bp and
+// system/security/keystore2/Android.bp (system_ext VINTF fragment).
 
-// SDK-bounded VibeOS v5 Compose UI, pure-Java policy, and resources shared by
-// VibeOSMacanHaptics (platform_apis) and host Robolectric Native Graphics tests (SDK 36).
-android_library {
-    name: "VibeOSMacanHapticsUiLib",
-    defaults: ["RamsCompose-defaults"],
-    manifest: "lib-manifest.xml",
+macan_vibrator_shared_libs = [
+    "libbase",
+    "libbinder_ndk",
+    "libutils",
+    "libcutils",
+    "android.hardware.vibrator-V5-ndk",
+    "android.hardware.common-V2-ndk",
+    "android.hardware.common.fmq-V1-ndk",
+    "android.media.audio.common.types-V6-ndk",
+]
+
+cc_library_static {
+    name: "libvibeos_macan_vibrator",
+    host_supported: true,
+    export_include_dirs: ["include"],
     srcs: [
-        "src/org/vibeos/macan/haptics/HapticsV5Screens.kt",
-        ":VibeOSMacanHapticsCore",
+        "src/WaveformTable.cpp",
+        "src/MacanVibrator.cpp",
+        "src/MacanVibratorManager.cpp",
     ],
-    resource_dirs: ["res"],
-    static_libs: [
-        "RamsDesignSystem",
-    ],
-    sdk_version: "current",
-    min_sdk_version: "35",
-}
-
-// Platform-API activity, Settings keys, and linearmotor Binder client.
-android_library {
-    name: "VibeOSMacanHapticsLib",
-    defaults: ["RamsCompose-defaults"],
-    manifest: "platform-lib-manifest.xml",
-    srcs: [
-        "src/org/vibeos/macan/haptics/HapticsSettingsActivity.kt",
-        "src/org/vibeos/macan/haptics/Keys.java",
-        "src/org/vibeos/macan/haptics/LinearmotorClient.java",
-    ],
-    platform_apis: true,
-    static_libs: [
-        "RamsDesignSystem",
-        "VibeOSMacanHapticsUiLib",
-        "androidx.activity_activity",
-        "androidx.activity_activity-compose",
-        "androidx.core_core",
-        "androidx.core_core-ktx",
-    ],
-}
-
-android_app {
-    name: "VibeOSMacanHaptics",
-    defaults: ["RamsCompose-defaults"],
-    manifest: "AndroidManifest.xml",
-    srcs: [],
-    platform_apis: true,
-    certificate: "platform",
-    system_ext_specific: true,
-    static_libs: [
-        "RamsDesignSystem",
-        "VibeOSMacanHapticsUiLib",
-        "VibeOSMacanHapticsLib",
-    ],
-    optimize: {
-        enabled: false,
+    shared_libs: macan_vibrator_shared_libs,
+    target: {
+        android: {
+            srcs: [
+                "src/BinderVendorVibratorBackend.cpp",
+            ],
+        },
+        darwin: {
+            enabled: false,
+        },
     },
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
 }
 
-// Plain-Java logic shared with the host tests (tests/run.sh).
-filegroup {
-    name: "VibeOSMacanHapticsCore",
-    srcs: ["core/**/*.java"],
+vintf_fragment {
+    name: "android.hardware.vibrator-manager.vibeos_macan.xml",
+    src: "android.hardware.vibrator-manager.vibeos_macan.xml",
+    system_ext_specific: true,
+}
+
+cc_binary {
+    name: "android.hardware.vibrator-service.vibeos_macan",
+    system_ext_specific: true,
+    relative_install_path: "hw",
+    init_rc: ["android.hardware.vibrator-service.vibeos_macan.rc"],
+    vintf_fragment_modules: ["android.hardware.vibrator-manager.vibeos_macan.xml"],
+    srcs: ["src/main.cpp"],
+    static_libs: ["libvibeos_macan_vibrator"],
+    shared_libs: macan_vibrator_shared_libs,
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+}
+
+cc_test_host {
+    name: "MacanVibratorHalTest",
+    srcs: ["tests/MacanVibratorHalTest.cpp"],
+    static_libs: ["libvibeos_macan_vibrator"],
+    shared_libs: macan_vibrator_shared_libs,
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
 }

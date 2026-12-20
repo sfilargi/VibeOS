@@ -161,7 +161,7 @@ PRODUCT_PRODUCT_PROPERTIES += \
 # Lights behaviour on macan (lights/README): match stock by disabling BatteryService.Led.
 $(call inherit-product, vendor/vibeos/devices/macan/lights/lights.mk)
 
-# Linear-motor haptics and vibration settings on macan (haptics/README).
+# AIDL vibrator wrapper HAL for macan's linear motor (haptics/README).
 $(call inherit-product, vendor/vibeos/devices/macan/haptics/haptics.mk)
 
 # Always-on display panel plumbing and auto-brightness virtual light sensor

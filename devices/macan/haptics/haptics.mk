@@ -2,15 +2,10 @@
 # Copyright (C) 2026 The VibeOS Project
 # SPDX-License-Identifier: Apache-2.0
 #
-# Stock OxygenOS linear-motor haptics and vibration settings on OnePlus 15R (macan).
-# See haptics/README.
-
-PRODUCT_PRODUCT_PROPERTIES += \
-    ro.vibeos.haptics.oplus_linear_motor=true
-
-# Stock waveform tables and IME/RichTap rules (effect_waveform.xml,
-# effect_waveform_override.xml, vibrator_customized_etc.json) are staged into
-# /system_ext/etc/vibrator/ via devices/macan/ports.txt (`vos blobs ports macan`).
+# Standard AOSP AIDL V5 IVibratorManager / IVibrator wrapper HAL for OnePlus 15R (macan).
+# Wraps the immutable stock vendor IVibrator/default + IOplusVibrator V2 extension and
+# reads the stock hardware waveform XML data tables from /system_ext/etc/vibrator/
+# (staged via devices/macan/ports.txt). See haptics/README.
 
 PRODUCT_PACKAGES += \
-    VibeOSMacanHaptics
+    android.hardware.vibrator-service.vibeos_macan

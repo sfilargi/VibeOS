@@ -7,3 +7,6 @@
 
 # Per-SKU ZRAM and RAM Expansion boot helper (perf-battery/W7.9).
 /(system_ext|system/system_ext)/bin/vibeos_zram_config u:object_r:vibeos_zram_config_exec:s0
+
+# AIDL vibrator wrapper HAL for macan (devices/macan/haptics).
+/(system_ext|system/system_ext)/bin/hw/android\.hardware\.vibrator-service\.vibeos_macan u:object_r:vibeos_macan_vibrator_exec:s0

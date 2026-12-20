@@ -22,46 +22,6 @@ def _read(rel: str) -> str:
 
 
 class Fix14FwRegressionTest(unittest.TestCase):
-    def test_a1_vibration_effect_segment_no_beating_fallthrough(self) -> None:
-        src = _read("frameworks/base/core/java/android/os/vibrator/VibrationEffectSegment.java")
-        idx_oplus = src.index("case PARCEL_TOKEN_OPLUS_PREBAKED:")
-        idx_pwle = src.index("case PARCEL_TOKEN_PWLE:")
-        idx_beating = src.index("case PARCEL_TOKEN_BEATING:")
-        idx_default = src.index("default:")
-        self.assertLess(idx_oplus, idx_pwle)
-        self.assertLess(idx_beating, idx_default)
-        between = src[idx_beating:idx_default]
-        self.assertNotIn("PARCEL_TOKEN_OPLUS_PREBAKED", between)
-
-    def test_a2_b1_linearmotor_service_privileges_and_tokens(self) -> None:
-        src = _read(
-            "frameworks/base/services/core/java/com/android/server/vibrator/OplusLinearmotorService.java"
-        )
-        self.assertIn('enforceSystemUid("vibrateEffect")', src)
-        self.assertIn('enforceSystemUid("cancelPreview")', src)
-        self.assertIn('enforceSystemUid("getSupportFeatures")', src)
-        self.assertIn("vibrateEffect requires non-null token", src)
-        self.assertIn("cancelPreview requires non-null token", src)
-        self.assertIn("mService.isCurrentSessionOwnedBy(callingUid)", src)
-        self.assertIn("UserHandle.getAppId(uid)", src)
-        self.assertNotIn("(token != null) ? token : this", src)
-
-    def test_a7_b12_haptics_controller_repeat_index_and_user_switch(self) -> None:
-        src = _read(
-            "frameworks/base/services/core/java/com/android/server/vibrator/OplusHapticsController.java"
-        )
-        self.assertIn("int mappedRepeatIndex = -1;", src)
-        self.assertIn("if (i == srcRepeatIndex)", src)
-        self.assertIn("return new VibrationEffect.Composed(out, mappedRepeatIndex);", src)
-        self.assertIn("Intent.ACTION_USER_SWITCHED", src)
-
-    def test_a8_vibrator_hal_non_blocking_connect(self) -> None:
-        src = _read(
-            "frameworks/base/services/core/java/com/android/server/vibrator/OplusVibratorHal.java"
-        )
-        self.assertNotIn("waitForDeclaredService", src)
-        self.assertIn("ServiceManager.checkService(IVIBRATOR_INSTANCE)", src)
-
     def test_a9_audio_service_multi_sounds_dedup(self) -> None:
         src = _read("frameworks/base/services/core/java/com/android/server/audio/AudioService.java")
         self.assertIn("private void updateMultiSoundsPlay(boolean force)", src)
