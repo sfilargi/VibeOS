@@ -15,7 +15,8 @@
 
     <application
         android:label="@string/app_name"
-        android:icon="@drawable/ic_network_location"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.VibeOSNetworkLocation"
         android:allowBackup="false"
         android:usesCleartextTraffic="false"

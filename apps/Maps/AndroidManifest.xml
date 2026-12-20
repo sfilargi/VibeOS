@@ -16,6 +16,8 @@
     <application
         android:allowBackup="false"
         android:forceDarkAllowed="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="Maps"
         android:supportsRtl="false"
         android:theme="@style/Theme.VibeOS">

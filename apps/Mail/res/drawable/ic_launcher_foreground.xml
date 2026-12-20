@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0 -->
+<!-- Foreground glyph from VibeIcons.Mail (vendor/vibeos/ui/design/src/com/vibeos/ui/icons/VibeIcons.kt:379-384).
+     24x24 Lucide icon scaled 2x to 48dp centered in the 108dp adaptive icon canvas (within the 66dp safe zone). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="30"
+        android:translateY="30"
+        android:scaleX="2"
+        android:scaleY="2">
+        <path
+            android:pathData="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2Z"
+            android:strokeColor="@color/vibe_cream"
+            android:strokeWidth="1.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"
+            android:strokeColor="@color/vibe_cream"
+            android:strokeWidth="1.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>
