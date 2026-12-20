@@ -40,7 +40,9 @@ private enum class PinnedScaffoldSlot {
  * Uses [SubcomposeLayout] to measure [pinned] in a single pass and derive:
  * 1. `topPadding` passed to [content] (`pinnedTop + pinnedHeight + pinnedBottomGap`, or
  *    [VibeDimens.listTop] when [pinned] is null or empty), so initial list layout sits cleanly
- *    below the pinned controls.
+ *    below the pinned controls. [pinnedTop] defaults to [VibeDimens.headerHeight] (16 dp below
+ *    the title row via the header's bottom padding, shifting automatically with the status bar),
+ *    so the header and pinned controls form a single block with no extra gap.
  * 2. A solid black [floatingSurface] backdrop (20/14 [blackHalo]) from the top of the screen down
  *    to 8 dp above the bottom of the pinned bar, hiding scrolled rows behind the header-to-control
  *    gap, inter-chip gaps, and rounded corners while feathering smoothly below the entire bar.
@@ -54,7 +56,7 @@ fun PinnedHeaderScaffold(
     header: @Composable (halo: Boolean) -> Unit,
     pinned: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
-    pinnedTop: Dp = VibeTheme.dimens.listTop,
+    pinnedTop: Dp = VibeTheme.dimens.headerHeight,
     pinnedBottomGap: Dp = 12.dp,
     pinnedHorizontalPadding: Dp = VibeTheme.dimens.pageMargin,
     headerModifier: Modifier = Modifier,
@@ -156,7 +158,7 @@ fun PinnedListScreen(
     header: @Composable (halo: Boolean) -> Unit,
     pinned: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
-    pinnedTop: Dp = VibeTheme.dimens.listTop,
+    pinnedTop: Dp = VibeTheme.dimens.headerHeight,
     pinnedBottomGap: Dp = 12.dp,
     pinnedHorizontalPadding: Dp = VibeTheme.dimens.pageMargin,
     bottomPadding: Dp = VibeTheme.dimens.listBottom,

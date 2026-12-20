@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -28,9 +29,11 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performSemanticsAction
@@ -605,7 +608,106 @@ class VibeDesignComponentsTest {
             }
         }
         composeRule.waitForIdle()
-        assertEquals(120.dp + 36.dp + 8.dp, measuredTopWithPinned)
+        assertEquals(104.dp + 36.dp + 8.dp, measuredTopWithPinned)
         assertEquals(120.dp, measuredTopWithoutPinned)
+    }
+
+    @Test
+    fun pinnedSearchPillSits16DpBelowTitleRowWithUndimmedOutline() {
+        var densityScale = 0f
+        composeRule.setContent {
+            VibeTheme {
+                densityScale = LocalDensity.current.density
+                PinnedListScreen(
+                    header = { halo ->
+                        ScreenHeader(
+                            title = "App store",
+                            nav = HeaderNav.home(onClick = {}),
+                            halo = halo,
+                        )
+                    },
+                    pinned = {
+                        FloatingSearchPill(
+                            height = 52.dp,
+                            floating = LocalFloatingOverlay.current,
+                            onClick = {},
+                            contentDescription = "Search the store",
+                        ) {
+                            VibeIcon(VibeIcons.Search, 18.dp)
+                            VibeTextLine("Search the store", VibeTheme.type.label, alpha = VibeAlpha.Muted)
+                        }
+                    },
+                ) {
+                    SectionLabel("Installed by you", top = 8.dp)
+                    repeat(15) { idx ->
+                        ListRow(title = "App $idx")
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val titleRowBottom = composeRule.onNodeWithContentDescription("Home")
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val pillBounds = composeRule.onNodeWithContentDescription("Search the store")
+            .fetchSemanticsNode().boundsInRoot
+        val gapDp = (pillBounds.top - titleRowBottom) / densityScale
+        assertEquals("Search pill must start 16 dp below the title row", 16f, gapDp, 0.5f)
+        assertEquals("Search pill top must match headerHeight (104 dp)", 104f, pillBounds.top / densityScale, 0.5f)
+
+        val pixels = composeRule.onRoot().captureToImage().toPixelMap()
+        val x = pillBounds.center.x.toInt()
+        fun brightest(y0: Int, y1: Int): Float =
+            (y0 until y1).maxOf { y -> pixels[x, y].let { it.red + it.green + it.blue } }
+        val band = 8
+        val topOutline = brightest(pillBounds.top.toInt(), pillBounds.top.toInt() + band)
+        val bottomOutline = brightest(pillBounds.bottom.toInt() - band, pillBounds.bottom.toInt())
+        assertTrue("Search pill top outline must be full cream brightness ($topOutline)", topOutline > 2.5f)
+        assertEquals(
+            "Search pill top outline must match bottom outline brightness (no header halo on pill)",
+            bottomOutline,
+            topOutline,
+            0.03f,
+        )
+    }
+
+    @Test
+    fun pinnedSearchPillPreserves16DpGapBelowTallerStatusBar() {
+        var densityScale = 0f
+        composeRule.setContent {
+            VibeTheme(dimens = VibeDimens().belowStatusBar(47.dp)) {
+                densityScale = LocalDensity.current.density
+                PinnedListScreen(
+                    header = { halo ->
+                        ScreenHeader(
+                            title = "App store",
+                            nav = HeaderNav.home(onClick = {}),
+                            halo = halo,
+                        )
+                    },
+                    pinned = {
+                        FloatingSearchPill(
+                            height = 52.dp,
+                            floating = LocalFloatingOverlay.current,
+                            onClick = {},
+                            contentDescription = "Search the store",
+                        ) {
+                            VibeIcon(VibeIcons.Search, 18.dp)
+                            VibeTextLine("Search the store", VibeTheme.type.label, alpha = VibeAlpha.Muted)
+                        }
+                    },
+                ) {
+                    ListRow(title = "First app")
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val titleRowBottom = composeRule.onNodeWithContentDescription("Home")
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val pillTop = composeRule.onNodeWithContentDescription("Search the store")
+            .fetchSemanticsNode().boundsInRoot.top
+        assertEquals(111f, pillTop / densityScale, 0.5f)
+        assertEquals(16f, (pillTop - titleRowBottom) / densityScale, 0.5f)
     }
 }
