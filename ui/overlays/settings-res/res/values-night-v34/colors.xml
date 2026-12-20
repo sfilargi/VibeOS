@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Material 3 dynamic color roles (m3_sys_color_dynamic_*, API 34+) in com.android.settings.
+  Mirrors material-1.14.0 values-v34 qualifier so both RRO idmap2 and direct resource
+  merging resolve VibeOS v5 dark tokens (#000000 / #F4ECDB / #F26B1F) in day and night modes.
+  Consumed by SettingsLib/Spa MaterialColors.kt (SpaActivity) and Material 3 dynamic views.
+-->
+<resources>
+    <color name="m3_sys_color_dynamic_light_primary">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_light_on_primary">#FF000000</color>
+    <color name="m3_sys_color_dynamic_light_primary_container">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_light_on_primary_container">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_light_inverse_primary">#FFF26B1F</color>
+    <color name="m3_sys_color_dynamic_light_secondary">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_light_on_secondary">#FF000000</color>
+    <color name="m3_sys_color_dynamic_light_secondary_container">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_light_on_secondary_container">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_light_tertiary">#FFF26B1F</color>
+    <color name="m3_sys_color_dynamic_light_on_tertiary">#FF000000</color>
+    <color name="m3_sys_color_dynamic_light_tertiary_container">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_light_on_tertiary_container">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_light_background">#FF000000</color>
+    <color name="m3_sys_color_dynamic_light_on_background">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_light_surface">#FF000000</color>
+    <color name="m3_sys_color_dynamic_light_on_surface">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_light_surface_variant">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_light_on_surface_variant">#B3F4ECDB</color>
+    <color name="m3_sys_color_dynamic_light_inverse_surface">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_light_inverse_on_surface">#FF000000</color>
+    <color name="m3_sys_color_dynamic_light_error">#FFF26B1F</color>
+    <color name="m3_sys_color_dynamic_light_on_error">#FF000000</color>
+    <color name="m3_sys_color_dynamic_light_error_container">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_light_on_error_container">#FFF26B1F</color>
+    <color name="m3_sys_color_dynamic_light_outline">#B3F4ECDB</color>
+    <color name="m3_sys_color_dynamic_light_outline_variant">#59F4ECDB</color>
+    <color name="m3_sys_color_dynamic_light_surface_bright">#FF000000</color>
+    <color name="m3_sys_color_dynamic_light_surface_dim">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_light_surface_container">#FF000000</color>
+    <color name="m3_sys_color_dynamic_light_surface_container_low">#FF000000</color>
+    <color name="m3_sys_color_dynamic_light_surface_container_lowest">#FF000000</color>
+    <color name="m3_sys_color_dynamic_light_surface_container_high">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_light_surface_container_highest">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_dark_primary">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_dark_on_primary">#FF000000</color>
+    <color name="m3_sys_color_dynamic_dark_primary_container">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_dark_on_primary_container">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_dark_inverse_primary">#FFF26B1F</color>
+    <color name="m3_sys_color_dynamic_dark_secondary">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_dark_on_secondary">#FF000000</color>
+    <color name="m3_sys_color_dynamic_dark_secondary_container">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_dark_on_secondary_container">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_dark_tertiary">#FFF26B1F</color>
+    <color name="m3_sys_color_dynamic_dark_on_tertiary">#FF000000</color>
+    <color name="m3_sys_color_dynamic_dark_tertiary_container">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_dark_on_tertiary_container">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_dark_background">#FF000000</color>
+    <color name="m3_sys_color_dynamic_dark_on_background">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_dark_surface">#FF000000</color>
+    <color name="m3_sys_color_dynamic_dark_on_surface">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_dark_surface_variant">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_dark_on_surface_variant">#B3F4ECDB</color>
+    <color name="m3_sys_color_dynamic_dark_inverse_surface">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_dark_inverse_on_surface">#FF000000</color>
+    <color name="m3_sys_color_dynamic_dark_error">#FFF26B1F</color>
+    <color name="m3_sys_color_dynamic_dark_on_error">#FF000000</color>
+    <color name="m3_sys_color_dynamic_dark_error_container">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_dark_on_error_container">#FFF26B1F</color>
+    <color name="m3_sys_color_dynamic_dark_outline">#B3F4ECDB</color>
+    <color name="m3_sys_color_dynamic_dark_outline_variant">#59F4ECDB</color>
+    <color name="m3_sys_color_dynamic_dark_surface_bright">#FF000000</color>
+    <color name="m3_sys_color_dynamic_dark_surface_dim">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_dark_surface_container">#FF000000</color>
+    <color name="m3_sys_color_dynamic_dark_surface_container_low">#FF000000</color>
+    <color name="m3_sys_color_dynamic_dark_surface_container_lowest">#FF000000</color>
+    <color name="m3_sys_color_dynamic_dark_surface_container_high">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_dark_surface_container_highest">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_primary_fixed">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_primary_fixed_dim">#FF312F2C</color>
+    <color name="m3_sys_color_dynamic_on_primary_fixed">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_on_primary_fixed_variant">#B3F4ECDB</color>
+    <color name="m3_sys_color_dynamic_secondary_fixed">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_secondary_fixed_dim">#FF312F2C</color>
+    <color name="m3_sys_color_dynamic_on_secondary_fixed">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_on_secondary_fixed_variant">#B3F4ECDB</color>
+    <color name="m3_sys_color_dynamic_tertiary_fixed">#FF22211F</color>
+    <color name="m3_sys_color_dynamic_tertiary_fixed_dim">#FF312F2C</color>
+    <color name="m3_sys_color_dynamic_on_tertiary_fixed">#FFF4ECDB</color>
+    <color name="m3_sys_color_dynamic_on_tertiary_fixed_variant">#B3F4ECDB</color>
+</resources>

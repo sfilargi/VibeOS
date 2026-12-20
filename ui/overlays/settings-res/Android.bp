@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // VibeOSRamsSettingsRes: static product RRO for com.android.settings.
-// Styles AOSP Settings fallback deep-link, credential (ChooseLockGeneric), and
-// biometric (BiometricEnrollActivity) surfaces in the RamsOS Paper palette across
-// day and night modes with zero <style> overrides.
+// Styles AOSP Settings fallback deep-link, SPA (Compose), credential
+// (ChooseLockGeneric), and biometric (BiometricEnrollActivity) surfaces in the
+// VibeOS v5 dark palette across day and night modes with zero <style> overrides.
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
@@ -14,4 +14,51 @@ runtime_resource_overlay {
     name: "VibeOSRamsSettingsRes",
     product_specific: true,
     certificate: "platform",
+}
+
+// Host-only Robolectric test app & runner (never added to PRODUCT_PACKAGES).
+// Overlays res/ directly on top of SpaLib's Material 3 resources to verify
+// SPA dark theme resolution and system-bar contrast in system light mode.
+android_app {
+    name: "VibeOSRamsSettingsResRoboApp",
+    defaults: ["RamsCompose-defaults"],
+    srcs: [],
+    resource_dirs: ["res"],
+    static_libs: [
+        "SpaLib",
+        "aconfig_settingslib_flags_java_lib",
+        "androidx.activity_activity",
+        "androidx.compose.material3_material3",
+        "androidx.compose.ui_ui-test",
+        "androidx.compose.ui_ui-test-junit4",
+        "androidx.compose.ui_ui-test-manifest",
+    ],
+    manifest: "robotests/robo-manifest.xml",
+    dont_merge_manifests: true,
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+android_robolectric_test {
+    name: "VibeOSRamsSettingsResRoboTests",
+    defaults: ["RamsCompose-defaults"],
+    srcs: ["robotests/src/**/*.kt"],
+    static_libs: [
+        "SpaLib",
+        "aconfig_settingslib_flags_java_lib",
+        "androidx.compose.material3_material3",
+        "androidx.compose.ui_ui-test",
+        "androidx.compose.ui_ui-test-junit4",
+        "androidx.core_core",
+        "androidx.test.core",
+        "androidx.test.ext.junit",
+    ],
+    libs: [
+        "android.test.runner.stubs.system",
+        "android.test.base.stubs.system",
+        "android.test.mock.stubs.system",
+    ],
+    java_resource_dirs: ["robotests/config"],
+    instrumentation_for: "VibeOSRamsSettingsResRoboApp",
+    strict_mode: false,
 }

@@ -3,20 +3,19 @@
   Copyright (C) 2026 The VibeOS Project
   SPDX-License-Identifier: Apache-2.0
 
-  Pure <color> overrides for com.android.settings (Settings + SettingsLib).
+  Pure <color> overrides for com.android.settings (Settings, SettingsLib, SPA,
+  Material 3 dynamic roles, and SetupDesign/Glif biometric & credential flows).
   No <style> overlays are declared because Android RRO <style> entries replace the
   entire target style bag without merging.
 
-  VibeOS v5 tokens:
-    Paper          #FF000000
-    Ink            #FFF4ECDB
-    QuietInk       #B3F4ECDB
-    Hairline       #59F4ECDB
-    LightTone      #FF22211F
-    DarkTone       #FF312F2C
-    Red            #FFF26B1F
-    RedWordOnTone  #FFF26B1F
-    Orange         #FFF26B1F
+  VibeOS v5 palette tokens (VibePalette / Color.kt):
+    Background / Canvas   #FF000000
+    Content / Cream       #FFF4ECDB
+    Muted (70% cream)     #B3F4ECDB
+    Hairline (35% cream)  #59F4ECDB
+    Tint (14% cream)      #FF22211F
+    Artwork (20% cream)   #FF312F2C
+    Accent / Error Orange #FFF26B1F
 -->
 <resources>
     <!-- SettingsLib Material 3 semantic palette -->
@@ -72,11 +71,27 @@
     <color name="settingslib_materialColorSurfaceContainerHigh">#FF22211F</color>
     <color name="settingslib_materialColorSurfaceContainerHighest">#FF22211F</color>
 
-    <!-- SettingsLib legacy surfaces, text, and switch tokens -->
+    <!-- SettingsLib legacy surfaces, text, dialogs, spinners, and switch tokens -->
     <color name="settingslib_colorSurface">#FF000000</color>
     <color name="settingslib_colorSurfaceHeader">#FF000000</color>
     <color name="settingslib_colorSurfaceVariant">#FF22211F</color>
     <color name="settingslib_protection_color">#FF000000</color>
+    <color name="settingslib_surface_dark">#FF000000</color>
+    <color name="settingslib_background_device_default_light">#FF000000</color>
+    <color name="settingslib_background_device_default_dark">#FF000000</color>
+    <color name="settingslib_primary_device_default_settings_light">#FF000000</color>
+    <color name="settingslib_primary_dark_device_default_settings">#FF000000</color>
+    <color name="settingslib_accent_device_default_light">#FFF26B1F</color>
+    <color name="settingslib_accent_device_default_dark">#FFF26B1F</color>
+    <color name="settingslib_accent_primary_device_default">#FFF26B1F</color>
+    <color name="settingslib_accent_primary_variant">#FFF26B1F</color>
+    <color name="settingslib_accent_secondary_device_default">#FFF4ECDB</color>
+    <color name="settingslib_dialog_background">#FF22211F</color>
+    <color name="settingslib_dialog_accent">#FFF4ECDB</color>
+    <color name="settingslib_dialog_colorError">#FFF26B1F</color>
+    <color name="settingslib_list_divider_color">#59F4ECDB</color>
+    <color name="settingslib_spinner_title_color">#FFF4ECDB</color>
+    <color name="settingslib_spinner_dropdown_color">#FFF4ECDB</color>
     <color name="settingslib_text_color_primary_device_default">#FFF4ECDB</color>
     <color name="settingslib_text_color_secondary_device_default">#B3F4ECDB</color>
     <color name="settingslib_text_color_preference_category_title">#B3F4ECDB</color>
@@ -88,6 +103,250 @@
     <color name="settingslib_track_on_color">#FFF4ECDB</color>
     <color name="settingslib_track_off_color">#FF22211F</color>
     <color name="settingslib_track_online_color">#FFF4ECDB</color>
+
+    <!--
+      Material semantic color aliases (materialColor*) in com.android.settings.
+      Used by Theme.Settings, Theme.Settings.Expressive, themes_suw.xml, cards,
+      and notification importance controls; default to @android:color/system_*.
+    -->
+    <color name="materialColorPrimary">#FFF4ECDB</color>
+    <color name="materialColorOnPrimary">#FF000000</color>
+    <color name="materialColorPrimaryContainer">#FF22211F</color>
+    <color name="materialColorOnPrimaryContainer">#FFF4ECDB</color>
+    <color name="materialColorPrimaryDim">#FF312F2C</color>
+    <color name="materialColorPrimaryFixed">#FF22211F</color>
+    <color name="materialColorPrimaryFixedDim">#FF312F2C</color>
+    <color name="materialColorOnPrimaryFixed">#FFF4ECDB</color>
+    <color name="materialColorOnPrimaryFixedVariant">#B3F4ECDB</color>
+    <color name="materialColorInversePrimary">#FFF26B1F</color>
+
+    <color name="materialColorSecondary">#FFF4ECDB</color>
+    <color name="materialColorOnSecondary">#FF000000</color>
+    <color name="materialColorSecondaryContainer">#FF22211F</color>
+    <color name="materialColorOnSecondaryContainer">#FFF4ECDB</color>
+    <color name="materialColorSecondaryDim">#FF312F2C</color>
+    <color name="materialColorSecondaryFixed">#FF22211F</color>
+    <color name="materialColorSecondaryFixedDim">#FF312F2C</color>
+    <color name="materialColorOnSecondaryFixed">#FFF4ECDB</color>
+    <color name="materialColorOnSecondaryFixedVariant">#B3F4ECDB</color>
+
+    <color name="materialColorTertiary">#FFF26B1F</color>
+    <color name="materialColorOnTertiary">#FF000000</color>
+    <color name="materialColorTertiaryContainer">#FF22211F</color>
+    <color name="materialColorOnTertiaryContainer">#FFF4ECDB</color>
+    <color name="materialColorTertiaryDim">#FF312F2C</color>
+    <color name="materialColorTertiaryFixed">#FF22211F</color>
+    <color name="materialColorTertiaryFixedDim">#FF312F2C</color>
+    <color name="materialColorOnTertiaryFixed">#FFF4ECDB</color>
+    <color name="materialColorOnTertiaryFixedVariant">#B3F4ECDB</color>
+
+    <color name="materialColorError">#FFF26B1F</color>
+    <color name="materialColorOnError">#FF000000</color>
+    <color name="materialColorErrorContainer">#FF22211F</color>
+    <color name="materialColorOnErrorContainer">#FFF26B1F</color>
+    <color name="materialColorErrorDim">#FFF26B1F</color>
+
+    <color name="materialColorBackground">#FF000000</color>
+    <color name="materialColorOnBackground">#FFF4ECDB</color>
+    <color name="materialColorSurface">#FF000000</color>
+    <color name="materialColorOnSurface">#FFF4ECDB</color>
+    <color name="materialColorSurfaceVariant">#FF22211F</color>
+    <color name="materialColorOnSurfaceVariant">#B3F4ECDB</color>
+    <color name="materialColorSurfaceTint">#FFF4ECDB</color>
+    <color name="materialColorInverseSurface">#FFF4ECDB</color>
+    <color name="materialColorInverseOnSurface">#FF000000</color>
+    <color name="materialColorSurfaceBright">#FF000000</color>
+    <color name="materialColorSurfaceDim">#FF22211F</color>
+    <color name="materialColorSurfaceContainer">#FF000000</color>
+    <color name="materialColorSurfaceContainerLow">#FF000000</color>
+    <color name="materialColorSurfaceContainerLowest">#FF000000</color>
+    <color name="materialColorSurfaceContainerHigh">#FF22211F</color>
+    <color name="materialColorSurfaceContainerHighest">#FF22211F</color>
+    <color name="materialColorOutline">#B3F4ECDB</color>
+    <color name="materialColorOutlineVariant">#59F4ECDB</color>
+    <color name="materialColorControlActivated">#FFF26B1F</color>
+    <color name="materialColorControlHighlight">#FFF4ECDB</color>
+    <color name="materialColorControlNormal">#B3F4ECDB</color>
+    <color name="materialColorScrim">#FF000000</color>
+    <color name="materialColorShadow">#00000000</color>
+    <color name="materialColorTextPrimaryInverse">#FF000000</color>
+    <color name="materialColorTextPrimaryInverseDisableOnly">#59000000</color>
+    <color name="materialColorTextSecondaryAndTertiaryInverse">#B3000000</color>
+    <color name="materialColorTextSecondaryAndTertiaryInverseDisabled">#59000000</color>
+    <color name="materialColorTextHintInverse">#B3000000</color>
+
+    <!--
+      SetupDesign / Glif tokens used by BiometricEnrollActivity, ChooseLockGeneric,
+      and Theme.Expressive.Dialog.Alert.DayNight.
+    -->
+    <color name="sud_color_background_light">#FF000000</color>
+    <color name="sud_color_background_dark">#FF000000</color>
+    <color name="sud_color_accent_light">#FFF26B1F</color>
+    <color name="sud_color_accent_dark">#FFF26B1F</color>
+    <color name="sud_color_accent_glif_light">#FFF26B1F</color>
+    <color name="sud_color_accent_glif_dark">#FFF26B1F</color>
+    <color name="sud_color_accent_glif_v3_light">#FFF26B1F</color>
+    <color name="sud_color_accent_glif_v3_dark">#FFF26B1F</color>
+    <color name="sud_color_error_text_light">#FFF26B1F</color>
+    <color name="sud_color_error_text_dark">#FFF26B1F</color>
+    <color name="sud_color_primary">#FFF4ECDB</color>
+    <color name="sud_color_primary_container">#FF22211F</color>
+    <color name="sud_color_secondary">#FFF4ECDB</color>
+    <color name="sud_color_secondary_container">#FF22211F</color>
+    <color name="sud_color_tertiary">#FFF26B1F</color>
+    <color name="sud_color_on_tertiary">#FF000000</color>
+    <color name="sud_color_tertiary_container">#FF22211F</color>
+    <color name="sud_color_on_tertiary_container">#FFF4ECDB</color>
+    <color name="sud_color_on_surface">#FFF4ECDB</color>
+    <color name="sud_color_surface_bright">#FF000000</color>
+    <color name="sud_color_surface_container">#FF000000</color>
+    <color name="sud_color_surface_container_high">#FF22211F</color>
+    <color name="sud_color_surface_container_highest">#FF22211F</color>
+
+    <color name="sud_system_background_light">#FF000000</color>
+    <color name="sud_system_background_dark">#FF000000</color>
+    <color name="sud_system_on_background_light">#FFF4ECDB</color>
+    <color name="sud_system_on_background_dark">#FFF4ECDB</color>
+    <color name="sud_system_background_surface">#FF000000</color>
+    <color name="sud_system_surface">#FF000000</color>
+    <color name="sud_system_surface_light">#FF000000</color>
+    <color name="sud_system_surface_dark">#FF000000</color>
+    <color name="sud_system_surface_bright_light">#FF000000</color>
+    <color name="sud_system_surface_bright_dark">#FF000000</color>
+    <color name="sud_system_surface_dim_light">#FF22211F</color>
+    <color name="sud_system_surface_dim_dark">#FF22211F</color>
+    <color name="sud_system_surface_variant_light">#FF22211F</color>
+    <color name="sud_system_surface_variant_dark">#FF22211F</color>
+    <color name="sud_system_surface_container_light">#FF000000</color>
+    <color name="sud_system_surface_container_dark">#FF000000</color>
+    <color name="sud_system_surface_container_low_light">#FF000000</color>
+    <color name="sud_system_surface_container_low_dark">#FF000000</color>
+    <color name="sud_system_surface_container_lowest_light">#FF000000</color>
+    <color name="sud_system_surface_container_lowest_dark">#FF000000</color>
+    <color name="sud_system_surface_container_high_light">#FF22211F</color>
+    <color name="sud_system_surface_container_high_dark">#FF22211F</color>
+    <color name="sud_system_surface_container_highest_light">#FF22211F</color>
+    <color name="sud_system_surface_container_highest_dark">#FF22211F</color>
+    <color name="sud_system_on_surface_light">#FFF4ECDB</color>
+    <color name="sud_system_on_surface_dark">#FFF4ECDB</color>
+    <color name="sud_system_on_surface_variant_light">#B3F4ECDB</color>
+    <color name="sud_system_on_surface_variant_dark">#B3F4ECDB</color>
+    <color name="sud_system_surface_inverse_light">#FFF4ECDB</color>
+    <color name="sud_system_surface_inverse_dark">#FFF4ECDB</color>
+    <color name="sud_system_on_surface_inverse_light">#FF000000</color>
+    <color name="sud_system_on_surface_inverse_dark">#FF000000</color>
+    <color name="sud_system_primary_light">#FFF4ECDB</color>
+    <color name="sud_system_primary_dark">#FFF4ECDB</color>
+    <color name="sud_system_on_primary">#FF000000</color>
+    <color name="sud_system_on_primary_light">#FF000000</color>
+    <color name="sud_system_on_primary_dark">#FF000000</color>
+    <color name="sud_system_primary_container_light">#FF22211F</color>
+    <color name="sud_system_primary_container_dark">#FF22211F</color>
+    <color name="sud_system_on_primary_container_light">#FFF4ECDB</color>
+    <color name="sud_system_on_primary_container_dark">#FFF4ECDB</color>
+    <color name="sud_system_primary_inverse_light">#FFF26B1F</color>
+    <color name="sud_system_primary_inverse_dark">#FFF26B1F</color>
+    <color name="sud_system_primary_fixed_light">#FF22211F</color>
+    <color name="sud_system_primary_fixed_dark">#FF22211F</color>
+    <color name="sud_system_primary_fixed_dim_light">#FF312F2C</color>
+    <color name="sud_system_primary_fixed_dim_dark">#FF312F2C</color>
+    <color name="sud_system_on_primary_fixed_light">#FFF4ECDB</color>
+    <color name="sud_system_on_primary_fixed_dark">#FFF4ECDB</color>
+    <color name="sud_system_on_primary_fixed_variant_light">#B3F4ECDB</color>
+    <color name="sud_system_on_primary_fixed_variant_dark">#B3F4ECDB</color>
+    <color name="sud_system_secondary_light">#FFF4ECDB</color>
+    <color name="sud_system_secondary_dark">#FFF4ECDB</color>
+    <color name="sud_system_on_secondary_light">#FF000000</color>
+    <color name="sud_system_on_secondary_dark">#FF000000</color>
+    <color name="sud_system_secondary_container_light">#FF22211F</color>
+    <color name="sud_system_secondary_container_dark">#FF22211F</color>
+    <color name="sud_system_on_secondary_container_light">#FFF4ECDB</color>
+    <color name="sud_system_on_secondary_container_dark">#FFF4ECDB</color>
+    <color name="sud_system_secondary_fixed_light">#FF22211F</color>
+    <color name="sud_system_secondary_fixed_dark">#FF22211F</color>
+    <color name="sud_system_secondary_fixed_dim_light">#FF312F2C</color>
+    <color name="sud_system_secondary_fixed_dim_dark">#FF312F2C</color>
+    <color name="sud_system_on_secondary_fixed_light">#FFF4ECDB</color>
+    <color name="sud_system_on_secondary_fixed_dark">#FFF4ECDB</color>
+    <color name="sud_system_on_secondary_fixed_variant_light">#B3F4ECDB</color>
+    <color name="sud_system_on_secondary_fixed_variant_dark">#B3F4ECDB</color>
+    <color name="sud_system_tertiary_light">#FFF26B1F</color>
+    <color name="sud_system_tertiary_dark">#FFF26B1F</color>
+    <color name="sud_system_on_tertiary_light">#FF000000</color>
+    <color name="sud_system_on_tertiary_dark">#FF000000</color>
+    <color name="sud_system_tertiary_container_light">#FF22211F</color>
+    <color name="sud_system_tertiary_container_dark">#FF22211F</color>
+    <color name="sud_system_on_tertiary_container_light">#FFF4ECDB</color>
+    <color name="sud_system_on_tertiary_container_dark">#FFF4ECDB</color>
+    <color name="sud_system_tertiary_fixed_light">#FF22211F</color>
+    <color name="sud_system_tertiary_fixed_dark">#FF22211F</color>
+    <color name="sud_system_tertiary_fixed_dim_light">#FF312F2C</color>
+    <color name="sud_system_tertiary_fixed_dim_dark">#FF312F2C</color>
+    <color name="sud_system_on_tertiary_fixed_light">#FFF4ECDB</color>
+    <color name="sud_system_on_tertiary_fixed_dark">#FFF4ECDB</color>
+    <color name="sud_system_on_tertiary_fixed_variant_light">#B3F4ECDB</color>
+    <color name="sud_system_on_tertiary_fixed_variant_dark">#B3F4ECDB</color>
+    <color name="sud_system_error_light">#FFF26B1F</color>
+    <color name="sud_system_error_dark">#FFF26B1F</color>
+    <color name="sud_system_on_error_light">#FF000000</color>
+    <color name="sud_system_on_error_dark">#FF000000</color>
+    <color name="sud_system_error_container_light">#FF22211F</color>
+    <color name="sud_system_error_container_dark">#FF22211F</color>
+    <color name="sud_system_on_error_container_light">#FFF26B1F</color>
+    <color name="sud_system_on_error_container_dark">#FFF26B1F</color>
+    <color name="sud_system_outline_light">#B3F4ECDB</color>
+    <color name="sud_system_outline_dark">#B3F4ECDB</color>
+    <color name="sud_system_outline_variant_light">#59F4ECDB</color>
+    <color name="sud_system_outline_variant_dark">#59F4ECDB</color>
+    <color name="sud_system_primary_text">#FFF4ECDB</color>
+    <color name="sud_system_secondary_text">#B3F4ECDB</color>
+    <color name="sud_system_tertiary_text_inactive">#59F4ECDB</color>
+    <color name="sud_system_button_surface">#FFF4ECDB</color>
+    <color name="sud_system_button_text">#FF000000</color>
+    <color name="sud_system_dividing_line">#59F4ECDB</color>
+    <color name="sud_system_hyperlink_text">#FFF26B1F</color>
+    <color name="sud_system_accent_icon_text_button">#FFF26B1F</color>
+    <color name="sud_system_error_warning">#FFF26B1F</color>
+    <color name="sud_system_fallback_accent">#FFF26B1F</color>
+    <color name="sud_system_success_done">#FFF4ECDB</color>
+
+    <color name="sud_glif_background_color_light">#FF000000</color>
+    <color name="sud_glif_background_color_dark">#FF000000</color>
+    <color name="sud_glif_window_bg_light_color">#FF000000</color>
+    <color name="sud_glif_window_bg_dark_color">#FF000000</color>
+    <color name="sud_glif_v3_dialog_background_color_light">#FF22211F</color>
+    <color name="sud_glif_v3_dialog_background_color_dark">#FF22211F</color>
+    <color name="sud_glif_v3_nav_bar_color_light">#FF000000</color>
+    <color name="sud_glif_v3_nav_bar_color_dark">#FF000000</color>
+    <color name="sud_glif_v3_nav_bar_divider_color_light">#59F4ECDB</color>
+    <color name="sud_glif_v3_nav_bar_divider_color_dark">#59F4ECDB</color>
+    <color name="sud_glif_v3_text_color_light">#FFF4ECDB</color>
+    <color name="sud_glif_v3_text_color_dark">#FFF4ECDB</color>
+    <color name="sud_glif_edit_text_bg_light_color">#FF22211F</color>
+    <color name="sud_glif_edit_text_bg_dark_color">#FF22211F</color>
+    <color name="sud_glif_color_secondary_container_light">#FF22211F</color>
+    <color name="sud_glif_color_secondary_container_dark">#FF22211F</color>
+    <color name="sud_glif_color_on_secondary_container_light">#FFF4ECDB</color>
+    <color name="sud_glif_color_on_secondary_container_dark">#FFF4ECDB</color>
+    <color name="sud_dynamic_color_accent_glif_v3">#FFF26B1F</color>
+    <color name="sud_dynamic_color_accent_glif_v3_light">#FFF26B1F</color>
+    <color name="sud_dynamic_color_accent_glif_v3_dark">#FFF26B1F</color>
+    <color name="sud_primary_default_text_light">#FFF4ECDB</color>
+    <color name="sud_primary_default_text_dark">#FFF4ECDB</color>
+    <color name="sud_secondary_default_text_light">#B3F4ECDB</color>
+    <color name="sud_secondary_default_text_dark">#B3F4ECDB</color>
+    <color name="sud_on_surface_variant">#B3F4ECDB</color>
+    <color name="sud_on_secondary_container">#FFF4ECDB</color>
+    <color name="sud_link_color_light">#FFF26B1F</color>
+    <color name="sud_link_color_dark">#FFF26B1F</color>
+    <color name="sud_list_item_icon_color_light">#FFF4ECDB</color>
+    <color name="sud_list_item_icon_color_dark">#FFF4ECDB</color>
+    <color name="sud_navbar_bg_light">#FF000000</color>
+    <color name="sud_navbar_bg_dark">#FF000000</color>
+    <color name="sud_progress_bar_color_light">#FFF26B1F</color>
+    <color name="sud_progress_bar_color_dark">#FFF26B1F</color>
+    <color name="sud_error_warning_default_light">#FFF26B1F</color>
+    <color name="sud_error_warning_default_dark">#FFF26B1F</color>
 
     <!-- Safety Center Material tokens -->
     <color name="sc_materialColorPrimary">#FFF4ECDB</color>
@@ -107,6 +366,9 @@
     <color name="switch_bar_state_disabled_color">#59F4ECDB</color>
     <color name="accessibility_text_reading_background">#FF000000</color>
     <color name="palette_list_gradient_background">#FF000000</color>
+    <color name="computer_control_double_icon_background_color">#FF22211F</color>
+    <color name="input_dialog_slider_progress">#FFF26B1F</color>
+    <color name="system_secondary">#FFF4ECDB</color>
     <color name="homepage_generic_icon_background">#FF22211F</color>
     <color name="homepage_blue_variant_fg">#FFF4ECDB</color>
     <color name="homepage_blue_variant_bg">#FF22211F</color>
@@ -129,7 +391,7 @@
     <color name="homepage_purple_fg">#FFF4ECDB</color>
     <color name="homepage_purple_bg">#FF22211F</color>
 
-    <!-- Biometric and UDFPS enrollment (neutral Ink / Hairline / Braun Red) -->
+    <!-- Biometric and UDFPS enrollment (neutral Cream / Hairline / Orange) -->
     <color name="biometric_enroll_intro_color_bar">#FFF4ECDB</color>
     <color name="biometric_enroll_intro_color_icon">#FFF4ECDB</color>
     <color name="biometric_enroll_intro_color_outline">#59F4ECDB</color>
@@ -144,6 +406,11 @@
     <color name="fingerprint_enrollment_progress_bar_fill_color_expressive">#FFF4ECDB</color>
     <color name="fingerprint_enrollment_progress_bar_error_color">#FFF26B1F</color>
     <color name="fingerprint_enrollment_progress_bar_error_color_expressive">#FFF26B1F</color>
+    <color name="sfps_enrollment_fp_captured_color_expressive">#FFF4ECDB</color>
+    <color name="sfps_enrollment_fp_error_color_expressive">#FFF26B1F</color>
+    <color name="sfps_enrollment_progress_bar_bg_color_expressive">#59F4ECDB</color>
+    <color name="sfps_enrollment_progress_bar_fill_color_expressive">#FFF4ECDB</color>
+    <color name="sfps_enrollment_progress_bar_error_color_expressive">#FFF26B1F</color>
     <color name="udfps_enroll_icon">#FFF4ECDB</color>
     <color name="udfps_moving_target_fill">#FF22211F</color>
     <color name="udfps_moving_target_fill_error">#80F26B1F</color>
