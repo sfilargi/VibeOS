@@ -38,7 +38,6 @@ import com.vibeos.ui.components.KeyboardMode
 import com.vibeos.ui.components.KeyboardState
 import com.vibeos.ui.components.VibeIcon
 import com.vibeos.ui.components.VibeTextLine
-import com.vibeos.ui.components.snapBorderWidth
 import com.vibeos.ui.components.topDivider
 import com.vibeos.ui.components.vibeClickable
 import com.vibeos.ui.icons.VibeIcons
@@ -84,14 +83,9 @@ private val KeyNormalAlignment = LineHeightStyle(
 )
 
 /**
- * Local variant of `com.vibeos.ui.components.VibeKeyboard` whose key rows follow CSS Flexbox §9.2.3
- * (`flex: w 1 0` with `box-sizing: border-box`): bordered (`Special`) keys start at
- * `2 * snapBorderWidth(outline)` base width before remaining free space is distributed by weight,
- * and suggestion dividers subtract `1 dp` each between the 3 slots.
- *
- * Adapted from `vendor/vibeos/apps/Messages/src/org/vibeos/messages/MessagesV5Parts.kt:624-849`
- * and `vendor/vibeos/ui/design/src/com/vibeos/ui/components/Keyboard.kt:202-377`.
- * Listed in `v5-notes-report.md` for `v5-design` upstreaming into `VibeKeyboard`.
+ * Local variant of `com.vibeos.ui.components.VibeKeyboard` matching the system IME's full-width,
+ * 58 dp key geometry (0 dp outer padding, 3 dp key gap, 6 dp row gap, 42 dp suggestion strip,
+ * 1.5x edge keys on 9-key English row 2, pure proportional weights per AOSP LatinIME).
  */
 @Composable
 internal fun NotesVibeKeyboard(
@@ -110,14 +104,14 @@ internal fun NotesVibeKeyboard(
     }
     val upper = state.shift && letters
 
-    fun letterSpec(ch: String): NotesKeySpec =
+    fun letterSpec(ch: String, weight: Float = 1f): NotesKeySpec =
         if (ch == "΄") {
-            NotesKeySpec(NotesKeyLook.Plain, "Accent", 1f, dot = state.accent, onClick = state::toggleAccent) {
+            NotesKeySpec(NotesKeyLook.Plain, "Accent", weight, dot = state.accent, onClick = state::toggleAccent) {
                 NotesKeyText("΄", 21.sp)
             }
         } else {
             val label = if (upper) ch.uppercase() else ch
-            NotesKeySpec(NotesKeyLook.Plain, label, 1f, onClick = { state.type(ch) }) {
+            NotesKeySpec(NotesKeyLook.Plain, label, weight, onClick = { state.type(ch) }) {
                 NotesKeyText(label, 21.sp)
             }
         }
@@ -125,12 +119,12 @@ internal fun NotesVibeKeyboard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(316.dp)
+            .height(344.dp)
             .background(colors.background)
             .topDivider()
             .padding(top = 5.dp)
             .semantics { contentDescription = "${state.language.label} keyboard" },
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val suggestionStyle = vibeTextStyle(
             size = 16.sp,
@@ -141,8 +135,7 @@ internal fun NotesVibeKeyboard(
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(44.dp)
-                .padding(horizontal = 6.dp),
+                .height(42.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             state.suggestions.forEachIndexed { i, word ->
@@ -169,8 +162,14 @@ internal fun NotesVibeKeyboard(
 
         layout.take(2).forEachIndexed { r, keys ->
             NotesKeyRow(
-                specs = keys.map(::letterSpec),
-                horizontalPadding = if (r == 1 && keys.size == 9) 26.dp else 6.dp,
+                specs = keys.mapIndexed { index, ch ->
+                    val weight = if (r == 1 && keys.size == 9 && (index == 0 || index == keys.lastIndex)) {
+                        1.5f
+                    } else {
+                        1f
+                    }
+                    letterSpec(ch, weight = weight)
+                },
             )
         }
 
@@ -241,10 +240,9 @@ internal fun NotesVibeKeyboard(
 @Composable
 private fun NotesKeyRow(
     specs: List<NotesKeySpec>,
-    horizontalPadding: Dp = 6.dp,
+    horizontalPadding: Dp = 0.dp,
 ) {
     val colors = VibeTheme.colors
-    val outlineDp = VibeTheme.dimens.outline
     val shape = RoundedCornerShape(10.dp)
     Layout(
         modifier = Modifier
@@ -275,24 +273,19 @@ private fun NotesKeyRow(
         },
     ) { measurables, constraints ->
         val totalWidth = constraints.maxWidth
-        val keyHeight = 48.dp.roundToPx()
-        val gapPx = 6.dp.roundToPx()
-        val borderPx = snapBorderWidth(outlineDp.toPx())
-        val baseWidths = FloatArray(specs.size) { i ->
-            if (specs[i].look == NotesKeyLook.Special) 2f * borderPx else 0f
-        }
+        val keyHeight = 58.dp.roundToPx()
+        val gapPx = 3.dp.roundToPx()
         val totalGap = gapPx * (specs.size - 1).coerceAtLeast(0)
-        val totalBase = baseWidths.sum()
         val totalWeight = specs.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
-        val freeSpace = (totalWidth - totalGap - totalBase).coerceAtLeast(0f)
+        val freeSpace = (totalWidth - totalGap).coerceAtLeast(0).toFloat()
 
         var cursorF = 0f
         val xs = IntArray(specs.size)
         val ws = IntArray(specs.size)
         for (i in specs.indices) {
-            val wF = baseWidths[i] + freeSpace * (specs[i].weight / totalWeight)
-            val startPx = cursorF.roundToInt()
-            val endPx = (cursorF + wF).roundToInt()
+            val wF = freeSpace * (specs[i].weight / totalWeight)
+            val startPx = if (i == 0) 0 else cursorF.roundToInt()
+            val endPx = if (i == specs.lastIndex) totalWidth else (cursorF + wF).roundToInt()
             xs[i] = startPx
             ws[i] = (endPx - startPx).coerceAtLeast(0)
             cursorF += wF + gapPx
