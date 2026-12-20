@@ -1,0 +1,123 @@
+From 880568a45c2da45110687e3a61d30cd12a827bb4 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 02:08:54 +0000
+Subject: [PATCH] Build GPL-3.0-only workspace and publish sdk-android locally
+
+Follows F-Droid fdroiddata MR !19550 (srclibs/bitwarden-sdk.yml and
+metadata/com.x8bit.bitwarden.yml): drops bitwarden_license workspace
+members and commercial crate dependencies from Cargo.toml and
+crates/bitwarden-pm/Cargo.toml (paired with deleting bitwarden_license/
+and crates/bitwarden-wasm-internal/ before build), and publishes Maven
+artifactId sdk-android when building on a detached HEAD.
+
+diff --git a/Cargo.toml b/Cargo.toml
+index 158ae8a..9a14d86 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,6 +1,6 @@
+ [workspace]
+ resolver = "2"
+-members = ["bitwarden_license/*", "crates/*"]
++members = ["crates/*"]
+ exclude = ["support/lints"]
+ 
+ # Global settings for all crates should be defined here
+@@ -35,8 +35,6 @@ bitwarden-auth = { path = "crates/bitwarden-auth", version = "=4.0.0" }
+ bitwarden-autotype = { path = "crates/bitwarden-autotype", version = "=4.0.0" }
+ bitwarden-cli = { path = "crates/bitwarden-cli", version = "=4.0.0" }
+ bitwarden-collections = { path = "crates/bitwarden-collections", version = "=4.0.0" }
+-bitwarden-commercial-marker = { path = "bitwarden_license/bitwarden-commercial-marker", version = "=4.0.0" }
+-bitwarden-commercial-vault = { path = "bitwarden_license/bitwarden-commercial-vault", version = "=4.0.0" }
+ bitwarden-core = { path = "crates/bitwarden-core", version = "=4.0.0" }
+ bitwarden-core-macro = { path = "crates/bitwarden-core-macro", version = "=4.0.0" }
+ bitwarden-crypto = { path = "crates/bitwarden-crypto", version = "=4.0.0" }
+@@ -62,12 +60,9 @@ bitwarden-managed-settings-types = { path = "crates/bitwarden-managed-settings-t
+ bitwarden-member-administration = { path = "crates/bitwarden-member-administration", version = "=4.0.0" }
+ bitwarden-organization-crypto = { path = "crates/bitwarden-organization-crypto", version = "=4.0.0" }
+ bitwarden-organization-crypto-management = { path = "crates/bitwarden-organization-crypto-management", version = "=4.0.0" }
+-bitwarden-organization-device-approvals = { path = "bitwarden_license/bitwarden-organization-device-approvals", version = "=4.0.0" }
+ bitwarden-organization-domains = { path = "crates/bitwarden-organization-domains", version = "=4.0.0" }
+ bitwarden-organization-invite-link = { path = "crates/bitwarden-organization-invite-link", version = "=4.0.0" }
+ bitwarden-organizations = { path = "crates/bitwarden-organizations", version = "=4.0.0" }
+-bitwarden-pam = { path = "bitwarden_license/bitwarden-pam", version = "=4.0.0" }
+-bitwarden-pam-sealed = { path = "bitwarden_license/bitwarden-pam-sealed", version = "=4.0.0" }
+ bitwarden-pm = { path = "crates/bitwarden-pm", version = "=4.0.0" }
+ bitwarden-policies = { path = "crates/bitwarden-policies", version = "=4.0.0" }
+ bitwarden-random = { path = "crates/bitwarden-random", version = "=4.0.0" }
+@@ -196,7 +191,6 @@ missing_docs = "warn"
+ unexpected_cfgs = { level = "warn", check-cfg = [
+     'cfg(feature, values("uniffi", "wasm"))',
+     'cfg(dylint_lib, values("bitwarden_lints"))',
+-    # Set by CI on non-commercial builds; see bitwarden_license/bitwarden-commercial-marker.
+     'cfg(bitwarden_ensure_non_commercial)',
+ ] }
+ 
+diff --git a/crates/bitwarden-pm/Cargo.toml b/crates/bitwarden-pm/Cargo.toml
+index a498bd3..33d8db4 100644
+--- a/crates/bitwarden-pm/Cargo.toml
++++ b/crates/bitwarden-pm/Cargo.toml
+@@ -41,7 +41,6 @@ uniffi = [
+ wasm = [
+     "bitwarden-auth/wasm",
+     "bitwarden-collections/wasm",
+-    "bitwarden-commercial-vault?/wasm",
+     "bitwarden-core/wasm",
+     "bitwarden-crypto-cipher-suite/wasm",
+     "bitwarden-crypto-sync-handler/wasm",
+@@ -55,11 +54,9 @@ wasm = [
+     "bitwarden-managed-settings/wasm",
+     "bitwarden-member-administration/wasm",
+     "bitwarden-organization-crypto-management/wasm",
+-    "bitwarden-organization-device-approvals?/wasm",
+     "bitwarden-organization-domains/wasm",
+     "bitwarden-organization-invite-link/wasm",
+     "bitwarden-organizations/wasm",
+-    "bitwarden-pam?/wasm",
+     "bitwarden-policies/wasm",
+     "bitwarden-send/wasm",
+     "bitwarden-state/wasm",
+@@ -70,16 +67,12 @@ wasm = [
+     "dep:tsify",
+ ]
+ bitwarden-license = [
+-    "dep:bitwarden-commercial-vault",
+-    "dep:bitwarden-organization-device-approvals",
+-    "dep:bitwarden-pam",
+ ]
+ 
+ [dependencies]
+ async-trait = { workspace = true }
+ bitwarden-auth = { workspace = true }
+ bitwarden-collections = { workspace = true }
+-bitwarden-commercial-vault = { workspace = true, optional = true }
+ bitwarden-core = { workspace = true, features = ["internal"] }
+ bitwarden-crypto = { workspace = true }
+ bitwarden-crypto-cipher-suite = { workspace = true }
+@@ -94,11 +87,9 @@ bitwarden-importers = { workspace = true }
+ bitwarden-managed-settings = { workspace = true }
+ bitwarden-member-administration = { workspace = true }
+ bitwarden-organization-crypto-management = { workspace = true }
+-bitwarden-organization-device-approvals = { workspace = true, optional = true }
+ bitwarden-organization-domains = { workspace = true }
+ bitwarden-organization-invite-link = { workspace = true }
+ bitwarden-organizations = { workspace = true }
+-bitwarden-pam = { workspace = true, optional = true }
+ bitwarden-policies = { workspace = true }
+ bitwarden-send = { workspace = true }
+ bitwarden-server-communication-config = { workspace = true }
+diff --git a/crates/bitwarden-uniffi/kotlin/sdk/build.gradle b/crates/bitwarden-uniffi/kotlin/sdk/build.gradle
+index 2bb88f9..9cd786f 100644
+--- a/crates/bitwarden-uniffi/kotlin/sdk/build.gradle
++++ b/crates/bitwarden-uniffi/kotlin/sdk/build.gradle
+@@ -98,7 +98,7 @@ publishing {
+                     artifactId = 'sdk-android'
+                     break
+                 default:
+-                    artifactId = 'sdk-android.dev'
++                    artifactId = 'sdk-android'
+                     break
+             }
+ 
+-- 
+2.39.5
+

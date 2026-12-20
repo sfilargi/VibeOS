@@ -24,6 +24,8 @@
 #   vos publish-key init       generate the apps1 upload key into OpenBao; prints the public key
 #   vos browser key-init|fetch|stage   Browser (prebuilts/browser.txt): its signing key into
 #                              OpenBao (create-only) / the pinned APK from dev1 / sign + stage it
+#   vos bitwarden key-init|fetch|build|stage  Passwords (Bitwarden, prebuilts/bitwarden.txt):
+#                              signing key into OpenBao / fetch upstream / build APK / sign + stage
 #   vos release build <dev> [n]   build vibeos_<dev> with BUILD_NUMBER n (default: next YYYYMMDDNN)
 #   vos release sign <dev> <n>    sign + assemble + OTA packages (keys from OpenBao, /dev/shm only)
 #   vos release publish <dev> <n> [channel]   upload to apk.stav.cc/vibeos and verify
@@ -50,16 +52,38 @@ if [ -n "${VIBEOS_ROOT:-}" ]; then ROOT="$(readlink -f "$VIBEOS_ROOT")"
 elif [ -d "$VDIR/../../.repo" ]; then ROOT="$(readlink -f "$VDIR/../..")"
 else ROOT=""; fi
 
-tag() { (cd "$VDIR/docker" && cat ./*) | sha256sum | cut -c1-12; }
+tag() {
+  (cd "$VDIR/docker" && cat build.Dockerfile cvd.Dockerfile cvd-entrypoint.sh github_known_hosts repo) \
+    | sha256sum | cut -c1-12
+}
+bitwarden_tag() { sha256sum "$VDIR/docker/bitwarden.Dockerfile" | cut -c1-12; }
 BUILD_IMG="vibeos-build:$(tag)"
 CVD_IMG="vibeos-cvd:$(tag)"
+BITWARDEN_IMG="vibeos-bitwarden:$(bitwarden_tag)"
 
 image() {
   local args=(--build-arg "userid=$(id -u)" --build-arg "groupid=$(id -g)")
   docker build "${args[@]}" -t "$BUILD_IMG" -f "$VDIR/docker/build.Dockerfile" "$VDIR/docker"
   docker build "${args[@]}" -t "$CVD_IMG" -f "$VDIR/docker/cvd.Dockerfile" "$VDIR/docker"
 }
+bitwarden_image() {
+  local args=(--build-arg "userid=$(id -u)" --build-arg "groupid=$(id -g)")
+  docker build "${args[@]}" -t "$BITWARDEN_IMG" -f "$VDIR/docker/bitwarden.Dockerfile" "$VDIR/docker"
+}
 ensure_image() { docker image inspect "$1" >/dev/null 2>&1 || image; }
+ensure_bitwarden_image() { docker image inspect "$BITWARDEN_IMG" >/dev/null 2>&1 || bitwarden_image; }
+
+# Run a command in the Bitwarden (JDK 21 / Android SDK 37 / Rust) container.
+run_bitwarden() {
+  [ -n "$ROOT" ] || die "no tree (set VIBEOS_ROOT or run: vos bootstrap <dir>)"
+  ensure_bitwarden_image
+  mkdir -p "$CACHE/home/bitwarden"
+  local tty=(-i); [ -t 0 ] && [ -t 1 ] && tty=(-it)
+  docker run --rm --init "${tty[@]}" --user "$UIDGID" \
+    --hostname vibeos-bitwarden \
+    -v "$ROOT:/src" -v "$CACHE/home:/home/builder" -e PYTHONPATH=/src/vendor/vibeos/tools \
+    -w /src "$BITWARDEN_IMG" "$@"
+}
 
 # Run a command in the build container. No secrets, no host credentials.
 run() {
@@ -220,6 +244,30 @@ cmd_browser() {
   esac
 }
 
+# Passwords / Bitwarden (prebuilts/bitwarden.txt): built from pinned upstream
+# source + VibeOS patches in vibeos-bitwarden container, signed with its own key.
+BITWARDEN_KEY=secret/data/vibeos/bitwarden-key
+cmd_bitwarden() {
+  local py='import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from bitwarden.__main__ import main; sys.exit(main(sys.argv[1:]))'
+  case "${1:-}" in
+    key-init)
+      [ "$(bao_status "$BITWARDEN_KEY")" = 404 ] || die "Bitwarden's key already exists in OpenBao (never overwritten)"
+      run bash "$RELEASE_TOOLS/bitwarden-keygen.sh" | bao_write "$BITWARDEN_KEY"
+      echo "vos: Bitwarden's key created in OpenBao $BITWARDEN_KEY; its certificate sha256:"
+      bao "$BITWARDEN_KEY" | run python3 -I -c 'import json,sys; print(json.load(sys.stdin)["data"]["data"]["cert_sha256"])' ;;
+    fetch)
+      run python3 -I -c "$py" fetch || die "Bitwarden fetch failed" ;;
+    build)
+      cmd_bitwarden fetch
+      run_bitwarden python3 -I -c "$py" build || die "Bitwarden build failed" ;;
+    stage)
+      bao "$BITWARDEN_KEY" | run python3 -I -c "$py" stage || die "Bitwarden staging failed" ;;
+    show)
+      run python3 -I -c "$py" show ;;
+    *) die "usage: vos bitwarden key-init|fetch|build|stage|show" ;;
+  esac
+}
+
 cmd_publish_key() {
   [ "${1:-}" = init ] || die "usage: vos publish-key init"
   local path=secret/data/vibeos/apps1-upload-key
@@ -284,6 +332,7 @@ cmd_release() {
       run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from fonts.__main__ import main; sys.exit(main(sys.argv[1:]))' \
         fetch || die "fonts fetch failed"
       cmd_browser stage
+      cmd_bitwarden stage
       cmd_build dist droid otatools
       # The policy must compile with the stock vendor half the way init will.
       run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
@@ -456,6 +505,7 @@ case "$c" in
   keys) cmd_keys "$@" ;;
   publish-key) cmd_publish_key "$@" ;;
   browser) cmd_browser "$@" ;;
+  bitwarden) cmd_bitwarden "$@" ;;
   release) cmd_release "$@" ;;
   cvd) cmd_cvd "$@" ;;
   adb|fastboot) cmd_phone "$c" "$@" ;;

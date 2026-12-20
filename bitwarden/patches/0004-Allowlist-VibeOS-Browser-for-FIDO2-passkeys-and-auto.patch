@@ -1,0 +1,61 @@
+From aac6fa048ec92ec3d4bc2c12b3e9eab40d726842 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 02:10:01 +0000
+Subject: [PATCH 4/4] Allowlist VibeOS Browser for FIDO2 passkeys and autofill
+
+Register org.vibeos.browser (pinned release signer SHA-256 from
+vendor/vibeos/prebuilts/browser.txt, matching stavfido2 patch 0002) in
+fido2_privileged_community.json so passkey creation and authentication
+work in VibeOS Browser, and add org.vibeos.browser to
+autofill_service_configuration.xml and BrowserUtil.kt.
+
+diff --git a/app/src/main/assets/fido2_privileged_community.json b/app/src/main/assets/fido2_privileged_community.json
+index 85dd4d3..83c4ec9 100644
+--- a/app/src/main/assets/fido2_privileged_community.json
++++ b/app/src/main/assets/fido2_privileged_community.json
+@@ -115,6 +115,18 @@
+           }
+         ]
+       }
++    },
++    {
++      "type": "android",
++      "info": {
++        "package_name": "org.vibeos.browser",
++        "signatures": [
++          {
++            "build": "release",
++            "cert_fingerprint_sha256": "A1:2D:EB:CB:46:D2:49:F7:AA:A6:69:C9:41:7E:BF:6D:26:00:44:C2:39:53:D5:3F:86:E8:52:49:0C:A5:0D:DD"
++          }
++        ]
++      }
+     }
+   ]
+ }
+diff --git a/app/src/main/kotlin/com/x8bit/bitwarden/data/autofill/accessibility/util/BrowserUtil.kt b/app/src/main/kotlin/com/x8bit/bitwarden/data/autofill/accessibility/util/BrowserUtil.kt
+index decb098..2e9ca8c 100644
+--- a/app/src/main/kotlin/com/x8bit/bitwarden/data/autofill/accessibility/util/BrowserUtil.kt
++++ b/app/src/main/kotlin/com/x8bit/bitwarden/data/autofill/accessibility/util/BrowserUtil.kt
+@@ -304,6 +304,7 @@ private val ACCESSIBILITY_SUPPORTED_BROWSERS = listOf(
+     ),
+     Browser(packageName = "org.ungoogled.chromium.extensions.stable", urlFieldId = "url_bar"),
+     Browser(packageName = "org.ungoogled.chromium.stable", urlFieldId = "url_bar"),
++    Browser(packageName = "org.vibeos.browser", urlFieldId = "url_bar"),
+ 
+     // [Section B] Entries only present here
+     // TODO: Test the compatibility of these with Autofill Framework
+diff --git a/app/src/main/res/xml/autofill_service_configuration.xml b/app/src/main/res/xml/autofill_service_configuration.xml
+index 428e67e..ba3661a 100644
+--- a/app/src/main/res/xml/autofill_service_configuration.xml
++++ b/app/src/main/res/xml/autofill_service_configuration.xml
+@@ -283,4 +283,7 @@
+     <compatibility-package
+         android:name="org.ungoogled.chromium.stable"
+         android:maxLongVersionCode="10000000000" />
++    <compatibility-package
++        android:name="org.vibeos.browser"
++        android:maxLongVersionCode="10000000000" />
+ </autofill-service>
+-- 
+2.39.5
+

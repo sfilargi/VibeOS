@@ -1,0 +1,183 @@
+From ae73f5ec715f91a2012ea85d52e91ae947ffde6a Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 02:35:52 +0000
+Subject: [PATCH] Configure F-Droid build without Google plugins and pin
+ release version
+
+Follows F-Droid fdroiddata MR !19550 (metadata/com.x8bit.bitwarden.yml):
+- Remove google-services and Firebase Crashlytics Gradle plugins from
+  build.gradle.kts, app/build.gradle.kts, and cxf/build.gradle.kts.
+- Remove the GitHub Packages repository and :authenticator module from
+  settings.gradle.kts and build.gradle.kts so builds use the locally
+  compiled GPL-3.0 bitwarden-sdk via mavenLocal (localSdk=true).
+- Pin appVersionCode=22118 and appVersionName=2026.12.0 matching
+  upstream tag v2026.12.0-bwpm.
+- Filter native ABIs to arm64-v8a, store jniLibs uncompressed
+  (useLegacyPackaging = false) for AOSP preprocessed APK installation,
+  and disable Google Play dependenciesInfo signing block.
+
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index e489185..012797b 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -1,9 +1,6 @@
+ import com.android.build.api.dsl.ApplicationExtension
+ import com.android.build.api.variant.impl.VariantOutputImpl
+ import com.android.utils.cxx.io.removeExtensionIfPresent
+-import com.google.firebase.crashlytics.buildtools.gradle.tasks.InjectMappingFileIdTask
+-import com.google.firebase.crashlytics.buildtools.gradle.tasks.UploadMappingFileTask
+-import com.google.gms.googleservices.GoogleServicesTask
+ import org.gradle.kotlin.dsl.support.uppercaseFirstChar
+ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+ import java.io.FileInputStream
+@@ -12,15 +9,11 @@ import java.util.Properties
+ plugins {
+     alias(libs.plugins.android.application)
+     alias(libs.plugins.androidx.room3)
+-    // Crashlytics is enabled for all builds initially but removed for FDroid builds in gradle and
+-    // standardDebug builds in the merged manifest.
+-    alias(libs.plugins.crashlytics)
+     alias(libs.plugins.hilt)
+     alias(libs.plugins.kotlin.compose.compiler)
+     alias(libs.plugins.kotlin.parcelize)
+     alias(libs.plugins.kotlin.serialization)
+     alias(libs.plugins.ksp)
+-    alias(libs.plugins.google.services)
+ }
+ 
+ /**
+@@ -70,6 +63,10 @@ configure<ApplicationExtension> {
+         versionCode = libs.versions.appVersionCode.get().toInt()
+         versionName = libs.versions.appVersionName.get()
+ 
++        ndk {
++            abiFilters += listOf("arm64-v8a")
++        }
++
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         // Each instrumented test starts from a freshly cleared app (requires the orchestrator).
+         testInstrumentationRunnerArguments["clearPackageData"] = "true"
+@@ -159,7 +156,14 @@ configure<ApplicationExtension> {
+         buildConfig = true
+         compose = true
+     }
++    dependenciesInfo {
++        includeInApk = false
++        includeInBundle = false
++    }
+     packaging {
++        jniLibs {
++            useLegacyPackaging = false
++        }
+         resources {
+             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+         }
+@@ -331,15 +335,6 @@ dependencies {
+     androidTestUtil(libs.androidx.test.services)
+ }
+ 
+-afterEvaluate {
+-    // Disable Fdroid-specific tasks that we want to exclude
+-    val fdroidTasksToDisable = tasks.withType<GoogleServicesTask>() +
+-        tasks.withType<InjectMappingFileIdTask>() +
+-        tasks.withType<UploadMappingFileTask>()
+-    fdroidTasksToDisable
+-        .filter { it.name.contains("Fdroid") }
+-        .forEach { it.enabled = false }
+-}
+ 
+ private fun renameFile(path: String, newName: String) {
+     val originalFile = File(path)
+diff --git a/build.gradle.kts b/build.gradle.kts
+index b7d9a67..d5bd171 100644
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -12,15 +12,8 @@ plugins {
+     alias(libs.plugins.kotlin.parcelize) apply false
+     alias(libs.plugins.kotlinx.kover) apply true
+     alias(libs.plugins.ksp) apply false
+-    alias(libs.plugins.google.services) apply false
+ }
+ 
+-buildscript {
+-    dependencyLocking {
+-        lockAllConfigurations()
+-        lockMode.set(LockMode.STRICT)
+-    }
+-}
+ 
+ dependencyLocking {
+     lockAllConfigurations()
+@@ -40,7 +33,6 @@ dependencies {
+ 
+     kover(project(":annotation"))
+     kover(project(":app"))
+-    kover(project(":authenticator"))
+     kover(project(":authenticatorbridge"))
+     kover(project(":core"))
+     kover(project(":cxf"))
+@@ -56,7 +48,6 @@ detekt {
+     source.from(
+         "annotation/src",
+         "app/src",
+-        "authenticator/src",
+         "authenticatorbridge/src",
+         "core/src",
+         "cxf/src",
+diff --git a/cxf/build.gradle.kts b/cxf/build.gradle.kts
+index 250650a..780ad1a 100644
+--- a/cxf/build.gradle.kts
++++ b/cxf/build.gradle.kts
+@@ -3,7 +3,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+ 
+ plugins {
+     alias(libs.plugins.android.library)
+-    alias(libs.plugins.google.services)
+     alias(libs.plugins.hilt)
+     alias(libs.plugins.kotlin.parcelize)
+     alias(libs.plugins.kotlin.serialization)
+diff --git a/gradle/libs.versions.toml b/gradle/libs.versions.toml
+index 8559424..a91c2e5 100644
+--- a/gradle/libs.versions.toml
++++ b/gradle/libs.versions.toml
+@@ -2,8 +2,8 @@
+ [versions]
+ 
+ # App version
+-appVersionCode = "1"
+-appVersionName = "2026.11.0"
++appVersionCode = "22118"
++appVersionName = "2026.12.0"
+ 
+ # SDK Versions
+ compileSdk = "37"
+diff --git a/settings.gradle.kts b/settings.gradle.kts
+index cfce5a3..fe90c1d 100644
+--- a/settings.gradle.kts
++++ b/settings.gradle.kts
+@@ -25,14 +25,6 @@ dependencyResolutionManagement {
+     repositories {
+         google()
+         mavenCentral()
+-        maven {
+-            name = "GitHubPackages (Bitwarden)"
+-            url = uri("https://maven.pkg.github.com/bitwarden/sdk")
+-            credentials {
+-                username = ""
+-                password = userProperties["gitHubToken"] as String? ?: System.getenv("GITHUB_TOKEN")
+-            }
+-        }
+         if ((userProperties["localSdk"] as String?).toBoolean()) {
+             mavenLocal()
+         }
+@@ -43,7 +35,6 @@ rootProject.name = "Bitwarden"
+ include(
+     ":annotation",
+     ":app",
+-    ":authenticator",
+     ":authenticatorbridge",
+     ":core",
+     ":cxf",
+-- 
+2.39.5
+

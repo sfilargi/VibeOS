@@ -1,0 +1,8 @@
+# Passwords (Bitwarden Android, GPL-3.0-only): built from pinned upstream source
+# + vendor/vibeos/bitwarden/patches/ in the vibeos-bitwarden container by
+# `vos bitwarden fetch|build`, signed with its own key (OpenBao
+# secret/vibeos/bitwarden-key) and staged as VibeOSBitwarden on /product by
+# `vos bitwarden stage`.
+#
+# <versionName> <versionCode> <upstreamTag> <upstreamCommit> <sdkCommit> <unsignedApkSha256> <signerCertSha256>
+2026.12.0 22118 v2026.12.0-bwpm ea356b94ff090bde8329fd0a73589deeff7b8d0e 569e77563934bc7ad4a2d685c5bce2ed0e95c398 af866449f2b303cac983d9bc2d9aeddde6275163afc783fcc660304c00e332f5 PENDING_KEY_INIT

@@ -1,0 +1,304 @@
+From defba6e834a50798c20483f507f1fee3f630aa92 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 02:10:00 +0000
+Subject: [PATCH 2/4] Remove Google Digital Asset Links API and disable
+ remaining telemetry paths
+
+- Replace https://digitalassetlinks.googleapis.com/v1/assetlinks:check in
+  DigitalAssetLinkServiceImpl with direct https://<host>/.well-known/assetlinks.json
+  verification (no redirects, 512 KiB cap, mirroring StavFido2 CallerVerifier.kt)
+  so native-app passkey checks never contact Google servers.
+- Disable periodic background organization event telemetry uploads in
+  OrganizationEventManagerImpl (/events/collect).
+- Default isIconLoadingDisabled to true in SettingsRepositoryImpl so opening
+  the vault does not send stored domain names to icons.bitwarden.net unless
+  the user explicitly opts in.
+
+diff --git a/app/src/main/kotlin/com/x8bit/bitwarden/data/platform/manager/event/OrganizationEventManagerImpl.kt b/app/src/main/kotlin/com/x8bit/bitwarden/data/platform/manager/event/OrganizationEventManagerImpl.kt
+index f864ec4..9cba2a3 100644
+--- a/app/src/main/kotlin/com/x8bit/bitwarden/data/platform/manager/event/OrganizationEventManagerImpl.kt
++++ b/app/src/main/kotlin/com/x8bit/bitwarden/data/platform/manager/event/OrganizationEventManagerImpl.kt
+@@ -52,17 +52,10 @@ internal class OrganizationEventManagerImpl(
+ 
+     private val activeUserId: String? get() = authDiskSource.userState?.activeUserId
+ 
+-    init {
+-        processLifecycleOwner.lifecycle.addObserver(
+-            object : DefaultLifecycleObserver {
+-                override fun onStart(owner: LifecycleOwner) = start()
+-
+-                override fun onStop(owner: LifecycleOwner) = stop()
+-            },
+-        )
+-    }
+-
++    // VibeOS: background organization event telemetry uploads are disabled.
+     override fun trackEvent(event: OrganizationEvent) {
++        return
++
+         val userId = activeUserId ?: return
+         if (authStateManager.authStateFlow.value !is AuthState.Authenticated) return
+         val organizations = organizationManager.organizations.filter { it.shouldUseEvents }
+diff --git a/app/src/main/kotlin/com/x8bit/bitwarden/data/platform/repository/SettingsRepositoryImpl.kt b/app/src/main/kotlin/com/x8bit/bitwarden/data/platform/repository/SettingsRepositoryImpl.kt
+index 9653b44..82ca74a 100644
+--- a/app/src/main/kotlin/com/x8bit/bitwarden/data/platform/repository/SettingsRepositoryImpl.kt
++++ b/app/src/main/kotlin/com/x8bit/bitwarden/data/platform/repository/SettingsRepositoryImpl.kt
+@@ -169,8 +169,10 @@ class SettingsRepositoryImpl(
+             }
+         }
+ 
++    // VibeOS: default website icon loading to off so stored domains are not
++    // queried against icons.bitwarden.net unless the user opts in.
+     override var isIconLoadingDisabled: Boolean
+-        get() = settingsDiskSource.isIconLoadingDisabled ?: false
++        get() = settingsDiskSource.isIconLoadingDisabled ?: true
+         set(value) {
+             settingsDiskSource.isIconLoadingDisabled = value
+         }
+@@ -178,13 +180,13 @@ class SettingsRepositoryImpl(
+     override val isIconLoadingDisabledFlow: StateFlow<Boolean>
+         get() = settingsDiskSource
+             .isIconLoadingDisabledFlow
+-            .map { it ?: false }
++            .map { it ?: true }
+             .stateIn(
+                 scope = unconfinedScope,
+                 started = SharingStarted.Eagerly,
+                 initialValue = settingsDiskSource
+                     .isIconLoadingDisabled
+-                    ?: false,
++                    ?: true,
+             )
+     override var clearClipboardFrequency: ClearClipboardFrequency
+         get() = activeUserId
+diff --git a/network/src/main/kotlin/com/bitwarden/network/BitwardenServiceClientImpl.kt b/network/src/main/kotlin/com/bitwarden/network/BitwardenServiceClientImpl.kt
+index f60537a..7d14791 100644
+--- a/network/src/main/kotlin/com/bitwarden/network/BitwardenServiceClientImpl.kt
++++ b/network/src/main/kotlin/com/bitwarden/network/BitwardenServiceClientImpl.kt
+@@ -141,8 +141,9 @@ internal class BitwardenServiceClientImpl(
+     override val digitalAssetLinkService: DigitalAssetLinkService by lazy {
+         DigitalAssetLinkServiceImpl(
+             digitalAssetLinkApi = retrofits
+-                .createStaticRetrofit(baseUrl = "https://digitalassetlinks.googleapis.com/")
++                .createNoRedirectExternalRetrofit()
+                 .create(),
++            json = clientJson,
+         )
+     }
+ 
+diff --git a/network/src/main/kotlin/com/bitwarden/network/api/DigitalAssetLinkApi.kt b/network/src/main/kotlin/com/bitwarden/network/api/DigitalAssetLinkApi.kt
+index 713721f..394f52a 100644
+--- a/network/src/main/kotlin/com/bitwarden/network/api/DigitalAssetLinkApi.kt
++++ b/network/src/main/kotlin/com/bitwarden/network/api/DigitalAssetLinkApi.kt
+@@ -1,34 +1,21 @@
+ package com.bitwarden.network.api
+ 
+ import androidx.annotation.Keep
+-import com.bitwarden.network.model.DigitalAssetLinkCheckResponseJson
+ import com.bitwarden.network.model.NetworkResult
++import okhttp3.ResponseBody
+ import retrofit2.http.GET
+-import retrofit2.http.Query
++import retrofit2.http.Headers
++import retrofit2.http.Url
+ 
+ /**
+- * Defines calls to a digital asset link file.
++ * Fetches /.well-known/assetlinks.json directly from a relying party domain
++ * without querying digitalassetlinks.googleapis.com.
+  */
+ @Keep
+ internal interface DigitalAssetLinkApi {
+-
+-    /**
+-     * Checks if the given [relations] are declared in the digital asset link file for the given
+-     * [sourceWebSite] for the given [targetPackageName] with a [targetCertificateFingerprint].
+-     *
+-     * @param sourceWebSite The host of the source digital asset links file.
+-     * @param targetPackageName The package name of the target application.
+-     * @param targetCertificateFingerprint The certificate fingerprint of the target application.
+-     */
+-    @GET("v1/assetlinks:check")
+-    suspend fun checkDigitalAssetLinksRelations(
+-        @Query("source.web.site")
+-        sourceWebSite: String,
+-        @Query("target.androidApp.packageName")
+-        targetPackageName: String,
+-        @Query("target.androidApp.certificate.sha256Fingerprint")
+-        targetCertificateFingerprint: String,
+-        @Query("relation")
+-        relations: List<String>,
+-    ): NetworkResult<DigitalAssetLinkCheckResponseJson>
++    @GET
++    @Headers("Accept: application/json")
++    suspend fun getAssetLinks(
++        @Url url: String,
++    ): NetworkResult<ResponseBody>
+ }
+diff --git a/network/src/main/kotlin/com/bitwarden/network/retrofit/Retrofits.kt b/network/src/main/kotlin/com/bitwarden/network/retrofit/Retrofits.kt
+index e0ba3d4..42181ea 100644
+--- a/network/src/main/kotlin/com/bitwarden/network/retrofit/Retrofits.kt
++++ b/network/src/main/kotlin/com/bitwarden/network/retrofit/Retrofits.kt
+@@ -53,4 +53,10 @@ internal interface Retrofits {
+         isAuthenticated: Boolean = false,
+         baseUrl: String = "https://api.bitwarden.com",
+     ): Retrofit
++
++    /**
++     * Allows access to direct external HTTPS resources without redirects or Bitwarden cookies
++     * (used for /.well-known/assetlinks.json verification).
++     */
++    fun createNoRedirectExternalRetrofit(): Retrofit
+ }
+diff --git a/network/src/main/kotlin/com/bitwarden/network/retrofit/RetrofitsImpl.kt b/network/src/main/kotlin/com/bitwarden/network/retrofit/RetrofitsImpl.kt
+index 3eadd52..254f66b 100644
+--- a/network/src/main/kotlin/com/bitwarden/network/retrofit/RetrofitsImpl.kt
++++ b/network/src/main/kotlin/com/bitwarden/network/retrofit/RetrofitsImpl.kt
+@@ -92,6 +92,21 @@ internal class RetrofitsImpl(
+             .build()
+     }
+ 
++
++    override fun createNoRedirectExternalRetrofit(): Retrofit =
++        baseRetrofitBuilder
++            .baseUrl("https://localhost/")
++            .client(
++                externalOkHttpClient
++                    .newBuilder()
++                    .followRedirects(false)
++                    .followSslRedirects(false)
++                    .addInterceptor(loggingInterceptor)
++                    .addInterceptor(permissionInterceptor)
++                    .build(),
++            )
++            .build()
++
+     //endregion Static Retrofit
+ 
+     //region Helper properties and functions
+diff --git a/network/src/main/kotlin/com/bitwarden/network/service/DigitalAssetLinkServiceImpl.kt b/network/src/main/kotlin/com/bitwarden/network/service/DigitalAssetLinkServiceImpl.kt
+index 2796ffb..335fdbd 100644
+--- a/network/src/main/kotlin/com/bitwarden/network/service/DigitalAssetLinkServiceImpl.kt
++++ b/network/src/main/kotlin/com/bitwarden/network/service/DigitalAssetLinkServiceImpl.kt
+@@ -3,12 +3,27 @@ package com.bitwarden.network.service
+ import com.bitwarden.network.api.DigitalAssetLinkApi
+ import com.bitwarden.network.model.DigitalAssetLinkCheckResponseJson
+ import com.bitwarden.network.util.toResult
++import kotlinx.serialization.json.Json
++import kotlinx.serialization.json.JsonArray
++import kotlinx.serialization.json.JsonObject
++import kotlinx.serialization.json.JsonPrimitive
++import java.io.IOException
++import java.net.URI
++
++private const val MAX_ASSET_LINKS_BYTES = 512 * 1024
++private val VALID_HOST_REGEX = Regex("^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$")
+ 
+ /**
+- * Primary implementation of [DigitalAssetLinkService].
++ * Direct Digital Asset Links verifier (VibeOS).
++ *
++ * Fetches https://<host>/.well-known/assetlinks.json directly from the relying
++ * party instead of sending the user's relying-party domain and app fingerprint
++ * to Google's digitalassetlinks.googleapis.com API. Mirrors StavFido2
++ * CallerVerifier.kt (AssetLinks.fetch/matches) and the Android DAL spec.
+  */
+ internal class DigitalAssetLinkServiceImpl(
+     private val digitalAssetLinkApi: DigitalAssetLinkApi,
++    private val json: Json,
+ ) : DigitalAssetLinkService {
+ 
+     override suspend fun checkDigitalAssetLinksRelations(
+@@ -16,12 +31,81 @@ internal class DigitalAssetLinkServiceImpl(
+         targetPackageName: String,
+         targetCertificateFingerprint: String,
+         relations: List<String>,
+-    ): Result<DigitalAssetLinkCheckResponseJson> = digitalAssetLinkApi
+-        .checkDigitalAssetLinksRelations(
+-            sourceWebSite = sourceWebSite,
+-            targetPackageName = targetPackageName,
+-            targetCertificateFingerprint = targetCertificateFingerprint,
+-            relations = relations,
+-        )
+-        .toResult()
++    ): Result<DigitalAssetLinkCheckResponseJson> {
++        val host = extractValidHost(sourceWebSite)
++            ?: return Result.failure(IllegalArgumentException("Invalid asset link host"))
++        val url = "https://$host/.well-known/assetlinks.json"
++        return digitalAssetLinkApi
++            .getAssetLinks(url = url)
++            .toResult()
++            .mapCatching { body ->
++                val rawJson = body.use { responseBody ->
++                    val bytes = responseBody.byteStream().readNBytes(MAX_ASSET_LINKS_BYTES + 1)
++                    if (bytes.size > MAX_ASSET_LINKS_BYTES) {
++                        throw IOException("assetlinks.json exceeds $MAX_ASSET_LINKS_BYTES bytes")
++                    }
++                    bytes.toString(Charsets.UTF_8)
++                }
++                val linked = matchesAssetLinks(
++                    rawJson = rawJson,
++                    targetPackageName = targetPackageName,
++                    targetCertificateFingerprint = targetCertificateFingerprint,
++                    relations = relations,
++                )
++                DigitalAssetLinkCheckResponseJson(
++                    linked = linked,
++                    maxAge = null,
++                    debugString = null,
++                )
++            }
++    }
++
++    private fun extractValidHost(sourceWebSite: String): String? {
++        val trimmed = sourceWebSite.trim()
++        val host = try {
++            if (trimmed.contains("://")) {
++                URI(trimmed).takeIf { it.scheme.equals("https", ignoreCase = true) }?.host
++            } else {
++                trimmed
++            }
++        } catch (_: Exception) {
++            null
++        } ?: return null
++        return host.takeIf { VALID_HOST_REGEX.matches(it) }
++    }
++
++    private fun matchesAssetLinks(
++        rawJson: String,
++        targetPackageName: String,
++        targetCertificateFingerprint: String,
++        relations: List<String>,
++    ): Boolean {
++        if (targetPackageName.isBlank() || targetCertificateFingerprint.isBlank() || relations.isEmpty()) {
++            return false
++        }
++        val statements = try {
++            json.parseToJsonElement(rawJson) as? JsonArray
++        } catch (_: Exception) {
++            null
++        } ?: return false
++        val wantedRelations = relations.toSet()
++        for (element in statements) {
++            val statement = element as? JsonObject ?: continue
++            val stmtRelations = (statement["relation"] as? JsonArray)
++                ?.mapNotNull { (it as? JsonPrimitive)?.content }
++                ?: continue
++            if (stmtRelations.none { it in wantedRelations }) continue
++            val target = statement["target"] as? JsonObject ?: continue
++            val namespace = (target["namespace"] as? JsonPrimitive)?.content
++            val pkg = (target["package_name"] as? JsonPrimitive)?.content
++            if (namespace != "android_app" || pkg != targetPackageName) continue
++            val fingerprints = (target["sha256_cert_fingerprints"] as? JsonArray)
++                ?.mapNotNull { (it as? JsonPrimitive)?.content }
++                ?: continue
++            if (fingerprints.any { it.equals(targetCertificateFingerprint, ignoreCase = true) }) {
++                return true
++            }
++        }
++        return false
++    }
+ }
+-- 
+2.39.5
+
