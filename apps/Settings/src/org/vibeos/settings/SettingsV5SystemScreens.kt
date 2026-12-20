@@ -76,6 +76,8 @@ fun SetSecurityScreen(
     onOpenSecuritySettings: () -> Unit = {},
     onOpenSystemUpdates: () -> Unit = {},
     onOpenPrivacySettings: () -> Unit = {},
+    onOpenPermissionManager: () -> Unit = onOpenPrivacySettings,
+    onOpenPrivacyDashboard: () -> Unit = onOpenPrivacySettings,
     onToggleCameraAccess: (Boolean) -> Unit = {},
     onToggleMicAccess: (Boolean) -> Unit = {},
     onToggleShowClipboard: (Boolean) -> Unit = {},
@@ -125,13 +127,13 @@ fun SetSecurityScreen(
             title = "Permission manager",
             subtitle = "Camera, microphone, location",
             leading = { IconBadge(VibeIcons.Key) },
-            onClick = onOpenPrivacySettings,
+            onClick = onOpenPermissionManager,
         )
         ListRow(
             title = "Privacy dashboard",
             subtitle = "Which apps used permissions recently",
             leading = { IconBadge(VibeIcons.Eye) },
-            onClick = onOpenPrivacySettings,
+            onClick = onOpenPrivacyDashboard,
         )
         if (state.showSensorPrivacyToggles) {
             SettingsSwitchRow(
@@ -169,6 +171,10 @@ fun SetLocationScreen(
     onBack: () -> Unit = {},
     onToggleLocation: (Boolean) -> Unit = {},
     onOpenLocationSettings: () -> Unit = {},
+    onOpenRecentAccess: () -> Unit = onOpenLocationSettings,
+    onOpenRecentApp: (packageName: String, userId: Int) -> Unit = { _, _ -> onOpenRecentAccess() },
+    onOpenLocationPermissions: () -> Unit = onOpenLocationSettings,
+    onOpenLocationServices: () -> Unit = onOpenLocationSettings,
 ) {
     ListScreen(
         header = {
@@ -187,30 +193,51 @@ fun SetLocationScreen(
         )
 
         SectionLabel("Recent access", top = 20.dp)
-        state.recentApps.forEach { (app, time) ->
-            val icon = when (app.lowercase()) {
-                "weather" -> VibeIcons.Sun
-                "camera" -> VibeIcons.Camera
-                else -> VibeIcons.MapPin
+        if (state.recentAppEntries.isNotEmpty()) {
+            state.recentAppEntries.take(3).forEach { entry ->
+                val icon = when (entry.label.lowercase()) {
+                    "weather" -> VibeIcons.Sun
+                    "camera" -> VibeIcons.Camera
+                    else -> VibeIcons.MapPin
+                }
+                ListRow(
+                    title = entry.label,
+                    subtitle = entry.timeSummary,
+                    leading = { IconBadge(icon) },
+                    onClick = { onOpenRecentApp(entry.packageName, entry.userId) },
+                )
             }
             ListRow(
-                title = app,
-                subtitle = time,
-                leading = { IconBadge(icon) },
-                onClick = onOpenLocationSettings,
+                title = "See all",
+                leading = { IconBadge(VibeIcons.Clock) },
+                onClick = onOpenRecentAccess,
             )
+        } else {
+            state.recentApps.forEach { (app, time) ->
+                val icon = when (app.lowercase()) {
+                    "weather" -> VibeIcons.Sun
+                    "camera" -> VibeIcons.Camera
+                    else -> VibeIcons.MapPin
+                }
+                ListRow(
+                    title = app,
+                    subtitle = time,
+                    leading = { IconBadge(icon) },
+                    onClick = onOpenRecentAccess,
+                )
+            }
         }
         ListRow(
             title = "App location permissions",
             subtitle = state.permissionsSummary,
             leading = { IconBadge(VibeIcons.Key) },
-            onClick = onOpenLocationSettings,
+            onClick = onOpenLocationPermissions,
         )
         ListRow(
             title = "Location services",
             subtitle = state.servicesSummary,
             leading = { IconBadge(VibeIcons.Gear) },
-            onClick = onOpenLocationSettings,
+            onClick = onOpenLocationServices,
         )
         SettingsFootnote("Location may use GPS, Wi-Fi, mobile networks and sensors to estimate where this phone is.")
     }
@@ -310,6 +337,7 @@ fun SetPasswordsScreen(
     state: PasswordsState,
     onBack: () -> Unit = {},
     onOpenCredentialProviders: () -> Unit = {},
+    onOpenAccountDetail: (accountName: String, accountType: String) -> Unit = { _, _ -> onOpenCredentialProviders() },
     onOpenAddAccount: () -> Unit = {},
     onToggleAutoSync: (Boolean) -> Unit = {},
 ) {
@@ -335,12 +363,12 @@ fun SetPasswordsScreen(
         )
 
         SectionLabel("Accounts")
-        state.accounts.forEachIndexed { idx, (label, detail) ->
+        state.accounts.forEachIndexed { idx, (accountType, accountName) ->
             ListRow(
-                title = label,
-                subtitle = detail,
+                title = accountType,
+                subtitle = accountName,
                 leading = { IconBadge(if (idx == 0) VibeIcons.User else VibeIcons.Building) },
-                onClick = onOpenCredentialProviders,
+                onClick = { onOpenAccountDetail(accountName, accountType) },
             )
         }
         ListRow(
@@ -567,6 +595,9 @@ fun SetLanguagesScreen(
     state: LanguagesState,
     onBack: () -> Unit = {},
     onOpenLocaleSettings: () -> Unit = {},
+    onOpenSystemLanguages: () -> Unit = onOpenLocaleSettings,
+    onAddLanguage: () -> Unit = onOpenLocaleSettings,
+    onOpenAppLanguages: () -> Unit = onOpenLocaleSettings,
     onOpenVoiceInputSettings: () -> Unit = {},
     onOpenTtsSettings: () -> Unit = {},
     onOpenRegionalPreferences: () -> Unit = {},
@@ -587,12 +618,13 @@ fun SetLanguagesScreen(
                 subtitle = language.region,
                 leading = { RankNumber(i + 1) },
                 trailing = { DragHandle() },
+                onClick = onOpenSystemLanguages,
             )
         }
         ListRow(
             title = "Add a language",
             leading = { IconBadge(VibeIcons.Plus) },
-            onClick = onOpenLocaleSettings,
+            onClick = onAddLanguage,
         )
         SettingsFootnote("Drag a language to change its order. Apps use the first one they support.")
 
@@ -601,7 +633,7 @@ fun SetLanguagesScreen(
             title = "App languages",
             subtitle = "Choose a language for each app",
             leading = { IconBadge(VibeIcons.Grid) },
-            onClick = onOpenLocaleSettings,
+            onClick = onOpenAppLanguages,
         )
 
         if (state.voiceInputSummary != null || state.ttsSummary != null) {
@@ -760,6 +792,7 @@ fun SetGesturesScreen(
     onToggleOneHanded: (Boolean) -> Unit = {},
     onToggleQuickTap: (Boolean) -> Unit = {},
     onOpenNavigationSettings: () -> Unit = {},
+    onOpenPowerButtonHold: () -> Unit = onOpenNavigationSettings,
 ) {
     ListScreen(
         header = {
@@ -805,7 +838,7 @@ fun SetGesturesScreen(
             title = "Press and hold power button",
             value = state.powerButtonHoldLabel,
             icon = VibeIcons.Power,
-            onClick = onOpenNavigationSettings,
+            onClick = onOpenPowerButtonHold,
         )
     }
 }
@@ -823,6 +856,8 @@ fun SetDateTimeScreen(
     onToggleAutoTime: (Boolean) -> Unit = {},
     onToggleAutoTimeZone: (Boolean) -> Unit = {},
     onOpenDateSettings: () -> Unit = {},
+    onOpenManualDateTime: () -> Unit = onOpenDateSettings,
+    onOpenTimeZonePicker: () -> Unit = onOpenDateSettings,
     onToggleLocaleDefault: (Boolean) -> Unit = {},
     onToggleUse24Hour: (Boolean) -> Unit = {},
 ) {
@@ -852,8 +887,8 @@ fun SetDateTimeScreen(
             checked = state.autoTimeOn,
             onCheckedChange = onToggleAutoTime,
         )
-        SettingsValueRow("Date", dateText, onClick = onOpenDateSettings)
-        SettingsValueRow("Time", timeText, onClick = onOpenDateSettings)
+        SettingsValueRow("Date", dateText, onClick = onOpenManualDateTime)
+        SettingsValueRow("Time", timeText, onClick = onOpenManualDateTime)
 
         SectionLabel("Time zone")
         SettingsSwitchRow(
@@ -866,7 +901,7 @@ fun SetDateTimeScreen(
             title = "Time zone",
             subtitle = state.timeZoneSubtitle,
             value = state.timeZoneCity,
-            onClick = onOpenDateSettings,
+            onClick = onOpenTimeZonePicker,
         )
 
         SectionLabel("Time format")

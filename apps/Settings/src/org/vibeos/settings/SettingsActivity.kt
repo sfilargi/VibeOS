@@ -32,6 +32,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,6 +68,9 @@ class SettingsActivity : ComponentActivity() {
     private var appsRevision: Int by mutableIntStateOf(0)
     private var securityRevision: Int by mutableIntStateOf(0)
     private var networkRevision: Int by mutableIntStateOf(0)
+    private var systemRevision: Int by mutableIntStateOf(0)
+    private var pendingSystemRingtoneType: Int? = null
+    private var locationShowSystem: Boolean by mutableStateOf(false)
     private var confirmCredState: ConfirmCredentialUiState by mutableStateOf(ConfirmCredentialUiState())
     private var chooseSecretState: ChoosePinPasswordUiState by mutableStateOf(ChoosePinPasswordUiState())
     private var chooseSecretAutoConfirmManual: Boolean = false
@@ -100,20 +104,28 @@ class SettingsActivity : ComponentActivity() {
     private val ringtonePickerLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val target = pendingSoundChannel
+            val sysType = pendingSystemRingtoneType
             pendingSoundChannel = null
-            if (result.resultCode == RESULT_OK && target != null) {
+            pendingSystemRingtoneType = null
+            if (result.resultCode == RESULT_OK) {
                 val pickedUri = result.data?.getParcelableExtra(
                     RingtoneManager.EXTRA_RINGTONE_PICKED_URI,
                     Uri::class.java,
                 )
-                runNotifAction {
-                    repo.notificationsBackend.setChannelSound(
-                        packageName = target.packageName,
-                        uid = target.uid,
-                        channelId = target.channelId,
-                        conversationId = target.conversationId,
-                        uri = pickedUri,
-                    )
+                if (target != null) {
+                    runNotifAction {
+                        repo.notificationsBackend.setChannelSound(
+                            packageName = target.packageName,
+                            uid = target.uid,
+                            channelId = target.channelId,
+                            conversationId = target.conversationId,
+                            uri = pickedUri,
+                        )
+                    }
+                } else if (sysType != null) {
+                    runSystemAction {
+                        repo.systemBackend.saveDefaultRingtone(sysType, pickedUri)
+                    }
                 }
             }
         }
@@ -183,7 +195,21 @@ class SettingsActivity : ComponentActivity() {
                     errorMessage = actionError,
                     onDismiss = { actionError = null },
                 ) {
-                    when (val current = currentRoute) {
+                    val cur = currentRoute
+                    if (!renderMainAndNetworkRoute(cur) &&
+                        !renderAppsAndNotifRoute(cur) &&
+                        !renderDeviceAndA11yRoute(cur)
+                    ) {
+                        renderSecurityAndSystemRoute(cur)
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun renderMainAndNetworkRoute(current: SettingsRoute): Boolean {
+        when (current) {
                         SettingsRoute.Main -> SetMainScreen(
                             state = uiState,
                             onClose = { finish() },
@@ -951,6 +977,14 @@ class SettingsActivity : ComponentActivity() {
                                 }
                             },
                         )
+            else -> return false
+        }
+        return true
+    }
+
+    @Composable
+    private fun renderAppsAndNotifRoute(current: SettingsRoute): Boolean {
+        when (current) {
                         SettingsRoute.Apps -> SetAppsScreen(
                             state = uiState.apps,
                             onBack = { navigateBack() },
@@ -1836,10 +1870,19 @@ class SettingsActivity : ComponentActivity() {
                                 },
                             )
                         }
+            else -> return false
+        }
+        return true
+    }
+
+    @Composable
+    private fun renderDeviceAndA11yRoute(current: SettingsRoute): Boolean {
+        when (current) {
                         SettingsRoute.Battery -> SetBatteryScreen(
                             state = uiState.battery,
                             onBack = { navigateBack() },
                             onOpenBatteryUsage = { navigateTo(SettingsRoute.BatteryUsage) },
+                            onOpenBatterySaver = { navigateTo(SettingsRoute.BatterySaver) },
                             onToggleBatterySaver = { on -> runAction { repo.setBatterySaver(on) } },
                             onToggleAdaptiveBattery = { on -> runAction { repo.setAdaptiveBattery(on) } },
                             onToggleBatteryPercentage = { on -> runAction { repo.setBatteryPercentage(on) } },
@@ -1848,20 +1891,88 @@ class SettingsActivity : ComponentActivity() {
                         SettingsRoute.BatteryUsage -> SetBatteryUsageScreen(
                             state = uiState.battery,
                             onBack = { navigateBack() },
-                            onOpenSystemBatteryUsage = {
-                                runAction(refresh = false) { repo.launchAospAction(Intent.ACTION_POWER_USAGE_SUMMARY) }
+                            onOpenAppBattery = { pkg, uid ->
+                                val userId = if (uid >= 0) UserHandle.getUserId(uid) else repo.appsBackend.myUserId()
+                                navigateTo(SettingsRoute.AppBattery(pkg, userId))
                             },
                         )
+                        SettingsRoute.BatterySaver -> {
+                            val bsState = remember(systemRevision, uiState.battery) {
+                                repo.systemBackend.loadBatterySaver()
+                            }
+                            SetBatterySaverScreen(
+                                state = bsState,
+                                onBack = { navigateBack() },
+                                onToggleBatterySaver = { on ->
+                                    runSystemAction { repo.systemBackend.setBatterySaverEnabled(on) }
+                                },
+                                onSelectScheduleMode = { mode, level ->
+                                    runSystemAction { repo.systemBackend.setBatterySaverSchedule(mode, level) }
+                                },
+                                onTriggerLevelChange = { level ->
+                                    runSystemAction {
+                                        repo.systemBackend.setBatterySaverSchedule(
+                                            SystemSettingsLogic.BatterySaverScheduleMode.PERCENTAGE,
+                                            level,
+                                        )
+                                    }
+                                },
+                                onToggleStickyAutoDisable = { on ->
+                                    runSystemAction { repo.systemBackend.setBatterySaverStickyAutoDisable(on) }
+                                },
+                            )
+                        }
                         SettingsRoute.Storage -> SetStorageScreen(
                             state = uiState.storage,
                             onBack = { navigateBack() },
-                            onOpenStorageManager = {
-                                runAction(refresh = false) {
-                                    repo.launchAospAction(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+                            onOpenCategory = { cat ->
+                                when (cat.key) {
+                                    "apps", "games" -> {
+                                        allAppsSort = AppsSettingsLogic.AllAppsSort.SIZE
+                                        navigateTo(SettingsRoute.AllApps)
+                                    }
+                                    "images" -> runSystemAction(refresh = false) {
+                                        repo.systemBackend.launchStorageCategoryDocuments("images_root")
+                                    }
+                                    "videos" -> runSystemAction(refresh = false) {
+                                        repo.systemBackend.launchStorageCategoryDocuments("videos_root")
+                                    }
+                                    "audio" -> runSystemAction(refresh = false) {
+                                        repo.systemBackend.launchStorageCategoryDocuments("audio_root")
+                                    }
+                                    "documents" -> runSystemAction(refresh = false) {
+                                        repo.systemBackend.launchStorageCategoryDocuments("documents_root")
+                                    }
+                                    else -> {}
+                                }
+                            },
+                            onOpenTrash = { navigateTo(SettingsRoute.StorageTrash) },
+                            onOpenFreeUpSpace = {
+                                val overview = repo.systemBackend.loadStorageOverview()
+                                if (overview.canLaunchManageStorage) {
+                                    runSystemAction(refresh = false) { repo.systemBackend.launchManageStorage() }
+                                } else {
+                                    allAppsSort = AppsSettingsLogic.AllAppsSort.SIZE
+                                    navigateTo(SettingsRoute.AllApps)
                                 }
                             },
                             onToggleStorageManager = { on -> runAction { repo.setStorageManagerEnabled(on) } },
                         )
+                        SettingsRoute.StorageTrash -> {
+                            val trashState = remember(systemRevision) {
+                                repo.systemBackend.loadStorageTrash()
+                            }
+                            SetStorageTrashScreen(
+                                state = trashState,
+                                onBack = { navigateBack() },
+                                onEmptyTrash = {
+                                    runSystemAction { repo.systemBackend.emptyStorageTrash() }
+                                },
+                                onOpenExternalTrash = {
+                                    runSystemAction(refresh = false) { repo.systemBackend.launchExternalTrash() }
+                                },
+                            )
+                        }
                         SettingsRoute.Sound -> SetSoundScreen(
                             state = uiState.sound,
                             dndOn = uiState.silenceOn,
@@ -1899,8 +2010,17 @@ class SettingsActivity : ComponentActivity() {
                                 )
                             },
                             onOpenDnd = { navigateTo(SettingsRoute.DND) },
-                            onOpenSoundPicker = {
-                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_SOUND_SETTINGS) }
+                            onPickRingtone = {
+                                launchSystemRingtonePicker(RingtoneManager.TYPE_RINGTONE, "Phone ringtone")
+                            },
+                            onPickNotificationSound = {
+                                launchSystemRingtonePicker(
+                                    RingtoneManager.TYPE_NOTIFICATION,
+                                    "Default notification sound",
+                                )
+                            },
+                            onPickAlarmSound = {
+                                launchSystemRingtonePicker(RingtoneManager.TYPE_ALARM, "Default alarm sound")
                             },
                             onVibrateToggle = { on -> runAction { repo.setVibrateOn(on) } },
                             onTouchFeedbackToggle = { on -> runAction { repo.setTouchHapticsOn(on) } },
@@ -2100,21 +2220,70 @@ class SettingsActivity : ComponentActivity() {
                             onAutoBrightnessToggle = { on -> runAction { repo.setAutoBrightness(on) } },
                             onDarkThemeToggle = { on -> runAction { repo.setDarkTheme(on) } },
                             onNightLightToggle = { on -> runAction { repo.setNightLight(on) } },
+                            onOpenNightLight = { navigateTo(SettingsRoute.NightLight) },
                             onOpenDisplayText = { navigateTo(SettingsRoute.DisplayText) },
                             onAdaptiveToneToggle = { on -> runAction { repo.setAdaptiveTone(on) } },
-                            onOpenColorTemperature = {
-                                runAction(refresh = false) { repo.launchScreenColorTemperature() }
-                            },
+                            onOpenColorTemperature = { navigateTo(SettingsRoute.ScreenColorTemp) },
                             onOpenLockScreen = { navigateTo(SettingsRoute.Lock) },
-                            onCycleScreenTimeout = {
-                                val next = (uiState.display.screenOffChoice + 1) % SettingsLogic.SCREEN_OFF_LABELS.size
-                                runAction { repo.setScreenOffChoice(next) }
-                            },
+                            onCycleScreenTimeout = { navigateTo(SettingsRoute.ScreenTimeout) },
                             onTapToCheckToggle = { on -> runAction { repo.setTapToCheckOn(on) } },
                             onLiftToCheckToggle = { on -> runAction { repo.setLiftToCheck(on) } },
                             onAutoRotateToggle = { on -> runAction { repo.setAutoRotate(on) } },
                             onSmoothDisplayToggle = { on -> runAction { repo.setSmoothDisplay(on) } },
                         )
+                        SettingsRoute.NightLight -> {
+                            val nlState = remember(systemRevision, uiState.display) {
+                                repo.systemBackend.loadNightLight()
+                            }
+                            SetNightLightScreen(
+                                state = nlState,
+                                onBack = { navigateBack() },
+                                onToggleActivated = { on ->
+                                    runSystemAction { repo.systemBackend.setNightLightActivated(on) }
+                                },
+                                onSelectAutoMode = { mode ->
+                                    runSystemAction { repo.systemBackend.setNightLightAutoMode(mode) }
+                                },
+                                onSetCustomTime = { isStart, h, m ->
+                                    runSystemAction { repo.systemBackend.setNightLightCustomTime(isStart, h, m) }
+                                },
+                                onIntensityChange = { pct ->
+                                    val kelvin = SystemSettingsLogic.intensityPercentToNightTemp(
+                                        pct,
+                                        nlState.minTempKelvin,
+                                        nlState.maxTempKelvin,
+                                    )
+                                    runSystemAction { repo.systemBackend.setNightLightTemperature(kelvin) }
+                                },
+                            )
+                        }
+                        SettingsRoute.ScreenColorTemp -> {
+                            val cctState = remember(systemRevision, uiState.display) {
+                                repo.systemBackend.loadScreenColorTemp()
+                            }
+                            SetScreenColorTempScreen(
+                                state = cctState,
+                                onBack = { navigateBack() },
+                                onSelectPreset = { rgb, mode ->
+                                    runSystemAction { repo.systemBackend.applyScreenColorTempPreset(rgb, mode) }
+                                },
+                                onSliderChange = { pct ->
+                                    runSystemAction { repo.systemBackend.applyScreenColorTempSlider(pct) }
+                                },
+                            )
+                        }
+                        SettingsRoute.ScreenTimeout -> {
+                            val timeoutState = remember(systemRevision, uiState.display) {
+                                repo.systemBackend.loadScreenTimeout()
+                            }
+                            SetScreenTimeoutScreen(
+                                state = timeoutState,
+                                onBack = { navigateBack() },
+                                onSelectTimeout = { ms ->
+                                    runSystemAction { repo.systemBackend.setScreenTimeoutMs(ms) }
+                                },
+                            )
+                        }
                         SettingsRoute.DisplayText -> SetDisplayTextScreen(
                             state = uiState.display,
                             onBack = { navigateBack() },
@@ -2149,10 +2318,15 @@ class SettingsActivity : ComponentActivity() {
                             state = uiState.accessibility,
                             onBack = { navigateBack() },
                             onOpenDisplayText = { navigateTo(SettingsRoute.DisplayText) },
-                            onOpenSystemAccessibility = {
-                                runAction(refresh = false) {
-                                    repo.launchAospAction(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                }
+                            onOpenColorMotion = { navigateTo(SettingsRoute.AccessibilityColorMotion) },
+                            onOpenMagnification = { navigateTo(SettingsRoute.AccessibilityMagnification) },
+                            onOpenTimingControls = { navigateTo(SettingsRoute.AccessibilityTiming) },
+                            onOpenCaptions = { navigateTo(SettingsRoute.AccessibilityCaptions) },
+                            onOpenShortcuts = { navigateTo(SettingsRoute.AccessibilityShortcuts) },
+                            onOpenAudioAdjustment = { navigateTo(SettingsRoute.AccessibilityAudio) },
+                            onOpenHearingAids = { navigateTo(SettingsRoute.Bluetooth) },
+                            onOpenService = { compId ->
+                                navigateTo(SettingsRoute.AccessibilityServiceDetail(compId))
                             },
                             onToggleRemoveAnimations = { on -> runAction { repo.setRemoveAnimations(on) } },
                             onTogglePowerEndsCall = { on -> runAction { repo.setPowerEndsCall(on) } },
@@ -2162,29 +2336,331 @@ class SettingsActivity : ComponentActivity() {
                                 }
                             },
                         )
+                        SettingsRoute.AccessibilityColorMotion -> {
+                            val cmState = remember(systemRevision, uiState.accessibility) {
+                                repo.systemBackend.loadColorMotion()
+                            }
+                            SetColorMotionScreen(
+                                state = cmState,
+                                onBack = { navigateBack() },
+                                onOpenColorCorrection = { navigateTo(SettingsRoute.AccessibilityColorCorrection) },
+                                onOpenColorInversion = { navigateTo(SettingsRoute.AccessibilityColorInversion) },
+                                onToggleRemoveAnimations = { on ->
+                                    runSystemAction { repo.setRemoveAnimations(on) }
+                                },
+                                onToggleDisableBlurs = { on ->
+                                    runSystemAction { repo.systemBackend.setDisableWindowBlurs(on) }
+                                },
+                            )
+                        }
+                        SettingsRoute.AccessibilityColorCorrection -> {
+                            val ccState = remember(systemRevision) {
+                                repo.systemBackend.loadColorCorrection()
+                            }
+                            SetColorCorrectionScreen(
+                                state = ccState,
+                                onBack = { navigateBack() },
+                                onToggleEnabled = { on ->
+                                    runSystemAction { repo.systemBackend.setColorCorrectionEnabled(on) }
+                                },
+                                onSelectMode = { mode ->
+                                    runSystemAction { repo.systemBackend.setColorCorrectionMode(mode) }
+                                },
+                                onToggleShortcut = { on ->
+                                    runSystemAction {
+                                        repo.systemBackend.setAccessibilityShortcut(
+                                            AndroidSystemPlatformBridge.TARGET_DALTONIZER,
+                                            on,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        SettingsRoute.AccessibilityColorInversion -> {
+                            val invState = remember(systemRevision) {
+                                repo.systemBackend.loadColorInversion()
+                            }
+                            SetColorInversionScreen(
+                                state = invState,
+                                onBack = { navigateBack() },
+                                onToggleEnabled = { on ->
+                                    runSystemAction { repo.systemBackend.setColorInversionEnabled(on) }
+                                },
+                                onToggleShortcut = { on ->
+                                    runSystemAction {
+                                        repo.systemBackend.setAccessibilityShortcut(
+                                            AndroidSystemPlatformBridge.TARGET_COLOR_INVERSION,
+                                            on,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        SettingsRoute.AccessibilityMagnification -> {
+                            val magState = remember(systemRevision) {
+                                repo.systemBackend.loadMagnification()
+                            }
+                            SetMagnificationScreen(
+                                state = magState,
+                                onBack = { navigateBack() },
+                                onToggleShortcut = { on ->
+                                    runSystemAction { repo.systemBackend.setMagnificationShortcut(on) }
+                                },
+                                onSelectMode = { mode ->
+                                    runSystemAction { repo.systemBackend.setMagnificationMode(mode) }
+                                },
+                                onToggleBool = { key, on ->
+                                    runSystemAction { repo.systemBackend.setMagnificationBool(key, on) }
+                                },
+                            )
+                        }
+                        SettingsRoute.AccessibilityTiming -> {
+                            val timingState = remember(systemRevision) {
+                                repo.systemBackend.loadTimingControls()
+                            }
+                            SetTimingControlsScreen(
+                                state = timingState,
+                                onBack = { navigateBack() },
+                                onSelectLongPress = { ms ->
+                                    runSystemAction { repo.systemBackend.setLongPressTimeout(ms) }
+                                },
+                                onSelectActionTimeout = { ms ->
+                                    runSystemAction { repo.systemBackend.setActionTimeout(ms) }
+                                },
+                                onUpdateAutoclick = { on, delay ->
+                                    runSystemAction { repo.systemBackend.setAutoclick(on, delay) }
+                                },
+                            )
+                        }
+                        SettingsRoute.AccessibilityCaptions -> {
+                            val capState = remember(systemRevision) {
+                                repo.systemBackend.loadCaptions()
+                            }
+                            SetCaptionsScreen(
+                                state = capState,
+                                onBack = { navigateBack() },
+                                onToggleEnabled = { on ->
+                                    runSystemAction { repo.systemBackend.setCaptionsEnabled(on) }
+                                },
+                                onSelectFontScale = { scale ->
+                                    runSystemAction { repo.systemBackend.setCaptionsFontScale(scale) }
+                                },
+                                onSelectPreset = { preset ->
+                                    runSystemAction { repo.systemBackend.setCaptionsPreset(preset) }
+                                },
+                            )
+                        }
+                        SettingsRoute.AccessibilityAudio -> {
+                            val audState = remember(systemRevision) {
+                                repo.systemBackend.loadAudioAdjustment()
+                            }
+                            SetAudioAdjustmentScreen(
+                                state = audState,
+                                onBack = { navigateBack() },
+                                onToggleMono = { on ->
+                                    runSystemAction { repo.systemBackend.setMonoAudio(on) }
+                                },
+                                onBalanceChange = { bal ->
+                                    runSystemAction { repo.systemBackend.setAudioBalance(bal) }
+                                },
+                                onToggleAudioDescription = { on ->
+                                    runSystemAction { repo.systemBackend.setAudioDescription(on) }
+                                },
+                                onToggleFlashNotifications = { on ->
+                                    runSystemAction { repo.systemBackend.setFlashNotifications(on) }
+                                },
+                            )
+                        }
+                        SettingsRoute.AccessibilityShortcuts -> {
+                            val scState = remember(systemRevision) {
+                                repo.systemBackend.loadAccessibilityShortcuts()
+                            }
+                            SetAccessibilityShortcutsScreen(
+                                state = scState,
+                                onBack = { navigateBack() },
+                                onSelectButtonMode = { mode ->
+                                    runSystemAction { repo.systemBackend.setAccessibilityButtonMode(mode) }
+                                },
+                                onToggleFloatingLarge = { large ->
+                                    runSystemAction { repo.systemBackend.setFloatingMenuLarge(large) }
+                                },
+                                onToggleFloatingFade = { fade ->
+                                    runSystemAction { repo.systemBackend.setFloatingMenuFade(fade) }
+                                },
+                                onOpacityChange = { pct ->
+                                    runSystemAction { repo.systemBackend.setFloatingMenuOpacity(pct) }
+                                },
+                                onToggleLockScreen = { allow ->
+                                    runSystemAction { repo.systemBackend.setShortcutOnLockScreen(allow) }
+                                },
+                            )
+                        }
+                        is SettingsRoute.AccessibilityServiceDetail -> {
+                            val svcState = remember(current.componentId, systemRevision) {
+                                repo.systemBackend.loadAccessibilityServiceDetail(current.componentId)
+                            }
+                            SetAccessibilityServiceDetailScreen(
+                                state = svcState,
+                                onBack = { navigateBack() },
+                                onToggleEnabled = { on ->
+                                    runSystemAction {
+                                        repo.systemBackend.setAccessibilityServiceEnabled(svcState.componentId, on)
+                                    }
+                                },
+                                onToggleShortcut = { on ->
+                                    runSystemAction {
+                                        repo.systemBackend.setAccessibilityShortcut(svcState.componentId, on)
+                                    }
+                                },
+                                onOpenServiceSettings = {
+                                    svcState.settingsActivityName?.let { act ->
+                                        runSystemAction(refresh = false) {
+                                            repo.systemBackend.launchAccessibilityServiceSettings(
+                                                svcState.packageName,
+                                                act,
+                                            )
+                                        }
+                                    }
+                                },
+                            )
+                        }
+            else -> return false
+        }
+        return true
+    }
+
+    @Composable
+    private fun renderSecurityAndSystemRoute(current: SettingsRoute) {
+        when (current) {
                         SettingsRoute.Security -> SetSecurityScreen(
                             state = uiState.security,
                             onBack = { navigateBack() },
                             onOpenDeviceUnlock = { navigateTo(SettingsRoute.Lock) },
-                            onOpenSecuritySettings = {
-                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_SECURITY_SETTINGS) }
-                            },
+                            onOpenSecuritySettings = { navigateTo(SettingsRoute.MoreSecurityPrivacy) },
                             onOpenSystemUpdates = { runAction(refresh = false) { repo.launchSystemUpdate() } },
-                            onOpenPrivacySettings = {
-                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_PRIVACY_SETTINGS) }
+                            onOpenPrivacySettings = { navigateTo(SettingsRoute.PrivacyDashboard) },
+                            onOpenPermissionManager = {
+                                runSystemAction(refresh = false) { repo.systemBackend.launchPermissionManager() }
+                            },
+                            onOpenPrivacyDashboard = {
+                                runSystemAction(refresh = false) { repo.systemBackend.launchPrivacyPermissionUsage() }
                             },
                             onToggleShowClipboard = { on -> runAction { repo.setShowClipboardAccess(on) } },
                             onToggleShowPasswords = { on -> runAction { repo.setShowPasswords(on) } },
                         )
+                        SettingsRoute.MoreSecurityPrivacy -> {
+                            val mspState = remember(systemRevision) {
+                                repo.systemBackend.loadMoreSecurityPrivacy()
+                            }
+                            SetMoreSecurityPrivacyScreen(
+                                state = mspState,
+                                onBack = { navigateBack() },
+                                onOpenDeviceAdmins = { navigateTo(SettingsRoute.DeviceAdmins) },
+                                onOpenAppPinning = { navigateTo(SettingsRoute.AppPinning) },
+                                onOpenTrustAgents = { navigateTo(SettingsRoute.TrustAgents) },
+                                onOpenBackup = { navigateTo(SettingsRoute.Backup) },
+                                onOpenTrustedCredentials = {
+                                    runSystemAction(refresh = false) { repo.systemBackend.launchTrustedCredentials() }
+                                },
+                                onOpenInstallCertificates = {
+                                    runSystemAction(refresh = false) { repo.systemBackend.launchInstallCertificates() }
+                                },
+                                onOpenClearCredentials = {
+                                    runSystemAction(refresh = false) { repo.systemBackend.launchClearCredentials() }
+                                },
+                            )
+                        }
+                        SettingsRoute.DeviceAdmins -> {
+                            val admins = remember(systemRevision) {
+                                repo.systemBackend.loadDeviceAdmins()
+                            }
+                            SetDeviceAdminsScreen(
+                                admins = admins,
+                                onBack = { navigateBack() },
+                                onSetActive = { comp, active ->
+                                    runSystemAction { repo.systemBackend.setDeviceAdminActive(comp, active) }
+                                },
+                            )
+                        }
+                        SettingsRoute.AppPinning -> {
+                            val pinState = remember(systemRevision) {
+                                repo.systemBackend.loadAppPinning()
+                            }
+                            SetAppPinningScreen(
+                                state = pinState,
+                                onBack = { navigateBack() },
+                                onToggleEnabled = { on ->
+                                    runSystemAction { repo.systemBackend.setAppPinningEnabled(on) }
+                                },
+                                onToggleLockOnExit = { on ->
+                                    runSystemAction { repo.systemBackend.setAppPinningLockOnExit(on) }
+                                },
+                            )
+                        }
+                        SettingsRoute.TrustAgents -> {
+                            val agents = remember(systemRevision) {
+                                repo.systemBackend.loadTrustAgents()
+                            }
+                            SetTrustAgentsScreen(
+                                agents = agents,
+                                onBack = { navigateBack() },
+                                onToggleAgent = { comp, on ->
+                                    runSystemAction { repo.systemBackend.setTrustAgentEnabled(comp, on) }
+                                },
+                            )
+                        }
+                        SettingsRoute.PrivacyDashboard -> {
+                            val privState = remember(systemRevision, uiState.security) {
+                                repo.systemBackend.loadPrivacyDashboard()
+                            }
+                            SetPrivacyDashboardScreen(
+                                state = privState,
+                                onBack = { navigateBack() },
+                                onOpenPermissionManager = {
+                                    runSystemAction(refresh = false) { repo.systemBackend.launchPermissionManager() }
+                                },
+                                onOpenPermissionUsage = {
+                                    runSystemAction(refresh = false) { repo.systemBackend.launchPrivacyPermissionUsage() }
+                                },
+                                onOpenSensorControls = {
+                                    runSystemAction(refresh = false) { repo.systemBackend.launchAospPrivacyControls() }
+                                },
+                                onOpenLockScreenNotifications = {
+                                    navigateTo(SettingsRoute.LockScreenNotifications)
+                                },
+                                onToggleShowClipboard = { on -> runSystemAction { repo.setShowClipboardAccess(on) } },
+                                onToggleShowPasswords = { on -> runSystemAction { repo.setShowPasswords(on) } },
+                                onOpenBackup = { navigateTo(SettingsRoute.Backup) },
+                            )
+                        }
+                        SettingsRoute.Backup -> {
+                            val bkState = remember(systemRevision) {
+                                repo.systemBackend.loadBackupState()
+                            }
+                            SetBackupScreen(
+                                state = bkState,
+                                onBack = { navigateBack() },
+                                onToggleBackup = { on ->
+                                    runSystemAction { repo.systemBackend.setBackupEnabled(on) }
+                                },
+                                onToggleAutoRestore = { on ->
+                                    runSystemAction { repo.systemBackend.setAutoRestoreEnabled(on) }
+                                },
+                                onOpenConfigure = {
+                                    runSystemAction(refresh = false) { repo.systemBackend.launchBackupConfiguration() }
+                                },
+                                onOpenDataManagement = {
+                                    runSystemAction(refresh = false) { repo.systemBackend.launchBackupDataManagement() }
+                                },
+                            )
+                        }
                         SettingsRoute.Lock -> SettingsLockScreen(
                             state = uiState.lock,
                             onBack = { navigateBack() },
                             onLockAfterChoose = { idx -> runAction { repo.setLockAfterChoice(idx) } },
                             onChangePin = { openScreenLockFlow() },
                             onFingerprint = { openFingerprintFlow(startInEnroll = false) },
-                            onPasswordsAndPasskeys = {
-                                runAction(refresh = false) { repo.launchCredentialProviderSettings() }
-                            },
+                            onPasswordsAndPasskeys = { navigateTo(SettingsRoute.CredentialProviders) },
                         )
                         is SettingsRoute.ConfirmCredential -> SetConfirmCredentialScreen(
                             state = confirmCredState,
@@ -2370,12 +2846,42 @@ class SettingsActivity : ComponentActivity() {
                             state = uiState.location,
                             onBack = { navigateBack() },
                             onToggleLocation = { on -> runAction { repo.setLocationEnabled(on) } },
-                            onOpenLocationSettings = {
-                                runAction(refresh = false) {
-                                    repo.launchAospAction(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-                                }
+                            onOpenRecentAccess = { navigateTo(SettingsRoute.LocationRecentAccess) },
+                            onOpenRecentApp = { pkg, uid -> navigateTo(SettingsRoute.AppInfo(pkg, uid)) },
+                            onOpenLocationPermissions = {
+                                runSystemAction(refresh = false) { repo.systemBackend.launchAppLocationPermissions() }
                             },
+                            onOpenLocationServices = { navigateTo(SettingsRoute.LocationServices) },
                         )
+                        SettingsRoute.LocationRecentAccess -> {
+                            val recentState = remember(systemRevision, locationShowSystem) {
+                                repo.systemBackend.loadLocationRecentAccess(locationShowSystem)
+                            }
+                            SetLocationRecentAccessScreen(
+                                state = recentState,
+                                onBack = { navigateBack() },
+                                onToggleShowSystem = { show ->
+                                    locationShowSystem = show
+                                    runSystemAction { repo.systemBackend.setLocationShowSystem(show) }
+                                },
+                                onOpenApp = { pkg, uid -> navigateTo(SettingsRoute.AppInfo(pkg, uid)) },
+                            )
+                        }
+                        SettingsRoute.LocationServices -> {
+                            val lsState = remember(systemRevision) {
+                                repo.systemBackend.loadLocationServices()
+                            }
+                            SetLocationServicesScreen(
+                                state = lsState,
+                                onBack = { navigateBack() },
+                                onToggleWifiScanning = { on ->
+                                    runSystemAction { repo.systemBackend.setWifiScanning(on) }
+                                },
+                                onToggleBluetoothScanning = { on ->
+                                    runSystemAction { repo.systemBackend.setBluetoothScanning(on) }
+                                },
+                            )
+                        }
                         SettingsRoute.Safety -> SetSafetyScreen(
                             state = uiState.safety,
                             onBack = { navigateBack() },
@@ -2387,14 +2893,76 @@ class SettingsActivity : ComponentActivity() {
                         SettingsRoute.Passwords -> SetPasswordsScreen(
                             state = uiState.passwords,
                             onBack = { navigateBack() },
-                            onOpenCredentialProviders = {
-                                runAction(refresh = false) { repo.launchCredentialProviderSettings() }
+                            onOpenCredentialProviders = { navigateTo(SettingsRoute.CredentialProviders) },
+                            onOpenAccountDetail = { accountName, accountType ->
+                                navigateTo(SettingsRoute.AccountDetail(accountName, accountType))
                             },
-                            onOpenAddAccount = {
-                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_ADD_ACCOUNT) }
-                            },
+                            onOpenAddAccount = { navigateTo(SettingsRoute.AddAccount) },
                             onToggleAutoSync = { on -> runAction { repo.setAutoSync(on) } },
                         )
+                        SettingsRoute.CredentialProviders -> {
+                            val cpState = remember(systemRevision) {
+                                repo.systemBackend.loadCredentialProviders()
+                            }
+                            SetCredentialProvidersScreen(
+                                state = cpState,
+                                onBack = { navigateBack() },
+                                onSelectPrimaryAutofill = { comp ->
+                                    runSystemAction { repo.systemBackend.setPrimaryCredentialAndAutofill(comp) }
+                                },
+                                onToggleCredentialProvider = { comp, on ->
+                                    runSystemAction { repo.systemBackend.setCredentialProviderEnabled(comp, on) }
+                                },
+                            )
+                        }
+                        SettingsRoute.AddAccount -> {
+                            val types = remember(systemRevision) {
+                                repo.systemBackend.loadAuthenticatorTypes()
+                            }
+                            SetAddAccountScreen(
+                                authenticators = types,
+                                onBack = { navigateBack() },
+                                onSelectType = { type ->
+                                    runSystemAction(refresh = false) {
+                                        repo.systemBackend.launchAddAccount(type)
+                                    }
+                                },
+                            )
+                        }
+                        is SettingsRoute.AccountDetail -> {
+                            val detail = remember(current, systemRevision) {
+                                repo.systemBackend.loadAccountDetail(current.accountName, current.accountType)
+                            }
+                            SetAccountDetailScreen(
+                                state = detail,
+                                onBack = { navigateBack() },
+                                onToggleSync = { auth, on ->
+                                    runSystemAction {
+                                        repo.systemBackend.setAccountSyncEnabled(
+                                            current.accountName,
+                                            current.accountType,
+                                            auth,
+                                            on,
+                                        )
+                                    }
+                                },
+                                onSyncNow = { auth ->
+                                    runSystemAction {
+                                        repo.systemBackend.requestAccountSyncNow(
+                                            current.accountName,
+                                            current.accountType,
+                                            auth,
+                                        )
+                                    }
+                                },
+                                onRemoveAccount = {
+                                    val res = runSystemAction {
+                                        repo.systemBackend.removeAccount(current.accountName, current.accountType)
+                                    }
+                                    if (res.isOk) navigateBack()
+                                },
+                            )
+                        }
                         SettingsRoute.Wellbeing -> SetWellbeingScreen(
                             state = uiState.wellbeing,
                             dndOn = uiState.silenceOn,
@@ -2421,12 +2989,8 @@ class SettingsActivity : ComponentActivity() {
                             onOpenKeyboard = { navigateTo(SettingsRoute.Keyboard) },
                             onOpenGestures = { navigateTo(SettingsRoute.Gestures) },
                             onOpenDateTime = { navigateTo(SettingsRoute.DateTime) },
-                            onOpenBackup = {
-                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_PRIVACY_SETTINGS) }
-                            },
-                            onOpenMultipleUsers = {
-                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_USER_SETTINGS) }
-                            },
+                            onOpenBackup = { navigateTo(SettingsRoute.Backup) },
+                            onOpenMultipleUsers = { navigateTo(SettingsRoute.MultipleUsers) },
                             onOpenSystemUpdate = { runAction(refresh = false) { repo.launchSystemUpdate() } },
                             onOpenResetOptions = {
                                 if (uiState.about.canErasePhone) {
@@ -2434,24 +2998,180 @@ class SettingsActivity : ComponentActivity() {
                                 }
                             },
                         )
+                        SettingsRoute.MultipleUsers -> {
+                            val muState = remember(systemRevision) {
+                                repo.systemBackend.loadMultipleUsers()
+                            }
+                            SetMultipleUsersScreen(
+                                state = muState,
+                                onBack = { navigateBack() },
+                                onToggleMultiUser = { on ->
+                                    runSystemAction { repo.systemBackend.setMultiUserEnabled(on) }
+                                },
+                                onToggleAddWhenLocked = { on ->
+                                    runSystemAction { repo.systemBackend.setAddUsersWhenLocked(on) }
+                                },
+                                onToggleRemoveGuestOnExit = { on ->
+                                    runSystemAction { repo.systemBackend.setRemoveGuestOnExit(on) }
+                                },
+                                onCreateUser = { name ->
+                                    runSystemAction { repo.systemBackend.createSecondaryUser(name) }
+                                },
+                                onCreateGuest = {
+                                    runSystemAction { repo.systemBackend.createGuestUser() }
+                                },
+                                onSwitchUser = { id ->
+                                    runSystemAction(refresh = false) { repo.systemBackend.switchUser(id) }
+                                },
+                                onRemoveUser = { id ->
+                                    runSystemAction { repo.systemBackend.removeUser(id) }
+                                },
+                            )
+                        }
                         SettingsRoute.Languages -> SetLanguagesScreen(
                             state = uiState.languages,
                             onBack = { navigateBack() },
-                            onOpenLocaleSettings = {
-                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_LOCALE_SETTINGS) }
-                            },
-                            onOpenVoiceInputSettings = {
-                                runAction(refresh = false) {
-                                    repo.launchAospAction(Settings.ACTION_VOICE_INPUT_SETTINGS)
-                                }
-                            },
-                            onOpenTtsSettings = {
-                                runAction(refresh = false) { repo.launchAospAction("com.android.settings.TTS_SETTINGS") }
-                            },
-                            onOpenRegionalPreferences = {
-                                runAction(refresh = false) { repo.launchRegionalPreferences() }
-                            },
+                            onOpenSystemLanguages = { navigateTo(SettingsRoute.SystemLanguages) },
+                            onAddLanguage = { navigateTo(SettingsRoute.AddLanguage) },
+                            onOpenAppLanguages = { navigateTo(SettingsRoute.AppLanguagesList) },
+                            onOpenVoiceInputSettings = { navigateTo(SettingsRoute.VoiceInput) },
+                            onOpenTtsSettings = { navigateTo(SettingsRoute.TextToSpeech) },
+                            onOpenRegionalPreferences = { navigateTo(SettingsRoute.RegionalPreferences) },
                         )
+                        SettingsRoute.SystemLanguages -> {
+                            val langs = remember(systemRevision, uiState.languages) {
+                                repo.systemBackend.loadSystemLanguages()
+                            }
+                            SetSystemLanguagesScreen(
+                                languages = langs,
+                                onBack = { navigateBack() },
+                                onAddLanguage = { navigateTo(SettingsRoute.AddLanguage) },
+                                onMoveUp = { idx ->
+                                    val tags = SystemSettingsLogic.moveListItem(
+                                        langs.map { it.languageTag },
+                                        idx,
+                                        idx - 1,
+                                    )
+                                    runSystemAction { repo.systemBackend.updateSystemLanguageTags(tags) }
+                                },
+                                onMoveDown = { idx ->
+                                    val tags = SystemSettingsLogic.moveListItem(
+                                        langs.map { it.languageTag },
+                                        idx,
+                                        idx + 1,
+                                    )
+                                    runSystemAction { repo.systemBackend.updateSystemLanguageTags(tags) }
+                                },
+                                onRemove = { idx ->
+                                    val tags = langs.map { it.languageTag }.filterIndexed { i, _ -> i != idx }
+                                    if (tags.isNotEmpty()) {
+                                        runSystemAction { repo.systemBackend.updateSystemLanguageTags(tags) }
+                                    }
+                                },
+                            )
+                        }
+                        SettingsRoute.AddLanguage -> {
+                            val currentTags = remember(systemRevision) {
+                                repo.systemBackend.loadSystemLanguages().map { it.languageTag }
+                            }
+                            val options = remember(currentTags) {
+                                repo.systemBackend.loadAddLanguageOptions(currentTags.toSet())
+                            }
+                            SetAddLanguageScreen(
+                                options = options,
+                                onBack = { navigateBack() },
+                                onSelectLanguage = { tag ->
+                                    val next = (currentTags + tag).distinct()
+                                    val res = runSystemAction {
+                                        repo.systemBackend.updateSystemLanguageTags(next)
+                                    }
+                                    if (res.isOk) navigateBack()
+                                },
+                            )
+                        }
+                        SettingsRoute.AppLanguagesList -> {
+                            val apps = remember(systemRevision) {
+                                repo.systemBackend.loadAppLanguagesList()
+                            }
+                            SetAppLanguagesListScreen(
+                                apps = apps,
+                                onBack = { navigateBack() },
+                                onSelectApp = { pkg, uid ->
+                                    navigateTo(SettingsRoute.AppLanguage(pkg, uid))
+                                },
+                            )
+                        }
+                        SettingsRoute.RegionalPreferences -> {
+                            val regState = remember(systemRevision, uiState.languages) {
+                                repo.systemBackend.loadRegionalPreferences()
+                            }
+                            SetRegionalPreferencesScreen(
+                                state = regState,
+                                onBack = { navigateBack() },
+                                onSave = { temp, fw, ms ->
+                                    runSystemAction {
+                                        repo.systemBackend.saveRegionalPreferences(temp, fw, ms)
+                                    }
+                                },
+                            )
+                        }
+                        SettingsRoute.VoiceInput -> {
+                            val voiceServices = remember(systemRevision) {
+                                repo.systemBackend.loadVoiceInputServices()
+                            }
+                            SetVoiceInputScreen(
+                                services = voiceServices,
+                                onBack = { navigateBack() },
+                                onSelectService = { comp ->
+                                    runSystemAction { repo.systemBackend.setVoiceInputService(comp) }
+                                },
+                            )
+                        }
+                        SettingsRoute.TextToSpeech -> {
+                            val ttsState = remember(systemRevision) {
+                                repo.systemBackend.loadTtsState()
+                            }
+                            SetTtsScreen(
+                                state = ttsState,
+                                onBack = { navigateBack() },
+                                onSelectEngine = { pkg ->
+                                    runSystemAction { repo.systemBackend.setTtsEngine(pkg) }
+                                },
+                                onSelectLocale = { tag ->
+                                    runSystemAction {
+                                        repo.systemBackend.setTtsLocale(ttsState.currentEnginePackage, tag)
+                                    }
+                                },
+                                onSpeechRateChange = { rate ->
+                                    runSystemAction { repo.systemBackend.setTtsSpeechRate(rate) }
+                                },
+                                onPitchChange = { pitch ->
+                                    runSystemAction { repo.systemBackend.setTtsPitch(pitch) }
+                                },
+                                onPlaySample = {
+                                    runSystemAction(refresh = false) {
+                                        repo.systemBackend.playTtsSample(
+                                            ttsState.currentEnginePackage,
+                                            ttsState.speechRateRaw,
+                                            ttsState.pitchRaw,
+                                            ttsState.currentLocaleTag,
+                                        )
+                                    }
+                                },
+                                onReset = {
+                                    runSystemAction {
+                                        val r1 = repo.systemBackend.setTtsSpeechRate(SystemSettingsLogic.TTS_DEFAULT_RATE)
+                                        val r2 = repo.systemBackend.setTtsPitch(SystemSettingsLogic.TTS_DEFAULT_PITCH)
+                                        if (!r1.isOk) r1 else r2
+                                    }
+                                },
+                                onOpenEngineSettings = { pkg ->
+                                    runSystemAction(refresh = false) {
+                                        repo.systemBackend.launchTtsEngineSettings(pkg)
+                                    }
+                                },
+                            )
+                        }
                         SettingsRoute.Keyboard -> SetKeyboardScreen(
                             state = uiState.keyboard,
                             onBack = { navigateBack() },
@@ -2471,15 +3191,28 @@ class SettingsActivity : ComponentActivity() {
                                     )
                                 }
                             },
-                            onOpenInputMethods = {
-                                runAction(refresh = false) {
-                                    repo.launchAospAction(Settings.ACTION_INPUT_METHOD_SETTINGS)
-                                }
-                            },
+                            onOpenInputMethods = { navigateTo(SettingsRoute.ManageKeyboards) },
                             onToggleHapticOnKeypress = { on -> runAction { repo.setTouchHapticsOn(on) } },
                             onToggleWordSuggestions = { on -> runAction { repo.setWordSuggestionsOn(on) } },
                             onToggleClipboardHistory = { on -> runAction { repo.setClipboardHistoryOn(on) } },
                         )
+                        SettingsRoute.ManageKeyboards -> {
+                            val kbState = remember(systemRevision) {
+                                repo.systemBackend.loadManageKeyboards()
+                            }
+                            SetManageKeyboardsScreen(
+                                state = kbState,
+                                onBack = { navigateBack() },
+                                onToggleKeyboard = { id, on ->
+                                    runSystemAction { repo.systemBackend.setVirtualKeyboardEnabled(id, on) }
+                                },
+                                onOpenKeyboardSettings = { pkg, act ->
+                                    runSystemAction(refresh = false) {
+                                        repo.systemBackend.launchKeyboardSettings(pkg, act)
+                                    }
+                                },
+                            )
+                        }
                         SettingsRoute.Gestures -> SetGesturesScreen(
                             state = uiState.gestures,
                             onBack = { navigateBack() },
@@ -2487,19 +3220,90 @@ class SettingsActivity : ComponentActivity() {
                             onToggleTapToCheck = { on -> runAction { repo.setTapToCheckOn(on) } },
                             onToggleQuickCamera = { on -> runAction { repo.setQuickCamera(on) } },
                             onToggleOneHanded = { on -> runAction { repo.setOneHandedMode(on) } },
-                            onOpenNavigationSettings = { runAction(refresh = false) { repo.launchMoreSettings() } },
+                            onOpenNavigationSettings = { navigateTo(SettingsRoute.SystemNavigation) },
+                            onOpenPowerButtonHold = { navigateTo(SettingsRoute.PowerButtonHold) },
                         )
+                        SettingsRoute.SystemNavigation -> {
+                            val navState = remember(systemRevision, uiState.gestures) {
+                                repo.systemBackend.loadSystemNavigation()
+                            }
+                            SetSystemNavigationScreen(
+                                state = navState,
+                                onBack = { navigateBack() },
+                                onSelectOverlay = { pkg ->
+                                    runSystemAction { repo.systemBackend.setNavigationModeOverlay(pkg) }
+                                },
+                                onSelectLeftSensitivity = { scale ->
+                                    runSystemAction { repo.systemBackend.setBackGestureSensitivity(true, scale) }
+                                },
+                                onSelectRightSensitivity = { scale ->
+                                    runSystemAction { repo.systemBackend.setBackGestureSensitivity(false, scale) }
+                                },
+                            )
+                        }
+                        SettingsRoute.PowerButtonHold -> {
+                            val pbState = remember(systemRevision, uiState.gestures) {
+                                repo.systemBackend.loadPowerButtonHold()
+                            }
+                            SetPowerButtonHoldScreen(
+                                state = pbState,
+                                onBack = { navigateBack() },
+                                onSelectBehavior = { behavior ->
+                                    runSystemAction { repo.systemBackend.setPowerButtonLongPress(behavior) }
+                                },
+                            )
+                        }
                         SettingsRoute.DateTime -> SetDateTimeScreen(
                             state = uiState.dateTime,
                             onBack = { navigateBack() },
-                            onToggleAutoTime = { on -> runAction { repo.setAutoTime(on) } },
-                            onToggleAutoTimeZone = { on -> runAction { repo.setAutoTimeZone(on) } },
-                            onOpenDateSettings = {
-                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_DATE_SETTINGS) }
+                            onToggleAutoTime = { on ->
+                                runSystemAction { repo.systemBackend.setAutoTimeConfig(on) }
                             },
+                            onToggleAutoTimeZone = { on ->
+                                runSystemAction { repo.systemBackend.setAutoTimeZoneConfig(on) }
+                            },
+                            onOpenManualDateTime = { navigateTo(SettingsRoute.DateTimeManual) },
+                            onOpenTimeZonePicker = { navigateTo(SettingsRoute.TimeZonePicker) },
                             onToggleLocaleDefault = { on -> runAction { repo.setUseLocaleDefaultTimeFormat(on) } },
                             onToggleUse24Hour = { on -> runAction { repo.setUse24Hour(on) } },
                         )
+                        SettingsRoute.DateTimeManual -> {
+                            val dtState = remember(systemRevision, uiState.dateTime) {
+                                repo.systemBackend.loadDateTimeManual()
+                            }
+                            SetManualDateTimeScreen(
+                                state = dtState,
+                                onBack = { navigateBack() },
+                                onToggleAutoTime = { on ->
+                                    runSystemAction { repo.systemBackend.setAutoTimeConfig(on) }
+                                },
+                                onSaveEpochMillis = { ms ->
+                                    val res = runSystemAction { repo.systemBackend.setManualDateTime(ms) }
+                                    if (res.isOk) navigateBack()
+                                },
+                                onToggleGeoTz = { on ->
+                                    runSystemAction {
+                                        repo.systemBackend.setAutoTimeZoneConfig(dtState.autoTimeZoneOn, on)
+                                    }
+                                },
+                            )
+                        }
+                        SettingsRoute.TimeZonePicker -> {
+                            val dtState = remember(systemRevision, uiState.dateTime) {
+                                repo.systemBackend.loadDateTimeManual()
+                            }
+                            val zones = remember { repo.systemBackend.loadTimeZones() }
+                            SetTimeZonePickerScreen(
+                                zones = zones,
+                                currentZoneId = dtState.timeZoneId,
+                                autoTimeZoneOn = dtState.autoTimeZoneOn,
+                                onBack = { navigateBack() },
+                                onSelectZone = { id ->
+                                    val res = runSystemAction { repo.systemBackend.setManualTimeZone(id) }
+                                    if (res.isOk) navigateBack()
+                                },
+                            )
+                        }
                         SettingsRoute.About -> SetAboutScreen(
                             state = uiState.about,
                             onBack = { navigateBack() },
@@ -2582,9 +3386,7 @@ class SettingsActivity : ComponentActivity() {
                                 if (target == SettingsRoute.Internet) openInternet() else navigateTo(target)
                             },
                         )
-                    }
-                }
-            }
+            else -> Unit
         }
     }
 
@@ -3321,6 +4123,32 @@ class SettingsActivity : ComponentActivity() {
         return result
     }
 
+    private inline fun runSystemAction(
+        refresh: Boolean = true,
+        block: () -> SettingsActionResult,
+    ): SettingsActionResult {
+        val result = block()
+        reportResult(result)
+        systemRevision++
+        if (refresh || !result.isOk) {
+            refreshState()
+        }
+        return result
+    }
+
+    private fun launchSystemRingtonePicker(ringtoneType: Int, title: String) {
+        pendingSoundChannel = null
+        pendingSystemRingtoneType = ringtoneType
+        try {
+            ringtonePickerLauncher.launch(
+                repo.systemBackend.createRingtonePickerIntent(ringtoneType, title),
+            )
+        } catch (e: Throwable) {
+            pendingSystemRingtoneType = null
+            reportResult(SettingsActionResult.failed("Couldn’t open sound picker", e))
+        }
+    }
+
     private fun handleSelectWifiNetwork(net: WifiNetworkEntry) {
         wifiError = null
         if (net.connected) {
@@ -3505,8 +4333,14 @@ class SettingsActivity : ComponentActivity() {
                             backStack.add(resolvedApps)
                             launchedDirectly = true
                         } else {
-                            backStack.add(SettingsRoute.Main)
-                            launchedDirectly = false
+                            val resolvedSystem = resolveSystemRouteFromIntent(intent)
+                            if (resolvedSystem != null) {
+                                backStack.add(resolvedSystem)
+                                launchedDirectly = true
+                            } else {
+                                backStack.add(SettingsRoute.Main)
+                                launchedDirectly = false
+                            }
                         }
                     }
                 }
@@ -3647,6 +4481,52 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
+    private fun resolveSystemRouteFromIntent(intent: Intent?): SettingsRoute? {
+        if (intent == null) return null
+        return when (SystemSettingsLogic.resolveSystemIntent(intent.action)) {
+            SystemSettingsLogic.ResolvedSystemDestination.Battery -> SettingsRoute.Battery
+            SystemSettingsLogic.ResolvedSystemDestination.BatteryUsage -> SettingsRoute.BatteryUsage
+            SystemSettingsLogic.ResolvedSystemDestination.BatterySaver -> SettingsRoute.BatterySaver
+            SystemSettingsLogic.ResolvedSystemDestination.Storage -> SettingsRoute.Storage
+            SystemSettingsLogic.ResolvedSystemDestination.Sound -> SettingsRoute.Sound
+            SystemSettingsLogic.ResolvedSystemDestination.Display -> SettingsRoute.Display
+            SystemSettingsLogic.ResolvedSystemDestination.NightLight -> SettingsRoute.NightLight
+            SystemSettingsLogic.ResolvedSystemDestination.ScreenColorTemperature -> SettingsRoute.ScreenColorTemp
+            SystemSettingsLogic.ResolvedSystemDestination.ScreenTimeout -> SettingsRoute.ScreenTimeout
+            SystemSettingsLogic.ResolvedSystemDestination.SystemNavigation -> SettingsRoute.SystemNavigation
+            SystemSettingsLogic.ResolvedSystemDestination.Accessibility -> SettingsRoute.Accessibility
+            SystemSettingsLogic.ResolvedSystemDestination.AccessibilityColorMotion ->
+                SettingsRoute.AccessibilityColorMotion
+            SystemSettingsLogic.ResolvedSystemDestination.AccessibilityColorCorrection ->
+                SettingsRoute.AccessibilityColorCorrection
+            SystemSettingsLogic.ResolvedSystemDestination.AccessibilityColorInversion ->
+                SettingsRoute.AccessibilityColorInversion
+            SystemSettingsLogic.ResolvedSystemDestination.AccessibilityMagnification ->
+                SettingsRoute.AccessibilityMagnification
+            SystemSettingsLogic.ResolvedSystemDestination.AccessibilityCaptions ->
+                SettingsRoute.AccessibilityCaptions
+            SystemSettingsLogic.ResolvedSystemDestination.AccessibilityShortcuts ->
+                SettingsRoute.AccessibilityShortcuts
+            SystemSettingsLogic.ResolvedSystemDestination.MoreSecurityPrivacy ->
+                SettingsRoute.MoreSecurityPrivacy
+            SystemSettingsLogic.ResolvedSystemDestination.PrivacyDashboard ->
+                SettingsRoute.PrivacyDashboard
+            SystemSettingsLogic.ResolvedSystemDestination.Backup -> SettingsRoute.Backup
+            SystemSettingsLogic.ResolvedSystemDestination.Location -> SettingsRoute.Location
+            SystemSettingsLogic.ResolvedSystemDestination.LocationServices -> SettingsRoute.LocationServices
+            SystemSettingsLogic.ResolvedSystemDestination.MultipleUsers -> SettingsRoute.MultipleUsers
+            SystemSettingsLogic.ResolvedSystemDestination.PasswordsAccounts -> SettingsRoute.Passwords
+            SystemSettingsLogic.ResolvedSystemDestination.AddAccount -> SettingsRoute.AddAccount
+            SystemSettingsLogic.ResolvedSystemDestination.CredentialProviders -> SettingsRoute.CredentialProviders
+            SystemSettingsLogic.ResolvedSystemDestination.SystemLanguages -> SettingsRoute.SystemLanguages
+            SystemSettingsLogic.ResolvedSystemDestination.RegionalPreferences -> SettingsRoute.RegionalPreferences
+            SystemSettingsLogic.ResolvedSystemDestination.TextToSpeech -> SettingsRoute.TextToSpeech
+            SystemSettingsLogic.ResolvedSystemDestination.ManageKeyboards -> SettingsRoute.ManageKeyboards
+            SystemSettingsLogic.ResolvedSystemDestination.DateTime -> SettingsRoute.DateTime
+            null -> null
+        }
+    }
+
     private fun requestErasePhone() {
         if (!repo.canErasePhone()) {
             reportResult(SettingsActionResult.failed("Couldn’t erase phone", detail = "not allowed for this user"))
@@ -3674,6 +4554,7 @@ class SettingsActivity : ComponentActivity() {
     private fun refreshState() {
         uiState = repo.readState(wifiScanning = wifiScanning, wifiError = wifiError)
         networkRevision++
+        systemRevision++
     }
 
     @Suppress("DEPRECATION")

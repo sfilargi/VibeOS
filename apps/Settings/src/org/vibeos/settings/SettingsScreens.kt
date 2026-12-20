@@ -279,6 +279,7 @@ fun SetDisplayScreen(
     onAutoBrightnessToggle: (Boolean) -> Unit = {},
     onDarkThemeToggle: (Boolean) -> Unit = {},
     onNightLightToggle: (Boolean) -> Unit = {},
+    onOpenNightLight: () -> Unit = {},
     onOpenDisplayText: () -> Unit = {},
     onAdaptiveToneToggle: (Boolean) -> Unit = {},
     onOpenColorTemperature: () -> Unit = {},
@@ -316,6 +317,7 @@ fun SetDisplayScreen(
             subtitle = "Tint the screen amber at night",
             checked = state.nightLightOn,
             onCheckedChange = onNightLightToggle,
+            onClick = onOpenNightLight,
             leading = { IconBadge(VibeIcons.Sun) },
         )
         SettingsEntryRow(

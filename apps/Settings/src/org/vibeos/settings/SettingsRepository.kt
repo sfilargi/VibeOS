@@ -172,6 +172,7 @@ class SettingsRepository(
     appsBridge: AppsPlatformBridge = AndroidAppsPlatformBridge(context),
     securityBridge: SecurityPlatformBridge = PlatformSecurityBridge(context),
     networkBridge: NetworkPlatformBridge = AndroidNetworkPlatformBridge(context),
+    systemBridge: SystemPlatformBridge = AndroidSystemPlatformBridge(context),
 ) {
 
     private val cr = context.contentResolver
@@ -181,6 +182,7 @@ class SettingsRepository(
     val appsBackend = AppsBackendRepository(context, appsBridge, notificationsBackend)
     val securityBackend = SecurityBackendRepository(securityBridge)
     val networkBackend = NetworkBackendRepository(networkBridge)
+    val systemBackend = SystemBackendRepository(systemBridge)
 
     private val displayManager: DisplayManager? =
         context.getSystemService(DisplayManager::class.java)
@@ -2684,60 +2686,78 @@ class SettingsRepository(
             charging -> "Charging"
             else -> "Not charging"
         }
+        val saverState = systemBackend.loadBatterySaver()
+        val saverSub = SystemSettingsLogic.formatBatterySaverScheduleSummary(
+            saverState.scheduleMode,
+            saverState.triggerLevelPercent,
+        )
+        val (appUsage, sysUsage) = systemBackend.loadBatteryUsageEntries()
+        val appEntries = appUsage.map {
+            BatteryUsageEntry(
+                name = it.name,
+                percent = it.percent,
+                packageName = it.packageName,
+                uid = it.uid,
+            )
+        }
+        val sysEntries = sysUsage.map {
+            BatteryUsageEntry(
+                name = it.name,
+                percent = it.percent,
+                packageName = null,
+                uid = -1,
+            )
+        }
+        val usageSummary = if (appEntries.isNotEmpty()) {
+            val top = appEntries.first()
+            "${top.name} (${top.percent}%)"
+        } else {
+            "View battery usage by app"
+        }
         return BatteryState(
             percent = pct,
             charging = charging,
             caption = caption,
-            usageSummary = "Open detailed battery usage",
+            usageSummary = usageSummary,
             usageCaption = caption,
             batterySaverOn = powerSaveMode,
+            batterySaverSubtitle = saverSub,
             adaptiveBatteryOn = adaptive,
             showPercentageInStatusBar = showPct,
             adaptiveChargingOn = hardware.chargeLimitOn,
             adaptiveChargingSubtitle = "Limit charge to ${hardware.chargeLimitLevel}%",
             showAdaptiveChargingRow = hardware.hasCharging,
-            usageEntries = emptyList(),
+            usageEntries = appEntries,
+            systemUsageEntries = sysEntries,
         )
     }
 
     private fun readStorageState(userId: Int): StorageState {
-        val storageManagerOn = Settings.Secure.getIntForUser(
-            cr,
-            Settings.Secure.AUTOMATIC_STORAGE_MANAGER_ENABLED,
-            if (SystemProperties.getBoolean("ro.storage_manager.enabled", false)) 1 else 0,
-            userId,
-        ) != 0
-        val showStorageManager = activityManager?.isLowRamDevice != true
-        return try {
-            val stat = StatFs(Environment.getDataDirectory().path)
-            val totalBytes = stat.totalBytes
-            val freeBytes = stat.availableBytes
-            val totalGb = (totalBytes / 1_000_000_000.0).roundToInt().coerceAtLeast(1)
-            val freeGb = (freeBytes / 1_000_000_000.0).roundToInt().coerceIn(0, totalGb)
-            val usedGb = (totalGb - freeGb).coerceAtLeast(0)
-            val usedPct = SettingsLogic.storageUsedPercent(freeBytes, totalBytes)
-            val cats = if (usedGb > 0) {
-                listOf(StorageCategoryEntry("Used", usedGb, 1.0f))
-            } else {
-                emptyList()
-            }
-            StorageState(
-                usedGb = usedGb,
-                totalGb = totalGb,
-                freeGb = freeGb,
-                usedPercent = usedPct,
-                categories = cats,
-                trashSummary = "Manage in Files",
-                freeUpSpaceSummary = "Remove downloads, duplicates and unused apps",
-                storageManagerOn = storageManagerOn,
-                showStorageManagerRow = showStorageManager,
-            )
-        } catch (_: Throwable) {
-            StorageState(
-                storageManagerOn = storageManagerOn,
-                showStorageManagerRow = showStorageManager,
+        val overview = systemBackend.loadStorageOverview()
+        val cats = overview.categories.map { cat ->
+            StorageCategoryEntry(
+                name = cat.title,
+                gigabytes = cat.gigabytes,
+                alpha = cat.alpha,
+                key = cat.key,
+                sizeLabel = cat.formattedSize,
             )
         }
+        return StorageState(
+            usedGb = overview.usedGb,
+            totalGb = overview.totalGb,
+            freeGb = overview.freeGb,
+            usedPercent = overview.usedPercent,
+            categories = cats,
+            trashSummary = overview.trashSummary,
+            freeUpSpaceSummary = if (overview.canLaunchManageStorage) {
+                "Open storage cleanup"
+            } else {
+                "Review trash and largest apps"
+            },
+            storageManagerOn = overview.storageManagerOn,
+            showStorageManagerRow = overview.showStorageManagerRow,
+        )
     }
 
     private fun readSecurityState(
@@ -2797,10 +2817,24 @@ class SettingsRepository(
         } catch (_: Throwable) {
             false
         }
+        val showSys = Settings.Secure.getIntForUser(
+            cr,
+            Settings.Secure.LOCATION_SHOW_SYSTEM_OPS,
+            0,
+            currentUserId(),
+        ) == 1
+        val recent = systemBackend.loadLocationRecentAccess(showSystem = showSys).entries
+        val recentPairs = recent.take(3).map { it.label to it.timeSummary }
+        val recentSummary = when {
+            !enabled -> "Off"
+            recent.isNotEmpty() -> "On · ${recent.first().label}"
+            else -> "On"
+        }
         return LocationState(
             enabled = enabled,
-            recentSummary = if (enabled) "On" else "Off",
-            recentApps = emptyList(),
+            recentSummary = recentSummary,
+            recentApps = recentPairs,
+            recentAppEntries = recent,
             permissionsSummary = "Manage app location permissions",
             servicesSummary = "Wi-Fi and Bluetooth scanning",
         )
@@ -3042,8 +3076,11 @@ class SettingsRepository(
         }
 
         var talkBackSummary: String? = null
+        var talkBackComponentId: String? = null
         var selectToSpeakSummary: String? = null
+        var selectToSpeakComponentId: String? = null
         var switchAccessSummary: String? = null
+        var switchAccessComponentId: String? = null
         val otherServices = mutableListOf<AccessibilityServiceEntry>()
 
         for (svc in installed) {
@@ -3054,12 +3091,21 @@ class SettingsRepository(
                 ?: comp.className.substringAfterLast('.')
             val clsLower = comp.className.lowercase()
             when {
-                "talkback" in clsLower -> talkBackSummary = stateWord
-                "selecttospeak" in clsLower -> selectToSpeakSummary = stateWord
-                "switchaccess" in clsLower -> switchAccessSummary = stateWord
+                "talkback" in clsLower -> {
+                    talkBackSummary = stateWord
+                    talkBackComponentId = comp.flattenToString()
+                }
+                "selecttospeak" in clsLower -> {
+                    selectToSpeakSummary = stateWord
+                    selectToSpeakComponentId = comp.flattenToString()
+                }
+                "switchaccess" in clsLower -> {
+                    switchAccessSummary = stateWord
+                    switchAccessComponentId = comp.flattenToString()
+                }
                 else -> otherServices.add(
                     AccessibilityServiceEntry(
-                        id = comp.flattenToShortString(),
+                        id = comp.flattenToString(),
                         label = label,
                         summary = stateWord,
                     ),
@@ -3107,8 +3153,11 @@ class SettingsRepository(
 
         return AccessibilityState(
             talkBackSummary = talkBackSummary,
+            talkBackComponentId = talkBackComponentId,
             selectToSpeakSummary = selectToSpeakSummary,
+            selectToSpeakComponentId = selectToSpeakComponentId,
             switchAccessSummary = switchAccessSummary,
+            switchAccessComponentId = switchAccessComponentId,
             installedServices = otherServices.sortedBy { it.label.lowercase() },
             removeAnimationsOn = animScale == 0f,
             powerEndsCallOn = powerEnds,
@@ -3116,6 +3165,7 @@ class SettingsRepository(
             showLiveCaptionRow = showLiveCaption,
             hearingAidsSummary = hearingAidsSummary,
             audioAdjustmentSummary = if (mono) "Mono on" else "Mono off",
+            showExtendedNativeRows = true,
         )
     }
 

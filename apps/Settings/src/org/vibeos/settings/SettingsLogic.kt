@@ -73,6 +73,31 @@ object SettingsActions {
     const val ACTION_CAST = "org.vibeos.settings.ACTION_CAST"
     const val ACTION_PRINTING = "org.vibeos.settings.ACTION_PRINTING"
     const val ACTION_NFC = "org.vibeos.settings.ACTION_NFC"
+
+    /** Native v5 System / Device / Accessibility / Privacy / Location / Users / Accounts / Languages / TTS / Keyboards / Date & Time (`v36-native-system`). */
+    const val ACTION_BATTERY_USAGE = "org.vibeos.settings.ACTION_BATTERY_USAGE"
+    const val ACTION_BATTERY_SAVER = "org.vibeos.settings.ACTION_BATTERY_SAVER"
+    const val ACTION_STORAGE = "org.vibeos.settings.ACTION_STORAGE"
+    const val ACTION_SOUND = "org.vibeos.settings.ACTION_SOUND"
+    const val ACTION_DISPLAY = "org.vibeos.settings.ACTION_DISPLAY"
+    const val ACTION_NIGHT_LIGHT = "org.vibeos.settings.ACTION_NIGHT_LIGHT"
+    const val ACTION_SCREEN_TIMEOUT = "org.vibeos.settings.ACTION_SCREEN_TIMEOUT"
+    const val ACTION_SYSTEM_NAVIGATION = "org.vibeos.settings.ACTION_SYSTEM_NAVIGATION"
+    const val ACTION_ACCESSIBILITY = "org.vibeos.settings.ACTION_ACCESSIBILITY"
+    const val ACTION_MORE_SECURITY_PRIVACY = "org.vibeos.settings.ACTION_MORE_SECURITY_PRIVACY"
+    const val ACTION_PRIVACY = "org.vibeos.settings.ACTION_PRIVACY"
+    const val ACTION_BACKUP = "org.vibeos.settings.ACTION_BACKUP"
+    const val ACTION_LOCATION = "org.vibeos.settings.ACTION_LOCATION"
+    const val ACTION_LOCATION_SERVICES = "org.vibeos.settings.ACTION_LOCATION_SERVICES"
+    const val ACTION_MULTIPLE_USERS = "org.vibeos.settings.ACTION_MULTIPLE_USERS"
+    const val ACTION_ACCOUNTS = "org.vibeos.settings.ACTION_ACCOUNTS"
+    const val ACTION_ADD_ACCOUNT = "org.vibeos.settings.ACTION_ADD_ACCOUNT"
+    const val ACTION_CREDENTIAL_PROVIDERS = "org.vibeos.settings.ACTION_CREDENTIAL_PROVIDERS"
+    const val ACTION_LANGUAGES = "org.vibeos.settings.ACTION_LANGUAGES"
+    const val ACTION_REGIONAL_PREFERENCES = "org.vibeos.settings.ACTION_REGIONAL_PREFERENCES"
+    const val ACTION_TTS = "org.vibeos.settings.ACTION_TTS"
+    const val ACTION_MANAGE_KEYBOARDS = "org.vibeos.settings.ACTION_MANAGE_KEYBOARDS"
+    const val ACTION_DATE_TIME = "org.vibeos.settings.ACTION_DATE_TIME"
 }
 
 /**

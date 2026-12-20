@@ -32,6 +32,7 @@ import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.SectionLabel
 import com.vibeos.ui.components.VibeTextLine
 import com.vibeos.ui.components.bottomDivider
+import com.vibeos.ui.components.vibeClickable
 import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
@@ -258,6 +259,7 @@ fun SetBatteryScreen(
     state: BatteryState,
     onBack: () -> Unit = {},
     onOpenBatteryUsage: () -> Unit = {},
+    onOpenBatterySaver: () -> Unit = {},
     onToggleBatterySaver: (Boolean) -> Unit = {},
     onToggleAdaptiveBattery: (Boolean) -> Unit = {},
     onToggleBatteryPercentage: (Boolean) -> Unit = {},
@@ -284,9 +286,10 @@ fun SetBatteryScreen(
         )
         SettingsSwitchRow(
             title = "Battery Saver",
-            subtitle = "Turns on automatically at 15%",
+            subtitle = state.batterySaverSubtitle,
             checked = state.batterySaverOn,
             onCheckedChange = onToggleBatterySaver,
+            onClick = onOpenBatterySaver,
             leading = { IconBadge(VibeIcons.Moon) },
         )
         SettingsSwitchRow(
@@ -343,6 +346,7 @@ fun SetBatteryUsageScreen(
     state: BatteryState,
     onBack: () -> Unit = {},
     onOpenSystemBatteryUsage: () -> Unit = {},
+    onOpenAppBattery: (packageName: String, uid: Int) -> Unit = { _, _ -> },
 ) {
     ListScreen(
         header = {
@@ -356,25 +360,35 @@ fun SetBatteryUsageScreen(
         SettingsSummary(value = "${state.percent}%", caption = state.usageCaption)
         SectionLabel("By app", top = 20.dp)
         if (state.usageEntries.isEmpty()) {
-            ListRow(
-                title = "Open detailed battery usage",
-                subtitle = "View per-app battery usage in system settings",
-                leading = { IconBadge(VibeIcons.BatteryHalf) },
-                onClick = onOpenSystemBatteryUsage,
-            )
+            SettingsFootnote("No per-app battery usage data recorded yet since last full charge.")
         } else {
-            state.usageEntries.forEach { BatteryUsageRow(it) }
+            state.usageEntries.forEach { entry ->
+                BatteryUsageRow(
+                    share = entry,
+                    onClick = entry.packageName?.let { pkg -> { onOpenAppBattery(pkg, entry.uid) } },
+                )
+            }
+        }
+        if (state.systemUsageEntries.isNotEmpty()) {
+            SectionLabel("System")
+            state.systemUsageEntries.forEach { entry ->
+                BatteryUsageRow(share = entry, onClick = null)
+            }
         }
     }
 }
 
 @Composable
-private fun BatteryUsageRow(share: BatteryUsageEntry) {
+private fun BatteryUsageRow(
+    share: BatteryUsageEntry,
+    onClick: (() -> Unit)? = null,
+) {
     val d = VibeTheme.dimens
     val borderInset = cssBorderInset()
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (onClick != null) Modifier.vibeClickable(onClick = onClick) else Modifier)
             .bottomDivider()
             .padding(top = 14.dp, bottom = 14.dp + d.divider),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -411,6 +425,9 @@ fun SetStorageScreen(
     state: StorageState,
     onBack: () -> Unit = {},
     onOpenStorageManager: () -> Unit = {},
+    onOpenCategory: (StorageCategoryEntry) -> Unit = { onOpenStorageManager() },
+    onOpenTrash: () -> Unit = onOpenStorageManager,
+    onOpenFreeUpSpace: () -> Unit = onOpenStorageManager,
     onToggleStorageManager: (Boolean) -> Unit = {},
 ) {
     ListScreen(
@@ -422,14 +439,18 @@ fun SetStorageScreen(
             StorageBar(categories = state.categories, freeGb = state.freeGb)
         }
         state.categories.forEach {
-            SettingsValueRow(it.name, "${it.gigabytes} GB", onClick = onOpenStorageManager)
+            SettingsValueRow(
+                title = it.name,
+                value = it.sizeLabel ?: "${it.gigabytes} GB",
+                onClick = { onOpenCategory(it) },
+            )
         }
         SettingsEntryRow(
             SettingsEntry(
                 VibeIcons.Trash,
                 "Trash",
                 state.trashSummary,
-                onClick = onOpenStorageManager,
+                onClick = onOpenTrash,
             ),
         )
         SettingsEntryRow(
@@ -437,7 +458,7 @@ fun SetStorageScreen(
                 VibeIcons.Download,
                 "Free up space",
                 state.freeUpSpaceSummary,
-                onClick = onOpenStorageManager,
+                onClick = onOpenFreeUpSpace,
             ),
         )
         if (state.showStorageManagerRow) {
@@ -515,6 +536,9 @@ fun SetSoundScreen(
     onAlarmsChange: (Int) -> Unit = {},
     onOpenDnd: () -> Unit = {},
     onOpenSoundPicker: () -> Unit = {},
+    onPickRingtone: () -> Unit = onOpenSoundPicker,
+    onPickNotificationSound: () -> Unit = onOpenSoundPicker,
+    onPickAlarmSound: () -> Unit = onOpenSoundPicker,
     onVibrateToggle: (Boolean) -> Unit = {},
     onTouchFeedbackToggle: (Boolean) -> Unit = {},
     onDialPadTonesToggle: (Boolean) -> Unit = {},
@@ -541,9 +565,9 @@ fun SetSoundScreen(
                 onClick = onOpenDnd,
             ),
         )
-        SettingsValueRow("Phone ringtone", state.phoneRingtoneName, onClick = onOpenSoundPicker)
-        SettingsValueRow("Default notification sound", state.notificationSoundName, onClick = onOpenSoundPicker)
-        SettingsValueRow("Default alarm sound", state.alarmSoundName, onClick = onOpenSoundPicker)
+        SettingsValueRow("Phone ringtone", state.phoneRingtoneName, onClick = onPickRingtone)
+        SettingsValueRow("Default notification sound", state.notificationSoundName, onClick = onPickNotificationSound)
+        SettingsValueRow("Default alarm sound", state.alarmSoundName, onClick = onPickAlarmSound)
 
         SectionLabel("Vibration")
         SettingsSwitchRow(
@@ -657,6 +681,14 @@ fun SetAccessibilityScreen(
     onBack: () -> Unit = {},
     onOpenDisplayText: () -> Unit = {},
     onOpenSystemAccessibility: () -> Unit = {},
+    onOpenColorMotion: () -> Unit = onOpenSystemAccessibility,
+    onOpenMagnification: () -> Unit = onOpenSystemAccessibility,
+    onOpenTimingControls: () -> Unit = onOpenSystemAccessibility,
+    onOpenCaptions: () -> Unit = onOpenSystemAccessibility,
+    onOpenShortcuts: () -> Unit = onOpenSystemAccessibility,
+    onOpenAudioAdjustment: () -> Unit = onOpenSystemAccessibility,
+    onOpenHearingAids: () -> Unit = onOpenSystemAccessibility,
+    onOpenService: (String) -> Unit = { onOpenSystemAccessibility() },
     onToggleRemoveAnimations: (Boolean) -> Unit = {},
     onTogglePowerEndsCall: (Boolean) -> Unit = {},
     onToggleLiveCaption: (Boolean) -> Unit = {},
@@ -680,9 +712,19 @@ fun SetAccessibilityScreen(
                 VibeIcons.Eye,
                 "Color and motion",
                 "Color correction, inversion, remove animations",
-                onClick = onOpenSystemAccessibility,
+                onClick = onOpenColorMotion,
             ),
         )
+        if (state.showExtendedNativeRows) {
+            SettingsEntryRow(
+                SettingsEntry(
+                    VibeIcons.Search,
+                    "Magnification",
+                    "Zoom in on the screen",
+                    onClick = onOpenMagnification,
+                ),
+            )
+        }
         SettingsSwitchRow(
             title = "Remove animations",
             checked = state.removeAnimationsOn,
@@ -692,22 +734,43 @@ fun SetAccessibilityScreen(
         SectionLabel("Interaction")
         if (state.talkBackSummary != null) {
             SettingsEntryRow(
-                SettingsEntry(VibeIcons.Volume, "TalkBack", state.talkBackSummary, onClick = onOpenSystemAccessibility),
+                SettingsEntry(
+                    VibeIcons.Volume,
+                    "TalkBack",
+                    state.talkBackSummary,
+                    onClick = {
+                        state.talkBackComponentId?.let(onOpenService) ?: onOpenSystemAccessibility()
+                    },
+                ),
             )
         }
         if (state.selectToSpeakSummary != null) {
             SettingsEntryRow(
-                SettingsEntry(VibeIcons.Pointer, "Select to Speak", state.selectToSpeakSummary, onClick = onOpenSystemAccessibility),
+                SettingsEntry(
+                    VibeIcons.Pointer,
+                    "Select to Speak",
+                    state.selectToSpeakSummary,
+                    onClick = {
+                        state.selectToSpeakComponentId?.let(onOpenService) ?: onOpenSystemAccessibility()
+                    },
+                ),
             )
         }
         if (state.switchAccessSummary != null) {
             SettingsEntryRow(
-                SettingsEntry(VibeIcons.Pointer, "Switch Access", state.switchAccessSummary, onClick = onOpenSystemAccessibility),
+                SettingsEntry(
+                    VibeIcons.Pointer,
+                    "Switch Access",
+                    state.switchAccessSummary,
+                    onClick = {
+                        state.switchAccessComponentId?.let(onOpenService) ?: onOpenSystemAccessibility()
+                    },
+                ),
             )
         }
         state.installedServices.forEach { svc ->
             SettingsEntryRow(
-                SettingsEntry(VibeIcons.Accessibility, svc.label, svc.summary, onClick = onOpenSystemAccessibility),
+                SettingsEntry(VibeIcons.Accessibility, svc.label, svc.summary, onClick = { onOpenService(svc.id) }),
             )
         }
         SettingsEntryRow(
@@ -715,7 +778,7 @@ fun SetAccessibilityScreen(
                 VibeIcons.Clock,
                 "Timing controls",
                 "Touch and hold delay, time to take action",
-                onClick = onOpenSystemAccessibility,
+                onClick = onOpenTimingControls,
             ),
         )
         SettingsSwitchRow(
@@ -723,6 +786,16 @@ fun SetAccessibilityScreen(
             checked = state.powerEndsCallOn,
             onCheckedChange = onTogglePowerEndsCall,
         )
+        if (state.showExtendedNativeRows) {
+            SettingsEntryRow(
+                SettingsEntry(
+                    VibeIcons.Sliders,
+                    "Accessibility shortcuts",
+                    "Button location and lock screen shortcut",
+                    onClick = onOpenShortcuts,
+                ),
+            )
+        }
 
         SectionLabel("Audio")
         if (state.showLiveCaptionRow) {
@@ -733,11 +806,21 @@ fun SetAccessibilityScreen(
                 onCheckedChange = onToggleLiveCaption,
             )
         }
-        if (state.hearingAidsSummary != null) {
+        if (state.showExtendedNativeRows) {
             SettingsEntryRow(
-                SettingsEntry(VibeIcons.Headphones, "Hearing aids", state.hearingAidsSummary, onClick = onOpenSystemAccessibility),
+                SettingsEntry(
+                    VibeIcons.MessageText,
+                    "Caption preferences",
+                    "Caption size and style",
+                    onClick = onOpenCaptions,
+                ),
             )
         }
-        SettingsValueRow("Audio adjustment", state.audioAdjustmentSummary, onClick = onOpenSystemAccessibility)
+        if (state.hearingAidsSummary != null) {
+            SettingsEntryRow(
+                SettingsEntry(VibeIcons.Headphones, "Hearing aids", state.hearingAidsSummary, onClick = onOpenHearingAids),
+            )
+        }
+        SettingsValueRow("Audio adjustment", state.audioAdjustmentSummary, onClick = onOpenAudioAdjustment)
     }
 }

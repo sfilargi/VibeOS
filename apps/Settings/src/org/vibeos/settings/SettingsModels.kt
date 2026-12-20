@@ -117,7 +117,9 @@ sealed interface SettingsRoute {
     data object LockScreenNotifications : SettingsRoute
     data object Battery : SettingsRoute
     data object BatteryUsage : SettingsRoute
+    data object BatterySaver : SettingsRoute
     data object Storage : SettingsRoute
+    data object StorageTrash : SettingsRoute
     data object Sound : SettingsRoute
     data object DND : SettingsRoute
     data object DndPeople : SettingsRoute
@@ -135,9 +137,29 @@ sealed interface SettingsRoute {
     data object DndDisplayOptions : SettingsRoute
     data object Display : SettingsRoute
     data object DisplayText : SettingsRoute
+    data object NightLight : SettingsRoute
+    data object ScreenColorTemp : SettingsRoute
+    data object ScreenTimeout : SettingsRoute
     data object Wallpaper : SettingsRoute
     data object Accessibility : SettingsRoute
+    data object AccessibilityColorMotion : SettingsRoute
+    data object AccessibilityColorCorrection : SettingsRoute
+    data object AccessibilityColorInversion : SettingsRoute
+    data object AccessibilityMagnification : SettingsRoute
+    data object AccessibilityTiming : SettingsRoute
+    data object AccessibilityCaptions : SettingsRoute
+    data object AccessibilityAudio : SettingsRoute
+    data object AccessibilityShortcuts : SettingsRoute
+    data class AccessibilityServiceDetail(
+        val componentId: String,
+    ) : SettingsRoute
     data object Security : SettingsRoute
+    data object MoreSecurityPrivacy : SettingsRoute
+    data object DeviceAdmins : SettingsRoute
+    data object AppPinning : SettingsRoute
+    data object TrustAgents : SettingsRoute
+    data object PrivacyDashboard : SettingsRoute
+    data object Backup : SettingsRoute
     data object Lock : SettingsRoute
     data class ConfirmCredential(
         val purpose: SecurityConfirmPurpose,
@@ -165,14 +187,34 @@ sealed interface SettingsRoute {
         val skipIntro: Boolean = false,
     ) : SettingsRoute
     data object Location : SettingsRoute
+    data object LocationRecentAccess : SettingsRoute
+    data object LocationServices : SettingsRoute
     data object Safety : SettingsRoute
     data object Passwords : SettingsRoute
+    data object CredentialProviders : SettingsRoute
+    data object AddAccount : SettingsRoute
+    data class AccountDetail(
+        val accountName: String,
+        val accountType: String,
+    ) : SettingsRoute
     data object Wellbeing : SettingsRoute
     data object System : SettingsRoute
+    data object MultipleUsers : SettingsRoute
     data object Languages : SettingsRoute
+    data object SystemLanguages : SettingsRoute
+    data object AddLanguage : SettingsRoute
+    data object AppLanguagesList : SettingsRoute
+    data object RegionalPreferences : SettingsRoute
+    data object VoiceInput : SettingsRoute
+    data object TextToSpeech : SettingsRoute
     data object Keyboard : SettingsRoute
+    data object ManageKeyboards : SettingsRoute
     data object Gestures : SettingsRoute
+    data object SystemNavigation : SettingsRoute
+    data object PowerButtonHold : SettingsRoute
     data object DateTime : SettingsRoute
+    data object DateTimeManual : SettingsRoute
+    data object TimeZonePicker : SettingsRoute
     data object About : SettingsRoute
     data object Hardware : SettingsRoute
     data object Erase : SettingsRoute
@@ -231,12 +273,16 @@ data class AppEntry(
 data class BatteryUsageEntry(
     val name: String,
     val percent: Int,
+    val packageName: String? = null,
+    val uid: Int = -1,
 )
 
 data class StorageCategoryEntry(
     val name: String,
     val gigabytes: Int,
     val alpha: Float,
+    val key: String = "",
+    val sizeLabel: String? = null,
 )
 
 data class LanguageEntry(
@@ -414,12 +460,14 @@ data class BatteryState(
     val usageSummary: String = "Open detailed battery usage",
     val usageCaption: String = "Not charging",
     val batterySaverOn: Boolean = false,
+    val batterySaverSubtitle: String = "Turns on automatically at 15%",
     val adaptiveBatteryOn: Boolean = true,
     val showPercentageInStatusBar: Boolean = true,
     val adaptiveChargingOn: Boolean = false,
     val adaptiveChargingSubtitle: String = "Finish charging just before you wake up",
     val showAdaptiveChargingRow: Boolean = false,
     val usageEntries: List<BatteryUsageEntry> = emptyList(),
+    val systemUsageEntries: List<BatteryUsageEntry> = emptyList(),
 )
 
 data class StorageState(
@@ -452,6 +500,7 @@ data class LocationState(
     val enabled: Boolean = true,
     val recentSummary: String = "Off",
     val recentApps: List<Pair<String, String>> = emptyList(),
+    val recentAppEntries: List<LocationRecentAppUi> = emptyList(),
     val permissionsSummary: String = "Manage app location permissions",
     val servicesSummary: String = "Wi-Fi and Bluetooth scanning",
 )
@@ -490,8 +539,11 @@ data class WellbeingState(
 
 data class AccessibilityState(
     val talkBackSummary: String? = null,
+    val talkBackComponentId: String? = null,
     val selectToSpeakSummary: String? = null,
+    val selectToSpeakComponentId: String? = null,
     val switchAccessSummary: String? = null,
+    val switchAccessComponentId: String? = null,
     val installedServices: List<AccessibilityServiceEntry> = emptyList(),
     val removeAnimationsOn: Boolean = false,
     val powerEndsCallOn: Boolean = false,
@@ -499,6 +551,7 @@ data class AccessibilityState(
     val showLiveCaptionRow: Boolean = false,
     val hearingAidsSummary: String? = null,
     val audioAdjustmentSummary: String = "Mono off",
+    val showExtendedNativeRows: Boolean = false,
 )
 
 data class WallpaperState(
