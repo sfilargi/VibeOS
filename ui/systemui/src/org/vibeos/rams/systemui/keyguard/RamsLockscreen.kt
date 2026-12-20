@@ -194,6 +194,7 @@ fun RamsLockscreen(
     onUnlock: () -> Unit,
     modifier: Modifier = Modifier,
     enableInternalSwipeUp: Boolean = true,
+    onControlPointerDown: () -> Unit = {},
 ) {
     val density = LocalDensity.current.density
     val touchSlop = LocalViewConfiguration.current.touchSlop
@@ -210,6 +211,21 @@ fun RamsLockscreen(
         if (unlockRequested && (!state.isBouncerOpen || state.isDozing)) {
             unlockRequested = false
             unlockKnob.reset()
+        }
+    }
+
+    // The swipe tracks are dedicated controls: their fixed track length is the intent check,
+    // and a track drag (92 x 300 dp unlock, 174 dp torch/camera) can never meet BrightLine's
+    // free-swipe distance rule (DistanceClassifier: 3 in, or a 1.5 in fling). Like AOSP's PIN
+    // keys (PinBouncerViewModel.onDigitButtonDown -> FalsingInteractor.avoidGesture), a down
+    // on a track is reported before the track consumes it so the falsing collector skips the
+    // gesture. Unreported, every track drag counted as an unclassified (false) gesture; with a
+    // secure lock the false belief passed 0.9 and SceneContainerStartable hid the bouncer.
+    // Touches elsewhere on the lock face stay classified, as in AOSP.
+    val controlDown = Modifier.pointerInput(onControlPointerDown) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            onControlPointerDown()
         }
     }
 
@@ -254,6 +270,7 @@ fun RamsLockscreen(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .padding(top = 392.dp)
+                                .then(controlDown)
                                 .semantics { testTag = RamsLockscreenTags.UNLOCK_BUTTON },
                             // Unlock as the knob locks, not after its 320 ms settle.
                             completionDelayMillis = 0L,
@@ -273,6 +290,7 @@ fun RamsLockscreen(
                     cameraAvailable = state.cameraAvailable,
                     torchKnob = torchKnob,
                     cameraKnob = cameraKnob,
+                    controlModifier = controlDown,
                     onToggleTorch = {
                         onToggleTorch()
                         scope.launch { torchKnob.reset() }
@@ -424,6 +442,7 @@ private fun BoxScope.LockShortcutsRow(
     cameraAvailable: Boolean,
     torchKnob: com.vibeos.ui.components.SwipeKnobState,
     cameraKnob: com.vibeos.ui.components.SwipeKnobState,
+    controlModifier: Modifier,
     onToggleTorch: () -> Unit,
     onOpenCamera: () -> Unit,
 ) {
@@ -448,7 +467,7 @@ private fun BoxScope.LockShortcutsRow(
                         knobSize = 48.dp,
                         goalIconSize = 22.dp,
                         state = torchKnob,
-                        modifier = Modifier.semantics { testTag = RamsLockscreenTags.TORCH_BUTTON },
+                        modifier = controlModifier.semantics { testTag = RamsLockscreenTags.TORCH_BUTTON },
                         onComplete = onToggleTorch,
                     )
                     if (torchOn) {
@@ -472,7 +491,7 @@ private fun BoxScope.LockShortcutsRow(
                     knobSize = 48.dp,
                     goalIconSize = 22.dp,
                     state = cameraKnob,
-                    modifier = Modifier.semantics { testTag = RamsLockscreenTags.CAMERA_BUTTON },
+                    modifier = controlModifier.semantics { testTag = RamsLockscreenTags.CAMERA_BUTTON },
                     onComplete = onOpenCamera,
                     completionDelayMillis = 260L,
                     keyboardEnabled = true,
@@ -639,6 +658,7 @@ fun LiveRamsLockscreen(
         onUnlock = bridge.onUnlock,
         modifier = modifier,
         enableInternalSwipeUp = enableInternalSwipeUp,
+        onControlPointerDown = bridge.onControlPointerDown,
     )
 }
 

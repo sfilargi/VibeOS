@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 11:01:59 -0800
+Subject: [PATCH] SystemUI: report Rams bouncer and lock-face track touches to
+ falsing
+
+With a PIN set, the RamsLockscreen unlock track opened the bouncer and
+SceneContainerStartable.respondToFalsingDetections() closed it again
+("Falsing detected"). BrightLineFalsingManager treats every gesture
+nobody classifies as false (0.7-0.8); the track drags and the Rams PIN
+key presses were never classified, so the false belief passed 0.9 after
+a few tries and the bouncer could not be used (owner locked out on
+release 36, 2026-12-20).
+
+Do what AOSP does for its own controls:
+- RamsBouncerHost.onPointerDown -> BouncerInteractor.onDown ->
+  FalsingInteractor.avoidGesture, as PinBouncerViewModel
+  .onDigitButtonDown and PatternBouncerViewModel.onDragStart do.
+- RamsLockscreenHost.onControlPointerDown -> FalsingInteractor
+  .avoidGesture for the unlock/torch/camera swipe tracks, whose fixed
+  track length is the intent check (a track drag cannot meet
+  DistanceClassifier's 3 in swipe / 1.5 in fling rule). Touches elsewhere
+  on the lock face stay classified.
+
+The Compose side is in vendor/vibeos ui/systemui.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: I08d0677802b21e5c9647ec22d2a447479efe1b6e
+---
+ .../src/com/android/systemui/rams/RamsBouncerHost.kt        | 6 ++++++
+ .../src/com/android/systemui/rams/RamsLockscreenHost.kt     | 5 +++++
+ 2 files changed, 11 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsBouncerHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsBouncerHost.kt
+index ac38bc45185a..0dafd75f6e8e 100644
+--- a/packages/SystemUI/src/com/android/systemui/rams/RamsBouncerHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/rams/RamsBouncerHost.kt
+@@ -388,6 +388,12 @@ constructor(
+                     bouncerInteractor.onFalseUserInput()
+                 }
+ 
++                // AOSP PinBouncerViewModel.onDigitButtonDown / PatternBouncerViewModel
++                // .onDragStart: BouncerInteractor.onDown -> FalsingInteractor.avoidGesture.
++                override fun onPointerDown() {
++                    bouncerInteractor.onDown()
++                }
++
+                 override fun onUiDestroyed() {
+                     keyguardDismissActionInteractor.clearDismissAction()
+                 }
+diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt
+index 2836654fcb29..40ee7920d4c7 100644
+--- a/packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt
+@@ -25,6 +25,7 @@ import com.android.internal.colorextraction.ColorExtractor
+ import com.android.systemui.auth.biometrics.fingerprint.udfps.interactor.DeviceEntryUdfpsInteractor
+ import com.android.systemui.biometrics.domain.interactor.UdfpsOverlayInteractor
+ import com.android.systemui.camera.CameraGestureHelper
++import com.android.systemui.classifier.domain.interactor.FalsingInteractor
+ import com.android.systemui.colorextraction.SysuiColorExtractor
+ import com.android.systemui.dagger.SysUISingleton
+ import com.android.systemui.dagger.qualifiers.Main
+@@ -80,6 +81,7 @@ constructor(
+     private val packageManager: PackageManager,
+     private val colorExtractor: SysuiColorExtractor,
+     private val keyguardInteractor: KeyguardInteractor,
++    private val falsingInteractor: FalsingInteractor,
+ ) {
+     @Composable
+     fun Content(modifier: Modifier = Modifier) {
+@@ -242,6 +244,9 @@ constructor(
+                 onUnlock = {
+                     deviceEntryInteractor.get().attemptDeviceEntry("RamsLockscreen unlock")
+                 },
++                // A drag on a lock-face track is input on a dedicated control, like a PIN key:
++                // the falsing collector skips it (see RamsLockscreen controlDown).
++                onControlPointerDown = { falsingInteractor.avoidGesture() },
+             )
+ 
+         // Flexiglass LockscreenUserActionsViewModel already maps Swipe.Up -> Overlays.Bouncer /
+-- 
+2.47.3
+

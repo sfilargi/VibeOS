@@ -385,6 +385,7 @@ class RamsLockscreenRoboTest {
         var torchClicks = 0
         var cameraClicks = 0
         var unlockClicks = 0
+        var controlDowns = 0
 
         val state = RamsLockscreenUiState(
             time = "9:41",
@@ -402,6 +403,7 @@ class RamsLockscreenRoboTest {
                 onOpenCamera = { cameraClicks++ },
                 onUnlock = { unlockClicks++ },
                 enableInternalSwipeUp = false,
+                onControlPointerDown = { controlDowns++ },
             )
         }
         val rule = screenshotRule.composeRule
@@ -414,6 +416,8 @@ class RamsLockscreenRoboTest {
         rule.mainClock.advanceTimeBy(500L)
         rule.waitForIdle()
         assertEquals(1, unlockClicks)
+        // The track drag was reported to falsing before the track consumed it.
+        assertEquals(1, controlDowns)
 
         // 2. Swipe left on torch knob triggers onToggleTorch.
         rule.onNodeWithContentDescription("Swipe left to turn on the torch").performTouchInput {
@@ -422,6 +426,7 @@ class RamsLockscreenRoboTest {
         rule.mainClock.advanceTimeBy(500L)
         rule.waitForIdle()
         assertEquals(1, torchClicks)
+        assertEquals(2, controlDowns)
 
         // 3. Swipe right on camera knob triggers onOpenCamera after the v5.1 260 ms delay.
         rule.mainClock.autoAdvance = false
@@ -455,6 +460,8 @@ class RamsLockscreenRoboTest {
         assertEquals(1, unlockClicks)
         assertEquals(1, torchClicks)
         assertEquals(2, cameraClicks)
+        // Three track drags; the key presses are not pointer input.
+        assertEquals(3, controlDowns)
 
         // 5. Verify secure camera intent contract.
         val camIntent = RamsLockscreenController.buildSecureCameraIntent()

@@ -118,6 +118,15 @@ interface RamsBouncerBridge {
     /** Notifies SystemUI of intentional user input (resets screen-off/falsing timers). */
     fun onUserInteraction() = Unit
 
+    /**
+     * Notifies SystemUI that a pointer went down on the bouncer (`BouncerInteractor.onDown`,
+     * which calls `FalsingInteractor.avoidGesture()`), so the falsing system does not classify
+     * bouncer input as a lock-screen gesture. AOSP calls it on every PIN key, backspace and
+     * enter press (`PinBouncerViewModel.onDigitButtonDown` / `onBackspaceButtonPressed`) and
+     * on pattern drag start (`PatternBouncerViewModel.onDragStart`).
+     */
+    fun onPointerDown() = Unit
+
     /** Notifies SystemUI of erroneous/false single-dot pattern tap (`BouncerInteractor.onFalseUserInput`). */
     fun onFalseInput() = Unit
 

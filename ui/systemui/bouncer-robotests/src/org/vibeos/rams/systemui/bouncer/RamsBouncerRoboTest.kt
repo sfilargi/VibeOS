@@ -133,6 +133,9 @@ class RamsBouncerRoboTest {
         rule.onNodeWithText("8").performClick()
         rule.waitForIdle()
         rule.onNodeWithContentDescription("3 digits entered").assertIsDisplayed()
+        // Each key press is reported before the key consumes it, so falsing skips it
+        // (AOSP PinBouncerViewModel.onDigitButtonDown -> BouncerInteractor.onDown).
+        assertEquals(3, controller.pointerDowns)
         rule.onNodeWithTag(RamsBouncerTags.SUBMIT_BUTTON).assertDoesNotExist()
 
         // Wrong 4th digit -> shows Unlock pill, fails, clears buffer, zeroizes LockscreenCredential.

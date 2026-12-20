@@ -72,6 +72,14 @@ internal class TestBouncerBridge(
 
     override fun elapsedRealtimeMs(): Long = elapsedClockMs()
 
+    /** Pointer downs reported to SystemUI's falsing system (`BouncerInteractor.onDown`). */
+    var pointerDowns = 0
+        private set
+
+    override fun onPointerDown() {
+        pointerDowns++
+    }
+
     fun refreshSecurityState() {
         val userId = userIdProvider()
         val now = elapsedClockMs()

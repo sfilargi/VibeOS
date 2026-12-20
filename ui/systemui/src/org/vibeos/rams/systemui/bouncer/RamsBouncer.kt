@@ -8,6 +8,8 @@ import android.content.Context
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -118,6 +122,19 @@ fun RamsBouncer(
         }
     }
 
+    // Every pointer down on the bouncer is reported before any control consumes it, so the
+    // falsing collector skips the gesture (AOSP: PinBouncer digit/backspace/enter
+    // onPointerDown and PatternBouncer onDragStart -> BouncerInteractor.onDown ->
+    // FalsingInteractor.avoidGesture). Without it each key press counted as an unclassified
+    // lock-screen gesture, the false belief passed 0.9 and SceneContainerStartable hid the
+    // bouncer ("Falsing detected").
+    val inputModifier = modifier.pointerInput(bridge) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            bridge.onPointerDown()
+        }
+    }
+
     when (state.authMethod) {
         BouncerAuthMethod.Pin -> RamsPinBouncer(
             state = state,
@@ -125,7 +142,7 @@ fun RamsBouncer(
             statusInputs = statusInputs,
             showStatusLine = showStatusLine,
             idleTimeoutMs = idleTimeoutMs,
-            modifier = modifier,
+            modifier = inputModifier,
         )
 
         BouncerAuthMethod.Password -> RamsPasswordBouncer(
@@ -134,7 +151,7 @@ fun RamsBouncer(
             statusInputs = statusInputs,
             showStatusLine = showStatusLine,
             idleTimeoutMs = idleTimeoutMs,
-            modifier = modifier,
+            modifier = inputModifier,
         )
 
         BouncerAuthMethod.Pattern -> RamsPatternBouncer(
@@ -143,7 +160,7 @@ fun RamsBouncer(
             statusInputs = statusInputs,
             showStatusLine = showStatusLine,
             idleTimeoutMs = idleTimeoutMs,
-            modifier = modifier,
+            modifier = inputModifier,
         )
 
         BouncerAuthMethod.Sim -> RamsSimBouncer(
@@ -152,7 +169,7 @@ fun RamsBouncer(
             statusInputs = statusInputs,
             showStatusLine = showStatusLine,
             idleTimeoutMs = idleTimeoutMs,
-            modifier = modifier,
+            modifier = inputModifier,
         )
 
         BouncerAuthMethod.None -> {

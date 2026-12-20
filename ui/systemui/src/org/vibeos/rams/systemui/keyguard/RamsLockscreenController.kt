@@ -86,6 +86,11 @@ data class RamsLockscreenBridgeState(
     val onToggleTorch: (() -> Unit)? = null,
     val onOpenCamera: (() -> Unit)? = null,
     val onUnlock: () -> Unit = {},
+    /**
+     * A pointer went down on one of the lock-face swipe tracks (unlock, torch, camera).
+     * `RamsLockscreenHost` maps it to `FalsingInteractor.avoidGesture()`; see [RamsLockscreen].
+     */
+    val onControlPointerDown: () -> Unit = {},
 )
 
 /**
