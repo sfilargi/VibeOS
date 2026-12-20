@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Installs /product/etc/fonts_customization.xml (SystemFonts.OEM_XML) and
-// requires the 18 Inter 4.1 static TTFs and the 4 Verdana TTFs staged in vendor/vibeos-fonts/ by
-// `vos fonts fetch` (installed to /product/fonts/, SystemFonts.OEM_FONT_DIR).
+// requires the 18 Inter 4.1 static TTFs staged in vendor/vibeos-fonts/ by `vos fonts fetch`
+// (installed to /product/fonts/, SystemFonts.OEM_FONT_DIR).
+//
+// Verdana is a system font family: its TTFs install to /system/fonts/ and VibeOSVerdana feeds
+// its font_config.json to the generated /system/etc/fonts.xml and font_fallback.xml.
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
@@ -33,6 +36,20 @@ prebuilt_etc {
         "Inter-ExtraBoldItalic.ttf",
         "Inter-Black.ttf",
         "Inter-BlackItalic.ttf",
+    ],
+}
+
+// The owner's Verdana (2026-12-19) as a system font family, the way AOSP adds its desktop
+// families (external/gf-fonts/velarium/Android.bp: filegroup of font_config.json requiring the
+// prebuilt_font modules; listed in frameworks/base/data/fonts/Android.bp font_config_inputs by
+// patches/frameworks/base 0091). Skia's Android font manager, which the browser uses, reads only
+// /system/etc/fonts.xml with font files in /system/fonts (SkFontMgr_android_parser.cpp), so a
+// /product/etc/fonts_customization.xml family never reached web pages.
+filegroup {
+    name: "VibeOSVerdana",
+    srcs: ["verdana_font_config.json"],
+    visibility: ["//frameworks/base/data/fonts"],
+    required: [
         "verdana.ttf",
         "verdanai.ttf",
         "verdanab.ttf",

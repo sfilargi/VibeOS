@@ -2,7 +2,8 @@
 # Copyright (C) 2026 The VibeOS Project
 # SPDX-License-Identifier: Apache-2.0
 #
-# VibeOS v5 system font wiring (Inter 4.1 static TTFs, Verdana + /product/etc/fonts_customization.xml).
+# VibeOS v5 system font wiring (Inter 4.1 static TTFs + /product/etc/fonts_customization.xml;
+# Verdana as a /system/fonts family, see Android.bp VibeOSVerdana).
 # Staged by `vos fonts fetch` from vendor/vibeos/prebuilts/fonts.txt into vendor/vibeos-fonts/.
 # Inherited by vendor/vibeos/ui/rams.mk.
 

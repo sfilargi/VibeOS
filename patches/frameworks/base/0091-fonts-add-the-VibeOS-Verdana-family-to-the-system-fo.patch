@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 16:01:02 -0800
+Subject: [PATCH] fonts: add the VibeOS Verdana family to the system font list
+
+Owner, 2026-12-19: install Verdana as a system font. The family comes
+from vendor/vibeos/ui/fonts (filegroup VibeOSVerdana, a font_config.json
+in the format of the other inputs), the same way the desktop build adds
+Velarium through external/gf-fonts. fonts.xml and font_fallback.xml now
+list family "verdana" (400/700, normal/italic) from /system/fonts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: I9a511e699c97812d15e97f08baefdc6199a79dcd
+---
+ data/fonts/Android.bp | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/data/fonts/Android.bp b/data/fonts/Android.bp
+index ed90a8f888f5..f9d4ad51e7cf 100644
+--- a/data/fonts/Android.bp
++++ b/data/fonts/Android.bp
+@@ -89,6 +89,8 @@ filegroup {
+         ":SourceSansPro",
+         ":noto-fonts",
+         ":google-fonts",
++        // VibeOS: the owner's Verdana, a named system family (vendor/vibeos/ui/fonts).
++        ":VibeOSVerdana",
+     ] + select(release_flag("RELEASE_USE_ROBOTO_MONO_FONT"), {
+         true: [
+             ":RobotoMono",
+-- 
+2.47.3
+

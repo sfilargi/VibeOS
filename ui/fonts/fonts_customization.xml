@@ -23,7 +23,7 @@
       Covers Typeface.DEFAULT, Typeface.DEFAULT_BOLD, Typeface.SANS_SERIF,
       Material font_family_*_material styles (donottranslate_material.xml:19-30),
       and all /system/etc/font_fallback.xml aliases targeting to="sans-serif"
-      (arial, helvetica, tahoma, verdana, sans-serif-thin/light/medium/black).
+      (arial, helvetica, tahoma, sans-serif-thin/light/medium/black).
       preload="always" warms the Inter static files once in Zygote (Typeface.java:1841).
     -->
     <family customizationType="new-named-family" name="sans-serif" preload="always">
@@ -155,19 +155,6 @@
     <alias name="variable-label-medium-emphasized" to="inter" weight="600" />
     <alias name="variable-label-small-emphasized" to="inter" weight="600" />
 
-    <!--
-      Verdana 5.33 (owner's licence, 2026-12-19) for web pages and apps that ask for "verdana".
-      AOSP's alias.json maps verdana to sans-serif; patches/frameworks/base 0088 drops that
-      alias, because Skia (Chromium) returns the first family carrying a name
-      (SkFontMgr_android.cpp:291-293) and the alias would shadow this family. AOSP's desktop
-      build points the same name at a real family the same way (alias_desktop.json:18).
-    -->
-    <family customizationType="new-named-family" name="verdana">
-        <font weight="400" style="normal">verdana.ttf</font>
-        <font weight="400" style="italic">verdanai.ttf</font>
-        <font weight="700" style="normal">verdanab.ttf</font>
-        <font weight="700" style="italic">verdanaz.ttf</font>
-    </family>
 
     <!-- Explicit alias for TextAppearance.DeviceDefault.AppLock.Subtitle (styles_device_defaults.xml:504). -->
     <alias name="google-sans" to="inter" />

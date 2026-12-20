@@ -1,0 +1,27 @@
+[
+    {
+        "name": "verdana",
+        "fonts": [
+            {
+                "file": "verdana.ttf",
+                "weight": "400",
+                "style": "normal"
+            },
+            {
+                "file": "verdanai.ttf",
+                "weight": "400",
+                "style": "italic"
+            },
+            {
+                "file": "verdanab.ttf",
+                "weight": "700",
+                "style": "normal"
+            },
+            {
+                "file": "verdanaz.ttf",
+                "weight": "700",
+                "style": "italic"
+            }
+        ]
+    }
+]

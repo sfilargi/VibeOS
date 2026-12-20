@@ -269,15 +269,10 @@ class V5FontsConfigAndOverlayTests(unittest.TestCase):
             self.assertIn(required_family, named_families)
         self.assertEqual(named_families["sans-serif"].attrib.get("preload"), "always")
 
-        # The owner's Verdana (2026-12-19) is the one non-Inter family: its own pins.
-        local = spec["local"]
-        self.assertIsNotNone(local)
-        self.assertIn(local["family"], named_families)
-        verdana = {
-            (int(e.attrib["weight"]), e.attrib["style"]): (e.text or "").strip()
-            for e in named_families.pop(local["family"]).findall("font")
-        }
-        self.assertEqual(verdana, {(e["weight"], e["style"]): e["file"] for e in local["fonts"]})
+        # The owner's Verdana (2026-12-19) is a system family (test_verdana_is_a_system_font_family),
+        # not a product customization: Skia never reads fonts_customization.xml families' files.
+        self.assertIsNotNone(spec["local"])
+        self.assertNotIn(spec["local"]["family"], named_families)
 
         for fam_name, fam_elem in named_families.items():
             mapped: dict[tuple[int, str], str] = {}
@@ -335,6 +330,43 @@ class V5FontsConfigAndOverlayTests(unittest.TestCase):
         for entry in spec["fonts"] + spec["local"]["fonts"]:
             self.assertIn(f'"{entry["file"]}"', bp)
             self.assertIn(entry["file"], mk)
+
+    def test_verdana_is_a_system_font_family(self) -> None:
+        # Installed to /system/fonts and generated into /system/etc/fonts.xml + font_fallback.xml,
+        # the way AOSP adds external/gf-fonts/velarium (owner 2026-12-19: Verdana as system font).
+        import json
+
+        spec = parse(FONTS_LOCK.read_text(encoding="utf-8"))
+        local = spec["local"]
+        cfg = json.loads((UI_FONTS_DIR / "verdana_font_config.json").read_text(encoding="utf-8"))
+        self.assertEqual([fam["name"] for fam in cfg], [local["family"]])
+        self.assertEqual(
+            {(int(f["weight"]), f["style"]): f["file"] for f in cfg[0]["fonts"]},
+            {(e["weight"], e["style"]): e["file"] for e in local["fonts"]},
+        )
+
+        bp = FONTS_BP.read_text(encoding="utf-8")
+        group = bp[bp.index('name: "VibeOSVerdana"'):]
+        self.assertIn('srcs: ["verdana_font_config.json"]', group)
+        for e in local["fonts"]:
+            self.assertIn(f'"{e["file"]}"', group)
+
+        rendered = render_android_bp(spec)
+        for e in local["fonts"]:
+            block = rendered[rendered.index(f'name: "{e["file"]}"'):]
+            block = block[: block.index("}")]
+            self.assertNotIn("product_specific", block, f"{e['file']} must install to /system/fonts")
+
+        product_mk = (VIBEOS_ROOT / "products" / "vibeos_macan.mk").read_text(encoding="utf-8")
+        for e in local["fonts"]:
+            self.assertIn(f"system/fonts/{e['file']}", product_mk)
+
+        framework_bp = TREE_ROOT / "frameworks" / "base" / "data" / "fonts" / "Android.bp"
+        if not framework_bp.is_file():
+            self.skipTest(f"{framework_bp} not in this checkout")
+        inputs = framework_bp.read_text(encoding="utf-8")
+        inputs = inputs[inputs.index('name: "font_config_inputs"'):]
+        self.assertIn('":VibeOSVerdana"', inputs[: inputs.index("})")])
 
     def test_framework_alias_does_not_shadow_verdana(self) -> None:
         # patches/frameworks/base 0088: Skia returns the first family with a name, so the
