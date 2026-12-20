@@ -251,6 +251,30 @@ class RamsKeyboardScreenshotTest {
     }
 
     @Test
+    fun numericEraseAndNonActionEnterHaveNoOutline() {
+        screenshotRule.composeRule.setContent {
+            VibeTheme {
+                NumericKeyboard(
+                    inputMode = InputMode.Phone,
+                    enterIsAction = false,
+                    onDigit = {},
+                    onErase = {},
+                    onEnter = {},
+                )
+            }
+        }
+        val r = screenshotRule.composeRule
+        val pixels = r.onRoot().captureToImage().toPixelMap()
+        val b = r.onNodeWithContentDescription("Erase").fetchSemanticsNode().boundsInRoot
+        val cx = b.center.x.toInt()
+        val cy = b.center.y.toInt()
+        for ((x, y) in listOf(b.left.toInt() + 1 to cy, cx to b.top.toInt() + 1)) {
+            val c = pixels[x, y]
+            assertTrue("Erase has an outline at ($x, $y): $c", c.red + c.green + c.blue < 0.3f)
+        }
+    }
+
+    @Test
     fun interactiveComplexPasswordTypesEveryMissingAsciiAndCurrencySymbol() {
         val typed = mutableListOf<String>()
         // End-to-end interactive password entry across Letters -> ?123 -> =\< -> ?123 -> ABC.

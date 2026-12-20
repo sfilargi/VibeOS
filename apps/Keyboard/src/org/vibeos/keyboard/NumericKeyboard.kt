@@ -50,7 +50,6 @@ import com.vibeos.ui.components.VibeIcon
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextLine
 import com.vibeos.ui.components.topDivider
-import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
@@ -66,7 +65,7 @@ private enum class NumericKeyLook { Digit, Special, Enter }
  * `TYPE_CLASS_NUMBER` ([InputMode.Number]) or `TYPE_CLASS_PHONE` ([InputMode.Phone]).
  *
  * Built on the VibeOS v5 keyboard palette and key language (`#000000` surface with `topDivider`,
- * `10%` cream tinted digit keys, outlined `Erase` key with `VibeIcons.Backspace`, filled cream
+ * `10%` cream tinted digit keys, `Erase` key with `VibeIcons.Backspace` (no outline, like the letter keyboards' special keys), filled cream
  * `Enter` key with black `VibeIcons.Enter`):
  * - Row 4 uses its empty slots left and right of `0` only where the field allows them:
  *   `.` (decimal number) or `+` (phone) left of `0`, and `-` (signed number or phone) right of `0`.
@@ -327,7 +326,7 @@ fun NumericKeyboard(
                         }
 
                         // Row 5: Enter (filled cream when acting, outlined otherwise) at left,
-                        // spacer middle, repeating Erase (outlined Backspace) at right.
+                        // spacer middle, repeating Erase (Backspace, no outline) at right.
                         Row(
                             Modifier.fillMaxWidth().height(keyHeight),
                             horizontalArrangement = Arrangement.spacedBy(VibeKeyGap),
@@ -396,13 +395,8 @@ private fun NumericKey(
         modifier
             .height(height)
             .clip(VibeKeyShape)
-            .then(
-                if (look == NumericKeyLook.Special) {
-                    Modifier.vibeOutline(VibeKeyShape)
-                } else {
-                    Modifier
-                },
-            )
+            // No outline on Erase or a non-action Enter, as on the letter keyboards (owner
+            // 2026-12-19: "no outline on shift, ?123, backspace").
             .background(bg)
             .clearAndSetSemantics {
                 contentDescription = description
