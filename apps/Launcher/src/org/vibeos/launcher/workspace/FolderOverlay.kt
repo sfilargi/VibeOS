@@ -4,6 +4,8 @@
  */
 package org.vibeos.launcher.workspace
 
+import org.vibeos.launcher.ThemedIcon
+import org.vibeos.launcher.rememberThemedIconForSerial
 import android.graphics.Rect
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
@@ -240,6 +242,11 @@ private fun FolderAppCell(
     onRemove: () -> Unit,
 ) {
     val icon = app.resolveVibeIcon()
+    val themed = if (icon == null) {
+        rememberThemedIconForSerial(app.packageName, app.className, app.userSerialNumber, 24.dp)
+    } else {
+        null
+    }
     Column(
         modifier = Modifier
             .semantics { contentDescription = app.title }
@@ -260,10 +267,10 @@ private fun FolderAppCell(
                     .vibeOutline(CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                if (icon != null) {
-                    VibeIcon(icon, 24.dp)
-                } else {
-                    VibeText(app.monogram.toString(), VibeTheme.type.bodyLarge)
+                when {
+                    icon != null -> VibeIcon(icon, 24.dp)
+                    themed != null -> ThemedIcon(themed, 24.dp, app.packageName)
+                    else -> VibeText(app.monogram.toString(), VibeTheme.type.bodyLarge)
                 }
                 NotificationDotOverlay(
                     iconSize = 56.dp,

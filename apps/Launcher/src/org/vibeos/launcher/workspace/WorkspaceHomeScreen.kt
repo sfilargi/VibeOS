@@ -4,6 +4,8 @@
  */
 package org.vibeos.launcher.workspace
 
+import org.vibeos.launcher.ThemedIcon
+import org.vibeos.launcher.rememberThemedIconForSerial
 import android.content.ComponentName
 import android.graphics.Rect
 import android.view.HapticFeedbackConstants
@@ -831,6 +833,11 @@ private fun HomeAppTile(
     floatingHalo: Boolean = false,
 ) {
     val icon = app.resolveVibeIcon()
+    val themed = if (icon == null) {
+        rememberThemedIconForSerial(app.packageName, app.className, app.userSerialNumber, 24.dp)
+    } else {
+        null
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -853,10 +860,10 @@ private fun HomeAppTile(
                 .vibeOutline(CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (icon != null) {
-                VibeIcon(icon, 24.dp)
-            } else {
-                VibeText(app.monogram.toString(), VibeTheme.type.bodyLarge)
+            when {
+                icon != null -> VibeIcon(icon, 24.dp)
+                themed != null -> ThemedIcon(themed, 24.dp, app.packageName)
+                else -> VibeText(app.monogram.toString(), VibeTheme.type.bodyLarge)
             }
             NotificationDotOverlay(iconSize = 56.dp, hasDot = hasDot, tag = dotTag)
         }
@@ -918,10 +925,20 @@ private fun HomeFolderTile(
                             ) {
                                 if (child != null) {
                                     val childIcon = child.resolveVibeIcon()
-                                    if (childIcon != null) {
-                                        VibeIcon(childIcon, 13.dp)
+                                    val childThemed = if (childIcon == null) {
+                                        rememberThemedIconForSerial(
+                                            child.packageName,
+                                            child.className,
+                                            child.userSerialNumber,
+                                            13.dp,
+                                        )
                                     } else {
-                                        VibeText(child.monogram.toString(), VibeTheme.type.scale)
+                                        null
+                                    }
+                                    when {
+                                        childIcon != null -> VibeIcon(childIcon, 13.dp)
+                                        childThemed != null -> ThemedIcon(childThemed, 13.dp, child.packageName)
+                                        else -> VibeText(child.monogram.toString(), VibeTheme.type.scale)
                                     }
                                 }
                             }
@@ -1034,12 +1051,16 @@ private fun HomeDockRow(
     val hoverDock = activeDrag?.hoverTarget as? DragHoverTarget.DockSlot
 
     CompositionLocalProvider(LocalFloatingOverlay provides true) {
+        // Equal cells, one per slot, as Launcher3's Hotseat is a CellLayout sharing the
+        // workspace's column geometry (DeviceProfile hotseat padding): with as many slots as
+        // Home columns, each dock icon sits under its Home column (owner 2026-12-19: "Camera
+        // is not aligned to browser"). The drop hit-test above uses the same equal slots.
         Row(
             modifier = modifier.height(64.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for (slot in 0 until dockSlots) {
+              Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 val occupant = bySlot[slot]
                 val isHovered = hoverDock?.slot == slot
                 val isMerge = isHovered && hoverDock?.mergeFolder == true
@@ -1131,6 +1152,7 @@ private fun HomeDockRow(
                         }
                     }
                 }
+              }
             }
         }
     }

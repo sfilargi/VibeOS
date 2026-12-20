@@ -455,10 +455,15 @@ internal fun AppBadge(
     val size = VibeTheme.dimens.badge
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         val icon = app.tool.toVibeIcon()
-        if (icon != null) {
-            IconBadge(icon)
+        val themed = if (icon == null) {
+            rememberThemedIcon(app.packageName, app.className, app.userHandle, 18.dp)
         } else {
-            InitialBadge(app.monogram.toString())
+            null
+        }
+        when {
+            icon != null -> IconBadge(icon)
+            themed != null -> ThemedIconBadge(themed, app.packageName)
+            else -> InitialBadge(app.monogram.toString())
         }
         NotificationDotOverlay(iconSize = size, hasDot = hasDot, tag = dotTag)
     }

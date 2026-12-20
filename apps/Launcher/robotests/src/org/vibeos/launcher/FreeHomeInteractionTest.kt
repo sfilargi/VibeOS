@@ -142,6 +142,30 @@ class FreeHomeInteractionTest {
     }
 
     @Test
+    fun dockIconsSitUnderTheHomeColumnsAsLauncher3sHotseatDoes() {
+        val workspace = seededWorkspace()
+        screenshotRule.captureV5Screen(name = "FreeHome_DockAligned") {
+            WorkspaceHomeScreen(
+                workspace = workspace,
+                onLaunchApp = { _, _ -> },
+                onOpenFolder = {},
+                onOpenAppInfo = {},
+                onMoveItem = { _, _, _, _, _, _ -> },
+                onRemoveItem = {},
+                onResizeWidget = { _, _, _, _, _ -> },
+                onOpenHomeOptions = {},
+                onOpenSearch = {},
+            )
+        }
+        val rule = screenshotRule.composeRule
+        fun centerX(node: androidx.compose.ui.test.SemanticsNodeInteraction) =
+            node.fetchSemanticsNode().boundsInRoot.center.x
+        // Page 0 starts Mail (column 0), Contacts (column 1); the dock starts Phone, Messages.
+        assertEquals(centerX(rule.onNodeWithText("Mail")), centerX(rule.onNodeWithContentDescription("Phone")), 1f)
+        assertEquals(centerX(rule.onNodeWithText("Contacts")), centerX(rule.onNodeWithContentDescription("Messages")), 1f)
+    }
+
+    @Test
     fun dragInProgressShowsDropTargetsAndCapturesScreenshot() {
         val workspace = seededWorkspace()
         val mail = workspace.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Mail" }

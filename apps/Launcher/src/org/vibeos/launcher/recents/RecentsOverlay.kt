@@ -4,6 +4,8 @@
  */
 package org.vibeos.launcher.recents
 
+import org.vibeos.launcher.ThemedIconBadge
+import org.vibeos.launcher.rememberThemedIcon
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -219,6 +221,12 @@ private fun RecentsTaskCard(
     val tool = remember(task.packageName) { LauncherCatalogSpec.resolveTool(task.packageName) }
     val icon = remember(tool) { tool.toVibeIcon() }
     val monogram = remember(task.label) { LauncherCatalogSpec.monogramChar(task.label).toString() }
+    val taskClass = remember(task.componentName) {
+        android.content.ComponentName.unflattenFromString(task.componentName)?.className
+    }
+    val taskUser = remember(task.userId) { android.os.UserHandle.of(task.userId) }
+    val themedSmall = if (icon == null) rememberThemedIcon(task.packageName, taskClass, taskUser, 16.dp) else null
+    val themedLarge = if (icon == null) rememberThemedIcon(task.packageName, taskClass, taskUser, 24.dp) else null
     val imageBitmap = remember(thumbnail) {
         if (thumbnail != null && !thumbnail.isRecycled) thumbnail.asImageBitmap() else null
     }
@@ -263,10 +271,10 @@ private fun RecentsTaskCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (icon != null) {
-                IconBadge(icon, size = 36.dp, iconSize = 16.dp)
-            } else {
-                InitialBadge(monogram, size = 36.dp)
+            when {
+                icon != null -> IconBadge(icon, size = 36.dp, iconSize = 16.dp)
+                themedSmall != null -> ThemedIconBadge(themedSmall, task.packageName, size = 36.dp, iconSize = 16.dp)
+                else -> InitialBadge(monogram, size = 36.dp)
             }
             VibeTextLine(
                 text = task.displayTitle,
@@ -310,10 +318,11 @@ private fun RecentsTaskCard(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    if (icon != null) {
-                        IconBadge(icon, size = 56.dp, iconSize = 24.dp)
-                    } else {
-                        InitialBadge(monogram, size = 56.dp)
+                    when {
+                        icon != null -> IconBadge(icon, size = 56.dp, iconSize = 24.dp)
+                        themedLarge != null ->
+                            ThemedIconBadge(themedLarge, task.packageName, size = 56.dp, iconSize = 24.dp)
+                        else -> InitialBadge(monogram, size = 56.dp)
                     }
                     VibeTextLine(
                         text = task.displayTitle,

@@ -4,6 +4,8 @@
  */
 package org.vibeos.launcher.widgets
 
+import org.vibeos.launcher.ThemedIconBadge
+import org.vibeos.launcher.rememberThemedIcon
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -158,6 +160,7 @@ private fun WidgetPickerCard(
     val tool = LauncherCatalogSpec.resolveTool(item.provider.packageName)
     val icon = tool.toVibeIcon()
     val monogram = LauncherCatalogSpec.monogramChar(item.appLabel).toString()
+    val themed = if (icon == null) rememberThemedIcon(item.provider.packageName, null, null, 18.dp) else null
 
     Row(
         modifier = Modifier
@@ -170,10 +173,10 @@ private fun WidgetPickerCard(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) {
-            IconBadge(icon)
-        } else {
-            InitialBadge(monogram)
+        when {
+            icon != null -> IconBadge(icon)
+            themed != null -> ThemedIconBadge(themed, item.provider.packageName)
+            else -> InitialBadge(monogram)
         }
         Column(
             modifier = Modifier.weight(1f),

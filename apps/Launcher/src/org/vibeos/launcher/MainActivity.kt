@@ -19,6 +19,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -81,6 +82,7 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         private set
 
     private var packageRemovedHandle: AutoCloseable? = null
+    private lateinit var themedIcons: LauncherAppsThemedIconSource
     private var pendingWidgetAdd: PendingWidgetAdd? = null
 
     lateinit var wallpaperColorHints: LauncherWallpaperColorHints
@@ -152,6 +154,9 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         }
         repository.start()
 
+        themedIcons = LauncherAppsThemedIconSource(this)
+        themedIcons.start()
+
         notificationDotController = NotificationDotController(this)
         notificationDotController.start()
 
@@ -174,6 +179,7 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
                 }
             }
 
+            CompositionLocalProvider(LocalThemedIconSource provides themedIcons) {
             LauncherRoot(
                 allApps = allApps,
                 homePresses = homePresses.intValue,
@@ -241,6 +247,7 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
                     quickStep.notifyOverviewShown(false)
                 },
             )
+            }
         }
     }
 
@@ -279,6 +286,9 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         }
         if (::repository.isInitialized) {
             repository.stop()
+        }
+        if (::themedIcons.isInitialized) {
+            themedIcons.stop()
         }
         if (::notificationDotController.isInitialized) {
             notificationDotController.stop()
