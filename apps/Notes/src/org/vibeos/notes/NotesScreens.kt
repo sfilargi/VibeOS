@@ -93,6 +93,8 @@ import com.vibeos.ui.theme.interNormalLineHeight
 import com.vibeos.ui.theme.vibeTextStyle
 import kotlinx.coroutines.delay
 import java.time.ZoneId
+import com.vibeos.ui.components.HaloSize
+import androidx.compose.ui.platform.LocalFocusManager
 
 /** Navigation routes inside RamsNotes. */
 sealed interface NotesRoute {
@@ -311,6 +313,7 @@ fun NotesApp(
                         persistText(text)
                         onShareNote(text)
                     },
+                    onDone = { text -> persistText(text) },
                 )
             }
         }
@@ -577,7 +580,7 @@ private fun NotesSearchHeader(query: TextFieldState, onBack: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .blackHalo()
+            .blackHalo(blur = HaloSize.Header.blur, spread = HaloSize.Header.spread)
             .background(VibeTheme.colors.background)
             .height(d.headerHeight)
             .padding(start = d.pageMargin, end = d.pageMargin, top = d.headerTop, bottom = d.headerBottom),
@@ -618,8 +621,8 @@ private fun NotesSearchHeader(query: TextFieldState, onBack: () -> Unit) {
 /**
  * Notes › note editor (mockup `NoteEdit`).
  *
- * In production (`embeddedKeyboard == null`), edits the title and body with real Compose
- * [BasicTextField]s and `imePadding()` so Android invokes `RamsKeyboard` (`InputMethodService`).
+ * In production (`embeddedKeyboard == null`), edits the note's text with one real Compose
+ * [BasicTextField] and `imePadding()` so Android invokes `RamsKeyboard` (`InputMethodService`).
  * When [embeddedKeyboard] is supplied (for full-frame `NoteEdit.dc.html` pixelmatch verification),
  * renders the exact mockup layout with [TextWithCaret] and [VibeKeyboard].
  */
@@ -635,14 +638,14 @@ fun NoteEditorContent(
     onBack: () -> Unit = {},
     onDelete: () -> Unit = {},
     onShare: (String) -> Unit = {},
+    onDone: (String) -> Unit = {},
 ) {
     val colors = VibeTheme.colors
-    val initialParts = remember(sessionKey) { Note.splitTitleAndBody(note.text) }
-    var titleValue by remember(sessionKey) {
-        mutableStateOf(TextFieldValue(initialParts.first, TextRange(initialParts.first.length)))
-    }
-    var bodyValue by remember(sessionKey) {
-        mutableStateOf(TextFieldValue(initialParts.second, TextRange(initialParts.second.length)))
+    // One text, no separate title and no "Edited ..." line (owner 2026-12-19: "remove the title
+    // from notes. We don't want title. Also the last saved indicator. Less is more."). A note's
+    // first line still names it on the Notes cards (Note.cardTitle).
+    var noteValue by remember(sessionKey) {
+        mutableStateOf(TextFieldValue(note.text, TextRange(note.text.length)))
     }
     var lastCommittedNoteText by remember(sessionKey) { mutableStateOf(note.text) }
     var showMoreOptions by remember(sessionKey) { mutableStateOf(false) }
@@ -650,58 +653,28 @@ fun NoteEditorContent(
     LaunchedEffect(note.text) {
         if (note.text != lastCommittedNoteText) {
             lastCommittedNoteText = note.text
-            val combinedCurrent = Note.combineTitleAndBody(titleValue.text, bodyValue.text)
-            if (note.text != combinedCurrent) {
-                val (newTitle, newBody) = Note.splitTitleAndBody(note.text)
-                titleValue = TextFieldValue(newTitle, TextRange(newTitle.length))
-                bodyValue = TextFieldValue(newBody, TextRange(newBody.length))
+            if (note.text != noteValue.text) {
+                noteValue = TextFieldValue(note.text, TextRange(note.text.length))
             }
         }
     }
 
-    fun emitCombined(nextTitle: String, nextBody: String) {
-        val combined = Note.combineTitleAndBody(nextTitle, nextBody)
-        onTextChange(combined)
+    val currentText = embeddedKeyboard?.text ?: noteValue.text
+    val liveWords = remember(currentText) {
+        Note(id = note.id, text = currentText, editedAtMillis = note.editedAtMillis).words
     }
+    val isLiveBlank = currentText.isBlank()
 
-    val currentCombined = remember(titleValue.text, bodyValue.text, embeddedKeyboard?.text) {
-        if (embeddedKeyboard != null) {
-            Note.combineTitleAndBody(titleValue.text, embeddedKeyboard.text)
-        } else {
-            Note.combineTitleAndBody(titleValue.text, bodyValue.text)
-        }
-    }
-    val liveWords = remember(currentCombined) {
-        Note(id = note.id, text = currentCombined, editedAtMillis = note.editedAtMillis).words
-    }
-    val isLiveBlank = currentCombined.isBlank()
-    val metaText = NoteFormatting.editorTimestamp(
-        editedAtMillis = note.editedAtMillis,
-        nowMillis = nowMillis,
-        zone = zone,
-        isNewBlank = isLiveBlank && note.id == Note.UNSAVED_ID,
-    )
-
-    val titleFocusRequester = remember { FocusRequester() }
-    val bodyFocusRequester = remember { FocusRequester() }
+    val noteFocusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
 
     LaunchedEffect(sessionKey, autoFocus, embeddedKeyboard) {
         if (autoFocus && embeddedKeyboard == null) {
-            titleFocusRequester.requestFocus()
+            noteFocusRequester.requestFocus()
             keyboard?.show()
         }
     }
-
-    val titleNormalStyle = vibeTextStyle(
-        size = 30.sp,
-        weight = FontWeight.ExtraLight,
-        lineHeight = interNormalLineHeight(30.sp),
-    ).copy(lineHeightStyle = CssNormalAlignment)
-    val metaNormalStyle = VibeTheme.type.meta.copy(
-        lineHeight = interNormalLineHeight(VibeTheme.type.meta.fontSize),
-        lineHeightStyle = CssNormalAlignment,
-    )
     val selectionColors = remember(colors.accent) {
         TextSelectionColors(
             handleColor = colors.accent,
@@ -717,16 +690,6 @@ fun NoteEditorContent(
                     .padding(top = 116.dp, start = 24.dp, end = 24.dp, bottom = 332.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                VibeText(
-                    text = titleValue.text,
-                    style = titleNormalStyle,
-                    modifier = Modifier.semantics { heading() },
-                )
-                VibeText(
-                    text = metaText,
-                    style = metaNormalStyle,
-                    alpha = VibeAlpha.Faint,
-                )
                 TextWithCaret(
                     text = embeddedKeyboard.text,
                     style = EditorBodyStyle,
@@ -751,80 +714,29 @@ fun NoteEditorContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     BasicTextField(
-                        value = titleValue,
+                        value = noteValue,
                         onValueChange = { next ->
-                            val singleLine = next.text.replace('\n', ' ')
-                            val bounded = if (singleLine == next.text) {
+                            val clamped = Note.clampText(next.text)
+                            val bounded = if (clamped.length == next.text.length) {
                                 next
                             } else {
                                 TextFieldValue(
-                                    text = singleLine,
+                                    text = clamped,
                                     selection = TextRange(
-                                        next.selection.start.coerceAtMost(singleLine.length),
-                                        next.selection.end.coerceAtMost(singleLine.length),
+                                        next.selection.start.coerceAtMost(clamped.length),
+                                        next.selection.end.coerceAtMost(clamped.length),
                                     ),
                                 )
                             }
-                            val changed = bounded.text != titleValue.text
-                            titleValue = bounded
-                            if (changed) emitCombined(bounded.text, bodyValue.text)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(titleFocusRequester)
-                            .semantics { contentDescription = "Note title" },
-                        singleLine = true,
-                        textStyle = titleNormalStyle.merge(color = colors.content),
-                        cursorBrush = SolidColor(colors.accent),
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = ImeAction.Next,
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onNext = { bodyFocusRequester.requestFocus() },
-                        ),
-                        decorationBox = { inner ->
-                            Box(Modifier.fillMaxWidth()) {
-                                if (titleValue.text.isEmpty()) {
-                                    VibeTextLine(
-                                        text = "Title",
-                                        style = titleNormalStyle,
-                                        alpha = VibeAlpha.Placeholder,
-                                    )
-                                }
-                                inner()
-                            }
-                        },
-                    )
-                    VibeText(
-                        text = metaText,
-                        style = metaNormalStyle,
-                        alpha = VibeAlpha.Faint,
-                    )
-                    BasicTextField(
-                        value = bodyValue,
-                        onValueChange = { next ->
-                            val clampedBody = Note.clampText(next.text)
-                            val bounded = if (clampedBody.length == next.text.length) {
-                                next
-                            } else {
-                                TextFieldValue(
-                                    text = clampedBody,
-                                    selection = TextRange(
-                                        next.selection.start.coerceAtMost(clampedBody.length),
-                                        next.selection.end.coerceAtMost(clampedBody.length),
-                                    ),
-                                )
-                            }
-                            val changed = bounded.text != bodyValue.text
-                            bodyValue = bounded
-                            if (changed) emitCombined(titleValue.text, bounded.text)
+                            val changed = bounded.text != noteValue.text
+                            noteValue = bounded
+                            if (changed) onTextChange(bounded.text)
                         },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
-                            .focusRequester(bodyFocusRequester)
+                            .focusRequester(noteFocusRequester)
                             .semantics { contentDescription = "Note text" },
                         textStyle = EditorBodyStyle.merge(color = colors.content),
                         cursorBrush = SolidColor(colors.accent),
@@ -833,7 +745,7 @@ fun NoteEditorContent(
                         ),
                         decorationBox = { inner ->
                             Box(Modifier.fillMaxSize()) {
-                                if (bodyValue.text.isEmpty()) {
+                                if (noteValue.text.isEmpty()) {
                                     VibeText(
                                         text = "Write a note",
                                         style = EditorBodyStyle,
@@ -852,26 +764,23 @@ fun NoteEditorContent(
             title = "",
             nav = HeaderNav.back(onBack),
         ) {
+            // Done, as stock OnePlus Notes' tick (owner 2026-12-19: "It should mean done"): saves
+            // the note, puts the keyboard away and stops editing.
             CircleIconButton(
                 icon = VibeIcons.Check,
-                contentDescription = "Add checklist",
+                contentDescription = "Done",
                 onClick = {
-                    if (embeddedKeyboard != null) {
-                        embeddedKeyboard.text = Note.appendChecklistItem(embeddedKeyboard.text)
-                    } else {
-                        val updatedBody = Note.appendChecklistItem(bodyValue.text)
-                        bodyValue = TextFieldValue(updatedBody, TextRange(updatedBody.length))
-                        emitCombined(titleValue.text, updatedBody)
-                        bodyFocusRequester.requestFocus()
-                    }
+                    onDone(currentText)
+                    focusManager.clearFocus()
+                    keyboard?.hide()
                 },
             )
             CircleIconButton(
                 icon = VibeIcons.Share,
                 contentDescription = "Share",
                 onClick = {
-                    if (currentCombined.isNotBlank()) {
-                        onShare(currentCombined)
+                    if (currentText.isNotBlank()) {
+                        onShare(currentText)
                     }
                 },
             )
@@ -910,6 +819,29 @@ fun NoteEditorContent(
                         alpha = VibeAlpha.Muted,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                     )
+                    Divider(Modifier.padding(horizontal = 20.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .vibeClickable(onClick = {
+                                showMoreOptions = false
+                                if (embeddedKeyboard != null) {
+                                    embeddedKeyboard.text = Note.appendChecklistItem(embeddedKeyboard.text)
+                                } else {
+                                    val updated = Note.appendChecklistItem(noteValue.text)
+                                    noteValue = TextFieldValue(updated, TextRange(updated.length))
+                                    onTextChange(updated)
+                                    noteFocusRequester.requestFocus()
+                                }
+                            })
+                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                            .semantics(mergeDescendants = true) { contentDescription = "Add checklist" },
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VibeIcon(VibeIcons.Check, 18.dp)
+                        VibeTextLine("Add checklist", VibeTheme.type.label)
+                    }
                     if (!isLiveBlank || note.id != Note.UNSAVED_ID) {
                         Divider(Modifier.padding(horizontal = 20.dp))
                         Row(

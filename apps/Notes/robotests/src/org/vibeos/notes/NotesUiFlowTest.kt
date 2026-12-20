@@ -33,6 +33,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import androidx.compose.ui.test.assertIsNotFocused
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -96,19 +97,28 @@ class NotesUiFlowTest {
 
         // Open New note, immediately go Back -> blank note is discarded.
         composeRule.onNodeWithText("New note").performClick()
-        composeRule.onNodeWithText("New note").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Note text").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("No notes.").assertIsDisplayed()
         assertTrue(repo.activeNotes.value.isEmpty())
         assertTrue(repo.deletedNotes.value.isEmpty())
 
-        // Create a real note with title, checklist item, share, then go Back -> card shown in grid.
+        // Create a real note in its one text field (no title field, no "Edited" line: owner
+        // 2026-12-19), add a checklist item from More options, share, then go Back.
         composeRule.onNodeWithText("New note").performClick()
-        composeRule.onNodeWithContentDescription("Note title").performTextInput("Studio keys")
+        composeRule.onNodeWithContentDescription("Note title").assertDoesNotExist()
+        composeRule.onNodeWithText("Edited", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Note text").performTextInput("Studio keys")
+        composeRule.onNodeWithContentDescription("More options").performClick()
         composeRule.onNodeWithContentDescription("Add checklist").performClick()
         composeRule.onNodeWithContentDescription("Note text").performTextInput("Buzzer 4")
         composeRule.onNodeWithContentDescription("Share").performClick()
         assertEquals(listOf("Studio keys\n☐ Buzzer 4"), sharedPayloads)
+
+        // The tick is Done: it saves the note and stops editing (no checklist item added).
+        composeRule.onNodeWithContentDescription("Done").performClick()
+        composeRule.onNodeWithContentDescription("Note text").assertIsNotFocused()
+        assertEquals("Studio keys\n☐ Buzzer 4", repo.activeNotes.value.single().text)
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("Studio keys").assertIsDisplayed()
         composeRule.onNodeWithText("Today").assertIsDisplayed()
@@ -170,7 +180,7 @@ class NotesUiFlowTest {
             }
         }
 
-        composeRule.onNodeWithContentDescription("Note title").performTextClearance()
+        composeRule.onNodeWithContentDescription("Note text").performTextClearance()
         composeRule.onNodeWithContentDescription("Back").performClick()
 
         assertTrue(repo.activeNotes.value.isEmpty())
