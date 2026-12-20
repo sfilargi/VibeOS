@@ -37,8 +37,8 @@ import com.vibeos.ui.theme.VibeTheme
  * Primary Settings activity for VibeOS v5 (`org.vibeos.settings`).
  *
  * Handles launcher entry (`ACTION_MAIN`) plus direct sub-page jumps from Quick Settings /
- * controls (`org.vibeos.settings.ACTION_INTERNET`, `ACTION_BLUETOOTH`, `ACTION_HARDWARE`, `ACTION_BATTERY`,
- * `ACTION_NOTIFICATIONS`).
+ * controls (`org.vibeos.settings.ACTION_INTERNET`, `ACTION_BLUETOOTH`, `ACTION_HARDWARE`,
+ * `ACTION_BATTERY`, `ACTION_NOTIFICATIONS`, `ACTION_DND*`).
  * External `android.settings.*` intents and `.FallbackHome` remain handled by AOSP
  * `com.android.settings` (styled in VibeOS v5 dark by `VibeOSRamsSettingsRes`).
  */
@@ -51,8 +51,10 @@ class SettingsActivity : ComponentActivity() {
     private var launchedDirectly: Boolean = false
     private var wifiScanning: Boolean = false
     private var wifiError: String? = null
+    private var actionError: String? by mutableStateOf(null)
     private var uiState: SettingsUiState by mutableStateOf(SettingsUiState())
     private var notifRevision: Int by mutableIntStateOf(0)
+    private var dndRevision: Int by mutableIntStateOf(0)
     private var showAllChannelsForPkg: String? by mutableStateOf(null)
     private var pendingSoundChannel: SettingsRoute.ChannelNotificationDetail? = null
     private var historySnoozed: List<StatusBarNotification> by mutableStateOf(emptyList())
@@ -64,7 +66,7 @@ class SettingsActivity : ComponentActivity() {
     private val confirmEraseLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK && repo.canErasePhone()) {
-                repo.erasePhone()
+                runAction { repo.erasePhone() }
             }
         }
 
@@ -77,14 +79,15 @@ class SettingsActivity : ComponentActivity() {
                     RingtoneManager.EXTRA_RINGTONE_PICKED_URI,
                     Uri::class.java,
                 )
-                repo.notificationsBackend.setChannelSound(
-                    packageName = target.packageName,
-                    uid = target.uid,
-                    channelId = target.channelId,
-                    conversationId = target.conversationId,
-                    uri = pickedUri,
-                )
-                notifRevision++
+                runNotifAction {
+                    repo.notificationsBackend.setChannelSound(
+                        packageName = target.packageName,
+                        uid = target.uid,
+                        channelId = target.channelId,
+                        conversationId = target.conversationId,
+                        uri = pickedUri,
+                    )
+                }
             }
         }
 
@@ -120,7 +123,7 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SettingsLauncherMigration.runIfNeeded(this)
-        repo = SettingsRepository(applicationContext)
+        repo = testRepositoryFactory?.invoke(applicationContext) ?: SettingsRepository(applicationContext)
         applyIntentRoute(intent)
         refreshState()
 
@@ -129,1016 +132,1267 @@ class SettingsActivity : ComponentActivity() {
                 navigateBack()
             }
             VibeTheme {
-                when (val current = currentRoute) {
-                    SettingsRoute.Main -> SetMainScreen(
-                        state = uiState,
-                        onClose = { finish() },
-                        onOpenSearch = { navigateTo(SettingsRoute.Search) },
-                        onOpenAccount = { navigateTo(SettingsRoute.Passwords) },
-                        onOpenRoute = { target ->
-                            if (target == SettingsRoute.Internet) openInternet() else navigateTo(target)
-                        },
-                        onOpenMoreSettings = { repo.launchMoreSettings() },
-                    )
-                    SettingsRoute.QuickSettings -> SettingsQuickScreen(
-                        state = uiState,
-                        onBack = { navigateBack() },
-                        onBrightnessChange = { pct ->
-                            repo.setBrightnessPercent(pct)
-                            uiState = uiState.copy(display = uiState.display.copy(brightnessPercent = pct))
-                        },
-                        onVolumeChange = { pct ->
-                            repo.setStreamPercent(AudioManager.STREAM_MUSIC, pct)
-                            uiState = uiState.copy(sound = uiState.sound.copy(mediaPercent = pct))
-                        },
-                        onToggleWifi = { on ->
-                            repo.setWifiEnabled(on)
-                            refreshState()
-                        },
-                        onToggleBluetooth = { on ->
-                            repo.setBluetoothEnabled(on)
-                            refreshState()
-                        },
-                        onToggleFlightMode = { on ->
-                            repo.setFlightModeOn(on)
-                            refreshState()
-                        },
-                        onToggleDnd = { on ->
-                            repo.setSilenceOn(on)
-                            refreshState()
-                        },
-                        onOpenRoute = { target -> navigateTo(target) },
-                    )
-                    SettingsRoute.Network -> SetNetworkScreen(
-                        state = uiState.internet,
-                        flightModeOn = uiState.flightModeOn,
-                        onBack = { navigateBack() },
-                        onOpenInternet = { openInternet() },
-                        onOpenSims = {
-                            if (uiState.internet.hasEsimManager) {
-                                repo.launchEsimManager()
-                            } else if (uiState.internet.hasEsimSwitch) {
-                                repo.launchComponent(
-                                    MacanHardwareKeys.PKG_ESIM_SWITCH,
-                                    MacanHardwareKeys.ACT_ESIM_SWITCH,
-                                )
-                            } else {
-                                repo.launchMoreNetworkSettings()
-                            }
-                        },
-                        onToggleFlightMode = { on ->
-                            repo.setFlightModeOn(on)
-                            refreshState()
-                        },
-                        onOpenHotspot = { repo.launchMoreNetworkSettings() },
-                        onOpenDataSaver = { repo.launchAospAction(Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS) },
-                        onOpenVpn = { repo.launchAospAction(Settings.ACTION_VPN_SETTINGS) },
-                        onOpenPrivateDns = { repo.launchMoreNetworkSettings() },
-                        onOpenAdaptiveConnectivity = { repo.launchMoreNetworkSettings() },
-                    )
-                    SettingsRoute.Internet -> SetWifiScreen(
-                        state = uiState.internet,
-                        onBack = { navigateBack() },
-                        onToggleWifi = { on ->
-                            wifiError = null
-                            repo.setWifiEnabled(on)
-                            if (on) wifiScanning = repo.startWifiScan()
-                            refreshState()
-                        },
-                        onSelectWifiNetwork = { net -> handleSelectWifiNetwork(net) },
-                        onForgetWifi = { ssid ->
-                            repo.forgetWifi(ssid)
-                            refreshState()
-                        },
-                        onScanWifi = {
-                            wifiError = null
-                            wifiScanning = repo.startWifiScan()
-                            refreshState()
-                        },
-                        onOpenSavedNetworks = { repo.launchWifiSettings() },
-                        onOpenNetworkPreferences = { repo.launchWifiSettings() },
-                        onOpenCarrier = { repo.launchMoreNetworkSettings() },
-                        onToggleMobileData = { on ->
-                            repo.setMobileDataEnabled(on)
-                            refreshState()
-                        },
-                        onOpenEsimManager = { repo.launchEsimManager() },
-                        onOpenEsimSwitch = {
-                            repo.launchComponent(
-                                MacanHardwareKeys.PKG_ESIM_SWITCH,
-                                MacanHardwareKeys.ACT_ESIM_SWITCH,
-                            )
-                        },
-                    )
-                    is SettingsRoute.WifiConnect -> SettingsWifiConnectScreen(
-                        ssid = current.ssid,
-                        secured = current.secured,
-                        securityTypes = current.securityTypes,
-                        onBack = { navigateBack() },
-                        onConnect = { password ->
-                            repo.connectWifi(current.ssid, password, current.securityTypes) { ok ->
-                                mainHandler.post {
-                                    wifiError = if (ok) null else "Could not connect to ${current.ssid}."
-                                    navigateBack()
-                                    refreshState()
-                                }
-                            }
-                        },
-                    )
-                    SettingsRoute.Bluetooth -> SetConnectedScreen(
-                        state = uiState.bluetooth,
-                        onBack = { navigateBack() },
-                        onForgetDevice = { dev ->
-                            repo.forgetBluetoothDevice(dev.address)
-                            refreshState()
-                        },
-                        onScanDevices = {
-                            repo.startBluetoothDiscovery()
-                            refreshState()
-                        },
-                        onPairDevice = { dev ->
-                            repo.pairBluetoothDevice(dev.address)
-                            refreshState()
-                        },
-                        onToggleBluetooth = { on ->
-                            repo.setBluetoothEnabled(on)
-                            refreshState()
-                        },
-                        onToggleNfc = { on ->
-                            repo.setNfcEnabled(on)
-                            refreshState()
-                        },
-                        onOpenCast = { repo.launchAospAction(Settings.ACTION_CAST_SETTINGS) },
-                        onOpenPrinting = { repo.launchAospAction(Settings.ACTION_PRINT_SETTINGS) },
-                        onOpenQuickShare = {},
-                    )
-                    SettingsRoute.Apps -> SetAppsScreen(
-                        state = uiState.apps,
-                        onBack = { navigateBack() },
-                        onOpenApp = { pkg -> repo.launchAppDetails(pkg) },
-                        onSeeAllApps = { repo.launchAospAction(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS) },
-                        onOpenDefaultApps = { repo.launchAospAction(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS) },
-                        onOpenScreenTime = { navigateTo(SettingsRoute.Wellbeing) },
-                        onOpenUnusedApps = { repo.launchAospAction(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS) },
-                        onOpenBatteryUsage = { navigateTo(SettingsRoute.BatteryUsage) },
-                        onOpenSpecialAccess = { repo.launchAospAction(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS) },
-                    )
-                    SettingsRoute.Notifications -> SetNotificationsScreen(
-                        state = uiState.notifications,
-                        dndOn = uiState.silenceOn,
-                        onBack = { navigateBack() },
-                        onOpenAppNotifications = { navigateTo(SettingsRoute.AppNotifications) },
-                        onOpenNotificationHistory = { navigateTo(SettingsRoute.NotificationHistory) },
-                        onOpenConversations = { navigateTo(SettingsRoute.Conversations) },
-                        onOpenBubbles = { navigateTo(SettingsRoute.Bubbles) },
-                        onOpenLockScreenNotifications = { navigateTo(SettingsRoute.LockScreenNotifications) },
-                        onToggleSensitive = { on -> repo.setSensitiveNotifications(on); refreshState() },
-                        onOpenDnd = { navigateTo(SettingsRoute.DND) },
-                        onToggleSnooze = { on -> repo.setAllowNotificationSnoozing(on); refreshState() },
-                        onToggleDot = { on -> repo.setNotificationDot(on); refreshState() },
-                        onToggleHideSilent = { on -> repo.setHideSilentNotifications(on); refreshState() },
-                        onToggleFlash = { on -> repo.setFlashNotifications(on); refreshState() },
-                    )
-                    SettingsRoute.AppNotifications -> SetAppNotificationsScreen(
-                        state = uiState.notifications,
-                        onBack = { navigateBack() },
-                        onOpenApp = { app ->
-                            showAllChannelsForPkg = null
-                            navigateTo(
-                                SettingsRoute.AppNotificationDetail(
-                                    packageName = app.packageName,
-                                    uid = app.uid,
-                                ),
-                            )
-                        },
-                        onToggleApp = { app, on ->
-                            repo.notificationsBackend.setAppNotificationsEnabled(app.packageName, app.uid, on)
-                            refreshState()
-                        },
-                    )
-                    is SettingsRoute.AppNotificationDetail -> {
-                        val showAll = showAllChannelsForPkg == current.packageName
-                        val appDetail = remember(current, notifRevision, showAll, uiState.notifications) {
-                            repo.notificationsBackend.loadAppNotificationDetail(
-                                packageName = current.packageName,
-                                requestedUid = current.uid,
-                                showAllChannels = showAll,
-                                highlightChannelId = current.highlightChannelId,
-                                highlightConversationId = current.highlightConversationId,
-                            )
-                        }
-                        SetAppNotificationDetailScreen(
-                            state = appDetail,
-                            onBack = { navigateBack() },
-                            onToggleAppNotifications = { on ->
-                                repo.notificationsBackend.setAppNotificationsEnabled(
-                                    appDetail.packageName,
-                                    appDetail.uid,
-                                    on,
-                                )
-                                notifRevision++
-                                refreshState()
+                SettingsActionErrorHost(
+                    errorMessage = actionError,
+                    onDismiss = { actionError = null },
+                ) {
+                    when (val current = currentRoute) {
+                        SettingsRoute.Main -> SetMainScreen(
+                            state = uiState,
+                            onClose = { finish() },
+                            onOpenSearch = { navigateTo(SettingsRoute.Search) },
+                            onOpenAccount = { navigateTo(SettingsRoute.Passwords) },
+                            onOpenRoute = { target ->
+                                if (target == SettingsRoute.Internet) openInternet() else navigateTo(target)
                             },
-                            onToggleGroupBlocked = { groupId, blocked ->
-                                repo.notificationsBackend.setChannelGroupBlocked(
-                                    appDetail.packageName,
-                                    appDetail.uid,
-                                    groupId,
-                                    blocked,
-                                )
-                                notifRevision++
-                            },
-                            onToggleChannel = { channelId, on ->
-                                repo.notificationsBackend.setChannelEnabled(
-                                    appDetail.packageName,
-                                    appDetail.uid,
-                                    channelId,
-                                    conversationId = null,
-                                    enabled = on,
-                                )
-                                notifRevision++
-                            },
-                            onOpenChannel = { channelId, convoId ->
-                                navigateTo(
-                                    SettingsRoute.ChannelNotificationDetail(
-                                        packageName = appDetail.packageName,
-                                        uid = appDetail.uid,
-                                        channelId = channelId,
-                                        conversationId = convoId,
-                                    ),
-                                )
-                            },
-                            onShowAllChannels = {
-                                showAllChannelsForPkg = current.packageName
-                            },
-                            onToggleDefaultAllowSound = { allow ->
-                                repo.notificationsBackend.setDefaultChannelAllowSound(
-                                    appDetail.packageName,
-                                    appDetail.uid,
-                                    allow,
-                                )
-                                notifRevision++
-                            },
-                            onSelectDefaultVisibility = { vis ->
-                                val def = appDetail.defaultChannel
-                                if (def != null) {
-                                    repo.notificationsBackend.setChannelLockScreenVisibility(
-                                        appDetail.packageName,
-                                        appDetail.uid,
-                                        NotificationSettingsLogic.DEFAULT_CHANNEL_ID,
-                                        null,
-                                        vis,
-                                        def.globalVisibility,
-                                    )
-                                    notifRevision++
-                                }
-                            },
-                            onToggleDefaultOverrideDnd = { bypass ->
-                                repo.notificationsBackend.setChannelBypassDnd(
-                                    appDetail.packageName,
-                                    appDetail.uid,
-                                    NotificationSettingsLogic.DEFAULT_CHANNEL_ID,
-                                    null,
-                                    bypass,
-                                )
-                                notifRevision++
-                            },
-                            onToggleAppBadge = { show ->
-                                repo.notificationsBackend.setAppShowBadge(
-                                    appDetail.packageName,
-                                    appDetail.uid,
-                                    show,
-                                )
-                                notifRevision++
-                            },
-                            onOpenAppBubbles = {
-                                navigateTo(
-                                    SettingsRoute.AppBubblesDetail(
-                                        packageName = appDetail.packageName,
-                                        uid = appDetail.uid,
-                                    ),
-                                )
-                            },
-                            onOpenAdditionalSettings = {
-                                repo.notificationsBackend.launchAdditionalAppSettings(appDetail.packageName)
-                            },
+                            onOpenMoreSettings = { runAction(refresh = false) { repo.launchMoreSettings() } },
                         )
-                    }
-                    is SettingsRoute.ChannelNotificationDetail -> {
-                        val channelState = remember(current, notifRevision, uiState.notifications) {
-                            repo.notificationsBackend.loadChannelDetail(
-                                packageName = current.packageName,
-                                requestedUid = current.uid,
-                                channelId = current.channelId,
-                                conversationId = current.conversationId,
-                            )
-                        }
-                        SetChannelNotificationScreen(
-                            state = channelState,
+                        SettingsRoute.QuickSettings -> SettingsQuickScreen(
+                            state = uiState,
                             onBack = { navigateBack() },
-                            onToggleChannelEnabled = { on ->
-                                repo.notificationsBackend.setChannelEnabled(
-                                    channelState.packageName,
-                                    channelState.uid,
-                                    channelState.channelId,
-                                    channelState.conversationId,
-                                    on,
-                                )
-                                notifRevision++
-                                refreshState()
-                            },
-                            onSelectAlertMode = { mode ->
-                                repo.notificationsBackend.setChannelAlertMode(
-                                    channelState.packageName,
-                                    channelState.uid,
-                                    channelState.channelId,
-                                    channelState.conversationId,
-                                    mode,
-                                )
-                                notifRevision++
-                            },
-                            onSelectConversationPriority = { mode ->
-                                val cid = channelState.conversationId
-                                if (!cid.isNullOrEmpty()) {
-                                    repo.notificationsBackend.setConversationPriority(
-                                        channelState.packageName,
-                                        channelState.uid,
-                                        channelState.channelId,
-                                        cid,
-                                        mode,
-                                    )
-                                    notifRevision++
-                                    refreshState()
-                                }
-                            },
-                            onTogglePopOnScreen = { pop ->
-                                repo.notificationsBackend.setChannelPopOnScreen(
-                                    channelState.packageName,
-                                    channelState.uid,
-                                    channelState.channelId,
-                                    channelState.conversationId,
-                                    pop,
-                                )
-                                notifRevision++
-                            },
-                            onToggleMinimized = { min ->
-                                repo.notificationsBackend.setChannelMinimized(
-                                    channelState.packageName,
-                                    channelState.uid,
-                                    channelState.channelId,
-                                    channelState.conversationId,
-                                    min,
-                                )
-                                notifRevision++
-                            },
-                            onPickSound = {
-                                pendingSoundChannel = current
-                                try {
-                                    ringtonePickerLauncher.launch(
-                                        repo.notificationsBackend.createSoundPickerIntent(channelState),
-                                    )
-                                } catch (_: Throwable) {
-                                    pendingSoundChannel = null
-                                }
-                            },
-                            onToggleVibration = { vib ->
-                                repo.notificationsBackend.setChannelVibration(
-                                    channelState.packageName,
-                                    channelState.uid,
-                                    channelState.channelId,
-                                    channelState.conversationId,
-                                    vib,
-                                )
-                                notifRevision++
-                            },
-                            onToggleLights = { lights ->
-                                repo.notificationsBackend.setChannelLights(
-                                    channelState.packageName,
-                                    channelState.uid,
-                                    channelState.channelId,
-                                    channelState.conversationId,
-                                    lights,
-                                )
-                                notifRevision++
-                            },
-                            onSelectLockScreenVisibility = { vis ->
-                                repo.notificationsBackend.setChannelLockScreenVisibility(
-                                    channelState.packageName,
-                                    channelState.uid,
-                                    channelState.channelId,
-                                    channelState.conversationId,
-                                    vis,
-                                    channelState.globalVisibility,
-                                )
-                                notifRevision++
-                            },
-                            onToggleBadge = { show ->
-                                repo.notificationsBackend.setChannelShowBadge(
-                                    channelState.packageName,
-                                    channelState.uid,
-                                    channelState.channelId,
-                                    channelState.conversationId,
-                                    show,
-                                )
-                                notifRevision++
-                            },
-                            onToggleOverrideDnd = { bypass ->
-                                repo.notificationsBackend.setChannelBypassDnd(
-                                    channelState.packageName,
-                                    channelState.uid,
-                                    channelState.channelId,
-                                    channelState.conversationId,
-                                    bypass,
-                                )
-                                notifRevision++
-                            },
-                            onToggleBubbleConversation = { allow ->
-                                val cid = channelState.conversationId
-                                if (!cid.isNullOrEmpty()) {
-                                    repo.notificationsBackend.setConversationAllowBubbles(
-                                        channelState.packageName,
-                                        channelState.uid,
-                                        channelState.channelId,
-                                        cid,
-                                        allow,
-                                    )
-                                    notifRevision++
-                                }
-                            },
-                            onOpenAppBubbles = {
-                                navigateTo(
-                                    SettingsRoute.AppBubblesDetail(
-                                        packageName = channelState.packageName,
-                                        uid = channelState.uid,
-                                    ),
+                            onBrightnessChange = { pct ->
+                                runSliderAction(
+                                    action = { repo.setBrightnessPercent(pct) },
+                                    optimistic = {
+                                        uiState = uiState.copy(display = uiState.display.copy(brightnessPercent = pct))
+                                    },
                                 )
                             },
-                            onDemoteConversation = {
-                                val cid = channelState.conversationId
-                                if (!cid.isNullOrEmpty()) {
-                                    repo.notificationsBackend.setConversationDemoted(
-                                        channelState.packageName,
-                                        channelState.uid,
-                                        channelState.channelId,
-                                        cid,
-                                        demoted = true,
-                                    )
-                                    notifRevision++
-                                    refreshState()
-                                    navigateBack()
-                                }
+                            onVolumeChange = { pct ->
+                                runSliderAction(
+                                    action = { repo.setStreamPercent(AudioManager.STREAM_MUSIC, pct) },
+                                    optimistic = {
+                                        uiState = uiState.copy(sound = uiState.sound.copy(mediaPercent = pct))
+                                    },
+                                )
                             },
-                            onPromoteConversation = {
-                                val cid = channelState.conversationId
-                                if (!cid.isNullOrEmpty()) {
-                                    repo.notificationsBackend.setConversationDemoted(
-                                        channelState.packageName,
-                                        channelState.uid,
-                                        channelState.channelId,
-                                        cid,
-                                        demoted = false,
-                                    )
-                                    notifRevision++
-                                    refreshState()
-                                    navigateBack()
-                                }
-                            },
+                            onToggleWifi = { on -> runAction { repo.setWifiEnabled(on) } },
+                            onToggleBluetooth = { on -> runAction { repo.setBluetoothEnabled(on) } },
+                            onToggleFlightMode = { on -> runAction { repo.setFlightModeOn(on) } },
+                            onToggleDnd = { on -> runDndAction { repo.setSilenceOn(on) } },
+                            onOpenRoute = { target -> navigateTo(target) },
                         )
-                    }
-                    SettingsRoute.NotificationHistory -> {
-                        val historyState = remember(
-                            notifRevision,
-                            historySnoozed,
-                            historyLiveDismissed,
-                            uiState.notifications,
-                        ) {
-                            repo.notificationsBackend.loadNotificationHistory(
-                                snoozedSbns = historySnoozed,
-                                liveDismissedSbns = historyLiveDismissed,
-                            )
-                        }
-                        DisposableEffect(historyState.enabled) {
-                            val handle = if (historyState.enabled) {
-                                repo.notificationsBackend.registerHistoryListener { snoozed, dismissed ->
-                                    mainHandler.post {
-                                        historySnoozed = snoozed
-                                        historyLiveDismissed = dismissed
+                        SettingsRoute.Network -> SetNetworkScreen(
+                            state = uiState.internet,
+                            flightModeOn = uiState.flightModeOn,
+                            onBack = { navigateBack() },
+                            onOpenInternet = { openInternet() },
+                            onOpenSims = {
+                                runAction(refresh = false) {
+                                    if (uiState.internet.hasEsimManager) {
+                                        repo.launchEsimManager()
+                                    } else if (uiState.internet.hasEsimSwitch) {
+                                        repo.launchComponent(
+                                            MacanHardwareKeys.PKG_ESIM_SWITCH,
+                                            MacanHardwareKeys.ACT_ESIM_SWITCH,
+                                        )
+                                    } else {
+                                        repo.launchMoreNetworkSettings()
                                     }
                                 }
-                            } else {
-                                null
-                            }
-                            onDispose { handle?.unregister() }
-                        }
-                        SetNotificationHistoryScreen(
-                            state = historyState,
-                            onBack = { navigateBack() },
-                            onToggleHistory = { enabled ->
-                                repo.notificationsBackend.setNotificationHistoryEnabled(enabled)
-                                if (!enabled) {
-                                    historySnoozed = emptyList()
-                                    historyLiveDismissed = emptyList()
+                            },
+                            onToggleFlightMode = { on -> runAction { repo.setFlightModeOn(on) } },
+                            onOpenHotspot = { runAction(refresh = false) { repo.launchHotspotSettings() } },
+                            onOpenDataSaver = {
+                                runAction(refresh = false) {
+                                    repo.launchAospAction(Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS)
                                 }
-                                notifRevision++
+                            },
+                            onOpenVpn = {
+                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_VPN_SETTINGS) }
+                            },
+                            onOpenPrivateDns = { runAction(refresh = false) { repo.launchMoreNetworkSettings() } },
+                            onOpenAdaptiveConnectivity = {
+                                runAction(refresh = false) { repo.launchMoreNetworkSettings() }
+                            },
+                        )
+                        SettingsRoute.Internet -> SetWifiScreen(
+                            state = uiState.internet,
+                            onBack = { navigateBack() },
+                            onToggleWifi = { on ->
+                                wifiError = null
+                                val res = repo.setWifiEnabled(on)
+                                reportResult(res)
+                                if (res.isOk && on) {
+                                    val scanRes = repo.startWifiScan()
+                                    wifiScanning = scanRes.isOk
+                                    if (!scanRes.isOk) reportResult(scanRes)
+                                }
                                 refreshState()
                             },
-                            onOpenItem = { item ->
-                                if (!item.channelId.isNullOrBlank()) {
-                                    navigateTo(
-                                        SettingsRoute.ChannelNotificationDetail(
-                                            packageName = item.packageName,
-                                            uid = item.uid,
-                                            channelId = item.channelId,
-                                            conversationId = item.conversationId,
-                                        ),
-                                    )
-                                } else {
-                                    navigateTo(
-                                        SettingsRoute.AppNotificationDetail(
-                                            packageName = item.packageName,
-                                            uid = item.uid,
-                                        ),
+                            onSelectWifiNetwork = { net -> handleSelectWifiNetwork(net) },
+                            onForgetWifi = { ssid -> runAction { repo.forgetWifi(ssid) } },
+                            onScanWifi = {
+                                wifiError = null
+                                val scanRes = repo.startWifiScan()
+                                wifiScanning = scanRes.isOk
+                                reportResult(scanRes)
+                                refreshState()
+                            },
+                            onOpenSavedNetworks = { runAction(refresh = false) { repo.launchWifiSettings() } },
+                            onOpenNetworkPreferences = { runAction(refresh = false) { repo.launchWifiSettings() } },
+                            onOpenCarrier = { runAction(refresh = false) { repo.launchMoreNetworkSettings() } },
+                            onToggleMobileData = { on -> runAction { repo.setMobileDataEnabled(on) } },
+                            onOpenEsimManager = { runAction(refresh = false) { repo.launchEsimManager() } },
+                            onOpenEsimSwitch = {
+                                runAction(refresh = false) {
+                                    repo.launchComponent(
+                                        MacanHardwareKeys.PKG_ESIM_SWITCH,
+                                        MacanHardwareKeys.ACT_ESIM_SWITCH,
                                     )
                                 }
                             },
                         )
-                    }
-                    SettingsRoute.Conversations -> {
-                        val convoState = remember(notifRevision, uiState.notifications) {
-                            repo.notificationsBackend.loadConversationsState()
-                        }
-                        SetConversationsScreen(
-                            state = convoState,
+                        is SettingsRoute.WifiConnect -> SettingsWifiConnectScreen(
+                            ssid = current.ssid,
+                            secured = current.secured,
+                            securityTypes = current.securityTypes,
                             onBack = { navigateBack() },
-                            onOpenConversation = { entry ->
-                                navigateTo(
-                                    SettingsRoute.ChannelNotificationDetail(
-                                        packageName = entry.packageName,
-                                        uid = entry.uid,
-                                        channelId = entry.channelId,
-                                        conversationId = entry.conversationId,
-                                    ),
-                                )
-                            },
-                            onOpenRecentConversation = { entry ->
-                                repo.notificationsBackend.materializeRecentConversationChannel(entry)
-                                notifRevision++
-                                navigateTo(
-                                    SettingsRoute.ChannelNotificationDetail(
-                                        packageName = entry.packageName,
-                                        uid = entry.uid,
-                                        channelId = entry.parentChannelId,
-                                        conversationId = entry.conversationId,
-                                    ),
-                                )
-                            },
-                            onRemoveRecent = { entry ->
-                                repo.notificationsBackend.removeRecentConversation(entry)
-                                notifRevision++
-                            },
-                            onClearAllRecent = {
-                                repo.notificationsBackend.removeAllRecentConversations()
-                                notifRevision++
+                            onConnect = { password ->
+                                repo.connectWifi(current.ssid, password, current.securityTypes) { res ->
+                                    mainHandler.post {
+                                        wifiError = (res as? SettingsActionResult.Failed)?.message
+                                        reportResult(res)
+                                        navigateBack()
+                                        refreshState()
+                                    }
+                                }
                             },
                         )
-                    }
-                    SettingsRoute.Bubbles -> {
-                        val bubblesState = remember(notifRevision, uiState.notifications) {
-                            repo.notificationsBackend.loadBubblesState()
-                        }
-                        SetBubblesScreen(
-                            state = bubblesState,
+                        SettingsRoute.Bluetooth -> SetConnectedScreen(
+                            state = uiState.bluetooth,
                             onBack = { navigateBack() },
-                            onToggleGlobalBubbles = { on ->
-                                repo.notificationsBackend.setBubblesGloballyEnabled(on)
-                                notifRevision++
-                                refreshState()
+                            onForgetDevice = { dev -> runAction { repo.forgetBluetoothDevice(dev.address) } },
+                            onScanDevices = { runAction { repo.startBluetoothDiscovery() } },
+                            onPairDevice = { dev -> runAction { repo.pairBluetoothDevice(dev.address) } },
+                            onToggleBluetooth = { on -> runAction { repo.setBluetoothEnabled(on) } },
+                            onToggleNfc = { on -> runAction { repo.setNfcEnabled(on) } },
+                            onOpenCast = {
+                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_CAST_SETTINGS) }
                             },
-                            onOpenAppBubbles = { app ->
+                            onOpenPrinting = {
+                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_PRINT_SETTINGS) }
+                            },
+                            onOpenQuickShare = {
+                                runAction(refresh = false) {
+                                    repo.launchQuickShare(uiState.bluetooth.quickShareComponent)
+                                }
+                            },
+                        )
+                        SettingsRoute.Apps -> SetAppsScreen(
+                            state = uiState.apps,
+                            onBack = { navigateBack() },
+                            onOpenApp = { pkg -> runAction(refresh = false) { repo.launchAppDetails(pkg) } },
+                            onSeeAllApps = {
+                                runAction(refresh = false) {
+                                    repo.launchAospAction(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS)
+                                }
+                            },
+                            onOpenDefaultApps = {
+                                runAction(refresh = false) {
+                                    repo.launchAospAction(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+                                }
+                            },
+                            onOpenScreenTime = { navigateTo(SettingsRoute.Wellbeing) },
+                            onOpenUnusedApps = {
+                                runAction(refresh = false) {
+                                    repo.launchAospAction(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)
+                                }
+                            },
+                            onOpenBatteryUsage = { navigateTo(SettingsRoute.BatteryUsage) },
+                            onOpenSpecialAccess = {
+                                runAction(refresh = false) {
+                                    repo.launchAospAction(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS)
+                                }
+                            },
+                        )
+                        SettingsRoute.Notifications -> SetNotificationsScreen(
+                            state = uiState.notifications,
+                            dndOn = uiState.silenceOn,
+                            onBack = { navigateBack() },
+                            onOpenAppNotifications = { navigateTo(SettingsRoute.AppNotifications) },
+                            onOpenNotificationHistory = { navigateTo(SettingsRoute.NotificationHistory) },
+                            onOpenConversations = { navigateTo(SettingsRoute.Conversations) },
+                            onOpenBubbles = { navigateTo(SettingsRoute.Bubbles) },
+                            onOpenLockScreenNotifications = { navigateTo(SettingsRoute.LockScreenNotifications) },
+                            onToggleSensitive = { on -> runAction { repo.setSensitiveNotifications(on) } },
+                            onOpenDnd = { navigateTo(SettingsRoute.DND) },
+                            onToggleSnooze = { on -> runAction { repo.setAllowNotificationSnoozing(on) } },
+                            onToggleDot = { on -> runAction { repo.setNotificationDot(on) } },
+                            onToggleHideSilent = { on -> runAction { repo.setHideSilentNotifications(on) } },
+                            onToggleFlash = { on -> runAction { repo.setFlashNotifications(on) } },
+                        )
+                        SettingsRoute.AppNotifications -> SetAppNotificationsScreen(
+                            state = uiState.notifications,
+                            onBack = { navigateBack() },
+                            onOpenApp = { app ->
+                                showAllChannelsForPkg = null
                                 navigateTo(
-                                    SettingsRoute.AppBubblesDetail(
+                                    SettingsRoute.AppNotificationDetail(
                                         packageName = app.packageName,
                                         uid = app.uid,
                                     ),
                                 )
                             },
-                        )
-                    }
-                    is SettingsRoute.AppBubblesDetail -> {
-                        val appBubblesState = remember(current, notifRevision, uiState.notifications) {
-                            repo.notificationsBackend.loadAppBubblesState(
-                                packageName = current.packageName,
-                                requestedUid = current.uid,
-                            )
-                        }
-                        SetAppBubblesScreen(
-                            state = appBubblesState,
-                            onBack = { navigateBack() },
-                            onSelectPreference = { pref ->
-                                repo.notificationsBackend.setAppBubblePreference(
-                                    appBubblesState.packageName,
-                                    appBubblesState.uid,
-                                    pref,
-                                )
-                                notifRevision++
-                                refreshState()
-                            },
-                            onResetConversationBubble = { entry ->
-                                repo.notificationsBackend.resetConversationBubbleOverride(entry)
-                                notifRevision++
+                            onToggleApp = { app, on ->
+                                runNotifAction {
+                                    repo.notificationsBackend.setAppNotificationsEnabled(app.packageName, app.uid, on)
+                                }
                             },
                         )
-                    }
-                    SettingsRoute.LockScreenNotifications -> {
-                        val lockNotifState = remember(notifRevision, uiState.notifications) {
-                            repo.notificationsBackend.loadLockScreenNotificationsState()
-                        }
-                        SetLockScreenNotificationsScreen(
-                            state = lockNotifState,
-                            onBack = { navigateBack() },
-                            onToggleShowNotifications = { on ->
-                                repo.notificationsBackend.setLockScreenShowNotifications(on)
-                                notifRevision++
-                                refreshState()
-                            },
-                            onToggleShowSilent = { on ->
-                                repo.notificationsBackend.setLockScreenShowSilent(on)
-                                notifRevision++
-                                refreshState()
-                            },
-                            onToggleShowSensitive = { on ->
-                                repo.notificationsBackend.setLockScreenShowSensitive(on)
-                                notifRevision++
-                                refreshState()
-                            },
-                            onToggleShowSeen = { on ->
-                                repo.notificationsBackend.setLockScreenShowSeen(on)
-                                notifRevision++
-                                refreshState()
-                            },
-                        )
-                    }
-                    SettingsRoute.Battery -> SetBatteryScreen(
-                        state = uiState.battery,
-                        onBack = { navigateBack() },
-                        onOpenBatteryUsage = { navigateTo(SettingsRoute.BatteryUsage) },
-                        onToggleBatterySaver = { on -> repo.setBatterySaver(on); refreshState() },
-                        onToggleAdaptiveBattery = { on -> repo.setAdaptiveBattery(on); refreshState() },
-                        onToggleBatteryPercentage = { on -> repo.setBatteryPercentage(on); refreshState() },
-                        onToggleAdaptiveCharging = { on ->
-                            if (uiState.hardware.hasCharging) {
-                                repo.setChargeLimitOn(on)
-                                refreshState()
-                            } else {
-                                uiState = uiState.copy(
-                                    battery = uiState.battery.copy(adaptiveChargingOn = on),
+                        is SettingsRoute.AppNotificationDetail -> {
+                            val showAll = showAllChannelsForPkg == current.packageName
+                            val appDetail = remember(current, notifRevision, showAll, uiState.notifications) {
+                                repo.notificationsBackend.loadAppNotificationDetail(
+                                    packageName = current.packageName,
+                                    requestedUid = current.uid,
+                                    showAllChannels = showAll,
+                                    highlightChannelId = current.highlightChannelId,
+                                    highlightConversationId = current.highlightConversationId,
                                 )
                             }
-                        },
-                    )
-                    SettingsRoute.BatteryUsage -> SetBatteryUsageScreen(
-                        state = uiState.battery,
-                        onBack = { navigateBack() },
-                        onOpenSystemBatteryUsage = { repo.launchAospAction(Intent.ACTION_POWER_USAGE_SUMMARY) },
-                    )
-                    SettingsRoute.Storage -> SetStorageScreen(
-                        state = uiState.storage,
-                        onBack = { navigateBack() },
-                        onOpenStorageManager = { repo.launchAospAction(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) },
-                        onToggleStorageManager = { on ->
-                            uiState = uiState.copy(storage = uiState.storage.copy(storageManagerOn = on))
-                        },
-                    )
-                    SettingsRoute.Sound -> SetSoundScreen(
-                        state = uiState.sound,
-                        dndOn = uiState.silenceOn,
-                        onBack = { navigateBack() },
-                        onMediaChange = { pct ->
-                            repo.setStreamPercent(AudioManager.STREAM_MUSIC, pct)
-                            uiState = uiState.copy(sound = uiState.sound.copy(mediaPercent = pct))
-                        },
-                        onCallChange = { pct ->
-                            repo.setStreamPercent(AudioManager.STREAM_VOICE_CALL, pct)
-                            uiState = uiState.copy(sound = uiState.sound.copy(callPercent = pct))
-                        },
-                        onRingingChange = { pct ->
-                            repo.setStreamPercent(AudioManager.STREAM_RING, pct)
-                            uiState = uiState.copy(sound = uiState.sound.copy(ringingPercent = pct))
-                        },
-                        onAlarmsChange = { pct ->
-                            repo.setStreamPercent(AudioManager.STREAM_ALARM, pct)
-                            uiState = uiState.copy(sound = uiState.sound.copy(alarmsPercent = pct))
-                        },
-                        onOpenDnd = { navigateTo(SettingsRoute.DND) },
-                        onOpenSoundPicker = { repo.launchAospAction(Settings.ACTION_SOUND_SETTINGS) },
-                        onVibrateToggle = { on -> repo.setVibrateOn(on); refreshState() },
-                        onTouchFeedbackToggle = { on -> repo.setTouchHapticsOn(on); refreshState() },
-                        onDialPadTonesToggle = { on -> repo.setDialPadTones(on); refreshState() },
-                        onScreenLockSoundToggle = { on -> repo.setScreenLockSound(on); refreshState() },
-                        onChargingSoundsToggle = { on -> repo.setChargingSounds(on); refreshState() },
-                        onTouchSoundsToggle = { on -> repo.setKeySoundsOn(on); refreshState() },
-                    )
-                    SettingsRoute.DND -> SetDNDScreen(
-                        dndOn = uiState.silenceOn,
-                        state = uiState.notifications,
-                        onBack = { navigateBack() },
-                        onToggleDnd = { on -> repo.setSilenceOn(on); refreshState() },
-                        onOpenDndPriority = { repo.launchAospAction(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS) },
-                    )
-                    SettingsRoute.Display -> SetDisplayScreen(
-                        state = uiState.display,
-                        onBack = { navigateBack() },
-                        onBrightnessChange = { pct ->
-                            repo.setBrightnessPercent(pct)
-                            uiState = uiState.copy(display = uiState.display.copy(brightnessPercent = pct))
-                        },
-                        onAutoBrightnessToggle = { on -> repo.setAutoBrightness(on); refreshState() },
-                        onDarkThemeToggle = {},
-                        onNightLightToggle = { on -> repo.setNightLight(on); refreshState() },
-                        onOpenDisplayText = { navigateTo(SettingsRoute.DisplayText) },
-                        onAdaptiveToneToggle = { on -> repo.setAdaptiveTone(on); refreshState() },
-                        onOpenColorTemperature = { repo.launchScreenColorTemperature() },
-                        onOpenLockScreen = { navigateTo(SettingsRoute.Lock) },
-                        onCycleScreenTimeout = {
-                            val next = (uiState.display.screenOffChoice + 1) % SettingsLogic.SCREEN_OFF_LABELS.size
-                            repo.setScreenOffChoice(next)
-                            refreshState()
-                        },
-                        onTapToCheckToggle = { on -> repo.setTapToCheckOn(on); refreshState() },
-                        onLiftToCheckToggle = { on -> repo.setLiftToCheck(on); refreshState() },
-                        onAutoRotateToggle = { on -> repo.setAutoRotate(on); refreshState() },
-                        onSmoothDisplayToggle = { on -> repo.setSmoothDisplay(on); refreshState() },
-                    )
-                    SettingsRoute.DisplayText -> SetDisplayTextScreen(
-                        state = uiState.display,
-                        onBack = { navigateBack() },
-                        onFontSizeChange = { pct ->
-                            repo.setFontSizePercent(pct)
-                            uiState = uiState.copy(display = uiState.display.copy(fontSizePercent = pct))
-                        },
-                        onDisplaySizeChange = { pct ->
-                            uiState = uiState.copy(display = uiState.display.copy(displaySizePercent = pct))
-                        },
-                        onBoldTextToggle = { on -> repo.setBoldText(on); refreshState() },
-                        onHighContrastToggle = { on -> repo.setHighContrastText(on); refreshState() },
-                        onOutlineButtonsToggle = {},
-                        onResetSettings = { repo.resetDisplayTextSettings(); refreshState() },
-                    )
-                    SettingsRoute.Wallpaper -> SetWallpaperScreen(
-                        state = uiState.wallpaper,
-                        onBack = { navigateBack() },
-                        onChangeWallpaper = { repo.launchAospAction(Intent.ACTION_SET_WALLPAPER) },
-                        onPickSwatch = { idx ->
-                            uiState = uiState.copy(wallpaper = uiState.wallpaper.copy(selectedSwatchIndex = idx))
-                        },
-                        onThemedIconsToggle = { on ->
-                            uiState = uiState.copy(wallpaper = uiState.wallpaper.copy(themedIconsOn = on))
-                        },
-                        onSwipeUnlockToggle = { on ->
-                            uiState = uiState.copy(wallpaper = uiState.wallpaper.copy(swipeUnlockOn = on))
-                        },
-                    )
-                    SettingsRoute.Accessibility -> SetAccessibilityScreen(
-                        state = uiState.accessibility,
-                        onBack = { navigateBack() },
-                        onOpenDisplayText = { navigateTo(SettingsRoute.DisplayText) },
-                        onOpenSystemAccessibility = { repo.launchAospAction(Settings.ACTION_ACCESSIBILITY_SETTINGS) },
-                        onToggleRemoveAnimations = { on -> repo.setRemoveAnimations(on); refreshState() },
-                        onTogglePowerEndsCall = { on -> repo.setPowerEndsCall(on); refreshState() },
-                        onToggleLiveCaption = { on ->
-                            uiState = uiState.copy(accessibility = uiState.accessibility.copy(liveCaptionOn = on))
-                        },
-                    )
-                    SettingsRoute.Security -> SetSecurityScreen(
-                        state = uiState.security,
-                        onBack = { navigateBack() },
-                        onOpenDeviceUnlock = { navigateTo(SettingsRoute.Lock) },
-                        onOpenSecuritySettings = { repo.launchAospAction(Settings.ACTION_SECURITY_SETTINGS) },
-                        onOpenSystemUpdates = { repo.launchSystemUpdate() },
-                        onOpenPrivacySettings = { repo.launchAospAction(Settings.ACTION_PRIVACY_SETTINGS) },
-                        onToggleCameraAccess = { on ->
-                            uiState = uiState.copy(security = uiState.security.copy(cameraAccessOn = on))
-                        },
-                        onToggleMicAccess = { on ->
-                            uiState = uiState.copy(security = uiState.security.copy(micAccessOn = on))
-                        },
-                        onToggleShowClipboard = { on -> repo.setShowClipboardAccess(on); refreshState() },
-                        onToggleShowPasswords = { on -> repo.setShowPasswords(on); refreshState() },
-                    )
-                    SettingsRoute.Lock -> SettingsLockScreen(
-                        state = uiState.lock,
-                        onBack = { navigateBack() },
-                        onLockAfterChoose = { idx -> repo.setLockAfterChoice(idx); refreshState() },
-                        onChangePin = { repo.launchChangePin() },
-                        onFingerprint = { repo.launchFingerprintEnroll() },
-                        onPasswordsAndPasskeys = { repo.launchCredentialProviderSettings() },
-                    )
-                    SettingsRoute.Location -> SetLocationScreen(
-                        state = uiState.location,
-                        onBack = { navigateBack() },
-                        onToggleLocation = { on -> repo.setLocationEnabled(on); refreshState() },
-                        onOpenLocationSettings = { repo.launchAospAction(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
-                    )
-                    SettingsRoute.Safety -> SetSafetyScreen(
-                        state = uiState.safety,
-                        onBack = { navigateBack() },
-                        onOpenEmergencyInfo = { repo.launchAospAction(Settings.ACTION_SETTINGS) },
-                        onToggleEmergencyLocation = { on ->
-                            uiState = uiState.copy(safety = uiState.safety.copy(emergencyLocationOn = on))
-                        },
-                        onToggleCrisisAlerts = { on ->
-                            uiState = uiState.copy(safety = uiState.safety.copy(crisisAlertsOn = on))
-                        },
-                        onToggleCrashDetection = { on ->
-                            uiState = uiState.copy(safety = uiState.safety.copy(crashDetectionOn = on))
-                        },
-                    )
-                    SettingsRoute.Passwords -> SetPasswordsScreen(
-                        state = uiState.passwords,
-                        onBack = { navigateBack() },
-                        onOpenCredentialProviders = { repo.launchCredentialProviderSettings() },
-                        onOpenAddAccount = { repo.launchAospAction(Settings.ACTION_ADD_ACCOUNT) },
-                        onToggleAutoSync = { on -> repo.setAutoSync(on); refreshState() },
-                    )
-                    SettingsRoute.Wellbeing -> SetWellbeingScreen(
-                        state = uiState.wellbeing,
-                        dndOn = uiState.silenceOn,
-                        onBack = { navigateBack() },
-                        onOpenManageNotifications = { navigateTo(SettingsRoute.AppNotifications) },
-                        onOpenDnd = { navigateTo(SettingsRoute.DND) },
-                        onToggleShowIcon = { on ->
-                            uiState = uiState.copy(wellbeing = uiState.wellbeing.copy(showIconInAppList = on))
-                        },
-                    )
-                    SettingsRoute.System -> SetSystemScreen(
-                        languagesSubtitle = uiState.languages.systemLanguages.joinToString(", ") { it.name },
-                        keyboardSubtitle = uiState.keyboardSummary,
-                        dateTimeSubtitle = uiState.dateTime.timeZoneSubtitle,
-                        system = uiState.system,
-                        canErasePhone = uiState.about.canErasePhone,
-                        onBack = { navigateBack() },
-                        onOpenLanguages = { navigateTo(SettingsRoute.Languages) },
-                        onOpenKeyboard = { navigateTo(SettingsRoute.Keyboard) },
-                        onOpenGestures = { navigateTo(SettingsRoute.Gestures) },
-                        onOpenDateTime = { navigateTo(SettingsRoute.DateTime) },
-                        onOpenBackup = { repo.launchAospAction(Settings.ACTION_PRIVACY_SETTINGS) },
-                        onOpenMultipleUsers = { repo.launchAospAction(Settings.ACTION_USER_SETTINGS) },
-                        onOpenSystemUpdate = { repo.launchSystemUpdate() },
-                        onOpenResetOptions = {
-                            if (uiState.about.canErasePhone) {
-                                navigateTo(SettingsRoute.Erase)
+                            SetAppNotificationDetailScreen(
+                                state = appDetail,
+                                onBack = { navigateBack() },
+                                onToggleAppNotifications = { on ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setAppNotificationsEnabled(
+                                            appDetail.packageName,
+                                            appDetail.uid,
+                                            on,
+                                        )
+                                    }
+                                },
+                                onToggleGroupBlocked = { groupId, blocked ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setChannelGroupBlocked(
+                                            appDetail.packageName,
+                                            appDetail.uid,
+                                            groupId,
+                                            blocked,
+                                        )
+                                    }
+                                },
+                                onToggleChannel = { channelId, on ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setChannelEnabled(
+                                            appDetail.packageName,
+                                            appDetail.uid,
+                                            channelId,
+                                            conversationId = null,
+                                            enabled = on,
+                                        )
+                                    }
+                                },
+                                onOpenChannel = { channelId, convoId ->
+                                    navigateTo(
+                                        SettingsRoute.ChannelNotificationDetail(
+                                            packageName = appDetail.packageName,
+                                            uid = appDetail.uid,
+                                            channelId = channelId,
+                                            conversationId = convoId,
+                                        ),
+                                    )
+                                },
+                                onShowAllChannels = {
+                                    showAllChannelsForPkg = current.packageName
+                                },
+                                onToggleDefaultAllowSound = { allow ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setDefaultChannelAllowSound(
+                                            appDetail.packageName,
+                                            appDetail.uid,
+                                            allow,
+                                        )
+                                    }
+                                },
+                                onSelectDefaultVisibility = { vis ->
+                                    val def = appDetail.defaultChannel
+                                    if (def != null) {
+                                        runNotifAction {
+                                            repo.notificationsBackend.setChannelLockScreenVisibility(
+                                                appDetail.packageName,
+                                                appDetail.uid,
+                                                NotificationSettingsLogic.DEFAULT_CHANNEL_ID,
+                                                null,
+                                                vis,
+                                                def.globalVisibility,
+                                            )
+                                        }
+                                    }
+                                },
+                                onToggleDefaultOverrideDnd = { bypass ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setChannelBypassDnd(
+                                            appDetail.packageName,
+                                            appDetail.uid,
+                                            NotificationSettingsLogic.DEFAULT_CHANNEL_ID,
+                                            null,
+                                            bypass,
+                                        )
+                                    }
+                                },
+                                onToggleAppBadge = { show ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setAppShowBadge(
+                                            appDetail.packageName,
+                                            appDetail.uid,
+                                            show,
+                                        )
+                                    }
+                                },
+                                onOpenAppBubbles = {
+                                    navigateTo(
+                                        SettingsRoute.AppBubblesDetail(
+                                            packageName = appDetail.packageName,
+                                            uid = appDetail.uid,
+                                        ),
+                                    )
+                                },
+                                onOpenAdditionalSettings = {
+                                    runNotifAction(refresh = false) {
+                                        repo.notificationsBackend.launchAdditionalAppSettings(appDetail.packageName)
+                                    }
+                                },
+                            )
+                        }
+                        is SettingsRoute.ChannelNotificationDetail -> {
+                            val channelState = remember(current, notifRevision, uiState.notifications) {
+                                repo.notificationsBackend.loadChannelDetail(
+                                    packageName = current.packageName,
+                                    requestedUid = current.uid,
+                                    channelId = current.channelId,
+                                    conversationId = current.conversationId,
+                                )
                             }
-                        },
-                    )
-                    SettingsRoute.Languages -> SetLanguagesScreen(
-                        state = uiState.languages,
-                        onBack = { navigateBack() },
-                        onOpenLocaleSettings = { repo.launchAospAction(Settings.ACTION_LOCALE_SETTINGS) },
-                        onOpenTtsSettings = { repo.launchAospAction("com.android.settings.TTS_SETTINGS") },
-                    )
-                    SettingsRoute.Keyboard -> SetKeyboardScreen(
-                        state = uiState.keyboard,
-                        onBack = { navigateBack() },
-                        onToggleEnglish = {
-                            repo.setKeyboardLanguageEnabled(
-                                RamsKeyboardSettingsContract.LANG_EN,
-                                !uiState.keyboard.englishOn,
+                            SetChannelNotificationScreen(
+                                state = channelState,
+                                onBack = { navigateBack() },
+                                onToggleChannelEnabled = { on ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setChannelEnabled(
+                                            channelState.packageName,
+                                            channelState.uid,
+                                            channelState.channelId,
+                                            channelState.conversationId,
+                                            on,
+                                        )
+                                    }
+                                },
+                                onSelectAlertMode = { mode ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setChannelAlertMode(
+                                            channelState.packageName,
+                                            channelState.uid,
+                                            channelState.channelId,
+                                            channelState.conversationId,
+                                            mode,
+                                        )
+                                    }
+                                },
+                                onSelectConversationPriority = { mode ->
+                                    val cid = channelState.conversationId
+                                    if (!cid.isNullOrEmpty()) {
+                                        runNotifAction {
+                                            repo.notificationsBackend.setConversationPriority(
+                                                channelState.packageName,
+                                                channelState.uid,
+                                                channelState.channelId,
+                                                cid,
+                                                mode,
+                                            )
+                                        }
+                                    }
+                                },
+                                onTogglePopOnScreen = { pop ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setChannelPopOnScreen(
+                                            channelState.packageName,
+                                            channelState.uid,
+                                            channelState.channelId,
+                                            channelState.conversationId,
+                                            pop,
+                                        )
+                                    }
+                                },
+                                onToggleMinimized = { min ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setChannelMinimized(
+                                            channelState.packageName,
+                                            channelState.uid,
+                                            channelState.channelId,
+                                            channelState.conversationId,
+                                            min,
+                                        )
+                                    }
+                                },
+                                onPickSound = {
+                                    pendingSoundChannel = current
+                                    try {
+                                        ringtonePickerLauncher.launch(
+                                            repo.notificationsBackend.createSoundPickerIntent(channelState),
+                                        )
+                                    } catch (e: Throwable) {
+                                        pendingSoundChannel = null
+                                        reportResult(SettingsActionResult.failed("Couldn’t open sound picker", e))
+                                    }
+                                },
+                                onToggleVibration = { vib ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setChannelVibration(
+                                            channelState.packageName,
+                                            channelState.uid,
+                                            channelState.channelId,
+                                            channelState.conversationId,
+                                            vib,
+                                        )
+                                    }
+                                },
+                                onToggleLights = { lights ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setChannelLights(
+                                            channelState.packageName,
+                                            channelState.uid,
+                                            channelState.channelId,
+                                            channelState.conversationId,
+                                            lights,
+                                        )
+                                    }
+                                },
+                                onSelectLockScreenVisibility = { vis ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setChannelLockScreenVisibility(
+                                            channelState.packageName,
+                                            channelState.uid,
+                                            channelState.channelId,
+                                            channelState.conversationId,
+                                            vis,
+                                            channelState.globalVisibility,
+                                        )
+                                    }
+                                },
+                                onToggleBadge = { show ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setChannelShowBadge(
+                                            channelState.packageName,
+                                            channelState.uid,
+                                            channelState.channelId,
+                                            channelState.conversationId,
+                                            show,
+                                        )
+                                    }
+                                },
+                                onToggleOverrideDnd = { bypass ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setChannelBypassDnd(
+                                            channelState.packageName,
+                                            channelState.uid,
+                                            channelState.channelId,
+                                            channelState.conversationId,
+                                            bypass,
+                                        )
+                                    }
+                                },
+                                onToggleBubbleConversation = { allow ->
+                                    val cid = channelState.conversationId
+                                    if (!cid.isNullOrEmpty()) {
+                                        runNotifAction {
+                                            repo.notificationsBackend.setConversationAllowBubbles(
+                                                channelState.packageName,
+                                                channelState.uid,
+                                                channelState.channelId,
+                                                cid,
+                                                allow,
+                                            )
+                                        }
+                                    }
+                                },
+                                onOpenAppBubbles = {
+                                    navigateTo(
+                                        SettingsRoute.AppBubblesDetail(
+                                            packageName = channelState.packageName,
+                                            uid = channelState.uid,
+                                        ),
+                                    )
+                                },
+                                onDemoteConversation = {
+                                    val cid = channelState.conversationId
+                                    if (!cid.isNullOrEmpty()) {
+                                        val ok = runNotifAction {
+                                            repo.notificationsBackend.setConversationDemoted(
+                                                channelState.packageName,
+                                                channelState.uid,
+                                                channelState.channelId,
+                                                cid,
+                                                demoted = true,
+                                            )
+                                        }
+                                        if (ok) navigateBack()
+                                    }
+                                },
+                                onPromoteConversation = {
+                                    val cid = channelState.conversationId
+                                    if (!cid.isNullOrEmpty()) {
+                                        val ok = runNotifAction {
+                                            repo.notificationsBackend.setConversationDemoted(
+                                                channelState.packageName,
+                                                channelState.uid,
+                                                channelState.channelId,
+                                                cid,
+                                                demoted = false,
+                                            )
+                                        }
+                                        if (ok) navigateBack()
+                                    }
+                                },
                             )
-                            refreshState()
-                        },
-                        onToggleGreek = {
-                            repo.setKeyboardLanguageEnabled(
-                                RamsKeyboardSettingsContract.LANG_EL,
-                                !uiState.keyboard.greekOn,
+                        }
+                        SettingsRoute.NotificationHistory -> {
+                            val historyState = remember(
+                                notifRevision,
+                                historySnoozed,
+                                historyLiveDismissed,
+                                uiState.notifications,
+                            ) {
+                                repo.notificationsBackend.loadNotificationHistory(
+                                    snoozedSbns = historySnoozed,
+                                    liveDismissedSbns = historyLiveDismissed,
+                                )
+                            }
+                            DisposableEffect(historyState.enabled) {
+                                val handle = if (historyState.enabled) {
+                                    repo.notificationsBackend.registerHistoryListener { snoozed, dismissed ->
+                                        mainHandler.post {
+                                            historySnoozed = snoozed
+                                            historyLiveDismissed = dismissed
+                                        }
+                                    }
+                                } else {
+                                    null
+                                }
+                                onDispose { handle?.unregister() }
+                            }
+                            SetNotificationHistoryScreen(
+                                state = historyState,
+                                onBack = { navigateBack() },
+                                onToggleHistory = { enabled ->
+                                    val ok = runNotifAction {
+                                        repo.notificationsBackend.setNotificationHistoryEnabled(enabled)
+                                    }
+                                    if (ok && !enabled) {
+                                        historySnoozed = emptyList()
+                                        historyLiveDismissed = emptyList()
+                                    }
+                                },
+                                onOpenItem = { item ->
+                                    if (!item.channelId.isNullOrBlank()) {
+                                        navigateTo(
+                                            SettingsRoute.ChannelNotificationDetail(
+                                                packageName = item.packageName,
+                                                uid = item.uid,
+                                                channelId = item.channelId,
+                                                conversationId = item.conversationId,
+                                            ),
+                                        )
+                                    } else {
+                                        navigateTo(
+                                            SettingsRoute.AppNotificationDetail(
+                                                packageName = item.packageName,
+                                                uid = item.uid,
+                                            ),
+                                        )
+                                    }
+                                },
                             )
-                            refreshState()
-                        },
-                        onOpenInputMethods = { repo.launchAospAction(Settings.ACTION_INPUT_METHOD_SETTINGS) },
-                        onToggleNumberRow = { on ->
-                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(numberRowOn = on))
-                        },
-                        onToggleEmojiInSymbols = { on ->
-                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(emojiInSymbolsOn = on))
-                        },
-                        onToggleKeyPopup = { on ->
-                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(keyPopupOn = on))
-                        },
-                        onToggleSoundOnKeypress = { on -> repo.setKeySoundsOn(on); refreshState() },
-                        onToggleHapticOnKeypress = { on -> repo.setTouchHapticsOn(on); refreshState() },
-                        onToggleWordSuggestions = { on -> repo.setWordSuggestionsOn(on); refreshState() },
-                        onToggleAutoCorrection = { on ->
-                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(autoCorrectionOn = on))
-                        },
-                        onToggleAutoCapitalization = { on ->
-                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(autoCapitalizationOn = on))
-                        },
-                        onToggleDoubleSpacePeriod = { on ->
-                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(doubleSpacePeriodOn = on))
-                        },
-                        onToggleGreekAccentKey = { on ->
-                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(greekAccentKeyOn = on))
-                        },
-                        onToggleClipboardHistory = { on -> repo.setClipboardHistoryOn(on); refreshState() },
-                        onToggleGlideTyping = { on ->
-                            uiState = uiState.copy(keyboard = uiState.keyboard.copy(glideTypingOn = on))
-                        },
-                    )
-                    SettingsRoute.Gestures -> SetGesturesScreen(
-                        state = uiState.gestures,
-                        onBack = { navigateBack() },
-                        onToggleFlipToSilence = { on ->
-                            uiState = uiState.copy(gestures = uiState.gestures.copy(flipToSilenceOn = on))
-                        },
-                        onToggleLiftToCheck = { on -> repo.setLiftToCheck(on); refreshState() },
-                        onToggleTapToCheck = { on -> repo.setTapToCheckOn(on); refreshState() },
-                        onToggleQuickCamera = { on -> repo.setQuickCamera(on); refreshState() },
-                        onToggleOneHanded = { on -> repo.setOneHandedMode(on); refreshState() },
-                        onToggleQuickTap = { on ->
-                            uiState = uiState.copy(gestures = uiState.gestures.copy(quickTapOn = on))
-                        },
-                        onOpenNavigationSettings = { repo.launchMoreSettings() },
-                    )
-                    SettingsRoute.DateTime -> SetDateTimeScreen(
-                        state = uiState.dateTime,
-                        onBack = { navigateBack() },
-                        onToggleAutoTime = { on -> repo.setAutoTime(on); refreshState() },
-                        onToggleAutoTimeZone = { on -> repo.setAutoTimeZone(on); refreshState() },
-                        onOpenDateSettings = { repo.launchAospAction(Settings.ACTION_DATE_SETTINGS) },
-                        onToggleLocaleDefault = { on ->
-                            uiState = uiState.copy(dateTime = uiState.dateTime.copy(localeDefaultOn = on))
-                        },
-                        onToggleUse24Hour = { on -> repo.setUse24Hour(on); refreshState() },
-                    )
-                    SettingsRoute.About -> SetAboutScreen(
-                        state = uiState.about,
-                        onBack = { navigateBack() },
-                        onOpenEmergencyInfo = { navigateTo(SettingsRoute.Safety) },
-                        onOpenLicences = { navigateTo(SettingsRoute.Licences) },
-                    )
-                    SettingsRoute.Erase -> SettingsEraseScreen(
-                        onBack = { navigateBack() },
-                        onConfirmErase = { requestErasePhone() },
-                    )
-                    SettingsRoute.Licences -> SettingsLicencesScreen(
-                        onBack = { navigateBack() },
-                        onOpenSystemNotices = { repo.launchSystemLicenses() },
-                    )
-                    SettingsRoute.Hardware -> SettingsHardwareScreen(
-                        state = uiState.hardware,
-                        onBack = { navigateBack() },
-                        onToggleChargeLimit = { on -> repo.setChargeLimitOn(on); refreshState() },
-                        onToggleBypassCharging = { on -> repo.setBypassChargingOn(on); refreshState() },
-                        onToggleOtg = { on -> repo.setOtgOn(on); refreshState() },
-                        onOpenChargeSettings = {
-                            repo.launchComponent(
-                                MacanHardwareKeys.PKG_CHARGING,
-                                MacanHardwareKeys.ACT_CHARGE_SETTINGS,
+                        }
+                        SettingsRoute.Conversations -> {
+                            val convoState = remember(notifRevision, uiState.notifications) {
+                                repo.notificationsBackend.loadConversationsState()
+                            }
+                            SetConversationsScreen(
+                                state = convoState,
+                                onBack = { navigateBack() },
+                                onOpenConversation = { entry ->
+                                    navigateTo(
+                                        SettingsRoute.ChannelNotificationDetail(
+                                            packageName = entry.packageName,
+                                            uid = entry.uid,
+                                            channelId = entry.channelId,
+                                            conversationId = entry.conversationId,
+                                        ),
+                                    )
+                                },
+                                onOpenRecentConversation = { entry ->
+                                    val ok = runNotifAction {
+                                        repo.notificationsBackend.materializeRecentConversationChannel(entry)
+                                    }
+                                    if (ok) {
+                                        navigateTo(
+                                            SettingsRoute.ChannelNotificationDetail(
+                                                packageName = entry.packageName,
+                                                uid = entry.uid,
+                                                channelId = entry.parentChannelId,
+                                                conversationId = entry.conversationId,
+                                            ),
+                                        )
+                                    }
+                                },
+                                onRemoveRecent = { entry ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.removeRecentConversation(entry)
+                                    }
+                                },
+                                onClearAllRecent = {
+                                    runNotifAction {
+                                        repo.notificationsBackend.removeAllRecentConversations()
+                                    }
+                                },
                             )
-                        },
-                        onOpenPlusKey = { repo.launchPlusKeySettings() },
-                        onToggleDoubleTapWake = { on -> repo.setDoubleTapWakeOn(on); refreshState() },
-                        onToggleGloveMode = { on -> repo.setGloveModeOn(on); refreshState() },
-                        onToggleRainTouch = { on -> repo.setRainTouchOn(on); refreshState() },
-                        onToggleRaiseToWake = { on -> repo.setRaiseToWakeOn(on); refreshState() },
-                        onToggleVolumeKeyCamera = { on -> repo.setVolumeKeyCameraOn(on); refreshState() },
-                        onToggleTouchHaptics = { on -> repo.setTouchHapticsOn(on); refreshState() },
-                        onTouchStrengthChange = { pct ->
-                            repo.setTouchStrengthPercent(pct)
-                            uiState = uiState.copy(
-                                hardware = uiState.hardware.copy(touchStrengthPercent = pct),
+                        }
+                        SettingsRoute.Bubbles -> {
+                            val bubblesState = remember(notifRevision, uiState.notifications) {
+                                repo.notificationsBackend.loadBubblesState()
+                            }
+                            SetBubblesScreen(
+                                state = bubblesState,
+                                onBack = { navigateBack() },
+                                onToggleGlobalBubbles = { on ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setBubblesGloballyEnabled(on)
+                                    }
+                                },
+                                onOpenAppBubbles = { app ->
+                                    navigateTo(
+                                        SettingsRoute.AppBubblesDetail(
+                                            packageName = app.packageName,
+                                            uid = app.uid,
+                                        ),
+                                    )
+                                },
                             )
-                        },
-                        onToggleMultiSounds = { on -> repo.setMultiSoundsOn(on); refreshState() },
-                        onToggleRingBtOnly = { on -> repo.setRingBtOnlyOn(on); refreshState() },
-                        onToggleMuteOnCall = { on -> repo.setMuteOnCallOn(on); refreshState() },
-                        onOpenAudioSettings = {
-                            repo.launchComponent(
-                                MacanHardwareKeys.PKG_AUDIO,
-                                MacanHardwareKeys.ACT_AUDIO_SETTINGS,
+                        }
+                        is SettingsRoute.AppBubblesDetail -> {
+                            val appBubblesState = remember(current, notifRevision, uiState.notifications) {
+                                repo.notificationsBackend.loadAppBubblesState(
+                                    packageName = current.packageName,
+                                    requestedUid = current.uid,
+                                )
+                            }
+                            SetAppBubblesScreen(
+                                state = appBubblesState,
+                                onBack = { navigateBack() },
+                                onSelectPreference = { pref ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setAppBubblePreference(
+                                            appBubblesState.packageName,
+                                            appBubblesState.uid,
+                                            pref,
+                                        )
+                                    }
+                                },
+                                onResetConversationBubble = { entry ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.resetConversationBubbleOverride(entry)
+                                    }
+                                },
                             )
-                        },
-                        onChooseNfcSe = { se -> repo.setNfcActiveSe(se); refreshState() },
-                        onOpenNfcSeSettings = {
-                            repo.launchComponent(
-                                MacanHardwareKeys.PKG_NFC_SE,
-                                MacanHardwareKeys.ACT_NFC_SE_SETTINGS,
+                        }
+                        SettingsRoute.LockScreenNotifications -> {
+                            val lockNotifState = remember(notifRevision, uiState.notifications) {
+                                repo.notificationsBackend.loadLockScreenNotificationsState()
+                            }
+                            SetLockScreenNotificationsScreen(
+                                state = lockNotifState,
+                                onBack = { navigateBack() },
+                                onToggleShowNotifications = { on ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setLockScreenShowNotifications(on)
+                                    }
+                                },
+                                onToggleShowSilent = { on ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setLockScreenShowSilent(on)
+                                    }
+                                },
+                                onToggleShowSensitive = { on ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setLockScreenShowSensitive(on)
+                                    }
+                                },
+                                onToggleShowSeen = { on ->
+                                    runNotifAction {
+                                        repo.notificationsBackend.setLockScreenShowSeen(on)
+                                    }
+                                },
                             )
-                        },
-                        onOpenEsimSwitch = {
-                            repo.launchComponent(
-                                MacanHardwareKeys.PKG_ESIM_SWITCH,
-                                MacanHardwareKeys.ACT_ESIM_SWITCH,
+                        }
+                        SettingsRoute.Battery -> SetBatteryScreen(
+                            state = uiState.battery,
+                            onBack = { navigateBack() },
+                            onOpenBatteryUsage = { navigateTo(SettingsRoute.BatteryUsage) },
+                            onToggleBatterySaver = { on -> runAction { repo.setBatterySaver(on) } },
+                            onToggleAdaptiveBattery = { on -> runAction { repo.setAdaptiveBattery(on) } },
+                            onToggleBatteryPercentage = { on -> runAction { repo.setBatteryPercentage(on) } },
+                            onToggleAdaptiveCharging = { on -> runAction { repo.setChargeLimitOn(on) } },
+                        )
+                        SettingsRoute.BatteryUsage -> SetBatteryUsageScreen(
+                            state = uiState.battery,
+                            onBack = { navigateBack() },
+                            onOpenSystemBatteryUsage = {
+                                runAction(refresh = false) { repo.launchAospAction(Intent.ACTION_POWER_USAGE_SUMMARY) }
+                            },
+                        )
+                        SettingsRoute.Storage -> SetStorageScreen(
+                            state = uiState.storage,
+                            onBack = { navigateBack() },
+                            onOpenStorageManager = {
+                                runAction(refresh = false) {
+                                    repo.launchAospAction(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+                                }
+                            },
+                            onToggleStorageManager = { on -> runAction { repo.setStorageManagerEnabled(on) } },
+                        )
+                        SettingsRoute.Sound -> SetSoundScreen(
+                            state = uiState.sound,
+                            dndOn = uiState.silenceOn,
+                            onBack = { navigateBack() },
+                            onMediaChange = { pct ->
+                                runSliderAction(
+                                    action = { repo.setStreamPercent(AudioManager.STREAM_MUSIC, pct) },
+                                    optimistic = {
+                                        uiState = uiState.copy(sound = uiState.sound.copy(mediaPercent = pct))
+                                    },
+                                )
+                            },
+                            onCallChange = { pct ->
+                                runSliderAction(
+                                    action = { repo.setStreamPercent(AudioManager.STREAM_VOICE_CALL, pct) },
+                                    optimistic = {
+                                        uiState = uiState.copy(sound = uiState.sound.copy(callPercent = pct))
+                                    },
+                                )
+                            },
+                            onRingingChange = { pct ->
+                                runSliderAction(
+                                    action = { repo.setStreamPercent(AudioManager.STREAM_RING, pct) },
+                                    optimistic = {
+                                        uiState = uiState.copy(sound = uiState.sound.copy(ringingPercent = pct))
+                                    },
+                                )
+                            },
+                            onAlarmsChange = { pct ->
+                                runSliderAction(
+                                    action = { repo.setStreamPercent(AudioManager.STREAM_ALARM, pct) },
+                                    optimistic = {
+                                        uiState = uiState.copy(sound = uiState.sound.copy(alarmsPercent = pct))
+                                    },
+                                )
+                            },
+                            onOpenDnd = { navigateTo(SettingsRoute.DND) },
+                            onOpenSoundPicker = {
+                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_SOUND_SETTINGS) }
+                            },
+                            onVibrateToggle = { on -> runAction { repo.setVibrateOn(on) } },
+                            onTouchFeedbackToggle = { on -> runAction { repo.setTouchHapticsOn(on) } },
+                            onDialPadTonesToggle = { on -> runAction { repo.setDialPadTones(on) } },
+                            onScreenLockSoundToggle = { on -> runAction { repo.setScreenLockSound(on) } },
+                            onChargingSoundsToggle = { on -> runAction { repo.setChargingSounds(on) } },
+                            onTouchSoundsToggle = { on -> runAction { repo.setKeySoundsOn(on) } },
+                        )
+                        SettingsRoute.DND -> SetDNDScreen(
+                            dndOn = uiState.silenceOn,
+                            state = uiState.notifications,
+                            onBack = { navigateBack() },
+                            onToggleDnd = { on -> runDndAction { repo.setSilenceOn(on) } },
+                            onOpenPeople = { navigateTo(SettingsRoute.DndPeople) },
+                            onOpenApps = { navigateTo(SettingsRoute.DndApps) },
+                            onOpenAlarms = { navigateTo(SettingsRoute.DndAlarms) },
+                            onOpenSchedules = { navigateTo(SettingsRoute.DndSchedules) },
+                            onOpenDuration = { navigateTo(SettingsRoute.DndDuration) },
+                            onOpenDisplayOptions = { navigateTo(SettingsRoute.DndDisplayOptions) },
+                        )
+                        SettingsRoute.DndPeople -> {
+                            val policyState = remember(dndRevision, uiState.notifications) {
+                                repo.dndBackend.loadPolicyState()
+                            }
+                            SetDndPeopleScreen(
+                                state = policyState,
+                                onBack = { navigateBack() },
+                                onSelectCallSenders = { senders ->
+                                    runDndAction { repo.dndBackend.setCallSenders(senders) }
+                                },
+                                onToggleRepeatCallers = { allow ->
+                                    runDndAction { repo.dndBackend.setRepeatCallersAllowed(allow) }
+                                },
+                                onSelectMessageSenders = { senders ->
+                                    runDndAction { repo.dndBackend.setMessageSenders(senders) }
+                                },
+                                onSelectConversationSenders = { senders ->
+                                    runDndAction { repo.dndBackend.setConversationSenders(senders) }
+                                },
                             )
-                        },
-                    )
-                    SettingsRoute.Search -> SettingsSearchScreen(
-                        showHardware = uiState.showHardwareRow,
-                        onBack = { navigateBack() },
-                        onOpenRoute = { target ->
-                            navigateBack()
-                            if (target == SettingsRoute.Internet) openInternet() else navigateTo(target)
-                        },
-                    )
+                        }
+                        SettingsRoute.DndApps -> {
+                            val appsState = remember(dndRevision, uiState.notifications) {
+                                repo.dndBackend.loadDndAppsState(uiState.notifications.appList)
+                            }
+                            SetDndAppsScreen(
+                                state = appsState,
+                                onBack = { navigateBack() },
+                                onSetAllowPriorityChannels = { allow ->
+                                    runDndAction { repo.dndBackend.setAllowPriorityChannels(allow) }
+                                },
+                                onOpenAppChannels = { app ->
+                                    navigateTo(
+                                        SettingsRoute.DndAppChannels(
+                                            packageName = app.packageName,
+                                            uid = app.uid,
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                        is SettingsRoute.DndAppChannels -> {
+                            val appBypassState = remember(current, dndRevision, uiState.notifications) {
+                                repo.dndBackend.loadAppBypassDetail(current.packageName, current.uid)
+                            }
+                            SetDndAppChannelsScreen(
+                                state = appBypassState,
+                                onBack = { navigateBack() },
+                                onToggleAllChannels = { bypass ->
+                                    runDndAction {
+                                        repo.dndBackend.setAllAppChannelsBypassDnd(
+                                            appBypassState.packageName,
+                                            appBypassState.uid,
+                                            bypass,
+                                        )
+                                    }
+                                },
+                                onToggleChannel = { channelId, bypass ->
+                                    runDndAction {
+                                        repo.dndBackend.setChannelBypassDnd(
+                                            appBypassState.packageName,
+                                            appBypassState.uid,
+                                            channelId,
+                                            bypass,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        SettingsRoute.DndAlarms -> {
+                            val policyState = remember(dndRevision, uiState.notifications) {
+                                repo.dndBackend.loadPolicyState()
+                            }
+                            SetDndAlarmsScreen(
+                                state = policyState,
+                                onBack = { navigateBack() },
+                                onToggleCategory = { cat, allow ->
+                                    runDndAction { repo.dndBackend.setOtherSoundCategory(cat, allow) }
+                                },
+                            )
+                        }
+                        SettingsRoute.DndDisplayOptions -> {
+                            val policyState = remember(dndRevision, uiState.notifications) {
+                                repo.dndBackend.loadPolicyState()
+                            }
+                            SetDndDisplayOptionsScreen(
+                                state = policyState,
+                                onBack = { navigateBack() },
+                                onSelectPreset = { preset ->
+                                    runDndAction { repo.dndBackend.setVisualPreset(preset) }
+                                },
+                                onToggleEffect = { effectBit, suppressed ->
+                                    runDndAction {
+                                        repo.dndBackend.setVisualEffectSuppressed(effectBit, suppressed)
+                                    }
+                                },
+                            )
+                        }
+                        SettingsRoute.DndDuration -> {
+                            val policyState = remember(dndRevision, uiState.notifications) {
+                                repo.dndBackend.loadPolicyState()
+                            }
+                            SetDndDurationScreen(
+                                durationMinutes = policyState.durationMinutes,
+                                onBack = { navigateBack() },
+                                onSelectDuration = { minutes ->
+                                    runDndAction { repo.dndBackend.setDurationMinutes(minutes) }
+                                },
+                            )
+                        }
+                        SettingsRoute.DndSchedules -> {
+                            val schedulesState = remember(dndRevision, uiState.dateTime.use24HourOn) {
+                                repo.dndBackend.loadSchedulesState(use24Hour = uiState.dateTime.use24HourOn)
+                            }
+                            SetDndSchedulesScreen(
+                                state = schedulesState,
+                                onBack = { navigateBack() },
+                                onToggleSchedule = { id, on ->
+                                    runDndAction { repo.dndBackend.setScheduleEnabled(id, on) }
+                                },
+                                onOpenSchedule = { id ->
+                                    navigateTo(SettingsRoute.DndScheduleDetail(ruleId = id))
+                                },
+                                onAddSchedule = {
+                                    navigateTo(SettingsRoute.DndScheduleDetail(ruleId = null))
+                                },
+                            )
+                        }
+                        is SettingsRoute.DndScheduleDetail -> {
+                            val schedulesState = remember(dndRevision, uiState.dateTime.use24HourOn) {
+                                repo.dndBackend.loadSchedulesState(use24Hour = uiState.dateTime.use24HourOn)
+                            }
+                            val target = current.ruleId?.let { id ->
+                                schedulesState.schedules.firstOrNull { it.id == id }
+                            }
+                            SetDndScheduleDetailScreen(
+                                schedule = target,
+                                use24Hour = uiState.dateTime.use24HourOn,
+                                onBack = { navigateBack() },
+                                onSaveTimeSchedule = { ruleId, name, days, sh, sm, eh, em, exitAlarm, enabled ->
+                                    val res = runDndAction {
+                                        repo.dndBackend.saveTimeSchedule(
+                                            ruleId = ruleId,
+                                            name = name,
+                                            days = days,
+                                            startHour = sh,
+                                            startMinute = sm,
+                                            endHour = eh,
+                                            endMinute = em,
+                                            exitAtAlarm = exitAlarm,
+                                            enabled = enabled,
+                                            use24Hour = uiState.dateTime.use24HourOn,
+                                        )
+                                    }
+                                    if (res.isOk) navigateBack()
+                                },
+                                onToggleSchedule = { id, on ->
+                                    runDndAction { repo.dndBackend.setScheduleEnabled(id, on) }
+                                },
+                                onDeleteSchedule = { id ->
+                                    val res = runDndAction { repo.dndBackend.deleteSchedule(id) }
+                                    if (res.isOk) navigateBack()
+                                },
+                            )
+                        }
+                        SettingsRoute.Display -> SetDisplayScreen(
+                            state = uiState.display,
+                            onBack = { navigateBack() },
+                            onBrightnessChange = { pct ->
+                                runSliderAction(
+                                    action = { repo.setBrightnessPercent(pct) },
+                                    optimistic = {
+                                        uiState = uiState.copy(display = uiState.display.copy(brightnessPercent = pct))
+                                    },
+                                )
+                            },
+                            onAutoBrightnessToggle = { on -> runAction { repo.setAutoBrightness(on) } },
+                            onDarkThemeToggle = { on -> runAction { repo.setDarkTheme(on) } },
+                            onNightLightToggle = { on -> runAction { repo.setNightLight(on) } },
+                            onOpenDisplayText = { navigateTo(SettingsRoute.DisplayText) },
+                            onAdaptiveToneToggle = { on -> runAction { repo.setAdaptiveTone(on) } },
+                            onOpenColorTemperature = {
+                                runAction(refresh = false) { repo.launchScreenColorTemperature() }
+                            },
+                            onOpenLockScreen = { navigateTo(SettingsRoute.Lock) },
+                            onCycleScreenTimeout = {
+                                val next = (uiState.display.screenOffChoice + 1) % SettingsLogic.SCREEN_OFF_LABELS.size
+                                runAction { repo.setScreenOffChoice(next) }
+                            },
+                            onTapToCheckToggle = { on -> runAction { repo.setTapToCheckOn(on) } },
+                            onLiftToCheckToggle = { on -> runAction { repo.setLiftToCheck(on) } },
+                            onAutoRotateToggle = { on -> runAction { repo.setAutoRotate(on) } },
+                            onSmoothDisplayToggle = { on -> runAction { repo.setSmoothDisplay(on) } },
+                        )
+                        SettingsRoute.DisplayText -> SetDisplayTextScreen(
+                            state = uiState.display,
+                            onBack = { navigateBack() },
+                            onFontSizeChange = { pct ->
+                                runSliderAction(
+                                    action = { repo.setFontSizePercent(pct) },
+                                    optimistic = {
+                                        uiState = uiState.copy(display = uiState.display.copy(fontSizePercent = pct))
+                                    },
+                                )
+                            },
+                            onDisplaySizeChange = { pct ->
+                                runSliderAction(
+                                    action = { repo.setDisplaySizePercent(pct) },
+                                    optimistic = {
+                                        uiState = uiState.copy(display = uiState.display.copy(displaySizePercent = pct))
+                                    },
+                                )
+                            },
+                            onBoldTextToggle = { on -> runAction { repo.setBoldText(on) } },
+                            onHighContrastToggle = { on -> runAction { repo.setHighContrastText(on) } },
+                            onResetSettings = { runAction { repo.resetDisplayTextSettings() } },
+                        )
+                        SettingsRoute.Wallpaper -> SetWallpaperScreen(
+                            state = uiState.wallpaper,
+                            onBack = { navigateBack() },
+                            onChangeWallpaper = {
+                                runAction(refresh = false) { repo.launchAospAction(Intent.ACTION_SET_WALLPAPER) }
+                            },
+                        )
+                        SettingsRoute.Accessibility -> SetAccessibilityScreen(
+                            state = uiState.accessibility,
+                            onBack = { navigateBack() },
+                            onOpenDisplayText = { navigateTo(SettingsRoute.DisplayText) },
+                            onOpenSystemAccessibility = {
+                                runAction(refresh = false) {
+                                    repo.launchAospAction(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                }
+                            },
+                            onToggleRemoveAnimations = { on -> runAction { repo.setRemoveAnimations(on) } },
+                            onTogglePowerEndsCall = { on -> runAction { repo.setPowerEndsCall(on) } },
+                            onToggleLiveCaption = {
+                                runAction(refresh = false) {
+                                    repo.launchAospAction("com.android.settings.action.live_caption")
+                                }
+                            },
+                        )
+                        SettingsRoute.Security -> SetSecurityScreen(
+                            state = uiState.security,
+                            onBack = { navigateBack() },
+                            onOpenDeviceUnlock = { navigateTo(SettingsRoute.Lock) },
+                            onOpenSecuritySettings = {
+                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_SECURITY_SETTINGS) }
+                            },
+                            onOpenSystemUpdates = { runAction(refresh = false) { repo.launchSystemUpdate() } },
+                            onOpenPrivacySettings = {
+                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_PRIVACY_SETTINGS) }
+                            },
+                            onToggleShowClipboard = { on -> runAction { repo.setShowClipboardAccess(on) } },
+                            onToggleShowPasswords = { on -> runAction { repo.setShowPasswords(on) } },
+                        )
+                        SettingsRoute.Lock -> SettingsLockScreen(
+                            state = uiState.lock,
+                            onBack = { navigateBack() },
+                            onLockAfterChoose = { idx -> runAction { repo.setLockAfterChoice(idx) } },
+                            onChangePin = { runAction(refresh = false) { repo.launchChangePin() } },
+                            onFingerprint = { runAction(refresh = false) { repo.launchFingerprintEnroll() } },
+                            onPasswordsAndPasskeys = {
+                                runAction(refresh = false) { repo.launchCredentialProviderSettings() }
+                            },
+                        )
+                        SettingsRoute.Location -> SetLocationScreen(
+                            state = uiState.location,
+                            onBack = { navigateBack() },
+                            onToggleLocation = { on -> runAction { repo.setLocationEnabled(on) } },
+                            onOpenLocationSettings = {
+                                runAction(refresh = false) {
+                                    repo.launchAospAction(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                                }
+                            },
+                        )
+                        SettingsRoute.Safety -> SetSafetyScreen(
+                            state = uiState.safety,
+                            onBack = { navigateBack() },
+                            onOpenEmergencySos = { runAction(refresh = false) { repo.launchEmergencySos() } },
+                            onOpenMedicalInfo = { runAction(refresh = false) { repo.launchMedicalInfo() } },
+                            onOpenEmergencyContacts = { runAction(refresh = false) { repo.launchEmergencyContacts() } },
+                            onOpenWirelessAlerts = { runAction(refresh = false) { repo.launchWirelessAlerts() } },
+                        )
+                        SettingsRoute.Passwords -> SetPasswordsScreen(
+                            state = uiState.passwords,
+                            onBack = { navigateBack() },
+                            onOpenCredentialProviders = {
+                                runAction(refresh = false) { repo.launchCredentialProviderSettings() }
+                            },
+                            onOpenAddAccount = {
+                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_ADD_ACCOUNT) }
+                            },
+                            onToggleAutoSync = { on -> runAction { repo.setAutoSync(on) } },
+                        )
+                        SettingsRoute.Wellbeing -> SetWellbeingScreen(
+                            state = uiState.wellbeing,
+                            dndOn = uiState.silenceOn,
+                            onBack = { navigateBack() },
+                            onOpenBedtime = {
+                                val ruleId = uiState.wellbeing.bedtimeRuleId
+                                if (ruleId != null) {
+                                    navigateTo(SettingsRoute.DndScheduleDetail(ruleId = ruleId))
+                                } else {
+                                    navigateTo(SettingsRoute.DndSchedules)
+                                }
+                            },
+                            onOpenManageNotifications = { navigateTo(SettingsRoute.AppNotifications) },
+                            onOpenDnd = { navigateTo(SettingsRoute.DND) },
+                        )
+                        SettingsRoute.System -> SetSystemScreen(
+                            languagesSubtitle = uiState.languages.systemLanguages.joinToString(", ") { it.name },
+                            keyboardSubtitle = uiState.keyboardSummary,
+                            dateTimeSubtitle = uiState.dateTime.timeZoneSubtitle,
+                            system = uiState.system,
+                            canErasePhone = uiState.about.canErasePhone,
+                            onBack = { navigateBack() },
+                            onOpenLanguages = { navigateTo(SettingsRoute.Languages) },
+                            onOpenKeyboard = { navigateTo(SettingsRoute.Keyboard) },
+                            onOpenGestures = { navigateTo(SettingsRoute.Gestures) },
+                            onOpenDateTime = { navigateTo(SettingsRoute.DateTime) },
+                            onOpenBackup = {
+                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_PRIVACY_SETTINGS) }
+                            },
+                            onOpenMultipleUsers = {
+                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_USER_SETTINGS) }
+                            },
+                            onOpenSystemUpdate = { runAction(refresh = false) { repo.launchSystemUpdate() } },
+                            onOpenResetOptions = {
+                                if (uiState.about.canErasePhone) {
+                                    navigateTo(SettingsRoute.Erase)
+                                }
+                            },
+                        )
+                        SettingsRoute.Languages -> SetLanguagesScreen(
+                            state = uiState.languages,
+                            onBack = { navigateBack() },
+                            onOpenLocaleSettings = {
+                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_LOCALE_SETTINGS) }
+                            },
+                            onOpenVoiceInputSettings = {
+                                runAction(refresh = false) {
+                                    repo.launchAospAction(Settings.ACTION_VOICE_INPUT_SETTINGS)
+                                }
+                            },
+                            onOpenTtsSettings = {
+                                runAction(refresh = false) { repo.launchAospAction("com.android.settings.TTS_SETTINGS") }
+                            },
+                            onOpenRegionalPreferences = {
+                                runAction(refresh = false) { repo.launchRegionalPreferences() }
+                            },
+                        )
+                        SettingsRoute.Keyboard -> SetKeyboardScreen(
+                            state = uiState.keyboard,
+                            onBack = { navigateBack() },
+                            onToggleEnglish = {
+                                runAction {
+                                    repo.setKeyboardLanguageEnabled(
+                                        RamsKeyboardSettingsContract.LANG_EN,
+                                        !uiState.keyboard.englishOn,
+                                    )
+                                }
+                            },
+                            onToggleGreek = {
+                                runAction {
+                                    repo.setKeyboardLanguageEnabled(
+                                        RamsKeyboardSettingsContract.LANG_EL,
+                                        !uiState.keyboard.greekOn,
+                                    )
+                                }
+                            },
+                            onOpenInputMethods = {
+                                runAction(refresh = false) {
+                                    repo.launchAospAction(Settings.ACTION_INPUT_METHOD_SETTINGS)
+                                }
+                            },
+                            onToggleHapticOnKeypress = { on -> runAction { repo.setTouchHapticsOn(on) } },
+                            onToggleWordSuggestions = { on -> runAction { repo.setWordSuggestionsOn(on) } },
+                            onToggleClipboardHistory = { on -> runAction { repo.setClipboardHistoryOn(on) } },
+                        )
+                        SettingsRoute.Gestures -> SetGesturesScreen(
+                            state = uiState.gestures,
+                            onBack = { navigateBack() },
+                            onToggleLiftToCheck = { on -> runAction { repo.setLiftToCheck(on) } },
+                            onToggleTapToCheck = { on -> runAction { repo.setTapToCheckOn(on) } },
+                            onToggleQuickCamera = { on -> runAction { repo.setQuickCamera(on) } },
+                            onToggleOneHanded = { on -> runAction { repo.setOneHandedMode(on) } },
+                            onOpenNavigationSettings = { runAction(refresh = false) { repo.launchMoreSettings() } },
+                        )
+                        SettingsRoute.DateTime -> SetDateTimeScreen(
+                            state = uiState.dateTime,
+                            onBack = { navigateBack() },
+                            onToggleAutoTime = { on -> runAction { repo.setAutoTime(on) } },
+                            onToggleAutoTimeZone = { on -> runAction { repo.setAutoTimeZone(on) } },
+                            onOpenDateSettings = {
+                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_DATE_SETTINGS) }
+                            },
+                            onToggleLocaleDefault = { on -> runAction { repo.setUseLocaleDefaultTimeFormat(on) } },
+                            onToggleUse24Hour = { on -> runAction { repo.setUse24Hour(on) } },
+                        )
+                        SettingsRoute.About -> SetAboutScreen(
+                            state = uiState.about,
+                            onBack = { navigateBack() },
+                            onOpenEmergencyInfo = { navigateTo(SettingsRoute.Safety) },
+                            onOpenLicences = { navigateTo(SettingsRoute.Licences) },
+                        )
+                        SettingsRoute.Erase -> SettingsEraseScreen(
+                            onBack = { navigateBack() },
+                            onConfirmErase = { requestErasePhone() },
+                        )
+                        SettingsRoute.Licences -> SettingsLicencesScreen(
+                            onBack = { navigateBack() },
+                            onOpenSystemNotices = { runAction(refresh = false) { repo.launchSystemLicenses() } },
+                        )
+                        SettingsRoute.Hardware -> SettingsHardwareScreen(
+                            state = uiState.hardware,
+                            onBack = { navigateBack() },
+                            onToggleChargeLimit = { on -> runAction { repo.setChargeLimitOn(on) } },
+                            onToggleBypassCharging = { on -> runAction { repo.setBypassChargingOn(on) } },
+                            onToggleOtg = { on -> runAction { repo.setOtgOn(on) } },
+                            onOpenChargeSettings = {
+                                runAction(refresh = false) {
+                                    repo.launchComponent(
+                                        MacanHardwareKeys.PKG_CHARGING,
+                                        MacanHardwareKeys.ACT_CHARGE_SETTINGS,
+                                    )
+                                }
+                            },
+                            onOpenPlusKey = { runAction(refresh = false) { repo.launchPlusKeySettings() } },
+                            onToggleDoubleTapWake = { on -> runAction { repo.setDoubleTapWakeOn(on) } },
+                            onToggleGloveMode = { on -> runAction { repo.setGloveModeOn(on) } },
+                            onToggleRainTouch = { on -> runAction { repo.setRainTouchOn(on) } },
+                            onToggleRaiseToWake = { on -> runAction { repo.setRaiseToWakeOn(on) } },
+                            onToggleVolumeKeyCamera = { on -> runAction { repo.setVolumeKeyCameraOn(on) } },
+                            onToggleTouchHaptics = { on -> runAction { repo.setTouchHapticsOn(on) } },
+                            onTouchStrengthChange = { pct ->
+                                runSliderAction(
+                                    action = { repo.setTouchStrengthPercent(pct) },
+                                    optimistic = {
+                                        uiState = uiState.copy(
+                                            hardware = uiState.hardware.copy(touchStrengthPercent = pct),
+                                        )
+                                    },
+                                )
+                            },
+                            onToggleMultiSounds = { on -> runAction { repo.setMultiSoundsOn(on) } },
+                            onToggleRingBtOnly = { on -> runAction { repo.setRingBtOnlyOn(on) } },
+                            onToggleMuteOnCall = { on -> runAction { repo.setMuteOnCallOn(on) } },
+                            onOpenAudioSettings = {
+                                runAction(refresh = false) {
+                                    repo.launchComponent(
+                                        MacanHardwareKeys.PKG_AUDIO,
+                                        MacanHardwareKeys.ACT_AUDIO_SETTINGS,
+                                    )
+                                }
+                            },
+                            onChooseNfcSe = { se -> runAction { repo.setNfcActiveSe(se) } },
+                            onOpenNfcSeSettings = {
+                                runAction(refresh = false) {
+                                    repo.launchComponent(
+                                        MacanHardwareKeys.PKG_NFC_SE,
+                                        MacanHardwareKeys.ACT_NFC_SE_SETTINGS,
+                                    )
+                                }
+                            },
+                            onOpenEsimSwitch = {
+                                runAction(refresh = false) {
+                                    repo.launchComponent(
+                                        MacanHardwareKeys.PKG_ESIM_SWITCH,
+                                        MacanHardwareKeys.ACT_ESIM_SWITCH,
+                                    )
+                                }
+                            },
+                        )
+                        SettingsRoute.Search -> SettingsSearchScreen(
+                            showHardware = uiState.showHardwareRow,
+                            onBack = { navigateBack() },
+                            onOpenRoute = { target ->
+                                navigateBack()
+                                if (target == SettingsRoute.Internet) openInternet() else navigateTo(target)
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -1147,6 +1401,7 @@ class SettingsActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        actionError = null
         applyIntentRoute(intent)
         refreshState()
     }
@@ -1162,11 +1417,72 @@ class SettingsActivity : ComponentActivity() {
         super.onStop()
     }
 
+    private fun reportResult(result: SettingsActionResult) {
+        actionError = when (result) {
+            is SettingsActionResult.Ok -> null
+            is SettingsActionResult.Failed -> result.message
+        }
+    }
+
+    private inline fun runAction(
+        refresh: Boolean = true,
+        block: () -> SettingsActionResult,
+    ): SettingsActionResult {
+        val result = block()
+        reportResult(result)
+        if (refresh || !result.isOk) {
+            refreshState()
+        }
+        return result
+    }
+
+    private inline fun runSliderAction(
+        action: () -> SettingsActionResult,
+        optimistic: () -> Unit,
+    ) {
+        val result = action()
+        reportResult(result)
+        if (result.isOk) {
+            optimistic()
+        } else {
+            refreshState()
+        }
+    }
+
+    private inline fun runDndAction(block: () -> SettingsActionResult): SettingsActionResult {
+        val result = block()
+        reportResult(result)
+        dndRevision++
+        refreshState()
+        return result
+    }
+
+    private inline fun runNotifAction(
+        refresh: Boolean = true,
+        block: () -> Boolean,
+    ): Boolean {
+        val ok = block()
+        val result = if (ok) {
+            SettingsActionResult.Ok
+        } else {
+            repo.notificationsBackend.lastActionResult.takeIf { !it.isOk }
+                ?: SettingsActionResult.failed("Couldn’t update notification setting")
+        }
+        reportResult(result)
+        notifRevision++
+        if (refresh || !ok) {
+            refreshState()
+        }
+        return ok
+    }
+
     private fun openInternet() {
         wifiError = null
         navigateTo(SettingsRoute.Internet)
         if (uiState.internet.wifiEnabled) {
-            wifiScanning = repo.startWifiScan()
+            val scanRes = repo.startWifiScan()
+            wifiScanning = scanRes.isOk
+            if (!scanRes.isOk) reportResult(scanRes)
             refreshState()
         }
     }
@@ -1176,23 +1492,27 @@ class SettingsActivity : ComponentActivity() {
         if (net.connected) return
         when {
             net.savedNetworkId != null -> {
-                repo.connectSavedWifi(net.savedNetworkId) { ok ->
+                repo.connectSavedWifi(net.savedNetworkId) { res ->
                     mainHandler.post {
-                        wifiError = if (ok) null else "Could not connect to ${net.ssid}."
+                        wifiError = (res as? SettingsActionResult.Failed)?.message
+                        reportResult(res)
                         refreshState()
                     }
                 }
             }
             WifiSecuritySupport.isEnterprise(net.authKind) -> {
-                if (!repo.launchWifiSettings()) {
-                    wifiError = "Could not open Wi-Fi settings for ${net.ssid}."
+                val res = repo.launchWifiSettings()
+                if (!res.isOk) {
+                    wifiError = (res as SettingsActionResult.Failed).message
+                    reportResult(res)
                     refreshState()
                 }
             }
             !WifiSecuritySupport.requiresPassword(net.authKind) -> {
-                repo.connectWifi(net.ssid, null, net.securityTypes) { ok ->
+                repo.connectWifi(net.ssid, null, net.securityTypes) { res ->
                     mainHandler.post {
-                        wifiError = if (ok) null else "Could not connect to ${net.ssid}."
+                        wifiError = (res as? SettingsActionResult.Failed)?.message
+                        reportResult(res)
                         refreshState()
                     }
                 }
@@ -1210,14 +1530,18 @@ class SettingsActivity : ComponentActivity() {
     }
 
     private fun navigateTo(target: SettingsRoute) {
+        actionError = null
         if (backStack.lastOrNull() != target) {
             backStack.add(target)
         }
+        refreshState()
     }
 
     private fun navigateBack() {
+        actionError = null
         if (backStack.size > 1) {
             backStack.removeAt(backStack.lastIndex)
+            refreshState()
         } else {
             finish()
         }
@@ -1278,6 +1602,34 @@ class SettingsActivity : ComponentActivity() {
                 backStack.add(SettingsRoute.LockScreenNotifications)
                 launchedDirectly = true
             }
+            SettingsActions.ACTION_DND -> {
+                backStack.add(SettingsRoute.DND)
+                launchedDirectly = true
+            }
+            SettingsActions.ACTION_DND_PEOPLE -> {
+                backStack.add(SettingsRoute.DndPeople)
+                launchedDirectly = true
+            }
+            SettingsActions.ACTION_DND_APPS -> {
+                backStack.add(SettingsRoute.DndApps)
+                launchedDirectly = true
+            }
+            SettingsActions.ACTION_DND_ALARMS -> {
+                backStack.add(SettingsRoute.DndAlarms)
+                launchedDirectly = true
+            }
+            SettingsActions.ACTION_DND_SCHEDULES -> {
+                backStack.add(SettingsRoute.DndSchedules)
+                launchedDirectly = true
+            }
+            SettingsActions.ACTION_DND_DURATION -> {
+                backStack.add(SettingsRoute.DndDuration)
+                launchedDirectly = true
+            }
+            SettingsActions.ACTION_DND_DISPLAY -> {
+                backStack.add(SettingsRoute.DndDisplayOptions)
+                launchedDirectly = true
+            }
             SettingsActions.ACTION_HARDWARE -> {
                 if (repo.isAdminUser()) {
                     backStack.add(SettingsRoute.Hardware)
@@ -1296,6 +1648,7 @@ class SettingsActivity : ComponentActivity() {
 
     private fun requestErasePhone() {
         if (!repo.canErasePhone()) {
+            reportResult(SettingsActionResult.failed("Couldn’t erase phone", detail = "not allowed for this user"))
             navigateBack()
             refreshState()
             return
@@ -1305,13 +1658,16 @@ class SettingsActivity : ComponentActivity() {
             if (confirmIntent != null) {
                 try {
                     confirmEraseLauncher.launch(confirmIntent)
-                } catch (_: Throwable) {
+                } catch (e: Throwable) {
                     // Fail closed: never trigger factory reset without confirmed credential.
+                    reportResult(SettingsActionResult.failed("Couldn’t confirm screen lock", e))
                 }
+            } else {
+                reportResult(SettingsActionResult.failed("Couldn’t confirm screen lock", detail = "Keyguard unavailable"))
             }
             return
         }
-        repo.erasePhone()
+        runAction { repo.erasePhone() }
     }
 
     private fun refreshState() {
@@ -1342,9 +1698,11 @@ class SettingsActivity : ComponentActivity() {
             addAction(AudioManager.VOLUME_CHANGED_ACTION)
         }
         registerReceiver(systemReceiver, filter, RECEIVER_NOT_EXPORTED)
+        repo.registerTetheringObserver { refreshState() }
     }
 
     private fun unregisterObservers() {
+        repo.unregisterTetheringObserver()
         try {
             contentResolver.unregisterContentObserver(settingsObserver)
         } catch (_: Throwable) {
@@ -1353,5 +1711,9 @@ class SettingsActivity : ComponentActivity() {
             unregisterReceiver(systemReceiver)
         } catch (_: Throwable) {
         }
+    }
+
+    companion object {
+        internal var testRepositoryFactory: ((Context) -> SettingsRepository)? = null
     }
 }

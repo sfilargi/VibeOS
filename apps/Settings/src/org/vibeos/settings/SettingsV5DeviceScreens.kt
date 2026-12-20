@@ -303,13 +303,15 @@ fun SetBatteryScreen(
             onCheckedChange = onToggleBatteryPercentage,
             leading = { IconBadge(VibeIcons.Info) },
         )
-        SettingsSwitchRow(
-            title = "Adaptive charging",
-            subtitle = "Finish charging just before you wake up",
-            checked = state.adaptiveChargingOn,
-            onCheckedChange = onToggleAdaptiveCharging,
-            leading = { IconBadge(VibeIcons.Clock) },
-        )
+        if (state.showAdaptiveChargingRow) {
+            SettingsSwitchRow(
+                title = "Adaptive charging",
+                subtitle = state.adaptiveChargingSubtitle,
+                checked = state.adaptiveChargingOn,
+                onCheckedChange = onToggleAdaptiveCharging,
+                leading = { IconBadge(VibeIcons.Clock) },
+            )
+        }
     }
 }
 
@@ -438,12 +440,14 @@ fun SetStorageScreen(
                 onClick = onOpenStorageManager,
             ),
         )
-        SettingsSwitchRow(
-            title = "Storage manager",
-            subtitle = "Remove backed-up photos after 90 days",
-            checked = state.storageManagerOn,
-            onCheckedChange = onToggleStorageManager,
-        )
+        if (state.showStorageManagerRow) {
+            SettingsSwitchRow(
+                title = "Storage manager",
+                subtitle = "Remove backed-up photos after 90 days",
+                checked = state.storageManagerOn,
+                onCheckedChange = onToggleStorageManager,
+            )
+        }
     }
 }
 
@@ -585,7 +589,12 @@ fun SetDNDScreen(
     state: NotificationsState,
     onBack: () -> Unit = {},
     onToggleDnd: (Boolean) -> Unit = {},
-    onOpenDndPriority: () -> Unit = {},
+    onOpenPeople: () -> Unit = {},
+    onOpenApps: () -> Unit = {},
+    onOpenAlarms: () -> Unit = {},
+    onOpenSchedules: () -> Unit = {},
+    onOpenDuration: () -> Unit = {},
+    onOpenDisplayOptions: () -> Unit = {},
 ) {
     ListScreen(
         header = {
@@ -609,19 +618,19 @@ fun SetDNDScreen(
             title = "People",
             subtitle = state.dndPeopleSummary,
             leading = { IconBadge(VibeIcons.Users) },
-            onClick = onOpenDndPriority,
+            onClick = onOpenPeople,
         )
         ListRow(
             title = "Apps",
             subtitle = state.dndAppsSummary,
             leading = { IconBadge(VibeIcons.Grid) },
-            onClick = onOpenDndPriority,
+            onClick = onOpenApps,
         )
         ListRow(
             title = "Alarms and other interruptions",
             subtitle = state.dndAlarmsSummary,
             leading = { IconBadge(VibeIcons.AlarmClock) },
-            onClick = onOpenDndPriority,
+            onClick = onOpenAlarms,
         )
 
         SectionLabel("General")
@@ -629,14 +638,14 @@ fun SetDNDScreen(
             title = "Schedules",
             subtitle = state.dndSchedulesSummary,
             leading = { IconBadge(VibeIcons.Clock) },
-            onClick = onOpenDndPriority,
+            onClick = onOpenSchedules,
         )
-        SettingsValueRow("Duration for quick settings", state.dndDurationSummary, onClick = onOpenDndPriority)
+        SettingsValueRow("Duration for quick settings", state.dndDurationSummary, onClick = onOpenDuration)
         ListRow(
             title = "Display options for hidden notifications",
             subtitle = state.dndDisplayOptionsSummary,
             leading = { IconBadge(VibeIcons.Eye) },
-            onClick = onOpenDndPriority,
+            onClick = onOpenDisplayOptions,
         )
     }
 }
@@ -681,15 +690,26 @@ fun SetAccessibilityScreen(
         )
 
         SectionLabel("Interaction")
-        SettingsEntryRow(
-            SettingsEntry(VibeIcons.Volume, "TalkBack", state.talkBackSummary, onClick = onOpenSystemAccessibility),
-        )
-        SettingsEntryRow(
-            SettingsEntry(VibeIcons.Pointer, "Select to Speak", state.selectToSpeakSummary, onClick = onOpenSystemAccessibility),
-        )
-        SettingsEntryRow(
-            SettingsEntry(VibeIcons.Pointer, "Switch Access", state.switchAccessSummary, onClick = onOpenSystemAccessibility),
-        )
+        if (state.talkBackSummary != null) {
+            SettingsEntryRow(
+                SettingsEntry(VibeIcons.Volume, "TalkBack", state.talkBackSummary, onClick = onOpenSystemAccessibility),
+            )
+        }
+        if (state.selectToSpeakSummary != null) {
+            SettingsEntryRow(
+                SettingsEntry(VibeIcons.Pointer, "Select to Speak", state.selectToSpeakSummary, onClick = onOpenSystemAccessibility),
+            )
+        }
+        if (state.switchAccessSummary != null) {
+            SettingsEntryRow(
+                SettingsEntry(VibeIcons.Pointer, "Switch Access", state.switchAccessSummary, onClick = onOpenSystemAccessibility),
+            )
+        }
+        state.installedServices.forEach { svc ->
+            SettingsEntryRow(
+                SettingsEntry(VibeIcons.Accessibility, svc.label, svc.summary, onClick = onOpenSystemAccessibility),
+            )
+        }
         SettingsEntryRow(
             SettingsEntry(
                 VibeIcons.Clock,
@@ -705,15 +725,19 @@ fun SetAccessibilityScreen(
         )
 
         SectionLabel("Audio")
-        SettingsSwitchRow(
-            title = "Live Caption",
-            subtitle = "Caption speech on this phone",
-            checked = state.liveCaptionOn,
-            onCheckedChange = onToggleLiveCaption,
-        )
-        SettingsEntryRow(
-            SettingsEntry(VibeIcons.Headphones, "Hearing aids", state.hearingAidsSummary, onClick = onOpenSystemAccessibility),
-        )
+        if (state.showLiveCaptionRow) {
+            SettingsSwitchRow(
+                title = "Live Caption",
+                subtitle = "Caption speech on this phone",
+                checked = state.liveCaptionOn,
+                onCheckedChange = onToggleLiveCaption,
+            )
+        }
+        if (state.hearingAidsSummary != null) {
+            SettingsEntryRow(
+                SettingsEntry(VibeIcons.Headphones, "Hearing aids", state.hearingAidsSummary, onClick = onOpenSystemAccessibility),
+            )
+        }
         SettingsValueRow("Audio adjustment", state.audioAdjustmentSummary, onClick = onOpenSystemAccessibility)
     }
 }

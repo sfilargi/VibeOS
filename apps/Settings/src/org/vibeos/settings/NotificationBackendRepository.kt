@@ -69,6 +69,19 @@ class NotificationBackendRepository(
     private val activityManager: ActivityManager? =
         context.getSystemService(ActivityManager::class.java)
 
+    var lastActionResult: SettingsActionResult = SettingsActionResult.Ok
+        private set
+
+    private fun succeed(): Boolean {
+        lastActionResult = SettingsActionResult.Ok
+        return true
+    }
+
+    private fun fail(actionLabel: String, cause: Throwable? = null, detail: String? = null): Boolean {
+        lastActionResult = SettingsActionResult.failed(actionLabel, cause = cause, detail = detail)
+        return false
+    }
+
     private fun currentUserId(): Int = try {
         ActivityManager.getCurrentUser()
     } catch (_: Throwable) {
@@ -167,13 +180,17 @@ class NotificationBackendRepository(
         isBubblesSupported() &&
             Settings.Secure.getIntForUser(cr, Settings.Secure.NOTIFICATION_BUBBLES, 1, userId) == 1
 
-    fun setBubblesGloballyEnabled(enabled: Boolean) {
-        Settings.Secure.putIntForUser(
+    fun setBubblesGloballyEnabled(enabled: Boolean): Boolean = try {
+        val ok = Settings.Secure.putIntForUser(
             cr,
             Settings.Secure.NOTIFICATION_BUBBLES,
             if (enabled) 1 else 0,
             currentUserId(),
         )
+        if (ok) succeed() else fail("Couldn’t change Bubbles", detail = "rejected by system")
+    } catch (e: Throwable) {
+        Log.e(TAG, "setBubblesGloballyEnabled($enabled) failed", e)
+        fail("Couldn’t change Bubbles", e)
     }
 
     private fun isGlobalBadgingEnabled(userId: Int): Boolean =
@@ -577,9 +594,9 @@ class NotificationBackendRepository(
 
     /** Matches NotificationBackend.setNotificationsEnabledForPackage (NotificationBackend.java:182-196). */
     fun setAppNotificationsEnabled(packageName: String, uid: Int, enabled: Boolean): Boolean {
-        val nm = inm() ?: return false
+        val nm = inm() ?: return fail("Couldn’t update app notifications", detail = "notification service unavailable")
         val resolvedUid = resolveUid(packageName, uid)
-        if (resolvedUid < 0) return false
+        if (resolvedUid < 0) return fail("Couldn’t update app notifications", detail = "app UID not found")
         return try {
             if (nm.onlyHasDefaultChannel(packageName, resolvedUid)) {
                 val defaultCh = findChannel(nm, packageName, resolvedUid, NotificationSettingsLogic.DEFAULT_CHANNEL_ID, null)
@@ -593,27 +610,28 @@ class NotificationBackendRepository(
                 }
             }
             nm.setNotificationsEnabledForPackage(packageName, resolvedUid, enabled)
-            true
+            succeed()
         } catch (e: Throwable) {
             Log.e(TAG, "setNotificationsEnabledForPackage failed for $packageName enabled=$enabled", e)
-            false
+            fail("Couldn’t update app notifications", e)
         }
     }
 
     /** Matches ChannelListPreferenceController group toggle (ChannelListPreferenceController.java:365-391). */
     fun setChannelGroupBlocked(packageName: String, uid: Int, groupId: String, blocked: Boolean): Boolean {
-        val nm = inm() ?: return false
+        val nm = inm() ?: return fail("Couldn’t update notification group", detail = "notification service unavailable")
         val resolvedUid = resolveUid(packageName, uid)
-        if (resolvedUid < 0) return false
+        if (resolvedUid < 0) return fail("Couldn’t update notification group", detail = "app UID not found")
         val group = readGroupsForPackage(nm, packageName, resolvedUid, recentBlockedOnly = false)
-            .firstOrNull { it.id == groupId } ?: return false
+            .firstOrNull { it.id == groupId }
+            ?: return fail("Couldn’t update notification group", detail = "group not found")
         return try {
             group.isBlocked = blocked
             nm.updateNotificationChannelGroupForPackage(packageName, resolvedUid, group)
-            true
+            succeed()
         } catch (e: Throwable) {
             Log.e(TAG, "updateNotificationChannelGroupForPackage failed for $packageName/$groupId", e)
-            false
+            fail("Couldn’t update notification group", e)
         }
     }
 
@@ -625,10 +643,11 @@ class NotificationBackendRepository(
         conversationId: String?,
         enabled: Boolean,
     ): Boolean {
-        val nm = inm() ?: return false
+        val nm = inm() ?: return fail("Couldn’t update notification category", detail = "notification service unavailable")
         val resolvedUid = resolveUid(packageName, uid)
-        if (resolvedUid < 0) return false
-        val channel = findChannel(nm, packageName, resolvedUid, channelId, conversationId) ?: return false
+        if (resolvedUid < 0) return fail("Couldn’t update notification category", detail = "app UID not found")
+        val channel = findChannel(nm, packageName, resolvedUid, channelId, conversationId)
+            ?: return fail("Couldn’t update notification category", detail = "category not found")
         val isDefault = channel.id == NotificationSettingsLogic.DEFAULT_CHANNEL_ID
         val newImportance = NotificationSettingsLogic.importanceForChannelToggle(
             enabled = enabled,
@@ -642,34 +661,35 @@ class NotificationBackendRepository(
             if (isDefault && nm.onlyHasDefaultChannel(packageName, resolvedUid)) {
                 nm.setNotificationsEnabledForPackage(packageName, resolvedUid, enabled)
             }
-            true
+            succeed()
         } catch (e: Throwable) {
             Log.e(TAG, "setChannelEnabled failed for $packageName/$channelId", e)
-            false
+            fail("Couldn’t update notification category", e)
         }
     }
 
     fun setAppShowBadge(packageName: String, uid: Int, showBadge: Boolean): Boolean {
-        val nm = inm() ?: return false
+        val nm = inm() ?: return fail("Couldn’t update notification dot", detail = "notification service unavailable")
         val resolvedUid = resolveUid(packageName, uid)
-        if (resolvedUid < 0) return false
+        if (resolvedUid < 0) return fail("Couldn’t update notification dot", detail = "app UID not found")
         return try {
             nm.setShowBadge(packageName, resolvedUid, showBadge)
-            true
+            succeed()
         } catch (e: Throwable) {
             Log.e(TAG, "setShowBadge failed for $packageName showBadge=$showBadge", e)
-            false
+            fail("Couldn’t update notification dot", e)
         }
     }
 
     fun launchAdditionalAppSettings(packageName: String, channelId: String? = null): Boolean {
-        val intent = findAdditionalSettingsIntent(packageName, channelId) ?: return false
+        val intent = findAdditionalSettingsIntent(packageName, channelId)
+            ?: return fail("Couldn’t open app notification settings", detail = "no settings screen found")
         return try {
             context.startActivity(intent)
-            true
+            succeed()
         } catch (e: Throwable) {
             Log.e(TAG, "Failed to launch additional notification settings for $packageName", e)
-            false
+            fail("Couldn’t open app notification settings", e)
         }
     }
 
@@ -896,17 +916,18 @@ class NotificationBackendRepository(
         conversationId: String?,
         mutate: (NotificationChannel) -> Unit,
     ): Boolean {
-        val nm = inm() ?: return false
+        val nm = inm() ?: return fail("Couldn’t update notification category", detail = "notification service unavailable")
         val resolvedUid = resolveUid(packageName, uid)
-        if (resolvedUid < 0) return false
-        val channel = findChannel(nm, packageName, resolvedUid, channelId, conversationId) ?: return false
+        if (resolvedUid < 0) return fail("Couldn’t update notification category", detail = "app UID not found")
+        val channel = findChannel(nm, packageName, resolvedUid, channelId, conversationId)
+            ?: return fail("Couldn’t update notification category", detail = "category not found")
         return try {
             mutate(channel)
             nm.updateNotificationChannelForPackage(packageName, resolvedUid, channel)
-            true
+            succeed()
         } catch (e: Throwable) {
             Log.e(TAG, "updateNotificationChannelForPackage failed for $packageName/$channelId", e)
-            false
+            fail("Couldn’t update notification category", e)
         }
     }
 
@@ -1133,13 +1154,17 @@ class NotificationBackendRepository(
             userId,
         ) == 1
 
-    fun setNotificationHistoryEnabled(enabled: Boolean) {
-        Settings.Secure.putIntForUser(
+    fun setNotificationHistoryEnabled(enabled: Boolean): Boolean = try {
+        val ok = Settings.Secure.putIntForUser(
             cr,
             Settings.Secure.NOTIFICATION_HISTORY_ENABLED,
             if (enabled) 1 else 0,
             currentUserId(),
         )
+        if (ok) succeed() else fail("Couldn’t change Notification history", detail = "rejected by system")
+    } catch (e: Throwable) {
+        Log.e(TAG, "setNotificationHistoryEnabled($enabled) failed", e)
+        fail("Couldn’t change Notification history", e)
     }
 
     fun loadNotificationHistory(
@@ -1415,9 +1440,9 @@ class NotificationBackendRepository(
 
     /** Matches RecentConversationsPreferenceController.java:192-199. */
     fun materializeRecentConversationChannel(entry: ConversationEntryUi): Boolean {
-        val nm = inm() ?: return false
+        val nm = inm() ?: return fail("Couldn’t open conversation", detail = "notification service unavailable")
         val parent = findChannel(nm, entry.packageName, entry.uid, entry.parentChannelId, null)
-            ?: return false
+            ?: return fail("Couldn’t open conversation", detail = "parent category not found")
         return try {
             nm.createConversationNotificationChannelForPackage(
                 entry.packageName,
@@ -1425,36 +1450,36 @@ class NotificationBackendRepository(
                 parent,
                 entry.conversationId,
             )
-            true
+            succeed()
         } catch (e: Throwable) {
             Log.e(TAG, "createConversationNotificationChannelForPackage failed for ${entry.packageName}", e)
-            false
+            fail("Couldn’t open conversation", e)
         }
     }
 
     fun removeRecentConversation(entry: ConversationEntryUi): Boolean {
-        val pmService = people() ?: return false
+        val pmService = people() ?: return fail("Couldn’t remove conversation", detail = "people service unavailable")
         return try {
             pmService.removeRecentConversation(
                 entry.packageName,
                 UserHandle.getUserId(entry.uid),
                 entry.conversationId,
             )
-            true
+            succeed()
         } catch (e: Throwable) {
             Log.e(TAG, "removeRecentConversation failed for ${entry.packageName}/${entry.conversationId}", e)
-            false
+            fail("Couldn’t remove conversation", e)
         }
     }
 
     fun removeAllRecentConversations(): Boolean {
-        val pmService = people() ?: return false
+        val pmService = people() ?: return fail("Couldn’t clear conversations", detail = "people service unavailable")
         return try {
             pmService.removeAllRecentConversations()
-            true
+            succeed()
         } catch (e: Throwable) {
             Log.e(TAG, "removeAllRecentConversations failed", e)
-            false
+            fail("Couldn’t clear conversations", e)
         }
     }
 
@@ -1585,18 +1610,18 @@ class NotificationBackendRepository(
 
     /** Matches BubblePreferenceController.java:119-125, 165-173. */
     fun setAppBubblePreference(packageName: String, uid: Int, preference: Int): Boolean {
-        val nm = inm() ?: return false
+        val nm = inm() ?: return fail("Couldn’t update app bubbles", detail = "notification service unavailable")
         val resolvedUid = resolveUid(packageName, uid)
-        if (resolvedUid < 0) return false
+        if (resolvedUid < 0) return fail("Couldn’t update app bubbles", detail = "app UID not found")
         return try {
             if (!isBubblesGloballyEnabled() && preference != NotificationSettingsLogic.BUBBLE_PREFERENCE_NONE) {
                 setBubblesGloballyEnabled(true)
             }
             nm.setBubblesAllowed(packageName, resolvedUid, preference)
-            true
+            succeed()
         } catch (e: Throwable) {
             Log.e(TAG, "setBubblesAllowed failed for $packageName pref=$preference", e)
-            false
+            fail("Couldn’t update app bubbles", e)
         }
     }
 
@@ -1663,40 +1688,56 @@ class NotificationBackendRepository(
         )
     }
 
-    fun setLockScreenShowNotifications(enabled: Boolean) {
-        Settings.Secure.putIntForUser(
+    fun setLockScreenShowNotifications(enabled: Boolean): Boolean = try {
+        val ok = Settings.Secure.putIntForUser(
             cr,
             Settings.Secure.LOCK_SCREEN_SHOW_NOTIFICATIONS,
             if (enabled) 1 else 0,
             currentUserId(),
         )
+        if (ok) succeed() else fail("Couldn’t update lock screen notifications", detail = "rejected by system")
+    } catch (e: Throwable) {
+        Log.e(TAG, "setLockScreenShowNotifications($enabled) failed", e)
+        fail("Couldn’t update lock screen notifications", e)
     }
 
-    fun setLockScreenShowSilent(enabled: Boolean) {
-        Settings.Secure.putIntForUser(
+    fun setLockScreenShowSilent(enabled: Boolean): Boolean = try {
+        val ok = Settings.Secure.putIntForUser(
             cr,
             Settings.Secure.LOCK_SCREEN_SHOW_SILENT_NOTIFICATIONS,
             if (enabled) 1 else 0,
             currentUserId(),
         )
+        if (ok) succeed() else fail("Couldn’t update silent notifications setting", detail = "rejected by system")
+    } catch (e: Throwable) {
+        Log.e(TAG, "setLockScreenShowSilent($enabled) failed", e)
+        fail("Couldn’t update silent notifications setting", e)
     }
 
-    fun setLockScreenShowSensitive(enabled: Boolean) {
-        Settings.Secure.putIntForUser(
+    fun setLockScreenShowSensitive(enabled: Boolean): Boolean = try {
+        val ok = Settings.Secure.putIntForUser(
             cr,
             Settings.Secure.LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS,
             if (enabled) 1 else 0,
             currentUserId(),
         )
+        if (ok) succeed() else fail("Couldn’t update sensitive notifications setting", detail = "rejected by system")
+    } catch (e: Throwable) {
+        Log.e(TAG, "setLockScreenShowSensitive($enabled) failed", e)
+        fail("Couldn’t update sensitive notifications setting", e)
     }
 
-    fun setLockScreenShowSeen(showSeen: Boolean) {
-        Settings.Secure.putIntForUser(
+    fun setLockScreenShowSeen(showSeen: Boolean): Boolean = try {
+        val ok = Settings.Secure.putIntForUser(
             cr,
             "lock_screen_show_only_unseen_notifications",
             NotificationSettingsLogic.onlyUnseenSettingFromShowSeen(showSeen),
             currentUserId(),
         )
+        if (ok) succeed() else fail("Couldn’t update seen notifications setting", detail = "rejected by system")
+    } catch (e: Throwable) {
+        Log.e(TAG, "setLockScreenShowSeen($showSeen) failed", e)
+        fail("Couldn’t update seen notifications setting", e)
     }
 
     /**

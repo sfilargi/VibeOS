@@ -99,12 +99,14 @@ fun SetSecurityScreen(
             leading = { IconBadge(VibeIcons.Lock) },
             onClick = onOpenDeviceUnlock,
         )
-        ListRow(
-            title = "Find My Device",
-            subtitle = state.findMyDeviceSummary,
-            leading = { IconBadge(VibeIcons.MapPin) },
-            onClick = onOpenSecuritySettings,
-        )
+        if (state.findMyDeviceSummary != null) {
+            ListRow(
+                title = "Find My Device",
+                subtitle = state.findMyDeviceSummary,
+                leading = { IconBadge(VibeIcons.MapPin) },
+                onClick = onOpenSecuritySettings,
+            )
+        }
         ListRow(
             title = "App security",
             subtitle = state.appSecuritySummary,
@@ -131,18 +133,20 @@ fun SetSecurityScreen(
             leading = { IconBadge(VibeIcons.Eye) },
             onClick = onOpenPrivacySettings,
         )
-        SettingsSwitchRow(
-            title = "Camera access",
-            subtitle = "For apps and services",
-            checked = state.cameraAccessOn,
-            onCheckedChange = onToggleCameraAccess,
-        )
-        SettingsSwitchRow(
-            title = "Microphone access",
-            subtitle = "For apps and services",
-            checked = state.micAccessOn,
-            onCheckedChange = onToggleMicAccess,
-        )
+        if (state.showSensorPrivacyToggles) {
+            SettingsSwitchRow(
+                title = "Camera access",
+                subtitle = "For apps and services",
+                checked = state.cameraAccessOn,
+                onCheckedChange = onToggleCameraAccess,
+            )
+            SettingsSwitchRow(
+                title = "Microphone access",
+                subtitle = "For apps and services",
+                checked = state.micAccessOn,
+                onCheckedChange = onToggleMicAccess,
+            )
+        }
         SettingsSwitchRow(
             title = "Show clipboard access",
             subtitle = "When apps read copied text",
@@ -217,7 +221,10 @@ fun SetLocationScreen(
 fun SetSafetyScreen(
     state: SafetyState,
     onBack: () -> Unit = {},
-    onOpenEmergencyInfo: () -> Unit = {},
+    onOpenEmergencySos: () -> Unit = {},
+    onOpenMedicalInfo: () -> Unit = {},
+    onOpenEmergencyContacts: () -> Unit = {},
+    onOpenWirelessAlerts: () -> Unit = {},
     onToggleEmergencyLocation: (Boolean) -> Unit = {},
     onToggleCrisisAlerts: (Boolean) -> Unit = {},
     onToggleCrashDetection: (Boolean) -> Unit = {},
@@ -235,51 +242,65 @@ fun SetSafetyScreen(
             title = "Emergency SOS",
             subtitle = state.emergencySosSummary,
             leading = { IconBadge(VibeIcons.Siren) },
-            onClick = onOpenEmergencyInfo,
+            onClick = onOpenEmergencySos,
         )
-        ListRow(
-            title = "Medical information",
-            subtitle = state.medicalInfoSummary,
-            leading = { IconBadge(VibeIcons.File) },
-            onClick = onOpenEmergencyInfo,
-        )
-        ListRow(
-            title = "Emergency contacts",
-            subtitle = state.emergencyContactsSummary,
-            leading = { IconBadge(VibeIcons.Users) },
-            onClick = onOpenEmergencyInfo,
-        )
-        SettingsSwitchRow(
-            title = "Emergency Location Service",
-            subtitle = "Send location to emergency services",
-            checked = state.emergencyLocationOn,
-            onCheckedChange = onToggleEmergencyLocation,
-        )
-        SettingsSwitchRow(
-            title = "Crisis alerts",
-            subtitle = "Natural disasters and public emergencies",
-            checked = state.crisisAlertsOn,
-            onCheckedChange = onToggleCrisisAlerts,
-        )
-        ListRow(
-            title = "Wireless emergency alerts",
-            subtitle = state.wirelessAlertsSummary,
-            leading = { IconBadge(VibeIcons.Bell) },
-            onClick = onOpenEmergencyInfo,
-        )
-        SettingsSwitchRow(
-            title = "Car crash detection",
-            subtitle = "Call emergency services after a crash",
-            checked = state.crashDetectionOn,
-            onCheckedChange = onToggleCrashDetection,
-            leading = { IconBadge(VibeIcons.Car) },
-        )
-        ListRow(
-            title = "Safety check",
-            subtitle = state.safetyCheckSummary,
-            leading = { IconBadge(VibeIcons.Shield) },
-            onClick = onOpenEmergencyInfo,
-        )
+        if (state.medicalInfoSummary != null) {
+            ListRow(
+                title = "Medical information",
+                subtitle = state.medicalInfoSummary,
+                leading = { IconBadge(VibeIcons.File) },
+                onClick = onOpenMedicalInfo,
+            )
+        }
+        if (state.emergencyContactsSummary != null) {
+            ListRow(
+                title = "Emergency contacts",
+                subtitle = state.emergencyContactsSummary,
+                leading = { IconBadge(VibeIcons.Users) },
+                onClick = onOpenEmergencyContacts,
+            )
+        }
+        if (state.showEmergencyLocationRow) {
+            SettingsSwitchRow(
+                title = "Emergency Location Service",
+                subtitle = "Send location to emergency services",
+                checked = state.emergencyLocationOn,
+                onCheckedChange = onToggleEmergencyLocation,
+            )
+        }
+        if (state.showCrisisAlertsRow) {
+            SettingsSwitchRow(
+                title = "Crisis alerts",
+                subtitle = "Natural disasters and public emergencies",
+                checked = state.crisisAlertsOn,
+                onCheckedChange = onToggleCrisisAlerts,
+            )
+        }
+        if (state.wirelessAlertsSummary != null) {
+            ListRow(
+                title = "Wireless emergency alerts",
+                subtitle = state.wirelessAlertsSummary,
+                leading = { IconBadge(VibeIcons.Bell) },
+                onClick = onOpenWirelessAlerts,
+            )
+        }
+        if (state.showCrashDetectionRow) {
+            SettingsSwitchRow(
+                title = "Car crash detection",
+                subtitle = "Call emergency services after a crash",
+                checked = state.crashDetectionOn,
+                onCheckedChange = onToggleCrashDetection,
+                leading = { IconBadge(VibeIcons.Car) },
+            )
+        }
+        if (state.safetyCheckSummary != null) {
+            ListRow(
+                title = "Safety check",
+                subtitle = state.safetyCheckSummary,
+                leading = { IconBadge(VibeIcons.Shield) },
+                onClick = onOpenEmergencySos,
+            )
+        }
     }
 }
 
@@ -344,6 +365,7 @@ fun SetWellbeingScreen(
     state: WellbeingState,
     dndOn: Boolean,
     onBack: () -> Unit = {},
+    onOpenBedtime: () -> Unit = {},
     onOpenManageNotifications: () -> Unit = {},
     onOpenDnd: () -> Unit = {},
     onToggleShowIcon: (Boolean) -> Unit = {},
@@ -363,27 +385,36 @@ fun SetWellbeingScreen(
             }
         }
 
-        SectionLabel("Ways to disconnect", top = 20.dp)
-        ListRow(
-            title = "Dashboard",
-            subtitle = "App timers and usage",
-            leading = { IconBadge(VibeIcons.Grid) },
-            onClick = {},
-        )
-        ListRow(
-            title = "Bedtime mode",
-            subtitle = state.bedtimeSummary,
-            leading = { IconBadge(VibeIcons.Bed) },
-            onClick = {},
-        )
-        ListRow(
-            title = "Focus mode",
-            subtitle = "Pause distracting apps",
-            leading = { IconBadge(VibeIcons.Hourglass) },
-            onClick = {},
-        )
+        val showDisconnectSection = state.showGmsWellbeingRows || state.bedtimeSummary != null
+        if (showDisconnectSection) {
+            SectionLabel("Ways to disconnect", top = 20.dp)
+            if (state.showGmsWellbeingRows) {
+                ListRow(
+                    title = "Dashboard",
+                    subtitle = "App timers and usage",
+                    leading = { IconBadge(VibeIcons.Grid) },
+                    onClick = {},
+                )
+            }
+            if (state.bedtimeSummary != null) {
+                ListRow(
+                    title = "Bedtime mode",
+                    subtitle = state.bedtimeSummary,
+                    leading = { IconBadge(VibeIcons.Bed) },
+                    onClick = onOpenBedtime,
+                )
+            }
+            if (state.showGmsWellbeingRows) {
+                ListRow(
+                    title = "Focus mode",
+                    subtitle = "Pause distracting apps",
+                    leading = { IconBadge(VibeIcons.Hourglass) },
+                    onClick = {},
+                )
+            }
+        }
 
-        SectionLabel("Reduce interruptions")
+        SectionLabel("Reduce interruptions", top = if (showDisconnectSection) 28.dp else 20.dp)
         ListRow(
             title = "Manage notifications",
             leading = { IconBadge(VibeIcons.Bell) },
@@ -395,17 +426,19 @@ fun SetWellbeingScreen(
             leading = { IconBadge(VibeIcons.Moon) },
             onClick = onOpenDnd,
         )
-        SettingsSwitchRow(
-            title = "Show icon in the app list",
-            checked = state.showIconInAppList,
-            onCheckedChange = onToggleShowIcon,
-        )
-        ListRow(
-            title = "Parental controls",
-            subtitle = "Add content restrictions",
-            leading = { IconBadge(VibeIcons.Users) },
-            onClick = {},
-        )
+        if (state.showGmsWellbeingRows) {
+            SettingsSwitchRow(
+                title = "Show icon in the app list",
+                checked = state.showIconInAppList,
+                onCheckedChange = onToggleShowIcon,
+            )
+            ListRow(
+                title = "Parental controls",
+                subtitle = "Add content restrictions",
+                leading = { IconBadge(VibeIcons.Users) },
+                onClick = {},
+            )
+        }
     }
 }
 
@@ -503,12 +536,14 @@ fun SetSystemScreen(
             leading = { IconBadge(VibeIcons.Refresh) },
             onClick = onOpenBackup,
         )
-        ListRow(
-            title = "Multiple users",
-            subtitle = system.multipleUsersSummary,
-            leading = { IconBadge(VibeIcons.Users) },
-            onClick = onOpenMultipleUsers,
-        )
+        if (system.multipleUsersSummary != null) {
+            ListRow(
+                title = "Multiple users",
+                subtitle = system.multipleUsersSummary,
+                leading = { IconBadge(VibeIcons.Users) },
+                onClick = onOpenMultipleUsers,
+            )
+        }
         ListRow(
             title = "System update",
             subtitle = system.systemUpdateSummary,
@@ -532,7 +567,9 @@ fun SetLanguagesScreen(
     state: LanguagesState,
     onBack: () -> Unit = {},
     onOpenLocaleSettings: () -> Unit = {},
+    onOpenVoiceInputSettings: () -> Unit = {},
     onOpenTtsSettings: () -> Unit = {},
+    onOpenRegionalPreferences: () -> Unit = {},
 ) {
     ListScreen(
         header = {
@@ -567,24 +604,32 @@ fun SetLanguagesScreen(
             onClick = onOpenLocaleSettings,
         )
 
-        SectionLabel("Speech")
-        ListRow(
-            title = "Voice input",
-            subtitle = state.voiceInputSummary,
-            leading = { IconBadge(VibeIcons.Mic) },
-            onClick = onOpenTtsSettings,
-        )
-        ListRow(
-            title = "Text-to-speech output",
-            subtitle = state.ttsSummary,
-            leading = { IconBadge(VibeIcons.Volume) },
-            onClick = onOpenTtsSettings,
-        )
+        if (state.voiceInputSummary != null || state.ttsSummary != null) {
+            SectionLabel("Speech")
+            if (state.voiceInputSummary != null) {
+                ListRow(
+                    title = "Voice input",
+                    subtitle = state.voiceInputSummary,
+                    leading = { IconBadge(VibeIcons.Mic) },
+                    onClick = onOpenVoiceInputSettings,
+                )
+            }
+            if (state.ttsSummary != null) {
+                ListRow(
+                    title = "Text-to-speech output",
+                    subtitle = state.ttsSummary,
+                    leading = { IconBadge(VibeIcons.Volume) },
+                    onClick = onOpenTtsSettings,
+                )
+            }
+        }
 
         SectionLabel("Regional preferences")
-        SettingsValueRow("Temperature", state.temperatureUnit, onClick = onOpenLocaleSettings)
-        SettingsValueRow("First day of week", state.firstDayOfWeek, onClick = onOpenLocaleSettings)
-        SettingsValueRow("Numbers", state.numbersFormat, onClick = onOpenLocaleSettings)
+        SettingsValueRow("Temperature", state.temperatureUnit, onClick = onOpenRegionalPreferences)
+        SettingsValueRow("First day of week", state.firstDayOfWeek, onClick = onOpenRegionalPreferences)
+        if (state.numbersFormat != null) {
+            SettingsValueRow("Numbers", state.numbersFormat, onClick = onOpenRegionalPreferences)
+        }
     }
 }
 
@@ -658,24 +703,30 @@ fun SetKeyboardScreen(
         )
 
         SectionLabel("Preferences")
-        SettingsSwitchRow("Number row", state.numberRowOn, onToggleNumberRow)
-        SettingsSwitchRow("Emoji in the symbols keyboard", state.emojiInSymbolsOn, onToggleEmojiInSymbols)
-        SettingsSwitchRow("Show a larger key when pressed", state.keyPopupOn, onToggleKeyPopup)
-        SettingsSwitchRow("Sound on keypress", state.soundOnKeypressOn, onToggleSoundOnKeypress)
+        if (state.showExtendedMockupRows) {
+            SettingsSwitchRow("Number row", state.numberRowOn, onToggleNumberRow)
+            SettingsSwitchRow("Emoji in the symbols keyboard", state.emojiInSymbolsOn, onToggleEmojiInSymbols)
+            SettingsSwitchRow("Show a larger key when pressed", state.keyPopupOn, onToggleKeyPopup)
+            SettingsSwitchRow("Sound on keypress", state.soundOnKeypressOn, onToggleSoundOnKeypress)
+        }
         SettingsSwitchRow("Haptic feedback on keypress", state.hapticOnKeypressOn, onToggleHapticOnKeypress)
-        SettingsValueRow("Keyboard height", state.keyboardHeightLabel)
+        if (state.keyboardHeightLabel != null) {
+            SettingsValueRow("Keyboard height", state.keyboardHeightLabel)
+        }
 
         SectionLabel("Text correction")
         SettingsSwitchRow("Show suggestions", state.wordSuggestionsOn, onToggleWordSuggestions)
-        SettingsSwitchRow("Auto-correction", state.autoCorrectionOn, onToggleAutoCorrection)
-        SettingsSwitchRow("Auto-capitalization", state.autoCapitalizationOn, onToggleAutoCapitalization)
-        SettingsSwitchRow("Double-space period", state.doubleSpacePeriodOn, onToggleDoubleSpacePeriod)
-        SettingsSwitchRow(
-            title = "Greek accent key",
-            subtitle = "Tap ΄ then a vowel",
-            checked = state.greekAccentKeyOn,
-            onCheckedChange = onToggleGreekAccentKey,
-        )
+        if (state.showExtendedMockupRows) {
+            SettingsSwitchRow("Auto-correction", state.autoCorrectionOn, onToggleAutoCorrection)
+            SettingsSwitchRow("Auto-capitalization", state.autoCapitalizationOn, onToggleAutoCapitalization)
+            SettingsSwitchRow("Double-space period", state.doubleSpacePeriodOn, onToggleDoubleSpacePeriod)
+            SettingsSwitchRow(
+                title = "Greek accent key",
+                subtitle = "Tap ΄ then a vowel",
+                checked = state.greekAccentKeyOn,
+                onCheckedChange = onToggleGreekAccentKey,
+            )
+        }
         if (state.showClipboardHistoryRow) {
             SettingsSwitchRow(
                 title = "Clipboard history",
@@ -685,13 +736,15 @@ fun SetKeyboardScreen(
             )
         }
 
-        SectionLabel("Glide typing")
-        SettingsSwitchRow(
-            title = "Glide typing",
-            subtitle = "Slide through letters to type",
-            checked = state.glideTypingOn,
-            onCheckedChange = onToggleGlideTyping,
-        )
+        if (state.showExtendedMockupRows) {
+            SectionLabel("Glide typing")
+            SettingsSwitchRow(
+                title = "Glide typing",
+                subtitle = "Slide through letters to type",
+                checked = state.glideTypingOn,
+                onCheckedChange = onToggleGlideTyping,
+            )
+        }
     }
 }
 
@@ -717,12 +770,14 @@ fun SetGesturesScreen(
             )
         },
     ) {
-        SettingsSwitchRow(
-            title = "Flip to silence",
-            subtitle = "Turn the phone face down to silence it",
-            checked = state.flipToSilenceOn,
-            onCheckedChange = onToggleFlipToSilence,
-        )
+        if (state.showFlipToSilenceRow) {
+            SettingsSwitchRow(
+                title = "Flip to silence",
+                subtitle = "Turn the phone face down to silence it",
+                checked = state.flipToSilenceOn,
+                onCheckedChange = onToggleFlipToSilence,
+            )
+        }
         SettingsSwitchRow("Lift to check phone", state.liftToCheckOn, onToggleLiftToCheck)
         SettingsSwitchRow("Tap to check phone", state.tapToCheckOn, onToggleTapToCheck)
         SettingsSwitchRow(
@@ -737,12 +792,14 @@ fun SetGesturesScreen(
             checked = state.oneHandedModeOn,
             onCheckedChange = onToggleOneHanded,
         )
-        SettingsSwitchRow(
-            title = "Quick tap",
-            subtitle = "Tap the back of the phone twice to take a screenshot",
-            checked = state.quickTapOn,
-            onCheckedChange = onToggleQuickTap,
-        )
+        if (state.showQuickTapRow) {
+            SettingsSwitchRow(
+                title = "Quick tap",
+                subtitle = "Tap the back of the phone twice to take a screenshot",
+                checked = state.quickTapOn,
+                onCheckedChange = onToggleQuickTap,
+            )
+        }
         SettingsValueRow("Navigation mode", state.navigationModeLabel, onClick = onOpenNavigationSettings)
         SettingsValueRow(
             title = "Press and hold power button",

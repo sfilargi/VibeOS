@@ -47,6 +47,8 @@ class VibeSettingsV5ScreenshotTest {
             fontSizePercent = 40,
             displaySizePercent = 50,
             darkThemeOn = true,
+            darkThemeSubtitle = "Always on for this OS",
+            darkThemeEnabled = true,
             nightLightOn = false,
             lockScreenSummary = "Show all content",
             tapToCheckOn = true,
@@ -56,6 +58,7 @@ class VibeSettingsV5ScreenshotTest {
             boldTextOn = false,
             highContrastTextOn = false,
             outlineButtonsOn = true,
+            showOutlineButtonsRow = true,
             showAutoBrightness = true,
             showOplusColorControls = false,
         ),
@@ -91,6 +94,7 @@ class VibeSettingsV5ScreenshotTest {
             greekAccentKeyOn = true,
             glideTypingOn = true,
             showClipboardHistoryRow = false,
+            showExtendedMockupRows = true,
         ),
         lock = LockState(
             pinSummary = "PIN",
@@ -115,11 +119,11 @@ class VibeSettingsV5ScreenshotTest {
             wifiEnabled = true,
             connectedSsid = "Home",
             wifiNetworks = listOf(
-                WifiNetworkEntry("Home", secured = true, connected = true, saved = true, levelDbm = -45, strengthOverride = "Excellent"),
-                WifiNetworkEntry("Studio", secured = true, connected = false, saved = false, levelDbm = -60, strengthOverride = "Good"),
-                WifiNetworkEntry("Café Guest", secured = false, connected = false, saved = false, levelDbm = -72, strengthOverride = "Fair"),
-                WifiNetworkEntry("Neighbor 5G", secured = true, connected = false, saved = false, levelDbm = -84, strengthOverride = "Weak"),
-                WifiNetworkEntry("Library", secured = false, connected = false, saved = false, levelDbm = -86, strengthOverride = "Weak"),
+                WifiNetworkEntry("Home", secured = true, connected = true, saved = true, levelDbm = -45),
+                WifiNetworkEntry("Studio", secured = true, connected = false, saved = false, levelDbm = -60),
+                WifiNetworkEntry("Café Guest", secured = false, connected = false, saved = false, levelDbm = -72),
+                WifiNetworkEntry("Neighbor 5G", secured = true, connected = false, saved = false, levelDbm = -84),
+                WifiNetworkEntry("Library", secured = false, connected = false, saved = false, levelDbm = -86),
             ),
             savedNetworkCount = 6,
             mobileDataEnabled = true,
@@ -129,18 +133,20 @@ class VibeSettingsV5ScreenshotTest {
             dataSaverSummary = "Off",
             vpnSummary = "None",
             privateDnsSummary = "Automatic",
+            adaptiveConnectivitySummary = "Extends battery life by managing connections",
             showProductionMobileRows = false,
         ),
         bluetooth = BluetoothState(
             enabled = true,
             nfcEnabled = true,
+            hasNfcHardware = true,
             pairedDevices = listOf(
                 BluetoothDeviceEntry(
                     "00:01",
                     "Studio Buds",
                     paired = true,
                     connected = true,
-                    subtitleOverride = "Connected · 72% battery",
+                    subtitle = "Connected · 72% battery",
                     kind = BluetoothDeviceEntry.DeviceKind.HEADPHONES,
                 ),
                 BluetoothDeviceEntry(
@@ -148,7 +154,7 @@ class VibeSettingsV5ScreenshotTest {
                     "Watch",
                     paired = true,
                     connected = false,
-                    subtitleOverride = "Not connected",
+                    subtitle = "Not connected",
                     kind = BluetoothDeviceEntry.DeviceKind.WATCH,
                 ),
                 BluetoothDeviceEntry(
@@ -156,7 +162,7 @@ class VibeSettingsV5ScreenshotTest {
                     "Car audio",
                     paired = true,
                     connected = false,
-                    subtitleOverride = "Not connected",
+                    subtitle = "Not connected",
                     kind = BluetoothDeviceEntry.DeviceKind.CAR,
                 ),
             ),
@@ -216,6 +222,8 @@ class VibeSettingsV5ScreenshotTest {
             adaptiveBatteryOn = true,
             showPercentageInStatusBar = true,
             adaptiveChargingOn = true,
+            adaptiveChargingSubtitle = "Finish charging just before you wake up",
+            showAdaptiveChargingRow = true,
             usageEntries = listOf(
                 BatteryUsageEntry("Messages", 18),
                 BatteryUsageEntry("Phone", 11),
@@ -253,6 +261,7 @@ class VibeSettingsV5ScreenshotTest {
             systemUpdatesSummary = "December 1, 2026",
             cameraAccessOn = true,
             micAccessOn = true,
+            showSensorPrivacyToggles = true,
             showClipboardAccessOn = true,
             showPasswordsOn = false,
         ),
@@ -272,9 +281,12 @@ class VibeSettingsV5ScreenshotTest {
             medicalInfoSummary = "Allergies, medications, blood type",
             emergencyContactsSummary = "Mom",
             emergencyLocationOn = true,
+            showEmergencyLocationRow = true,
             crisisAlertsOn = true,
+            showCrisisAlertsRow = true,
             wirelessAlertsSummary = "Extreme threats, AMBER alerts",
             crashDetectionOn = false,
+            showCrashDetectionRow = true,
             safetyCheckSummary = "Check in with contacts while out",
         ),
         passwords = PasswordsState(
@@ -300,6 +312,7 @@ class VibeSettingsV5ScreenshotTest {
             ),
             bedtimeSummary = "On · 10:30 PM – 6:30 AM",
             showIconInAppList = false,
+            showGmsWellbeingRows = true,
         ),
         accessibility = AccessibilityState(
             talkBackSummary = "Off",
@@ -308,6 +321,7 @@ class VibeSettingsV5ScreenshotTest {
             removeAnimationsOn = false,
             powerEndsCallOn = false,
             liveCaptionOn = false,
+            showLiveCaptionRow = true,
             hearingAidsSummary = "None paired",
             audioAdjustmentSummary = "Mono off",
         ),
@@ -319,14 +333,17 @@ class VibeSettingsV5ScreenshotTest {
             lockClockSummary = "Large, thin",
             lockShortcutsSummary = "Torch and camera",
             swipeUnlockOn = true,
+            showConfigurableStyleRows = true,
         ),
         gestures = GesturesState(
             flipToSilenceOn = true,
+            showFlipToSilenceRow = true,
             liftToCheckOn = true,
             tapToCheckOn = true,
             quickCameraOn = true,
             oneHandedModeOn = false,
             quickTapOn = false,
+            showQuickTapRow = true,
             navigationModeLabel = "Gestures",
             powerButtonHoldLabel = "Power menu",
         ),
@@ -783,6 +800,101 @@ class VibeSettingsV5ScreenshotTest {
         )
 
         for ((name, content) in notifPages) {
+            screenshotRule.composeRule.mainClock.autoAdvance = false
+            val bmp = screenshotRule.captureScreen(name = name) {
+                VibeTheme {
+                    content()
+                }
+            }
+            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(Color.BLACK, bmp.getPixel(12, 1400))
+            bmp.recycle()
+        }
+    }
+
+    @Test
+    fun captureAllDndSubpagesV5() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        val policy = DndPolicyState(
+            dndOn = true,
+            callSenders = DndSettingsLogic.SENDERS_STARRED,
+            repeatCallersAllowed = true,
+            repeatCallersThresholdMinutes = 15,
+            messageSenders = DndSettingsLogic.SENDERS_CONTACTS,
+            conversationSenders = DndSettingsLogic.CONVO_IMPORTANT,
+            allowPriorityChannels = true,
+            alarmsAllowed = true,
+            mediaAllowed = true,
+            touchSoundsAllowed = false,
+            remindersAllowed = false,
+            eventsAllowed = true,
+            suppressedVisualEffects = DndSettingsLogic.SUPPRESSED_PEEK or DndSettingsLogic.SUPPRESSED_BADGE,
+            hasNotificationLed = false,
+            durationMinutes = 60,
+        )
+        val appsState = DndAppsState(
+            allowPriorityChannels = true,
+            bypassingApps = listOf(
+                DndBypassAppUi("org.vibeos.clock", 10110, "Clock", 2, 2, allChannelsBypass = true),
+                DndBypassAppUi("org.vibeos.calendar", 10111, "Calendar", 1, 3, allChannelsBypass = false),
+            ),
+            addableApps = listOf(
+                DndBypassAppUi("org.vibeos.messages", 10112, "Messages", 0, 2, allChannelsBypass = false),
+            ),
+        )
+        val appChannels = DndAppBypassDetailState(
+            packageName = "org.vibeos.calendar",
+            uid = 10111,
+            appLabel = "Calendar",
+            allowPriorityChannels = true,
+            channels = listOf(
+                DndBypassChannelUi("events", "Event reminders", "Reminders", bypassDnd = true),
+                DndBypassChannelUi("invites", "Invitations", "Reminders", bypassDnd = false),
+            ),
+        )
+        val scheduleItem = DndScheduleItemUi(
+            id = "sched-sleep",
+            name = "Sleeping",
+            enabled = true,
+            active = false,
+            triggerDescription = "Sun–Thu · 10:30 PM – 6:30 AM",
+            isTimeSchedule = true,
+            days = DndSettingsLogic.WEEKDAYS_SUN_THU,
+            startHour = 22,
+            startMinute = 30,
+            endHour = 6,
+            endMinute = 30,
+            exitAtAlarm = true,
+        )
+        val schedulesState = DndSchedulesState(
+            schedules = listOf(scheduleItem),
+            use24Hour = false,
+        )
+
+        val dndPages: List<Pair<String, @Composable () -> Unit>> = listOf(
+            "SetDndPeople" to { SetDndPeopleScreen(state = policy) },
+            "SetDndApps" to { SetDndAppsScreen(state = appsState) },
+            "SetDndAppChannels" to { SetDndAppChannelsScreen(state = appChannels) },
+            "SetDndAlarms" to { SetDndAlarmsScreen(state = policy) },
+            "SetDndDisplayOptions" to { SetDndDisplayOptionsScreen(state = policy) },
+            "SetDndDuration" to { SetDndDurationScreen(durationMinutes = 60) },
+            "SetDndSchedules" to { SetDndSchedulesScreen(state = schedulesState) },
+            "SetDndScheduleDetail" to {
+                SetDndScheduleDetailScreen(schedule = scheduleItem, use24Hour = false)
+            },
+            "SetDndErrorBanner" to {
+                SettingsActionErrorHost(
+                    errorMessage = "Couldn’t change Do Not Disturb: does not have STATUS_BAR_SERVICE",
+                    onDismiss = {},
+                ) {
+                    SetDNDScreen(dndOn = false, state = mockupFixtureState().notifications)
+                }
+            },
+        )
+
+        for ((name, content) in dndPages) {
             screenshotRule.composeRule.mainClock.autoAdvance = false
             val bmp = screenshotRule.captureScreen(name = name) {
                 VibeTheme {

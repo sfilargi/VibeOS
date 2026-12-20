@@ -44,6 +44,19 @@ sealed interface SettingsRoute {
     data object Storage : SettingsRoute
     data object Sound : SettingsRoute
     data object DND : SettingsRoute
+    data object DndPeople : SettingsRoute
+    data object DndApps : SettingsRoute
+    data class DndAppChannels(
+        val packageName: String,
+        val uid: Int = -1,
+    ) : SettingsRoute
+    data object DndAlarms : SettingsRoute
+    data object DndSchedules : SettingsRoute
+    data class DndScheduleDetail(
+        val ruleId: String? = null,
+    ) : SettingsRoute
+    data object DndDuration : SettingsRoute
+    data object DndDisplayOptions : SettingsRoute
     data object Display : SettingsRoute
     data object DisplayText : SettingsRoute
     data object Wallpaper : SettingsRoute
@@ -74,7 +87,6 @@ data class WifiNetworkEntry(
     val levelDbm: Int,
     val securityTypes: List<Int> = emptyList(),
     val savedNetworkId: Int? = null,
-    val strengthOverride: String? = null,
 ) {
     val authKind: WifiSecuritySupport.AuthKind
         get() = if (securityTypes.isNotEmpty()) {
@@ -86,7 +98,7 @@ data class WifiNetworkEntry(
         }
 
     val strengthLabel: String
-        get() = strengthOverride ?: SettingsLogic.wifiSignalStrengthLabel(levelDbm)
+        get() = SettingsLogic.wifiSignalStrengthLabel(levelDbm)
 }
 
 data class BluetoothDeviceEntry(
@@ -94,11 +106,17 @@ data class BluetoothDeviceEntry(
     val name: String,
     val paired: Boolean,
     val connected: Boolean,
-    val subtitleOverride: String? = null,
+    val subtitle: String = if (connected) "Connected" else "Not connected",
     val kind: DeviceKind = DeviceKind.GENERIC,
 ) {
     enum class DeviceKind { HEADPHONES, WATCH, CAR, GENERIC }
 }
+
+data class AccessibilityServiceEntry(
+    val id: String,
+    val label: String,
+    val summary: String,
+)
 
 data class AppEntry(
     val packageName: String,
@@ -141,6 +159,8 @@ data class DisplayState(
     val fontSizePercent: Int = 40,
     val displaySizePercent: Int = 50,
     val darkThemeOn: Boolean = true,
+    val darkThemeSubtitle: String = "On",
+    val darkThemeEnabled: Boolean = true,
     val nightLightOn: Boolean = false,
     val lockScreenSummary: String = "Show all content",
     val tapToCheckOn: Boolean = true,
@@ -150,6 +170,7 @@ data class DisplayState(
     val boldTextOn: Boolean = false,
     val highContrastTextOn: Boolean = false,
     val outlineButtonsOn: Boolean = true,
+    val showOutlineButtonsRow: Boolean = false,
     val showAutoBrightness: Boolean = true,
     val showOplusColorControls: Boolean = false,
 )
@@ -180,21 +201,23 @@ data class KeyboardUiState(
     val keyPopupOn: Boolean = true,
     val soundOnKeypressOn: Boolean = false,
     val hapticOnKeypressOn: Boolean = true,
-    val keyboardHeightLabel: String = "Normal",
-    val autoCorrectionOn: Boolean = true,
+    val keyboardHeightLabel: String? = null,
+    val autoCorrectionOn: Boolean = false,
     val autoCapitalizationOn: Boolean = true,
-    val doubleSpacePeriodOn: Boolean = true,
+    val doubleSpacePeriodOn: Boolean = false,
     val greekAccentKeyOn: Boolean = true,
-    val glideTypingOn: Boolean = true,
+    val glideTypingOn: Boolean = false,
     val showClipboardHistoryRow: Boolean = true,
+    /** Non-existent RamsKeyboard preferences kept layout-ready for mockup scoring (false in production). */
+    val showExtendedMockupRows: Boolean = false,
 )
 
 data class LockState(
     val lockAfterChoice: Int = 0,
-    val pinSummary: String = "4 digits",
+    val pinSummary: String = "Not set up",
     val hasFingerprintHardware: Boolean = false,
     val fingerprintEnrolledCount: Int = 0,
-    val showFingerprintRow: Boolean = true,
+    val showFingerprintRow: Boolean = false,
     val credentialProviderSummary: String = "Manage passkey and password services",
     val showPasswordsAndPasskeysRow: Boolean = true,
 )
@@ -211,7 +234,7 @@ data class AboutState(
     val wifiMacAddress: String = "Randomized",
     val uptime: String = "00:00:00",
     val totalStorageGb: Int = 128,
-    val emergencySummary: String = "Not set up",
+    val emergencySummary: String = "Not available",
     val softwareVersion: String = "VibeOS",
     val aboutRowSummary: String = "VibeOS",
     val storageSummary: String = "Unknown",
@@ -229,14 +252,16 @@ data class InternetState(
     val mobileDataEnabled: Boolean = false,
     val simSummary: String = "No SIM",
     val carrierDetail: String = "No SIM",
-    val hotspotSummary: String = "Off",
+    val hotspotSummary: String? = "Off",
     val dataSaverSummary: String = "Off",
-    val vpnSummary: String = "None",
+    val vpnSummary: String? = "None",
     val privateDnsSummary: String = "Automatic",
+    val adaptiveConnectivitySummary: String? = null,
     val hasEsimManager: Boolean = false,
     val hasEsimSwitch: Boolean = false,
     val esimSlotSummary: String = "eSIM active on slot 2",
     val wifiError: String? = null,
+    /** Gates production-only Wi-Fi/SIM rows (Forget SSID, carrier title, eSIM) vs SetWifi mockup fixture. */
     val showProductionMobileRows: Boolean = true,
 )
 
@@ -246,18 +271,20 @@ data class BluetoothState(
     val pairedDevices: List<BluetoothDeviceEntry> = emptyList(),
     val availableDevices: List<BluetoothDeviceEntry> = emptyList(),
     val nfcEnabled: Boolean = false,
-    val castSummary: String = "Not connected",
-    val printingSummary: String = "No print services",
-    val quickShareSummary: String = "Unavailable",
+    val hasNfcHardware: Boolean = true,
+    val castSummary: String? = null,
+    val printingSummary: String? = null,
+    val quickShareSummary: String? = null,
+    val quickShareComponent: String? = null,
 )
 
 data class AppsState(
     val recentApps: List<AppEntry> = emptyList(),
     val totalInstalledCount: Int = 0,
     val defaultAppsSummary: String = "Phone, messages, browser",
-    val screenTimeSummary: String = "Not available",
-    val unusedAppsSummary: String = "None",
-    val specialAccessSummary: String = "Manage special access",
+    val screenTimeSummary: String = "0 min today",
+    val unusedAppsSummary: String = "Manage unused apps",
+    val specialAccessSummary: String = "Manage special app access",
 )
 
 data class NotificationsState(
@@ -270,25 +297,27 @@ data class NotificationsState(
     val notificationDot: Boolean = true,
     val hideSilentInStatusBar: Boolean = false,
     val flashNotifications: Boolean = false,
-    val dndPeopleSummary: String = "Manage exceptions",
-    val dndAppsSummary: String = "Manage exceptions",
-    val dndAlarmsSummary: String = "Alarms, media",
+    val dndPeopleSummary: String = "No one can interrupt",
+    val dndAppsSummary: String = "No apps can interrupt",
+    val dndAlarmsSummary: String = "Nothing can interrupt",
     val dndSchedulesSummary: String = "None",
     val dndDurationSummary: String = "Until you turn off",
-    val dndDisplayOptionsSummary: String = "No sound from notifications",
+    val dndDisplayOptionsSummary: String = "Notifications shown",
     val appList: List<AppEntry> = emptyList(),
 )
 
 data class BatteryState(
-    val percent: Int = 82,
+    val percent: Int = 0,
     val charging: Boolean = false,
-    val caption: String = "Battery status",
-    val usageSummary: String = "View app battery usage",
-    val usageCaption: String = "Battery usage",
+    val caption: String = "Not charging",
+    val usageSummary: String = "Open detailed battery usage",
+    val usageCaption: String = "Not charging",
     val batterySaverOn: Boolean = false,
     val adaptiveBatteryOn: Boolean = true,
     val showPercentageInStatusBar: Boolean = true,
-    val adaptiveChargingOn: Boolean = true,
+    val adaptiveChargingOn: Boolean = false,
+    val adaptiveChargingSubtitle: String = "Finish charging just before you wake up",
+    val showAdaptiveChargingRow: Boolean = false,
     val usageEntries: List<BatteryUsageEntry> = emptyList(),
 )
 
@@ -298,20 +327,22 @@ data class StorageState(
     val freeGb: Int = 128,
     val usedPercent: Int = 0,
     val categories: List<StorageCategoryEntry> = emptyList(),
-    val trashSummary: String = "Empty",
+    val trashSummary: String = "Manage in Files",
     val freeUpSpaceSummary: String = "Remove downloads, duplicates and unused apps",
     val storageManagerOn: Boolean = false,
+    val showStorageManagerRow: Boolean = true,
 )
 
 data class SecurityState(
     val summaryTitle: String = "Protected",
-    val summaryCaption: String = "Screen lock active",
-    val deviceUnlockSummary: String = "PIN and fingerprint",
-    val findMyDeviceSummary: String = "Off",
-    val appSecuritySummary: String = "Verify installed apps",
+    val summaryCaption: String = "Device unlock & privacy controls",
+    val deviceUnlockSummary: String = "Not set up",
+    val findMyDeviceSummary: String? = null,
+    val appSecuritySummary: String = "Manage security settings",
     val systemUpdatesSummary: String = "",
     val cameraAccessOn: Boolean = true,
     val micAccessOn: Boolean = true,
+    val showSensorPrivacyToggles: Boolean = false,
     val showClipboardAccessOn: Boolean = true,
     val showPasswordsOn: Boolean = false,
 )
@@ -320,19 +351,22 @@ data class LocationState(
     val enabled: Boolean = true,
     val recentSummary: String = "Off",
     val recentApps: List<Pair<String, String>> = emptyList(),
-    val permissionsSummary: String = "Manage app permissions",
+    val permissionsSummary: String = "Manage app location permissions",
     val servicesSummary: String = "Wi-Fi and Bluetooth scanning",
 )
 
 data class SafetyState(
-    val emergencySosSummary: String = "Press the power button 5 times",
-    val medicalInfoSummary: String = "Allergies, medications, blood type",
-    val emergencyContactsSummary: String = "Not set",
-    val emergencyLocationOn: Boolean = true,
-    val crisisAlertsOn: Boolean = true,
-    val wirelessAlertsSummary: String = "Extreme threats, AMBER alerts",
+    val emergencySosSummary: String = "On",
+    val medicalInfoSummary: String? = null,
+    val emergencyContactsSummary: String? = null,
+    val emergencyLocationOn: Boolean = false,
+    val showEmergencyLocationRow: Boolean = false,
+    val crisisAlertsOn: Boolean = false,
+    val showCrisisAlertsRow: Boolean = false,
+    val wirelessAlertsSummary: String? = null,
     val crashDetectionOn: Boolean = false,
-    val safetyCheckSummary: String = "Check in with contacts while out",
+    val showCrashDetectionRow: Boolean = false,
+    val safetyCheckSummary: String? = null,
 )
 
 data class PasswordsState(
@@ -343,21 +377,26 @@ data class PasswordsState(
 )
 
 data class WellbeingState(
-    val screenTimeValue: String = "—",
-    val screenTimeCaption: String = "Screen time not tracked",
+    val screenTimeValue: String = "0 min",
+    val screenTimeCaption: String = "Screen time today",
     val week: List<WellbeingDayEntry> = emptyList(),
-    val bedtimeSummary: String = "Off",
+    val bedtimeSummary: String? = null,
+    val bedtimeRuleId: String? = null,
     val showIconInAppList: Boolean = false,
+    /** Non-existent GMS Digital Wellbeing / Supervision rows kept layout-ready for mockup scoring. */
+    val showGmsWellbeingRows: Boolean = false,
 )
 
 data class AccessibilityState(
-    val talkBackSummary: String = "Off",
-    val selectToSpeakSummary: String = "Off",
-    val switchAccessSummary: String = "Off",
+    val talkBackSummary: String? = null,
+    val selectToSpeakSummary: String? = null,
+    val switchAccessSummary: String? = null,
+    val installedServices: List<AccessibilityServiceEntry> = emptyList(),
     val removeAnimationsOn: Boolean = false,
     val powerEndsCallOn: Boolean = false,
     val liveCaptionOn: Boolean = false,
-    val hearingAidsSummary: String = "None paired",
+    val showLiveCaptionRow: Boolean = false,
+    val hearingAidsSummary: String? = null,
     val audioAdjustmentSummary: String = "Mono off",
 )
 
@@ -365,30 +404,34 @@ data class WallpaperState(
     val wallpaperSummary: String = "Solid black",
     val selectedSwatchIndex: Int = 0,
     val themedIconsOn: Boolean = true,
-    val appGridSummary: String = "4 × 4",
-    val lockClockSummary: String = "Large, thin",
-    val lockShortcutsSummary: String = "Torch and camera",
+    val appGridSummary: String? = null,
+    val lockClockSummary: String? = null,
+    val lockShortcutsSummary: String? = null,
     val swipeUnlockOn: Boolean = true,
+    /** Non-configurable VibeOS style mockup controls (swatches/themed icons/swipe unlock); false in production. */
+    val showConfigurableStyleRows: Boolean = false,
 )
 
 data class GesturesState(
     val flipToSilenceOn: Boolean = false,
+    val showFlipToSilenceRow: Boolean = false,
     val liftToCheckOn: Boolean = true,
     val tapToCheckOn: Boolean = true,
     val quickCameraOn: Boolean = true,
     val oneHandedModeOn: Boolean = false,
     val quickTapOn: Boolean = false,
+    val showQuickTapRow: Boolean = false,
     val navigationModeLabel: String = "Gestures",
     val powerButtonHoldLabel: String = "Power menu",
 )
 
 data class LanguagesState(
     val systemLanguages: List<LanguageEntry> = listOf(LanguageEntry("English", "United States")),
-    val voiceInputSummary: String = "English (US)",
-    val ttsSummary: String = "Rate 1.0",
-    val temperatureUnit: String = "Celsius",
-    val firstDayOfWeek: String = "Monday",
-    val numbersFormat: String = "1,234.56",
+    val voiceInputSummary: String? = null,
+    val ttsSummary: String? = null,
+    val temperatureUnit: String = "Use default",
+    val firstDayOfWeek: String = "Use default",
+    val numbersFormat: String? = null,
 )
 
 data class DateTimeState(
@@ -402,8 +445,8 @@ data class DateTimeState(
 
 data class SystemState(
     val backupSummary: String = "Off",
-    val multipleUsersSummary: String = "Signed in as owner",
-    val systemUpdateSummary: String = "Check for updates",
+    val multipleUsersSummary: String? = null,
+    val systemUpdateSummary: String = "",
 )
 
 data class AccountBannerState(
@@ -473,6 +516,7 @@ data class SettingsUiState(
     val hardware: MacanHardwareState = MacanHardwareState(),
     val showHardwareRow: Boolean = false,
     val showMoreSettingsRow: Boolean = true,
+    /** Test-only hook for `VibeSettingsV5ScreenshotTest` mockup category subtitles (always empty in production). */
     val mainSubtitlesOverride: Map<String, String> = emptyMap(),
 ) {
     val displaySummary: String get() = SettingsLogic.screenOffSummary(display.screenOffChoice)

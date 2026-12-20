@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,13 +33,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.vibeos.ui.components.AccentDot
+import com.vibeos.ui.components.BottomFloating
+import com.vibeos.ui.components.CircleIconButton
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.LevelSlider
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextLine
+import com.vibeos.ui.components.blackHalo
 import com.vibeos.ui.components.bottomDivider
 import com.vibeos.ui.components.vibeOutline
+import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.vibeTextStyle
@@ -290,4 +295,57 @@ internal fun SettingsFootnote(text: String) {
                 }
             },
     )
+}
+
+/**
+ * Wraps a Settings screen and displays a concise v5 floating status notice whenever an action
+ * fails. Built strictly from existing v5 components (`BottomFloating`, `blackHalo`, `vibeOutline`,
+ * `VibeText`, `CircleIconButton`). Renders zero pixels when [errorMessage] is null.
+ */
+@Composable
+fun SettingsActionErrorHost(
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        content()
+        if (!errorMessage.isNullOrBlank()) {
+            val shape = RoundedCornerShape(20.dp)
+            val borderInset = cssBorderInset()
+            BottomFloating {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .blackHalo(shape, blur = 20.dp, spread = 14.dp)
+                        .clip(shape)
+                        .background(VibeTheme.colors.background)
+                        .vibeOutline(shape, color = VibeTheme.colors.accent)
+                        .padding(
+                            start = 16.dp + borderInset,
+                            end = 10.dp + borderInset,
+                            top = 12.dp + borderInset,
+                            bottom = 12.dp + borderInset,
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VibeText(
+                        text = errorMessage,
+                        style = VibeTheme.type.supporting,
+                        color = VibeTheme.colors.accent,
+                        modifier = Modifier.weight(1f),
+                    )
+                    CircleIconButton(
+                        icon = VibeIcons.Close,
+                        contentDescription = "Dismiss error",
+                        onClick = onDismiss,
+                        size = 32.dp,
+                        iconSize = 16.dp,
+                        outlined = false,
+                    )
+                }
+            }
+        }
+    }
 }

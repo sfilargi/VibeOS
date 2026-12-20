@@ -255,9 +255,9 @@ class RamsSettingsRoboTest {
         assertEquals(1, Settings.System.getInt(cr, Settings.System.SOUND_EFFECTS_ENABLED, -1))
 
         // Keyboard toggles sync via Settings.Secure and refuse disabling last language
-        assertTrue(repo.setKeyboardLanguageEnabled("el", false))
+        assertTrue(repo.setKeyboardLanguageEnabled("el", false).isOk)
         assertEquals("en", Settings.Secure.getString(cr, RamsKeyboardSettingsContract.SECURE_LANGUAGES))
-        assertFalse(repo.setKeyboardLanguageEnabled("en", false))
+        assertFalse(repo.setKeyboardLanguageEnabled("en", false).isOk)
         assertEquals("en", Settings.Secure.getString(cr, RamsKeyboardSettingsContract.SECURE_LANGUAGES))
         repo.setWordSuggestionsOn(false)
         assertEquals(0, Settings.Secure.getInt(cr, RamsKeyboardSettingsContract.SECURE_WORD_SUGGESTIONS, -1))
@@ -507,12 +507,12 @@ class RamsSettingsRoboTest {
 
         shadowOf(um).setIsAdminUser(false)
         assertFalse(repo.canErasePhone())
-        assertFalse(repo.erasePhone())
+        assertFalse(repo.erasePhone().isOk)
         assertFalse(repo.readState().about.canErasePhone)
         assertFalse(repo.readState().hardware.available)
-        repo.setChargeLimitOn(false)
-        repo.setOtgOn(true)
-        repo.setNfcActiveSe(MacanHardwareKeys.SE_ESE)
+        assertFalse(repo.setChargeLimitOn(false).isOk)
+        assertFalse(repo.setOtgOn(true).isOk)
+        assertFalse(repo.setNfcActiveSe(MacanHardwareKeys.SE_ESE).isOk)
         assertEquals(-1, Settings.System.getInt(cr, MacanHardwareKeys.SYS_LIMIT_SWITCH, -1))
         assertEquals(-1, Settings.Global.getInt(cr, MacanHardwareKeys.GLOBAL_OTG, -1))
         assertEquals(null, Settings.Global.getString(cr, MacanHardwareKeys.GLOBAL_NFC_MULTISE_ACTIVE))
@@ -520,7 +520,7 @@ class RamsSettingsRoboTest {
         shadowOf(um).setIsAdminUser(true)
         shadowOf(um).setUserRestriction(UserHandle.of(UserHandle.myUserId()), UserManager.DISALLOW_FACTORY_RESET, true)
         assertFalse(repo.canErasePhone())
-        assertFalse(repo.erasePhone())
+        assertFalse(repo.erasePhone().isOk)
         assertFalse(repo.readState().about.canErasePhone)
         assertTrue(repo.readState().hardware.available)
 
@@ -584,14 +584,14 @@ class RamsSettingsRoboTest {
         }
         val repo = SettingsRepository(noServiceCtx)
 
-        assertFalse(repo.setFlightModeOn(true))
+        assertFalse(repo.setFlightModeOn(true).isOk)
         assertEquals(0, Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, -1))
 
-        assertFalse(repo.setBrightnessPercent(50))
+        assertFalse(repo.setBrightnessPercent(50).isOk)
         assertEquals(200, Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS, -1))
         assertEquals(0, repo.readState().display.brightnessPercent)
 
-        assertFalse(repo.setSilenceOn(true))
+        assertFalse(repo.setSilenceOn(true).isOk)
     }
 
     @Test

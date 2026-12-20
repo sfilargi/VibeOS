@@ -334,4 +334,90 @@ class SettingsLogicTest {
         assertEquals("0.1.0", SettingsLogic.formatOsVersion("0.1.0", "0.1.0"))
         assertEquals("Unknown", SettingsLogic.formatOsVersion(" ", null))
     }
+
+    @Test
+    fun v35ValueMappingsMatchAospWording() {
+        assertEquals("Off", SettingsLogic.formatHotspotSummary(hotspotOn = false, otherTetheringOn = false))
+        assertEquals("Hotspot on", SettingsLogic.formatHotspotSummary(hotspotOn = true, otherTetheringOn = false))
+        assertEquals("Tethering", SettingsLogic.formatHotspotSummary(hotspotOn = false, otherTetheringOn = true))
+        assertEquals(
+            "Hotspot on, tethering",
+            SettingsLogic.formatHotspotSummary(hotspotOn = true, otherTetheringOn = true),
+        )
+
+        assertEquals("Off", SettingsLogic.formatPrintingSummary(activeJobCount = 0, enabledServiceCount = 0))
+        assertEquals(
+            "1 print service on",
+            SettingsLogic.formatPrintingSummary(activeJobCount = 0, enabledServiceCount = 1),
+        )
+        assertEquals(
+            "2 print services on",
+            SettingsLogic.formatPrintingSummary(activeJobCount = 0, enabledServiceCount = 2),
+        )
+        assertEquals("1 print job", SettingsLogic.formatPrintingSummary(activeJobCount = 1, enabledServiceCount = 1))
+        assertEquals("3 print jobs", SettingsLogic.formatPrintingSummary(activeJobCount = 3, enabledServiceCount = 0))
+
+        assertEquals("Not connected", SettingsLogic.formatBluetoothDeviceSubtitle(connected = false, batteryPercent = 80))
+        assertEquals("Connected", SettingsLogic.formatBluetoothDeviceSubtitle(connected = true, batteryPercent = -1))
+        assertEquals(
+            "Connected · 72% battery",
+            SettingsLogic.formatBluetoothDeviceSubtitle(connected = true, batteryPercent = 72),
+        )
+
+        assertEquals("Celsius (°C)", SettingsLogic.formatTemperatureUnit("celsius"))
+        assertEquals("Fahrenheit (°F)", SettingsLogic.formatTemperatureUnit("fahrenhe"))
+        assertEquals("Kelvin (K)", SettingsLogic.formatTemperatureUnit("kelvin"))
+        assertEquals("Use default", SettingsLogic.formatTemperatureUnit(""))
+        assertEquals("Use default", SettingsLogic.formatTemperatureUnit(null))
+
+        assertEquals("Sunday", SettingsLogic.formatFirstDayOfWeek("sun"))
+        assertEquals("Monday", SettingsLogic.formatFirstDayOfWeek("mon"))
+        assertEquals("Saturday", SettingsLogic.formatFirstDayOfWeek("sat"))
+        assertEquals("Use default", SettingsLogic.formatFirstDayOfWeek(null))
+
+        assertEquals("Power menu", SettingsLogic.formatPowerButtonLongPress(1))
+        assertEquals("Digital assistant", SettingsLogic.formatPowerButtonLongPress(5))
+
+        assertEquals("0 min", SettingsLogic.formatScreenTimeDuration(0L))
+        assertEquals("45 min", SettingsLogic.formatScreenTimeDuration(45 * 60_000L))
+        assertEquals("2 h", SettingsLogic.formatScreenTimeDuration(120 * 60_000L))
+        assertEquals("2 h 14 min", SettingsLogic.formatScreenTimeDuration(134 * 60_000L))
+
+        assertEquals("Screen time today", SettingsLogic.formatScreenTimeCaption(0))
+        assertEquals("Screen time today · 1 unlock", SettingsLogic.formatScreenTimeCaption(1))
+        assertEquals("Screen time today · 46 unlocks", SettingsLogic.formatScreenTimeCaption(46))
+
+        val scaled = SettingsLogic.scaleWellbeingBarHeights(
+            listOf(60_000L, 120_000L, 0L, null),
+            minBarDp = 8,
+            maxBarDp = 96,
+        )
+        assertEquals(listOf(52, 96, 8, null), scaled)
+
+        assertEquals("Rate 1.0", SettingsLogic.formatTtsSummary(null, 100))
+        assertEquals("eSpeak · Rate 1.5", SettingsLogic.formatTtsSummary("eSpeak", 150))
+
+        assertEquals(
+            "Temporarily turned on due to Battery Saver",
+            SettingsLogic.formatDarkThemeSubtitle(darkThemeOn = true, powerSaveMode = true),
+        )
+        assertEquals(
+            "On · third-party apps use dark theme",
+            SettingsLogic.formatDarkThemeSubtitle(darkThemeOn = true, powerSaveMode = false),
+        )
+        assertEquals(
+            "Off · third-party apps use light theme",
+            SettingsLogic.formatDarkThemeSubtitle(darkThemeOn = false, powerSaveMode = false),
+        )
+
+        assertEquals("VibeOS 34 · 20261219", SettingsLogic.formatSystemUpdateSummary("34", "20261219"))
+        assertEquals("System update", SettingsLogic.formatSystemUpdateSummary("", ""))
+
+        val failed = SettingsActionResult.failed(
+            "Couldn’t change Do Not Disturb",
+            SecurityException("does not have STATUS_BAR_SERVICE"),
+        )
+        assertTrue(!failed.isOk)
+        assertEquals("Couldn’t change Do Not Disturb: does not have STATUS_BAR_SERVICE", failed.message)
+    }
 }

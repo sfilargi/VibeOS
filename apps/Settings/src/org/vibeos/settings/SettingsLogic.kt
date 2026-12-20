@@ -39,6 +39,36 @@ object SettingsActions {
 
     /** Internal jump -> Notifications on lock screen page. */
     const val ACTION_LOCK_SCREEN_NOTIFICATIONS = "org.vibeos.settings.ACTION_LOCK_SCREEN_NOTIFICATIONS"
+
+    /** Internal jump -> Do Not Disturb and its v5 Modes sub-pages. */
+    const val ACTION_DND = "org.vibeos.settings.ACTION_DND"
+    const val ACTION_DND_PEOPLE = "org.vibeos.settings.ACTION_DND_PEOPLE"
+    const val ACTION_DND_APPS = "org.vibeos.settings.ACTION_DND_APPS"
+    const val ACTION_DND_ALARMS = "org.vibeos.settings.ACTION_DND_ALARMS"
+    const val ACTION_DND_SCHEDULES = "org.vibeos.settings.ACTION_DND_SCHEDULES"
+    const val ACTION_DND_DURATION = "org.vibeos.settings.ACTION_DND_DURATION"
+    const val ACTION_DND_DISPLAY = "org.vibeos.settings.ACTION_DND_DISPLAY"
+}
+
+/**
+ * Outcome of any settings write or system launch action.
+ * Never swallows failures: [Failed.message] carries the concise user-visible reason with cause.
+ */
+sealed class SettingsActionResult {
+    data object Ok : SettingsActionResult()
+    data class Failed(val message: String, val cause: Throwable? = null) : SettingsActionResult()
+
+    val isOk: Boolean get() = this is Ok
+
+    companion object {
+        fun failed(action: String, cause: Throwable? = null, detail: String? = null): Failed {
+            val reason = detail?.trim()?.takeIf { it.isNotEmpty() }
+                ?: cause?.message?.trim()?.takeIf { it.isNotEmpty() }
+                ?: cause?.javaClass?.simpleName
+            val text = if (reason != null) "$action: $reason" else action
+            return Failed(message = text, cause = cause)
+        }
+    }
 }
 
 /**
@@ -600,6 +630,144 @@ object SettingsLogic {
             inc.isNotEmpty() -> inc
             else -> "Unknown"
         }
+    }
+
+    /**
+     * Formats hotspot & tethering summary matching AOSP `TetherPreferenceController.getSummaryResId`
+     * (`packages/apps/Settings/src/com/android/settings/network/TetherPreferenceController.kt:99-108`).
+     */
+    fun formatHotspotSummary(hotspotOn: Boolean, otherTetheringOn: Boolean): String = when {
+        hotspotOn && otherTetheringOn -> "Hotspot on, tethering"
+        hotspotOn -> "Hotspot on"
+        otherTetheringOn -> "Tethering"
+        else -> "Off"
+    }
+
+    /**
+     * Formats printing summary matching AOSP `PrintSettingPreferenceController.updateState`
+     * (`packages/apps/Settings/src/com/android/settings/print/PrintSettingPreferenceController.java:162-186`).
+     */
+    fun formatPrintingSummary(activeJobCount: Int, enabledServiceCount: Int): String = when {
+        activeJobCount == 1 -> "1 print job"
+        activeJobCount > 1 -> "$activeJobCount print jobs"
+        enabledServiceCount <= 0 -> "Off"
+        enabledServiceCount == 1 -> "1 print service on"
+        else -> "$enabledServiceCount print services on"
+    }
+
+    /**
+     * Formats Bluetooth device subtitle with optional battery level (`0..100`).
+     */
+    fun formatBluetoothDeviceSubtitle(connected: Boolean, batteryPercent: Int): String = when {
+        !connected -> "Not connected"
+        batteryPercent in 0..100 -> "Connected · $batteryPercent% battery"
+        else -> "Connected"
+    }
+
+    /**
+     * Formats AOSP 17 regional temperature unit matching `RegionalPreferencesDataUtils.java:93-102`
+     * (`packages/apps/Settings/src/com/android/settings/regionalpreferences/RegionalPreferencesDataUtils.java`).
+     */
+    fun formatTemperatureUnit(unitCode: String?): String = when (unitCode?.lowercase()) {
+        "celsius" -> "Celsius (°C)"
+        "fahrenhe" -> "Fahrenheit (°F)"
+        "kelvin" -> "Kelvin (K)"
+        else -> "Use default"
+    }
+
+    /**
+     * Formats AOSP 17 regional first day of week matching `RegionalPreferencesDataUtils.java:104-125`.
+     */
+    fun formatFirstDayOfWeek(dayCode: String?): String = when (dayCode?.lowercase()) {
+        "sun" -> "Sunday"
+        "mon" -> "Monday"
+        "tue" -> "Tuesday"
+        "wed" -> "Wednesday"
+        "thu" -> "Thursday"
+        "fri" -> "Friday"
+        "sat" -> "Saturday"
+        else -> "Use default"
+    }
+
+    /**
+     * Formats power button long-press behavior matching AOSP `PowerMenuPreferenceController.java:31-37`
+     * and `PowerMenuSettingsUtils.java:30-124` (`Settings.Global.POWER_BUTTON_LONG_PRESS`).
+     */
+    fun formatPowerButtonLongPress(value: Int): String = when (value) {
+        5 -> "Digital assistant"
+        else -> "Power menu"
+    }
+
+    /**
+     * Formats screen time duration (ms) for Digital wellbeing and Apps › Screen time.
+     */
+    fun formatScreenTimeDuration(durationMs: Long): String {
+        val totalMinutes = (durationMs.coerceAtLeast(0L) / 60_000L).toInt()
+        val hours = totalMinutes / 60
+        val mins = totalMinutes % 60
+        return when {
+            hours > 0 && mins > 0 -> "$hours h $mins min"
+            hours > 0 -> "$hours h"
+            else -> "$mins min"
+        }
+    }
+
+    /**
+     * Formats the Digital wellbeing caption from today's unlock count (`UsageEvents.Event.KEYGUARD_HIDDEN`).
+     */
+    fun formatScreenTimeCaption(unlockCount: Int): String = when {
+        unlockCount == 1 -> "Screen time today · 1 unlock"
+        unlockCount > 1 -> "Screen time today · $unlockCount unlocks"
+        else -> "Screen time today"
+    }
+
+    /**
+     * Scales daily foreground durations (ms, null for future days) into WellbeingChart bar heights (dp).
+     * Non-future days scale proportionally into [minBarDp..maxBarDp] relative to the week's maximum.
+     */
+    fun scaleWellbeingBarHeights(
+        dailyDurationMs: List<Long?>,
+        minBarDp: Int = 8,
+        maxBarDp: Int = 96,
+    ): List<Int?> {
+        val maxMs = dailyDurationMs.filterNotNull().maxOrNull() ?: 0L
+        return dailyDurationMs.map { ms ->
+            when {
+                ms == null -> null
+                ms <= 0L || maxMs <= 0L -> minBarDp
+                else -> (minBarDp + ((ms.toDouble() / maxMs.toDouble()) * (maxBarDp - minBarDp)))
+                    .roundToInt()
+                    .coerceIn(minBarDp, maxBarDp)
+            }
+        }
+    }
+
+    /**
+     * Maps AOSP TTS speech rate (`Settings.Secure.TTS_DEFAULT_RATE`, default 100 = 1.0x) to summary text.
+     */
+    fun formatTtsSummary(engineLabel: String?, ratePercent: Int): String {
+        val rate = (ratePercent.coerceIn(10, 600) / 100.0)
+        val rateText = "Rate %.1f".format(java.util.Locale.US, rate)
+        val eng = engineLabel?.trim().orEmpty()
+        return if (eng.isNotEmpty()) "$eng · $rateText" else rateText
+    }
+
+    /**
+     * Formats Dark theme subtitle matching AOSP `DarkModePreference.java:70-79`.
+     */
+    fun formatDarkThemeSubtitle(darkThemeOn: Boolean, powerSaveMode: Boolean): String = when {
+        powerSaveMode && darkThemeOn -> "Temporarily turned on due to Battery Saver"
+        powerSaveMode -> "Temporarily disabled due to Battery Saver"
+        darkThemeOn -> "On · third-party apps use dark theme"
+        else -> "Off · third-party apps use light theme"
+    }
+
+    /**
+     * Formats System update summary from VibeOS version properties (`UpdaterActivity.kt:70-75`).
+     */
+    fun formatSystemUpdateSummary(vibeosVersion: String?, incremental: String?): String {
+        val version = formatOsVersion(vibeosVersion, incremental)
+        return if (version == "Unknown") "System update" else "VibeOS $version"
     }
 }
 

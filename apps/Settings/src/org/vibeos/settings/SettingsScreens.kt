@@ -305,8 +305,9 @@ fun SetDisplayScreen(
         SectionLabel("Appearance", top = 20.dp)
         SettingsSwitchRow(
             title = "Dark theme",
-            subtitle = "Always on for this OS",
+            subtitle = state.darkThemeSubtitle,
             checked = state.darkThemeOn,
+            enabled = state.darkThemeEnabled,
             onCheckedChange = onDarkThemeToggle,
             leading = { IconBadge(VibeIcons.Moon) },
         )
@@ -410,12 +411,14 @@ fun SetDisplayTextScreen(
             checked = state.highContrastTextOn,
             onCheckedChange = onHighContrastToggle,
         )
-        SettingsSwitchRow(
-            title = "Outline buttons",
-            subtitle = "Buttons are already outlined in this OS",
-            checked = state.outlineButtonsOn,
-            onCheckedChange = onOutlineButtonsToggle,
-        )
+        if (state.showOutlineButtonsRow) {
+            SettingsSwitchRow(
+                title = "Outline buttons",
+                subtitle = "Buttons are already outlined in this OS",
+                checked = state.outlineButtonsOn,
+                onCheckedChange = onOutlineButtonsToggle,
+            )
+        }
         ListRow(
             title = "Reset settings",
             leading = { IconBadge(VibeIcons.Refresh) },
@@ -481,41 +484,51 @@ fun SetWallpaperScreen(
             ),
         )
 
-        SectionLabel("Color", top = 24.dp)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 6.dp, bottom = 16.dp)
-                .semantics { contentDescription = "Accent colors" }
-                .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            WallpaperSwatches.forEachIndexed { i, swatch ->
-                SwatchButton(
-                    swatch = swatch,
-                    selected = i == state.selectedSwatchIndex,
-                    onPick = { onPickSwatch(i) },
-                )
+        if (state.showConfigurableStyleRows) {
+            SectionLabel("Color", top = 24.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 16.dp)
+                    .semantics { contentDescription = "Accent colors" }
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                WallpaperSwatches.forEachIndexed { i, swatch ->
+                    SwatchButton(
+                        swatch = swatch,
+                        selected = i == state.selectedSwatchIndex,
+                        onPick = { onPickSwatch(i) },
+                    )
+                }
             }
-        }
 
-        SettingsSwitchRow(
-            title = "Themed icons",
-            subtitle = "Draw app icons as outlines",
-            checked = state.themedIconsOn,
-            onCheckedChange = onThemedIconsToggle,
-        )
-        SettingsValueRow("App grid", state.appGridSummary)
-        SettingsValueRow("Lock screen clock", state.lockClockSummary)
-        SettingsEntryRow(
-            SettingsEntry(VibeIcons.Flashlight, "Lock screen shortcuts", state.lockShortcutsSummary),
-        )
-        SettingsSwitchRow(
-            title = "Swipe to unlock",
-            subtitle = "Use the unlock slider when there’s no PIN",
-            checked = state.swipeUnlockOn,
-            onCheckedChange = onSwipeUnlockToggle,
-        )
+            SettingsSwitchRow(
+                title = "Themed icons",
+                subtitle = "Draw app icons as outlines",
+                checked = state.themedIconsOn,
+                onCheckedChange = onThemedIconsToggle,
+            )
+        }
+        if (state.appGridSummary != null) {
+            SettingsValueRow("App grid", state.appGridSummary)
+        }
+        if (state.lockClockSummary != null) {
+            SettingsValueRow("Lock screen clock", state.lockClockSummary)
+        }
+        if (state.lockShortcutsSummary != null) {
+            SettingsEntryRow(
+                SettingsEntry(VibeIcons.Flashlight, "Lock screen shortcuts", state.lockShortcutsSummary),
+            )
+        }
+        if (state.showConfigurableStyleRows) {
+            SettingsSwitchRow(
+                title = "Swipe to unlock",
+                subtitle = "Use the unlock slider when there’s no PIN",
+                checked = state.swipeUnlockOn,
+                onCheckedChange = onSwipeUnlockToggle,
+            )
+        }
     }
 }
 

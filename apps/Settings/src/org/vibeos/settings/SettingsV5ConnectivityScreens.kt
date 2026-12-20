@@ -81,36 +81,42 @@ fun SetNetworkScreen(
             onCheckedChange = onToggleFlightMode,
             leading = { IconBadge(VibeIcons.Plane) },
         )
-        ListRow(
-            title = "Hotspot and tethering",
-            subtitle = state.hotspotSummary,
-            leading = { IconBadge(VibeIcons.Hotspot) },
-            onClick = onOpenHotspot,
-        )
+        if (state.hotspotSummary != null) {
+            ListRow(
+                title = "Hotspot and tethering",
+                subtitle = state.hotspotSummary,
+                leading = { IconBadge(VibeIcons.Hotspot) },
+                onClick = onOpenHotspot,
+            )
+        }
         ListRow(
             title = "Data Saver",
             subtitle = state.dataSaverSummary,
             leading = { IconBadge(VibeIcons.Download) },
             onClick = onOpenDataSaver,
         )
-        ListRow(
-            title = "VPN",
-            subtitle = state.vpnSummary,
-            leading = { IconBadge(VibeIcons.Lock) },
-            onClick = onOpenVpn,
-        )
+        if (state.vpnSummary != null) {
+            ListRow(
+                title = "VPN",
+                subtitle = state.vpnSummary,
+                leading = { IconBadge(VibeIcons.Lock) },
+                onClick = onOpenVpn,
+            )
+        }
         ListRow(
             title = "Private DNS",
             subtitle = state.privateDnsSummary,
             leading = { IconBadge(VibeIcons.Shield) },
             onClick = onOpenPrivateDns,
         )
-        ListRow(
-            title = "Adaptive connectivity",
-            subtitle = "Extends battery life by managing connections",
-            leading = { IconBadge(VibeIcons.Refresh) },
-            onClick = onOpenAdaptiveConnectivity,
-        )
+        if (state.adaptiveConnectivitySummary != null) {
+            ListRow(
+                title = "Adaptive connectivity",
+                subtitle = state.adaptiveConnectivitySummary,
+                leading = { IconBadge(VibeIcons.Refresh) },
+                onClick = onOpenAdaptiveConnectivity,
+            )
+        }
     }
 }
 
@@ -280,9 +286,8 @@ fun SetConnectedScreen(
                 BluetoothDeviceEntry.DeviceKind.CAR -> VibeIcons.Car
                 BluetoothDeviceEntry.DeviceKind.GENERIC -> VibeIcons.Bluetooth
             }
-            val sub = dev.subtitleOverride ?: if (dev.connected) "Connected" else "Not connected"
             SettingsEntryRow(
-                SettingsEntry(icon, dev.name, sub, onClick = { onForgetDevice(dev) }),
+                SettingsEntry(icon, dev.name, dev.subtitle, onClick = { onForgetDevice(dev) }),
             )
         }
         SettingsEntryRow(
@@ -312,21 +317,29 @@ fun SetConnectedScreen(
             onCheckedChange = onToggleBluetooth,
             leading = { IconBadge(VibeIcons.Bluetooth) },
         )
-        SettingsSwitchRow(
-            title = "NFC",
-            subtitle = "Tap to pay and share",
-            checked = state.nfcEnabled,
-            onCheckedChange = onToggleNfc,
-            leading = { IconBadge(VibeIcons.Nfc) },
-        )
-        SettingsEntryRow(
-            SettingsEntry(VibeIcons.Cast, "Cast", state.castSummary, onClick = onOpenCast),
-        )
-        SettingsEntryRow(
-            SettingsEntry(VibeIcons.Printer, "Printing", state.printingSummary, onClick = onOpenPrinting),
-        )
-        SettingsEntryRow(
-            SettingsEntry(VibeIcons.Share, "Quick Share", state.quickShareSummary, onClick = onOpenQuickShare),
-        )
+        if (state.hasNfcHardware) {
+            SettingsSwitchRow(
+                title = "NFC",
+                subtitle = "Tap to pay and share",
+                checked = state.nfcEnabled,
+                onCheckedChange = onToggleNfc,
+                leading = { IconBadge(VibeIcons.Nfc) },
+            )
+        }
+        if (state.castSummary != null) {
+            SettingsEntryRow(
+                SettingsEntry(VibeIcons.Cast, "Cast", state.castSummary, onClick = onOpenCast),
+            )
+        }
+        if (state.printingSummary != null) {
+            SettingsEntryRow(
+                SettingsEntry(VibeIcons.Printer, "Printing", state.printingSummary, onClick = onOpenPrinting),
+            )
+        }
+        if (state.quickShareSummary != null) {
+            SettingsEntryRow(
+                SettingsEntry(VibeIcons.Share, "Quick Share", state.quickShareSummary, onClick = onOpenQuickShare),
+            )
+        }
     }
 }
