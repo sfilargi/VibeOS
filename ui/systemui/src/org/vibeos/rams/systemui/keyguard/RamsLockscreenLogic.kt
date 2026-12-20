@@ -12,38 +12,18 @@ import org.vibeos.rams.design.DeviceSpec
 import org.vibeos.rams.design.GridSpec
 
 /**
- * Aggregate active notification counts shown on the lock face from SystemUI's real
- * `ActiveNotificationsInteractor` pipeline (zero PII: integer counts only).
+ * What the lock screen knows about one notification: its kind, never its content.
+ *
+ * [isMessaging] is AOSP's `NotificationMessagingUtil.isMessaging` (MessagingStyle, the default
+ * SMS app, or `CATEGORY_MESSAGE`); [isConversation] is the ranking's conversation flag;
+ * [isFromDefaultPhoneApp] is `TelecomManager.getDefaultDialerPackage()` == the poster.
  */
-data class RamsLockscreenNotificationCounts(
-    val missedCalls: Int = 0,
-    val messages: Int = 0,
-    val other: Int = 0,
-) {
-    val safeMissedCalls: Int get() = missedCalls.coerceAtLeast(0)
-    val safeMessages: Int get() = messages.coerceAtLeast(0)
-    val safeOther: Int get() = other.coerceAtLeast(0)
-    val totalCount: Int get() = safeMissedCalls + safeMessages + safeOther
-
-    /**
-     * Accessible summary describing the lock-face notification badges without exposing
-     * sender names or message content.
-     */
-    fun toContentDescription(): String {
-        val parts = buildList {
-            if (safeMissedCalls > 0) {
-                add("$safeMissedCalls ${if (safeMissedCalls == 1) "missed call" else "missed calls"}")
-            }
-            if (safeMessages > 0) {
-                add("$safeMessages ${if (safeMessages == 1) "unread message" else "unread messages"}")
-            }
-            if (safeOther > 0) {
-                add("$safeOther ${if (safeOther == 1) "notification" else "notifications"}")
-            }
-        }
-        return if (parts.isEmpty()) "No notifications" else parts.joinToString(", ")
-    }
-}
+data class RamsLockNotificationFacts(
+    val category: String?,
+    val isMessaging: Boolean,
+    val isConversation: Boolean,
+    val isFromDefaultPhoneApp: Boolean,
+)
 
 /**
  * Ultrasonic UDFPS sensor coordinates in physical pixels supplied by the fingerprint HAL
@@ -120,6 +100,36 @@ sealed interface UdfpsLockState {
  * Pure-JVM privacy, formatting, UDFPS geometry, and gesture rules for [RamsLockscreen].
  */
 object RamsLockscreenLogic {
+    /**
+     * The lock screen shows "human" notifications only (owner, 2026-12-19: "Show notifications
+     * only for mail apps. Message apps. And phone apps."). Calls and messages as AOSP's Do Not
+     * Disturb defines them (`ZenModeFiltering.isCall`: the default phone app or
+     * `CATEGORY_CALL`; `isMessage`: `NotificationMessagingUtil.isMessaging`; `isConversation`),
+     * plus `CATEGORY_MISSED_CALL` and `CATEGORY_EMAIL` (AOSP has no mail bucket; mail apps,
+     * VibeOS Mail and StavMail included, mark their notifications with this category).
+     */
+    fun isHumanNotification(facts: RamsLockNotificationFacts): Boolean =
+        facts.isFromDefaultPhoneApp ||
+            facts.isMessaging ||
+            facts.isConversation ||
+            facts.category in HUMAN_CATEGORIES
+
+    /** AOSP shows at most 3 notification icons on the always-on display (`max_notif_icons_on_aod`). */
+    const val MAX_LOCK_NOTIFICATION_ICONS = 3
+
+    /**
+     * `Notification.CATEGORY_CALL`, `CATEGORY_MISSED_CALL`, `CATEGORY_MESSAGE`, `CATEGORY_EMAIL`
+     * (values written out: this file also compiles for the pure-JVM keyguard tests; the
+     * keyguard Robolectric test checks them against android.app.Notification).
+     */
+    val HUMAN_CATEGORIES: Set<String> = setOf("call", "missed_call", "msg", "email")
+
+    /** Spoken summary of the icon row: app names only, never senders or content. */
+    fun notificationIconsDescription(appNames: List<String>): String {
+        val apps = appNames.distinct()
+        return if (apps.isEmpty()) "No notifications" else "Notifications from " + apps.joinToString(", ")
+    }
+
 
     /** Minimum vertical upward drag distance (in dp) anywhere on the lock face to open Bouncer. */
     const val SWIPE_UNLOCK_THRESHOLD_DP: Float = 120f

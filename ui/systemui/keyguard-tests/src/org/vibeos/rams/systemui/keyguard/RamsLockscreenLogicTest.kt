@@ -18,27 +18,28 @@ import org.vibeos.rams.design.RamsWallpaperContrastSpec
 class RamsLockscreenLogicTest {
 
     @Test
-    fun notificationCountsFormatAccessibleSummaryAndNeverAllowNegative() {
-        assertEquals(
-            "No notifications",
-            RamsLockscreenNotificationCounts(0, 0, 0).toContentDescription(),
-        )
-        assertEquals(
-            "No notifications",
-            RamsLockscreenNotificationCounts(-2, -1, -3).toContentDescription(),
-        )
-        assertEquals(
-            "2 missed calls",
-            RamsLockscreenNotificationCounts(missedCalls = 2).toContentDescription(),
-        )
-        assertEquals(
-            "1 unread message, 3 notifications",
-            RamsLockscreenNotificationCounts(messages = 1, other = 3).toContentDescription(),
-        )
-        assertEquals(
-            "2 missed calls, 5 unread messages, 1 notification",
-            RamsLockscreenNotificationCounts(missedCalls = 2, messages = 5, other = 1).toContentDescription(),
-        )
+    fun onlyCallsMessagesConversationsAndMailAreHumanNotifications() {
+        fun facts(
+            category: String? = null,
+            isMessaging: Boolean = false,
+            isConversation: Boolean = false,
+            isFromDefaultPhoneApp: Boolean = false,
+        ) = RamsLockNotificationFacts(category, isMessaging, isConversation, isFromDefaultPhoneApp)
+
+        assertTrue(RamsLockscreenLogic.isHumanNotification(facts(category = "email")))
+        assertTrue(RamsLockscreenLogic.isHumanNotification(facts(category = "call")))
+        assertTrue(RamsLockscreenLogic.isHumanNotification(facts(category = "missed_call")))
+        assertTrue(RamsLockscreenLogic.isHumanNotification(facts(category = "msg")))
+        assertTrue(RamsLockscreenLogic.isHumanNotification(facts(isMessaging = true)))
+        assertTrue(RamsLockscreenLogic.isHumanNotification(facts(isConversation = true)))
+        assertTrue(RamsLockscreenLogic.isHumanNotification(facts(isFromDefaultPhoneApp = true)))
+
+        assertFalse(RamsLockscreenLogic.isHumanNotification(facts()))
+        assertFalse(RamsLockscreenLogic.isHumanNotification(facts(category = "promo")))
+        assertFalse(RamsLockscreenLogic.isHumanNotification(facts(category = "social")))
+        assertFalse(RamsLockscreenLogic.isHumanNotification(facts(category = "event")))
+        assertFalse(RamsLockscreenLogic.isHumanNotification(facts(category = "transport")))
+        assertFalse(RamsLockscreenLogic.isHumanNotification(facts(category = "alarm")))
     }
 
     @Test

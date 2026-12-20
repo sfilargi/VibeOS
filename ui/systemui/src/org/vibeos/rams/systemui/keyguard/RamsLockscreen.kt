@@ -4,6 +4,12 @@
  */
 package org.vibeos.rams.systemui.keyguard
 
+import android.util.Log
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.graphics.drawable.toBitmap
 import android.content.Context
 import android.view.KeyEvent
 import androidx.compose.foundation.Canvas
@@ -77,7 +83,7 @@ import kotlinx.coroutines.launch
 object RamsLockscreenTags {
     const val ROOT = "rams_lockscreen_root"
     const val FACE_SECTION = "rams_lockscreen_face_section"
-    const val NOTIFICATION_COUNTS = "rams_lockscreen_notification_counts"
+    const val NOTIFICATION_ICONS = "rams_lockscreen_notification_icons"
     const val UDFPS_RING = "rams_lockscreen_udfps_ring"
     const val PAIR_ROW = "rams_lockscreen_pair_row"
     const val TORCH_BUTTON = "rams_lockscreen_torch"
@@ -94,12 +100,12 @@ data class VibeLockWeather(
     val condition: String,
 )
 
-/** One lock-screen notification count badge (icon + tabular count + spoken description). */
+/** One lock-screen notification icon: the app's own status-bar icon, drawn in the v5 accent. */
 @Immutable
-data class VibeLockNotice(
-    val icon: ImageVector,
-    val count: String,
-    val what: String,
+data class RamsLockNotificationIcon(
+    val key: String,
+    val appName: String,
+    val icon: android.graphics.drawable.Icon,
 )
 
 /**
@@ -108,9 +114,11 @@ data class VibeLockNotice(
  *  - [time] renders at `96 sp` ExtraLight (`VibeTheme.type.clockHero`) at `top = 96.dp`.
  *  - [weather] (when supplied) renders the v5 weather glance at `top = 212.dp`; otherwise [date]
  *    and optional CE-gated [nextEvent] render cleanly without inventing fake weather data.
- *  - [lockNotices] (when supplied) renders explicit icon + count pairs at `top = 252.dp`;
- *    otherwise live aggregate [notificationCounts] from SystemUI's notification pipeline
- *    render as v5 icon + count badges (zero PII).
+ *  - [notificationIcons] render at `top = 252.dp` as a centred row of the apps' own status-bar
+ *    icons in the v5 accent, at most [RamsLockscreenLogic.MAX_LOCK_NOTIFICATION_ICONS] and an
+ *    overflow dot, as AOSP's always-on display does (owner 2026-12-19: "small icons in orange
+ *    under the clock and weather"; human notifications only, see
+ *    [RamsLockscreenLogic.isHumanNotification]).
  *  - [udfpsState] renders the v5 `96 dp` dashed ring centred on HAL-reported ultrasonic UDFPS
  *    bounds when [UdfpsLockState.Armed] (or at mockup `top = 494.dp` when
  *    [useMockupFingerprintPosition] is true), or the `300 dp` vertical `SwipeTrack` (`Main`)
@@ -121,8 +129,8 @@ data class RamsLockscreenUiState(
     val time: String,
     val date: String,
     val nextEvent: String? = null,
-    val notificationCounts: RamsLockscreenNotificationCounts = RamsLockscreenNotificationCounts(),
-    val showNotificationCounts: Boolean = true,
+    val notificationIcons: List<RamsLockNotificationIcon> = emptyList(),
+    val showNotificationIcons: Boolean = true,
     val hasTorch: Boolean = true,
     val torchOn: Boolean = false,
     val cameraAvailable: Boolean = true,
@@ -132,11 +140,8 @@ data class RamsLockscreenUiState(
     /** The bouncer overlay is open over the lock screen (Flexiglass `Overlays.Bouncer`). */
     val isBouncerOpen: Boolean = false,
     val weather: VibeLockWeather? = null,
-    val lockNotices: List<VibeLockNotice>? = null,
     val useMockupFingerprintPosition: Boolean = false,
-) {
-    val notificationSummary: String get() = notificationCounts.toContentDescription()
-}
+)
 
 private const val MAX_CLOCK_FONT_SCALE = 1.3f
 
@@ -330,54 +335,65 @@ private fun BoxScope.LockGlanceContent(state: RamsLockscreenUiState) {
         }
     }
 
-    if (state.showNotificationCounts) {
-        val notices = state.lockNotices ?: buildLiveLockNotices(state.notificationCounts)
-        if (notices.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(top = 252.dp)
-                    .fillMaxWidth()
-                    .semantics {
-                        testTag = RamsLockscreenTags.NOTIFICATION_COUNTS
-                        if (state.lockNotices == null) {
-                            contentDescription = state.notificationSummary
-                        }
-                    },
-                horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                notices.forEach { notice ->
-                    Row(
-                        modifier = Modifier.clearAndSetSemantics {
-                            contentDescription = "${notice.count} ${notice.what}"
-                        },
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        VibeIcon(notice.icon, 20.dp)
-                        VibeText(notice.count, LockLine)
-                    }
-                }
-            }
+    if (state.showNotificationIcons && state.notificationIcons.isNotEmpty()) {
+        LockNotificationIcons(
+            icons = state.notificationIcons,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = 252.dp),
+        )
+    }
+}
+
+/**
+ * The apps' own small icons, tinted with the v5 accent, as AOSP's always-on display shows
+ * notification icons (`NotificationIconContainerAlwaysOnDisplayViewModel`: the status-bar icon,
+ * at most `max_notif_icons_on_aod` = 3, then an overflow dot).
+ */
+@Composable
+private fun LockNotificationIcons(icons: List<RamsLockNotificationIcon>, modifier: Modifier = Modifier) {
+    val shown = icons.take(RamsLockscreenLogic.MAX_LOCK_NOTIFICATION_ICONS)
+    val accent = VibeTheme.colors.accent
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics {
+                testTag = RamsLockscreenTags.NOTIFICATION_ICONS
+                contentDescription = RamsLockscreenLogic.notificationIconsDescription(icons.map { it.appName })
+            },
+        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        shown.forEach { item -> LockNotificationIcon(item, accent) }
+        if (icons.size > shown.size) {
+            Canvas(Modifier.size(6.dp)) { drawCircle(accent) }
         }
     }
 }
 
-private fun buildLiveLockNotices(counts: RamsLockscreenNotificationCounts): List<VibeLockNotice> = buildList {
-    val calls = counts.safeMissedCalls
-    val messages = counts.safeMessages
-    val other = counts.safeOther
-    if (calls > 0) {
-        add(VibeLockNotice(VibeIcons.PhoneMissed, calls.toString(), if (calls == 1) "missed call" else "missed calls"))
+@Composable
+private fun LockNotificationIcon(item: RamsLockNotificationIcon, tint: Color) {
+    val context = LocalContext.current
+    val sizePx = with(LocalDensity.current) { LockNotificationIconSize.roundToPx() }.coerceAtLeast(1)
+    val bitmap = remember(item.icon, sizePx) {
+        runCatching { item.icon.loadDrawable(context) }
+            .onFailure { Log.w("RamsLockscreen", "Cannot load the notification icon of ${item.appName}", it) }
+            .getOrNull()
+            ?.toBitmap(sizePx, sizePx)
+            ?.asImageBitmap()
     }
-    if (messages > 0) {
-        add(VibeLockNotice(VibeIcons.Message, messages.toString(), if (messages == 1) "unread message" else "unread messages"))
-    }
-    if (other > 0) {
-        add(VibeLockNotice(VibeIcons.Bell, other.toString(), if (other == 1) "notification" else "notifications"))
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(tint),
+            modifier = Modifier.size(LockNotificationIconSize),
+        )
     }
 }
+
+/** AOSP's status-bar notification icon size (`status_bar_icon_size_sp`, 17 sp) at v5's 20 dp line. */
+private val LockNotificationIconSize = 20.dp
 
 @Composable
 private fun GlanceLine(
@@ -583,7 +599,7 @@ fun LiveRamsLockscreen(
         } else {
             systemState.dpmDisableSecureNotifications
         }
-    val showNotificationCounts = RamsLockscreenLogic.canShowLockscreenNotifications(
+    val showNotificationIcons = RamsLockscreenLogic.canShowLockscreenNotifications(
         showLockscreenNotifications = effectiveShowNotifications,
         dpmDisableSecureNotifications = effectiveDpmDisableSecure,
     )
@@ -602,8 +618,8 @@ fun LiveRamsLockscreen(
         time = RamsLockscreenLogic.formatV5Clock(systemState.now),
         date = RamsLockscreenLogic.formatV5Date(systemState.now, locale),
         nextEvent = effectiveNextEvent,
-        notificationCounts = bridge.notificationCounts,
-        showNotificationCounts = showNotificationCounts,
+        notificationIcons = bridge.notificationIcons,
+        showNotificationIcons = showNotificationIcons,
         hasTorch = effectiveHasTorch,
         torchOn = effectiveTorchOn,
         cameraAvailable = effectiveCameraAvailable,

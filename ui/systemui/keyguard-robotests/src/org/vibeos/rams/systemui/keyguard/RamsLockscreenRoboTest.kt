@@ -4,6 +4,8 @@
  */
 package org.vibeos.rams.systemui.keyguard
 
+import android.graphics.drawable.Icon
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
@@ -81,9 +83,10 @@ class RamsLockscreenRoboTest {
             time = "9:41",
             date = "Fri, Dec 18",
             weather = VibeLockWeather(VibeIcons.CloudSun, "54°", "Partly cloudy"),
-            lockNotices = listOf(
-                VibeLockNotice(VibeIcons.PhoneMissed, "2", "missed calls"),
-                VibeLockNotice(VibeIcons.Message, "5", "unread messages"),
+            notificationIcons = listOf(
+                RamsLockNotificationIcon("call", "Phone", Icon.createWithResource("android", android.R.drawable.stat_notify_missed_call)),
+                RamsLockNotificationIcon("sms", "Messages", Icon.createWithResource("android", android.R.drawable.stat_notify_chat)),
+                RamsLockNotificationIcon("mail", "Mail", Icon.createWithResource("android", android.R.drawable.sym_action_email)),
             ),
             hasTorch = true,
             torchOn = false,
@@ -107,6 +110,39 @@ class RamsLockscreenRoboTest {
         screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.TORCH_BUTTON).assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.CAMERA_BUTTON).assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.UDFPS_RING).assertDoesNotExist()
+        screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.NOTIFICATION_ICONS)
+            .assertIsDisplayed()
+            .assertContentDescriptionEquals("Notifications from Phone, Messages, Mail")
+    }
+
+    @Test
+    fun humanCategoriesAreAndroidsCallMissedCallMessageAndEmailCategories() {
+        assertEquals(
+            setOf(
+                android.app.Notification.CATEGORY_CALL,
+                android.app.Notification.CATEGORY_MISSED_CALL,
+                android.app.Notification.CATEGORY_MESSAGE,
+                android.app.Notification.CATEGORY_EMAIL,
+            ),
+            RamsLockscreenLogic.HUMAN_CATEGORIES,
+        )
+    }
+
+    @Test
+    fun moreThanThreeNotificationAppsShowThreeIconsAndNameEveryApp() {
+        val icons = (1..5).map {
+            RamsLockNotificationIcon("k$it", "App $it", Icon.createWithResource("android", android.R.drawable.stat_notify_chat))
+        }
+        screenshotRule.captureScreen("lockscreen-v5-icons-overflow") {
+            RamsLockscreen(
+                state = RamsLockscreenUiState(time = "9:41", date = "Fri, Dec 18", notificationIcons = icons),
+                onToggleTorch = {},
+                onOpenCamera = {},
+                onUnlock = {},
+            )
+        }
+        screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.NOTIFICATION_ICONS)
+            .assertContentDescriptionEquals("Notifications from App 1, App 2, App 3, App 4, App 5")
     }
 
     @Test
@@ -114,7 +150,11 @@ class RamsLockscreenRoboTest {
         val armedState = RamsLockscreenUiState(
             time = "9:41",
             date = "Fri, Dec 18",
-            notificationCounts = RamsLockscreenNotificationCounts(missedCalls = 2, messages = 3),
+            notificationIcons = listOf(
+                RamsLockNotificationIcon("call", "Phone", Icon.createWithResource("android", android.R.drawable.stat_notify_missed_call)),
+                RamsLockNotificationIcon("sms", "Messages", Icon.createWithResource("android", android.R.drawable.stat_notify_chat)),
+                RamsLockNotificationIcon("mail", "Mail", Icon.createWithResource("android", android.R.drawable.sym_action_email)),
+            ),
             hasTorch = true,
             torchOn = false,
             cameraAvailable = true,
@@ -204,10 +244,8 @@ class RamsLockscreenRoboTest {
                 LiveRamsLockscreen(
                     bridge = RamsLockscreenBridgeState(
                         udfpsState = UdfpsLockState.NotArmed,
-                        notificationCounts = RamsLockscreenNotificationCounts(
-                            missedCalls = 1,
-                            messages = 2,
-                            other = 1,
+                        notificationIcons = listOf(
+                            RamsLockNotificationIcon("sms", "Messages", Icon.createWithResource("android", android.R.drawable.stat_notify_chat)),
                         ),
                         onUnlock = {},
                     ),
@@ -218,7 +256,7 @@ class RamsLockscreenRoboTest {
             screenshotRule.composeRule.waitForIdle()
 
             screenshotRule.composeRule
-                .onNodeWithTag(RamsLockscreenTags.NOTIFICATION_COUNTS)
+                .onNodeWithTag(RamsLockscreenTags.NOTIFICATION_ICONS)
                 .assertIsDisplayed()
             assertEquals(0, screenshotRule.composeRule.onAllNodesWithText("Anna", substring = true).fetchSemanticsNodes().size)
             assertEquals(0, screenshotRule.composeRule.onAllNodesWithText("998877", substring = true).fetchSemanticsNodes().size)
@@ -507,7 +545,7 @@ class RamsLockscreenRoboTest {
             }
             screenshotRule.composeRule.waitForIdle()
             screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.TORCH_BUTTON).assertDoesNotExist()
-            screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.NOTIFICATION_COUNTS).assertDoesNotExist()
+            screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.NOTIFICATION_ICONS).assertDoesNotExist()
         } finally {
             controller.stop()
         }

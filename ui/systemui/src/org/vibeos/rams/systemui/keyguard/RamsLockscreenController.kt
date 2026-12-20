@@ -45,7 +45,7 @@ import kotlinx.coroutines.flow.update
  *  - Before FBE CE unlock (`isUserUnlocked == false`), [nextEvent] is always `null` and
  *    `CalendarContract` is never queried.
  *  - Active notification counts are bridged directly from SystemUI's real
- *    `ActiveNotificationsInteractor` via [RamsLockscreenBridgeState.notificationCounts].
+ *    `ActiveNotificationsInteractor` via [RamsLockscreenBridgeState.notificationIcons].
  */
 @Immutable
 data class RamsLockscreenSystemState(
@@ -79,7 +79,7 @@ data class RamsLockscreenBridgeState(
     val cameraAvailable: Boolean? = null,
     val showLockscreenNotifications: Boolean? = null,
     val allowPrivateNotifications: Boolean? = null,
-    val notificationCounts: RamsLockscreenNotificationCounts = RamsLockscreenNotificationCounts(),
+    val notificationIcons: List<RamsLockNotificationIcon> = emptyList(),
     val supportsDarkText: Boolean? = null,
     val isDozing: Boolean = false,
     val isBouncerOpen: Boolean = false,

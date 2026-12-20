@@ -4,6 +4,7 @@
  */
 package org.vibeos.rams.systemui.controls
 
+import android.graphics.drawable.Icon
 import android.graphics.Color
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.test.onNodeWithText
@@ -29,7 +30,7 @@ import org.vibeos.rams.systemui.keyguard.RamsLockscreenLogic
 import org.vibeos.rams.systemui.keyguard.RamsLockscreenUiState
 import org.vibeos.rams.systemui.keyguard.UdfpsLockState
 import org.vibeos.rams.systemui.keyguard.UdfpsSensorPixels
-import org.vibeos.rams.systemui.keyguard.VibeLockNotice
+import org.vibeos.rams.systemui.keyguard.RamsLockNotificationIcon
 import org.vibeos.rams.systemui.keyguard.VibeLockWeather
 import org.vibeos.rams.systemui.statusbar.RamsStatusLineInputs
 
@@ -93,9 +94,9 @@ class VibeSystemUiV5CaptureTest {
             temperature = "54°",
             condition = "Partly cloudy",
         )
-        val mockupLockNotices = listOf(
-            VibeLockNotice(VibeIcons.PhoneMissed, "2", "missed calls"),
-            VibeLockNotice(VibeIcons.Message, "5", "unread messages"),
+        val mockupLockIcons = listOf(
+            RamsLockNotificationIcon("call", "Phone", Icon.createWithResource("android", android.R.drawable.stat_notify_missed_call)),
+            RamsLockNotificationIcon("sms", "Messages", Icon.createWithResource("android", android.R.drawable.stat_notify_chat)),
         )
         val tiles = mockupTiles()
         val shadeNotices = listOf(
@@ -123,7 +124,7 @@ class VibeSystemUiV5CaptureTest {
                         time = RamsLockscreenLogic.formatV5Clock(now),
                         date = RamsLockscreenLogic.formatV5Date(now),
                         weather = mockupWeather,
-                        lockNotices = mockupLockNotices,
+                        notificationIcons = mockupLockIcons,
                         hasTorch = true,
                         torchOn = false,
                         cameraAvailable = true,
@@ -141,7 +142,7 @@ class VibeSystemUiV5CaptureTest {
                         time = RamsLockscreenLogic.formatV5Clock(now),
                         date = RamsLockscreenLogic.formatV5Date(now),
                         weather = mockupWeather,
-                        lockNotices = mockupLockNotices,
+                        notificationIcons = mockupLockIcons,
                         hasTorch = true,
                         torchOn = false,
                         cameraAvailable = true,
