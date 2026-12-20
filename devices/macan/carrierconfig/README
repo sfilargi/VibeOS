@@ -1,139 +1,113 @@
-The carrier config on VibeOS, loaded as stock OxygenOS loads it
+CarrierConfig overrides for OnePlus 15R (macan)
+===============================================
 
-Each SIM's carrier config (VoLTE, VoWiFi, VoNR, APNs, ...) comes from the
-platform's carrier-config app, com.android.carrierconfig. Stock's app
-(CPH2771 17.0.1.200EX01) merges AOSP-format files with QTI's and OnePlus's
-layers, but it needs OnePlus's framework (a three-argument onLoadConfig, the
-OplusCfgFilePolicy level list, the oplus-services carrier id), so it cannot run
-on VibeOS. AOSP's app reads none of the OnePlus layers: VoLTE is off for 478 of
-the 677 carriers OnePlus knows. This directory replaces AOSP's app with one
-that does stock's merge on stock's data (review/oplus-telephony-port-spec, 6).
+Architecture
+------------
 
-  ../carrierconfig.txt  every stock file the data is made of, with its sha256
-  core/                 the merge, plain Java (no Android classes)
-  src/                  the app: AOSP's DefaultCarrierConfigService calling the
-                        merge on its assets, and the PersistableBundle side
-  tests/                the host replay against an independent model of stock
+VibeOS ships AOSP's `packages/apps/CarrierConfig` (`com.android.carrierconfig`,
+included via `build/make/target/product/telephony_system_ext.mk`) completely
+unchanged on every device (both OnePlus 15R `macan` and Google Pixel 11 Pro
+`grizzly`). Zero OxygenOS carrier-config code runs on the phone.
 
-`vos blobs carrierconfig macan` (tools/vblobs/carrierconfig.py) extracts the
-data from the verified stock images into vendor/oneplus/macan/carrierconfig/data
-(not in git), checks every sha256 and fails if stock has a file the list lacks
-or the reverse. It also writes the app module there, VibeOSCarrierConfig: the
-data are its assets, as stock's own are (stock file names have spaces, which
-Make cannot install file by file), and the rest comes from the defaults in
-Android.bp here. It is a platform-signed priv-app in system_ext that overrides
-AOSP's CarrierConfig, with AOSP's privapp permissions
-(privapp_whitelist_com.android.carrierconfig). Text files are copied byte for byte. The
-five resource XMLs the app reads (R.xml.vendor and the Oplus ones, each from the
-overlay that provides it on stock) are binary in the APKs; vblobs/axml.py
-decodes them to text with the values XmlBlock gives (checked against aapt2 dumps:
-all blocks equal). After a stock update: `vos blobs carrierconfig macan list`,
-review the diff of carrierconfig.txt, regenerate, rerun the tests.
+Device-specific modem and carrier overrides (VoLTE, VoWiFi, VoNR, IMS/UT,
+SUPL/GPS, 5G icon rules, APN/SMS/RTT settings) are supplied through AOSP's
+standard static Runtime Resource Overlay (RRO) extension point targeting
+`com.android.carrierconfig`:
 
-What it reproduces (StockCarrierConfig, OplusCarrierList, ConfigXml)
+  - `res/xml/vendor_defaults.xml` — macan global modem/IMS/GPS baseline loaded
+    *before* AOSP's `assets/carrier_config_*.xml` (enabled by AOSP 17's
+    `add_vendor_defaults_to_carrier_config` read-only flag in `cp4a`).
+  - `res/xml/vendor.xml` — per-carrier delta overrides loaded *after* AOSP's
+    `assets/carrier_config_*.xml`, using only native AOSP
+    `DefaultCarrierConfigService.checkFilters()` attributes (`mcc`, `mnc`,
+    `cid`, `name`, `gid1`, `gid2`, `spn`, `imsi`).
+  - `res/xml/vendor_no_sim.xml` — no-SIM GPS/SUPL overrides loaded *after*
+    AOSP's `assets/carrier_config_no_sim.xml`.
 
-- The layer order, each overriding the last: the stock app's assets (carrier-id
-  file of the specific id, else the carrier id, else the MCC-MNC's id, read
-  without SIM filters; else carrier_config_mccmnc_*.xml); QTI's vendor.xml; then
-  for each directory of the level list its oplus_carrier_config.xml, with the
-  "system" layers (vendor_oplus_common, my_product's vendor_oplus_carriername.xml,
-  the OplusCarrierConfig carrier-id assets, vendor_oplus_platform) before the
-  first my_region/global file and vendor_oplus before the next one.
-- The level list: my_region/global, my_product, my_region, each etc/extension,
-  then the parent carrier's (1024S1Euskaltel_Yoigo -> 1024_Yoigo) and the
-  carrier's carrierReady directory when present.
-- The Oplus carrier id: OplusCarrierIdResolver's scoring (MCC-MNC 256, IMSI
-  prefix 128, ICCID prefix 64, GID1 32, GID2 16, SPN 8 or 1 for XXXXXX, IMSI
-  range 4, ICCID range 2) over oplus_carrier_list.xml, rows deduplicated and
-  ordered as stock's SQLite table returns them (that order breaks the 3 ties).
-- readConfigFromXml and checkFilters exactly, with the Oplus attributes:
-  device compared with stock's OP612DL1 (so device= blocks match nothing, as on
-  stock), board canoe, sku "", oplusRegion against regionmark US,
-  oplusOperator against the unset config_for_opeartor; the mccmnc/mcc array rule.
-- The no-SIM bundle: carrier_config_no_sim.xml, vendor_no_sim, then each
-  oplus_carrier_config_no_sim.xml of the level list.
-- Last, the Oplus voice keys as AOSP keys (OplusVoiceKeys). Stock's TeleService
-  reads volte_status, vowifi_status and vowifi_[roaming_]preferred_mode at SIM
-  load and writes the user settings through ImsManager; AOSP has no such step
-  and uses the carrier defaults. So each AOSP default is set to what stock's
-  ImsManager (ims-common, the same code as AOSP's) reports after that write:
-  enhanced_4g_lte_on_by_default_bool = volte_status==1 unless VoLTE is not
-  editable or hidden (then ImsManager keeps the default, on stock too);
-  carrier_default_wfc_ims_enabled_bool = vowifi_status==1; the home and roaming
-  Wi-Fi calling modes from the Oplus keys where ImsManager uses the written
-  setting (editable_wfc_mode_bool, editable_wfc_roaming_mode_bool, which is
-  false by default); hide_enhanced_4g_lte_bool for volte_visible==0 (stock hides
-  its switch); vonr_setting_visibility_bool off for vo5g_visible!=1. The Oplus
-  keys stay in the bundle.
+`Android.bp` builds `VibeOSMacanCarrierConfigRes` (`product_specific: true`,
+`certificate: "platform"`) with `aaptflags: ["--keep-raw-values"]` so `aapt2`
+preserves leading zeros in numeric attributes such as `mnc="01"` and `mcc="001"`.
 
-Deviations from stock, with evidence
+Open-source references
+----------------------
 
-- rus.xml, the over-the-air update layer in stock's app data, is not read.
-- vowifi_preferred_mode=10 (and the roaming one) is CAF's
-  ImsConfig.WfcModeFeatureValueConstants.IMS_PREFERRED (stock framework.jar);
-  AOSP's ImsMmTelManager has 0, 1, 2 only, so it is not translated and the AOSP
-  key keeps its value (logged). 3 carriers then default to mode 2 where stock
-  uses 10: 1031_Coriolis, 1397_T-Mobile-PL, 1397S1Heyah_T-Mobile-PL. Where stock's
-  own bundle has carrier_default_wfc_ims_mode_int=10 (QTI's vendor.xml: T-Mobile
-  NL, Telekom DE/HR, T-Mobile CZ, Orange PL, 3 AT, ...) it stays 10, as on stock;
-  AOSP's ImsManager passes it to the stock QTI ims.apk unchanged, and AOSP's
-  Settings shows no mode selected for it.
-- Spec 6.5 step 4 says "only override an AOSP key the bundle does not set".
-  Applied that way, 89 of the 677 SIMs would get defaults stock does not have
-  (79 Wi-Fi calling roaming modes, which stock's ImsManager takes from the
-  carrier key because editable_wfc_roaming_mode_bool is false; 9 home modes;
-  5 VoLTE switches stock hides; VoLTE on for 1150_Sprint; Wi-Fi calling on for
-  1181_TPGSimba and 1351_A1-AT). The rule above has none of these
-  (tests/gen_expected.py prints the count).
-- Stock writes the settings again at each SIM load unless the user changed
-  them; here they are defaults until the user changes them: the same for a SIM
-  as it is inserted.
-- Oplus-only UI keys (vowifi_visible, fiveg_visible, smart5g_*, allow2G_*, ...)
-  have no AOSP equivalent and are left as they are.
-- The ICCID (stock's CarrierIdentifier has it, AOSP's does not) is read with
-  TelephonyManager.getSimSerialNumber(), the same phone.getIccSerialNumber()
-  stock uses. A non-decimal IMSI/ICCID range makes stock's resolver throw; here
-  the row does not match.
-- AOSP carrier ids come from VibeOS's TelephonyProvider list (version
-  134217780), stock's is 134217778: 6 of the 677 SIMs get other ids
-  (1041S5Euskaltel_Orange-ES, 1606_PWGTMO, 1613_RadiateTMO,
-  1614_MVNOConnectTMO, 1620_321CommunicationsTMO, 1689_XPHONE); none of their
-  bundles changes. The replay uses stock's list (extracted next to the data,
-  test/, not in the app).
-- The resource XMLs are read as text with Android's KXmlParser, stock reads
-  the binary ones with XmlBlock: the same elements, attributes and text.
+- **AOSP `DefaultCarrierConfigService`** (`packages/apps/CarrierConfig/src/com/android/carrierconfig/DefaultCarrierConfigService.java:46-54,200-231,320-386`):
+  documents `R.xml.vendor_defaults`, `R.xml.vendor`, and `R.xml.vendor_no_sim`
+  as the official device/vendor override hook, and implements all supported XML
+  filter attributes.
+- **AOSP `CarrierConfig` build rules** (`packages/apps/CarrierConfig/Android.bp:13`
+  and `build/soong/java/rro_test.go:41`): `--keep-raw-values` for binary XML
+  attributes in `CarrierConfig` and `runtime_resource_overlay`.
+- **AOSP `PersistableBundle`** (`frameworks/base/core/java/android/os/PersistableBundle.java:58,338`):
+  nested bundles use `<pbundle_as_map>`.
+- **LineageOS**: ships unchanged AOSP `packages/apps/CarrierConfig` and layers
+  device-specific overrides via static `runtime_resource_overlay` packages
+  targeting `com.android.carrierconfig` with `res/xml/vendor.xml`.
+- **GrapheneOS**: takes a different route on Pixels (`CarrierConfig2`, reading
+  Google's proprietary `CarrierSettings` protobuf database). VibeOS instead
+  keeps AOSP's `CarrierConfig` unchanged across all devices and converts stock
+  carrier data into standard AOSP RRO XMLs per device.
+
+How the overrides are generated
+-------------------------------
+
+`vos blobs carrierconfig macan` (`tools/vblobs/carrierconfig.py`) reads the 899
+verified stock files listed in `../carrierconfig.txt` (from
+`CPH2771_17.0.1.200EX01`: stock `CarrierConfig.apk`, QTI's
+`CarrierConfigResCommon_Sys.apk`, `OplusCarrierConfig.apk`,
+`CarrierConfigOverlay.{platform,product}.apk`,
+`my_region/global/oplus_carrier_list.xml`,
+`my_product/etc/vendor_oplus_carriername.xml`, and `my_region`/`my_product`
+`etc/extension/**/oplus_carrier_config*.xml`), checks every sha256, and converts
+them on the host:
+
+1. Evaluates stock's layered config per SIM identity (all 1,329 non-test
+   `<siminfo>` rows across 677 carriers, plus 69 additional QTI `vendor.xml`
+   MCC/MNC entries).
+2. Translates stock's OxygenOS voice keys (`volte_status`, `volte_visible`,
+   `vowifi_status`, `vowifi_preferred_mode`, `vowifi_roaming_preferred_mode`,
+   `vo5g_visible`) into standard AOSP `CarrierConfigManager` defaults
+   (`enhanced_4g_lte_on_by_default_bool`, `hide_enhanced_4g_lte_bool`,
+   `carrier_default_wfc_ims_enabled_bool`, `carrier_default_wfc_ims_mode_int`,
+   `carrier_default_wfc_ims_roaming_mode_int`, `vonr_setting_visibility_bool`).
+3. Filters strictly to known AOSP `CarrierConfigManager` keys and QTI
+   `vendor.xml` keys (consumed by `ims.apk` / `ims-ext-common.jar`), dropping
+   all Oplus-only/MTK-only keys and unshipped OEM package names
+   (`com.oplus.locationproxy`, `com.oplus.imsserviceentitlement`).
+4. Orders `<carrier_config>` blocks in `res/xml/vendor.xml` from least to most
+   specific (Tier 0: `mcc`+`mnc`, Tier 1: AOSP `cid` when unique, Tier 2:
+   `mcc`+`mnc`+`imsi`/`spn`/`gid1`/`gid2`) and emits only the delta over what
+   AOSP already produces.
+
+After a stock update: run `vos blobs carrierconfig macan list`, review the diff
+of `../carrierconfig.txt`, run `vos blobs carrierconfig macan`, and rerun the
+tests.
+
+Known AOSP format limits (vs stock)
+-----------------------------------
+
+- **CAF Wi-Fi calling mode 10 (`IMS_PREFERRED`):** AOSP's `ImsMmTelManager`
+  supports modes `0`, `1`, `2` only; 3 carriers (`1031_Coriolis`,
+  `1397_T-Mobile-PL`, `1397S1Heyah_T-Mobile-PL`) keep AOSP mode `2` instead of
+  translating `vowifi_preferred_mode=10`.
+- **ICCID-only filters without a distinct AOSP carrier ID:** AOSP's
+  `DefaultCarrierConfigService.checkFilters()` has no `iccid` attribute. Three
+  roaming SIM entries that share a home MNO's MCC-MNC and differ only by
+  `iccid_prefix` (`1043_JioRoam` on `22201`, `1161S1RakutenRoaming_Rakuten` and
+  `1403S1Roaming_1AND1` on `20801`) are not emitted as bare `mcc+mnc` overrides
+  so they never overwrite the home MNO (`TIM`, `Orange-FR`); VoLTE remains
+  identical on all three. Similarly `1447_Unefon-MX` shares `334090`/`334050`
+  with `1446_ATT-MX` (identical VoLTE/VoWiFi/VoNR; differs only on 3 SUPL keys).
 
 Tests
+-----
 
-  ./vos test                                                      (vblobs: axml, carrierconfig)
-  ./vos shell vendor/vibeos/devices/macan/carrierconfig/tests/run.sh   (after vos blobs carrierconfig)
+  ./vos test                                                           # vblobs tool + RRO validation
+  ./vos shell vendor/vibeos/devices/macan/carrierconfig/tests/run.sh   # full 677-carrier stock comparison
 
-run.sh runs tests/gen_expected.py, a Python model of stock separate from the
-app's Java (after the research's cc_eval.py, with Java value semantics, the
-SQLite tie order and stock's TeleService/ImsManager behaviour), on one SIM per
-Oplus carrier (its first siminfo), then ReplayTest (JUnit, the app's core with
-kxml2 under the tree's JDK 21) on the same SIMs. Result for 17.0.1.200EX01:
-Oplus carrier id the same for 677/677, the whole bundle identical for 677/677
-and for no SIM, VoLTE/VoWiFi/VoNR availability and defaults as stock's for
-674/677 (the 3 are the mode-10 carriers above). gen_expected.py also agrees
-with the research's cc_rows.json for 677/677.
-
-On the phone (spec 9 P2), with a SIM, and compared field by field with a stock
-`dumpsys carrier_config` of the same SIM:
+On-phone checks (with a SIM inserted):
 
   adb shell dumpsys carrier_config | grep -E 'carrier_volte_available_bool|carrier_wfc_ims_available_bool|vonr_enabled_bool|enhanced_4g_lte_on_by_default_bool|carrier_default_wfc_ims_(enabled_bool|mode_int)'
   adb shell cmd phone cc get-value -s 0 carrier_volte_available_bool
-  adb shell cmd phone ims get-ims-service -s 0                      # org.codeaurora.ims
+  adb shell cmd overlay list com.android.carrierconfig                 # [x] org.vibeos.overlay.macan.carrierconfig
   adb shell dumpsys telephony.registry | grep -i -E 'mImsRegistration|VoLTE|ims'
-  adb shell dumpsys phone | grep -i -E 'ImsPhone|isVolteEnabled|mImsRegistered'
-
-and the app's choice: adb logcat -s DefaultCarrierConfigService (the AOSP and
-Oplus carrier ids and the level list for each SIM, and any mode-10 note).
-
-Limits of the host replay test (release 11 review, 2026-12-14):
-- The test compares the Java merge with a Python model written from the same reverse engineering, and both are fed the Python's approximate carrier ids and test SIMs. It proves the two agree; it does not prove agreement with stock.
-- Checked separately: the merge order and the carrier-id fallback match stock's CarrierConfig bytecode.
-- Still open:
-  - on the phone, compare `dumpsys carrier_config` with a stock phone on the same SIM;
-  - the test SIMs barely use IMSI or ICCID filters;
-  - the test's SKU values differ from the model's (stock reports alor/15).

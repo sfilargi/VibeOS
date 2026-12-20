@@ -1,5 +1,6 @@
-# Stock files of VibeOS's CarrierConfig data, from CPH2771_17.0.1.200EX01: `vos blobs carrierconfig <dev>`
-# checks them and `vos blobs carrierconfig <dev> list` rewrites this file (tools/vblobs/carrierconfig.py).
+# Stock carrier-config files from CPH2771_17.0.1.200EX01: `vos blobs carrierconfig <dev>`
+# checks them and converts them into the AOSP CarrierConfig RRO (tools/vblobs/carrierconfig.py);
+# `vos blobs carrierconfig <dev> list` rewrites this file after a stock update.
 # <image>:<path>[!<entry in the APK>] <sha256>
 my_product:/etc/extension/1082_Telia-EE/carrierReady/oplus_carrier_config.xml 9f22953df6f7755aad111b1dafbd2710887bf7130be3573cfc6bcb5da1bdf774
 my_product:/etc/extension/1083_Elisa-EE/carrierReady/oplus_carrier_config.xml 7d604d78d5bb169766f7c7a62bbfcb9b73370fdc1c4138bbe6aeb3fc47e53ff9
@@ -900,5 +901,3 @@ system_ext:/priv-app/CarrierConfig/CarrierConfig.apk!assets/carrier_config_mccmn
 system_ext:/priv-app/CarrierConfig/CarrierConfig.apk!assets/carrier_config_no_sim.xml fb9407aad050f2e8d250582788108a9574e9e8199096542628688cb447565047
 system_ext:/priv-app/CarrierConfig/CarrierConfig.apk!assets/satellite/skylo_us_sats2.dat 94b8ca2003c4c2934a0ce4740f4b95994f7006cd23aec8b2facbf01a4db161b8
 system_ext:/priv-app/CarrierConfig/CarrierConfig.apk!res/xml/vendor_no_sim.xml 5f5298fabcd78d89e2e3fa9c4062b53367dfe9a7bb8c464fc0bd98077e91694e
-system_ext:/priv-app/TelephonyProvider/TelephonyProvider.apk 24907a110bfc4c7430f4774207df05037b758d77e882dbae165c66ce377d8e8a
-system_ext:/priv-app/TelephonyProvider/TelephonyProvider.apk!assets/latest_carrier_id/carrier_list.textpb 684757fce346bfd527720b298da76b17b9b1645344067d7a5ad3de87dcfe0923

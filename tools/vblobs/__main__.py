@@ -21,7 +21,7 @@ chargerconfig <device> (the stock charger HAL contract for devices/<dev>/chargin
 displayconfig <device> (the AOSP display config from the stock brightness tables, see displayconfig.py);
 overlays <device> (stock device configuration as source overlays, see overlays.py);
 policy-check <device> (compile our policy with the stock vendor policy as init will, see policycheck.py);
-carrierconfig <device> [list] (the stock carrier-config data for devices/<dev>/carrierconfig, see carrierconfig.py).
+carrierconfig <device> [list] (convert stock carrier-config XMLs into the AOSP RRO in devices/<dev>/carrierconfig, see carrierconfig.py).
 """
 
 import argparse
