@@ -171,6 +171,7 @@ class SettingsRepository(
     dndBridge: DndPlatformBridge = AndroidDndPlatformBridge(context),
     appsBridge: AppsPlatformBridge = AndroidAppsPlatformBridge(context),
     securityBridge: SecurityPlatformBridge = PlatformSecurityBridge(context),
+    networkBridge: NetworkPlatformBridge = AndroidNetworkPlatformBridge(context),
 ) {
 
     private val cr = context.contentResolver
@@ -179,6 +180,7 @@ class SettingsRepository(
     val dndBackend = DndBackendRepository(context, dndBridge)
     val appsBackend = AppsBackendRepository(context, appsBridge, notificationsBackend)
     val securityBackend = SecurityBackendRepository(securityBridge)
+    val networkBackend = NetworkBackendRepository(networkBridge)
 
     private val displayManager: DisplayManager? =
         context.getSystemService(DisplayManager::class.java)

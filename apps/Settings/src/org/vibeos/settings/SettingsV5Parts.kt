@@ -149,6 +149,7 @@ internal fun SettingsSwitchRow(
     subtitle: String? = null,
     height: Dp = if (subtitle != null) 76.dp else 72.dp,
     enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
 ) {
     ListRow(
@@ -156,6 +157,7 @@ internal fun SettingsSwitchRow(
         subtitle = subtitle,
         modifier = modifier,
         height = height,
+        onClick = onClick,
         leading = leading,
         trailing = {
             SettingsSwitch(

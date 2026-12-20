@@ -29,5 +29,12 @@
         <permission name="android.permission.BATTERY_STATS" />
         <permission name="android.permission.READ_NETWORK_USAGE_HISTORY" />
         <permission name="android.permission.MODIFY_APPWIDGET_BIND_PERMISSIONS" />
+        <!-- Native v5 Network pages (v36-native-network, AOSP packages/apps/Settings/AndroidManifest.xml) -->
+        <permission name="android.permission.READ_WIFI_CREDENTIAL" />
+        <permission name="android.permission.TETHER_PRIVILEGED" />
+        <permission name="android.permission.LOCAL_MAC_ADDRESS" />
+        <permission name="android.permission.GET_APP_OPS_STATS" />
+        <permission name="android.permission.WRITE_APN_SETTINGS" />
+        <permission name="android.permission.OBSERVE_ROLE_HOLDERS" />
     </privapp-permissions>
 </permissions>

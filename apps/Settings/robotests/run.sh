@@ -29,6 +29,7 @@ else
     "org.vibeos.settings.DndAndFailureSettingsRoboTest"
     "org.vibeos.settings.NativeAppsSettingsRoboTest"
     "org.vibeos.settings.NativeSecuritySettingsRoboTest"
+    "org.vibeos.settings.NativeNetworkSettingsRoboTest"
     "org.vibeos.settings.VibeSettingsV5ScreenshotTest"
   )
 fi

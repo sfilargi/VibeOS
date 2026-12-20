@@ -12,17 +12,21 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
+import android.hardware.display.DisplayManager
 import android.hardware.fingerprint.FingerprintManager
 import android.media.AudioManager
 import android.media.RingtoneManager
+import android.net.TetheringManager
 import android.net.Uri
 import android.net.wifi.WifiManager
+import android.nfc.NfcAdapter
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
+import android.telephony.SubscriptionManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -62,6 +66,7 @@ class SettingsActivity : ComponentActivity() {
     private var dndRevision: Int by mutableIntStateOf(0)
     private var appsRevision: Int by mutableIntStateOf(0)
     private var securityRevision: Int by mutableIntStateOf(0)
+    private var networkRevision: Int by mutableIntStateOf(0)
     private var confirmCredState: ConfirmCredentialUiState by mutableStateOf(ConfirmCredentialUiState())
     private var chooseSecretState: ChoosePinPasswordUiState by mutableStateOf(ChoosePinPasswordUiState())
     private var chooseSecretAutoConfirmManual: Boolean = false
@@ -219,31 +224,12 @@ class SettingsActivity : ComponentActivity() {
                             flightModeOn = uiState.flightModeOn,
                             onBack = { navigateBack() },
                             onOpenInternet = { openInternet() },
-                            onOpenSims = {
-                                runAction(refresh = false) {
-                                    if (uiState.internet.hasEsimManager) {
-                                        repo.launchEsimManager()
-                                    } else if (uiState.internet.hasEsimSwitch) {
-                                        repo.launchComponent(
-                                            MacanHardwareKeys.PKG_ESIM_SWITCH,
-                                            MacanHardwareKeys.ACT_ESIM_SWITCH,
-                                        )
-                                    } else {
-                                        repo.launchMoreNetworkSettings()
-                                    }
-                                }
-                            },
+                            onOpenSims = { navigateTo(SettingsRoute.MobileSims) },
                             onToggleFlightMode = { on -> runAction { repo.setFlightModeOn(on) } },
-                            onOpenHotspot = { runAction(refresh = false) { repo.launchHotspotSettings() } },
-                            onOpenDataSaver = {
-                                runAction(refresh = false) {
-                                    repo.launchAospAction(Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS)
-                                }
-                            },
-                            onOpenVpn = {
-                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_VPN_SETTINGS) }
-                            },
-                            onOpenPrivateDns = { runAction(refresh = false) { repo.launchMoreNetworkSettings() } },
+                            onOpenHotspot = { navigateTo(SettingsRoute.HotspotTethering) },
+                            onOpenDataSaver = { navigateTo(SettingsRoute.DataSaver) },
+                            onOpenVpn = { navigateTo(SettingsRoute.VpnList) },
+                            onOpenPrivateDns = { navigateTo(SettingsRoute.PrivateDns) },
                             onOpenAdaptiveConnectivity = {
                                 runAction(refresh = false) { repo.launchMoreNetworkSettings() }
                             },
@@ -264,16 +250,18 @@ class SettingsActivity : ComponentActivity() {
                             },
                             onSelectWifiNetwork = { net -> handleSelectWifiNetwork(net) },
                             onForgetWifi = { ssid -> runAction { repo.forgetWifi(ssid) } },
-                            onScanWifi = {
-                                wifiError = null
-                                val scanRes = repo.startWifiScan()
-                                wifiScanning = scanRes.isOk
-                                reportResult(scanRes)
-                                refreshState()
+                            onScanWifi = { navigateTo(SettingsRoute.WifiAddEdit()) },
+                            onOpenSavedNetworks = { navigateTo(SettingsRoute.WifiSavedNetworks) },
+                            onOpenNetworkPreferences = { navigateTo(SettingsRoute.WifiPreferences) },
+                            onOpenCarrier = {
+                                val sims = repo.networkBackend.loadMobileSims().subscriptions
+                                val active = sims.filter { it.isActive }
+                                if (active.size == 1) {
+                                    navigateTo(SettingsRoute.MobileNetworkDetail(active.first().subId))
+                                } else {
+                                    navigateTo(SettingsRoute.MobileSims)
+                                }
                             },
-                            onOpenSavedNetworks = { runAction(refresh = false) { repo.launchWifiSettings() } },
-                            onOpenNetworkPreferences = { runAction(refresh = false) { repo.launchWifiSettings() } },
-                            onOpenCarrier = { runAction(refresh = false) { repo.launchMoreNetworkSettings() } },
                             onToggleMobileData = { on -> runAction { repo.setMobileDataEnabled(on) } },
                             onOpenEsimManager = { runAction(refresh = false) { repo.launchEsimManager() } },
                             onOpenEsimSwitch = {
@@ -301,6 +289,651 @@ class SettingsActivity : ComponentActivity() {
                                 }
                             },
                         )
+                        is SettingsRoute.WifiAddEdit -> {
+                            val caps = remember(networkRevision) {
+                                repo.networkBackend.getWifiCapabilities()
+                            }
+                            val initialDraft = remember(current, networkRevision) {
+                                if (current.editNetworkId != null && current.presetSsid.isNotBlank()) {
+                                    val d = repo.networkBackend.loadWifiNetworkDetail(
+                                        current.presetSsid,
+                                        current.editNetworkId,
+                                    )
+                                    WifiAddEditDraft(
+                                        editNetworkId = d.networkId,
+                                        ssid = d.ssid,
+                                        ssidReadOnly = true,
+                                        security = NetworkSettingsLogic.securityOptionFromTypes(
+                                            listOf(d.securityType),
+                                            caps.wpa3SaeSupported,
+                                            caps.enhancedOpenSupported,
+                                        ),
+                                        hiddenSsid = d.hiddenSsid,
+                                        meteredOverride = d.meteredOverride,
+                                        privacyRandomized =
+                                            d.macRandomizationSetting != NetworkSettingsLogic.RANDOMIZATION_NONE,
+                                        proxyMode = d.proxyMode,
+                                        proxyHost = d.proxyHost,
+                                        proxyPort = d.proxyPort,
+                                        proxyExclusions = d.proxyExclusions,
+                                        proxyPacUrl = d.proxyPacUrl,
+                                        staticIp = d.staticIpMode,
+                                        ipAddress = d.ipAddress.orEmpty(),
+                                        gateway = d.gateway.orEmpty(),
+                                        prefixLength = d.staticPrefixLength.toString(),
+                                        dns1 = d.dnsServers.getOrNull(0).orEmpty(),
+                                        dns2 = d.dnsServers.getOrNull(1).orEmpty(),
+                                    )
+                                } else if (current.presetSsid.isNotBlank()) {
+                                    WifiAddEditDraft(
+                                        ssid = current.presetSsid,
+                                        ssidReadOnly = true,
+                                        security = NetworkSettingsLogic.securityOptionFromTypes(
+                                            current.presetSecurityTypes,
+                                            caps.wpa3SaeSupported,
+                                            caps.enhancedOpenSupported,
+                                        ),
+                                    )
+                                } else {
+                                    WifiAddEditDraft()
+                                }
+                            }
+                            SetWifiAddEditScreen(
+                                initialDraft = initialDraft,
+                                capabilities = caps,
+                                isConnectingExisting = current.editNetworkId == null && current.presetSsid.isNotBlank(),
+                                onBack = { navigateBack() },
+                                onSubmit = { draft, connectNow ->
+                                    val res = runNetworkAction {
+                                        repo.networkBackend.saveOrConnectWifi(draft, connectNow)
+                                    }
+                                    if (res.isOk) navigateBack()
+                                },
+                                onOpenEnterpriseWifi = {
+                                    runNetworkAction(refresh = false) {
+                                        repo.networkBackend.launchAospEnterpriseWifi()
+                                    }
+                                },
+                            )
+                        }
+                        SettingsRoute.WifiSavedNetworks -> {
+                            val saved = remember(networkRevision) {
+                                repo.networkBackend.loadSavedWifiNetworks()
+                            }
+                            SetWifiSavedNetworksScreen(
+                                networks = saved,
+                                onBack = { navigateBack() },
+                                onSelectNetwork = { net ->
+                                    navigateTo(SettingsRoute.WifiDetails(net.ssid, net.networkId))
+                                },
+                            )
+                        }
+                        is SettingsRoute.WifiDetails -> {
+                            val detail = remember(current.ssid, current.networkId, networkRevision) {
+                                repo.networkBackend.loadWifiNetworkDetail(current.ssid, current.networkId)
+                            }
+                            SetWifiDetailsScreen(
+                                detail = detail,
+                                onBack = { navigateBack() },
+                                onModify = {
+                                    val id = detail.networkId
+                                    if (id != null) {
+                                        navigateTo(
+                                            SettingsRoute.WifiAddEdit(
+                                                editNetworkId = id,
+                                                presetSsid = detail.ssid,
+                                                presetSecurityTypes = listOf(detail.securityType),
+                                            ),
+                                        )
+                                    }
+                                },
+                                onForget = {
+                                    val res = runNetworkAction {
+                                        repo.networkBackend.forgetWifiNetwork(detail.networkId, detail.ssid)
+                                    }
+                                    if (res.isOk) navigateBack()
+                                },
+                                onDisconnect = {
+                                    runNetworkAction { repo.networkBackend.disconnectWifi() }
+                                },
+                                onConnect = {
+                                    detail.networkId?.let { id ->
+                                        runNetworkAction { repo.networkBackend.connectSavedWifi(id) }
+                                    }
+                                },
+                                onToggleAutoJoin = { on ->
+                                    detail.networkId?.let { id ->
+                                        runNetworkAction { repo.networkBackend.setWifiAutoJoin(id, on) }
+                                    }
+                                },
+                                onSetMetered = { m ->
+                                    detail.networkId?.let { id ->
+                                        runNetworkAction { repo.networkBackend.setWifiMetered(id, m) }
+                                    }
+                                },
+                                onSetPrivacy = { p ->
+                                    detail.networkId?.let { id ->
+                                        runNetworkAction { repo.networkBackend.setWifiPrivacy(id, p) }
+                                    }
+                                },
+                                onToggleSendDhcpHostname = { on ->
+                                    detail.networkId?.let { id ->
+                                        runNetworkAction { repo.networkBackend.setWifiSendDhcpHostname(id, on) }
+                                    }
+                                },
+                            )
+                        }
+                        SettingsRoute.WifiPreferences -> {
+                            val prefs = remember(networkRevision) {
+                                repo.networkBackend.loadWifiPreferences()
+                            }
+                            SetWifiPreferencesScreen(
+                                state = prefs,
+                                onBack = { navigateBack() },
+                                onToggleAutoWakeup = { on ->
+                                    runNetworkAction { repo.networkBackend.setWifiAutoWakeup(on) }
+                                },
+                                onToggleNotifyOpen = { on ->
+                                    runNetworkAction { repo.networkBackend.setNotifyOpenNetworks(on) }
+                                },
+                                onToggleWepAllowed = { on ->
+                                    runNetworkAction { repo.networkBackend.setWepAllowed(on) }
+                                },
+                                onToggleCellularFallback = { on ->
+                                    runNetworkAction { repo.networkBackend.setCellularFallback(on) }
+                                },
+                                onInstallCertificates = {
+                                    runNetworkAction(refresh = false) {
+                                        repo.networkBackend.launchWifiInstallCertificates()
+                                    }
+                                },
+                            )
+                        }
+                        SettingsRoute.HotspotTethering -> {
+                            val tether = remember(networkRevision) {
+                                repo.networkBackend.loadHotspotTethering()
+                            }
+                            SetHotspotTetheringScreen(
+                                state = tether,
+                                onBack = { navigateBack() },
+                                onOpenWifiHotspot = { navigateTo(SettingsRoute.WifiHotspot) },
+                                onToggleWifiHotspot = { on ->
+                                    runNetworkAction {
+                                        repo.networkBackend.setTetheringEnabled(TetheringManager.TETHERING_WIFI, on)
+                                    }
+                                },
+                                onToggleUsbTethering = { on ->
+                                    runNetworkAction {
+                                        repo.networkBackend.setTetheringEnabled(TetheringManager.TETHERING_USB, on)
+                                    }
+                                },
+                                onToggleBluetoothTethering = { on ->
+                                    runNetworkAction {
+                                        repo.networkBackend.setTetheringEnabled(TetheringManager.TETHERING_BLUETOOTH, on)
+                                    }
+                                },
+                                onToggleEthernetTethering = { on ->
+                                    runNetworkAction {
+                                        repo.networkBackend.setTetheringEnabled(TetheringManager.TETHERING_ETHERNET, on)
+                                    }
+                                },
+                            )
+                        }
+                        SettingsRoute.WifiHotspot -> {
+                            val cfg = remember(networkRevision) {
+                                repo.networkBackend.loadWifiHotspotConfig()
+                            }
+                            SetWifiHotspotScreen(
+                                state = cfg,
+                                onBack = { navigateBack() },
+                                onToggleHotspot = { on ->
+                                    runNetworkAction {
+                                        repo.networkBackend.setTetheringEnabled(TetheringManager.TETHERING_WIFI, on)
+                                    }
+                                },
+                                onSaveConfig = { ssid, sec, pass, band, autoOff ->
+                                    runNetworkAction {
+                                        repo.networkBackend.saveWifiHotspotConfig(ssid, sec, pass, band, autoOff)
+                                    }
+                                },
+                            )
+                        }
+                        SettingsRoute.VpnList -> {
+                            val vpnState = remember(networkRevision) {
+                                repo.networkBackend.loadVpnList()
+                            }
+                            SetVpnListScreen(
+                                state = vpnState,
+                                onBack = { navigateBack() },
+                                onAddProfile = { navigateTo(SettingsRoute.VpnProfileEdit(null)) },
+                                onConnectProfile = { p ->
+                                    runNetworkAction { repo.networkBackend.connectVpnProfile(p.key) }
+                                },
+                                onDisconnectProfile = {
+                                    runNetworkAction { repo.networkBackend.disconnectVpnProfile() }
+                                },
+                                onEditProfile = { p ->
+                                    navigateTo(SettingsRoute.VpnProfileEdit(p.key))
+                                },
+                                onOpenAppVpn = { app ->
+                                    if (app.connected) {
+                                        navigateTo(SettingsRoute.VpnAppDetail(app.packageName, app.userId))
+                                    } else {
+                                        runNetworkAction(refresh = false) {
+                                            repo.networkBackend.launchVpnApp(app.packageName)
+                                        }
+                                    }
+                                },
+                                onManageAppVpn = { app ->
+                                    navigateTo(SettingsRoute.VpnAppDetail(app.packageName, app.userId))
+                                },
+                            )
+                        }
+                        is SettingsRoute.VpnProfileEdit -> {
+                            val vpnState = remember(networkRevision) {
+                                repo.networkBackend.loadVpnList()
+                            }
+                            val existing = vpnState.profiles.firstOrNull { it.key == current.profileKey }
+                            SetVpnProfileEditScreen(
+                                existing = existing,
+                                canManageProfileLockdown = vpnState.canManageProfileLockdown,
+                                userCertAliases = vpnState.userCertAliases,
+                                caCertAliases = vpnState.caCertAliases,
+                                onBack = { navigateBack() },
+                                onSave = { profile, connectNow ->
+                                    val res = runNetworkAction {
+                                        repo.networkBackend.saveVpnProfile(profile, connectNow)
+                                    }
+                                    if (res.isOk) navigateBack()
+                                },
+                                onDelete = { key ->
+                                    val res = runNetworkAction { repo.networkBackend.deleteVpnProfile(key) }
+                                    if (res.isOk) navigateBack()
+                                },
+                            )
+                        }
+                        is SettingsRoute.VpnAppDetail -> {
+                            val vpnState = remember(networkRevision) {
+                                repo.networkBackend.loadVpnList()
+                            }
+                            val app = vpnState.apps.firstOrNull {
+                                it.packageName == current.packageName && it.userId == current.userId
+                            } ?: VpnAppItemUi(
+                                packageName = current.packageName,
+                                userId = current.userId,
+                                label = current.packageName,
+                                versionName = "",
+                                connected = false,
+                                alwaysOnSupported = false,
+                                isAlwaysOn = false,
+                                isLockdown = false,
+                                managedByAdmin = false,
+                            )
+                            SetVpnAppDetailScreen(
+                                app = app,
+                                onBack = { navigateBack() },
+                                onToggleAlwaysOn = { on ->
+                                    runNetworkAction {
+                                        repo.networkBackend.setVpnAppAlwaysOn(
+                                            app.packageName,
+                                            app.userId,
+                                            enabled = on,
+                                            lockdown = on && app.isLockdown,
+                                        )
+                                    }
+                                },
+                                onToggleLockdown = { lock ->
+                                    runNetworkAction {
+                                        repo.networkBackend.setVpnAppAlwaysOn(
+                                            app.packageName,
+                                            app.userId,
+                                            enabled = app.isAlwaysOn,
+                                            lockdown = lock,
+                                        )
+                                    }
+                                },
+                                onDisconnect = {
+                                    runNetworkAction {
+                                        repo.networkBackend.disconnectVpnApp(app.packageName, app.userId)
+                                    }
+                                },
+                                onForget = {
+                                    val res = runNetworkAction {
+                                        repo.networkBackend.forgetVpnApp(app.packageName, app.userId)
+                                    }
+                                    if (res.isOk) navigateBack()
+                                },
+                            )
+                        }
+                        SettingsRoute.PrivateDns -> {
+                            val dnsState = remember(networkRevision) {
+                                repo.networkBackend.loadPrivateDns()
+                            }
+                            SetPrivateDnsScreen(
+                                state = dnsState,
+                                onBack = { navigateBack() },
+                                onSave = { mode, host ->
+                                    val res = runNetworkAction {
+                                        repo.networkBackend.savePrivateDns(mode, host)
+                                    }
+                                    if (res.isOk) navigateBack()
+                                },
+                            )
+                        }
+                        SettingsRoute.DataSaver -> {
+                            val dsState = remember(networkRevision) {
+                                repo.networkBackend.loadDataSaver()
+                            }
+                            SetDataSaverScreen(
+                                state = dsState,
+                                onBack = { navigateBack() },
+                                onToggleDataSaver = { on ->
+                                    runNetworkAction { repo.networkBackend.setDataSaverEnabled(on) }
+                                },
+                                onOpenUnrestrictedData = { navigateTo(SettingsRoute.UnrestrictedData) },
+                            )
+                        }
+                        SettingsRoute.UnrestrictedData -> {
+                            val dsState = remember(networkRevision) {
+                                repo.networkBackend.loadDataSaver()
+                            }
+                            val apps = remember(networkRevision) {
+                                repo.networkBackend.loadUnrestrictedDataApps()
+                            }
+                            SetUnrestrictedDataScreen(
+                                apps = apps,
+                                hasMobileData = dsState.hasMobileData,
+                                onBack = { navigateBack() },
+                                onToggleApp = { app, allow ->
+                                    runNetworkAction {
+                                        repo.networkBackend.setAppUnrestrictedData(app.uid, allow)
+                                    }
+                                },
+                                onOpenAppDataUsage = { app ->
+                                    navigateTo(
+                                        SettingsRoute.AppDataUsage(
+                                            app.packageName,
+                                            repo.networkBackend.bridge.myUserId(),
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                        SettingsRoute.MobileSims -> {
+                            val simsState = remember(networkRevision) {
+                                repo.networkBackend.loadMobileSims()
+                            }
+                            SetMobileSimsScreen(
+                                state = simsState,
+                                onBack = { navigateBack() },
+                                onSelectSim = { sim ->
+                                    navigateTo(SettingsRoute.MobileNetworkDetail(sim.subId))
+                                },
+                                onSetDefaultVoice = { id ->
+                                    runNetworkAction { repo.networkBackend.setDefaultVoiceSubId(id) }
+                                },
+                                onSetDefaultSms = { id ->
+                                    runNetworkAction { repo.networkBackend.setDefaultSmsSubId(id) }
+                                },
+                                onSetDefaultData = { id ->
+                                    runNetworkAction { repo.networkBackend.setDefaultDataSubId(id) }
+                                },
+                                onOpenEsimManager = {
+                                    runAction(refresh = false) { repo.launchEsimManager() }
+                                },
+                                onOpenEsimSwitch = {
+                                    runAction(refresh = false) {
+                                        repo.launchComponent(
+                                            MacanHardwareKeys.PKG_ESIM_SWITCH,
+                                            MacanHardwareKeys.ACT_ESIM_SWITCH,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        is SettingsRoute.MobileNetworkDetail -> {
+                            val simsState = remember(networkRevision) {
+                                repo.networkBackend.loadMobileSims()
+                            }
+                            val sim = simsState.subscriptions.firstOrNull { it.subId == current.subId }
+                                ?: simsState.subscriptions.firstOrNull()
+                            if (sim == null) {
+                                SetMobileSimsScreen(
+                                    state = simsState,
+                                    onBack = { navigateBack() },
+                                    onOpenEsimManager = {
+                                        runAction(refresh = false) { repo.launchEsimManager() }
+                                    },
+                                )
+                            } else {
+                                SetMobileNetworkDetailScreen(
+                                    sim = sim,
+                                    onBack = { navigateBack() },
+                                    onToggleSimEnabled = { on ->
+                                        runNetworkAction { repo.networkBackend.setSimEnabled(sim.subId, on) }
+                                    },
+                                    onRenameAndColor = { name, tint ->
+                                        runNetworkAction {
+                                            repo.networkBackend.updateSimNameAndColor(sim.subId, name, tint)
+                                        }
+                                    },
+                                    onToggleMobileData = { on ->
+                                        runNetworkAction { repo.networkBackend.setSimMobileData(sim.subId, on) }
+                                    },
+                                    onToggleRoaming = { on ->
+                                        runNetworkAction { repo.networkBackend.setSimRoaming(sim.subId, on) }
+                                    },
+                                    onSelectPreferredNetwork = { opt ->
+                                        runNetworkAction {
+                                            repo.networkBackend.setSimPreferredNetwork(sim.subId, opt)
+                                        }
+                                    },
+                                    onToggle2gProtection = { on ->
+                                        runNetworkAction {
+                                            repo.networkBackend.setSim2gProtection(sim.subId, on)
+                                        }
+                                    },
+                                    onToggleVolte = { on ->
+                                        runNetworkAction { repo.networkBackend.setSimVolte(sim.subId, on) }
+                                    },
+                                    onUpdateWifiCalling = { on, mode ->
+                                        runNetworkAction {
+                                            repo.networkBackend.setSimWifiCalling(sim.subId, on, mode)
+                                        }
+                                    },
+                                    onOpenApns = { navigateTo(SettingsRoute.ApnList(sim.subId)) },
+                                    onOpenEsimManager = {
+                                        runAction(refresh = false) { repo.launchEsimManager() }
+                                    },
+                                )
+                            }
+                        }
+                        is SettingsRoute.ApnList -> {
+                            val effectiveSubId = remember(current.subId, networkRevision) {
+                                if (current.subId >= 0) {
+                                    current.subId
+                                } else {
+                                    repo.networkBackend.loadMobileSims().defaultDataSubId.takeIf { it >= 0 }
+                                        ?: repo.networkBackend.loadMobileSims().subscriptions.firstOrNull()?.subId
+                                        ?: -1
+                                }
+                            }
+                            val apns = remember(effectiveSubId, networkRevision) {
+                                if (effectiveSubId >= 0) repo.networkBackend.loadApns(effectiveSubId) else emptyList()
+                            }
+                            SetApnListScreen(
+                                apns = apns,
+                                onBack = { navigateBack() },
+                                onSelectPreferred = { apn ->
+                                    runNetworkAction {
+                                        repo.networkBackend.selectPreferredApn(effectiveSubId, apn.id)
+                                    }
+                                },
+                                onEditApn = { apn ->
+                                    navigateTo(SettingsRoute.ApnEdit(effectiveSubId, apn.id))
+                                },
+                                onAddApn = {
+                                    navigateTo(SettingsRoute.ApnEdit(effectiveSubId, null))
+                                },
+                                onResetDefault = {
+                                    runNetworkAction {
+                                        repo.networkBackend.resetApnsToDefault(effectiveSubId)
+                                    }
+                                },
+                            )
+                        }
+                        is SettingsRoute.ApnEdit -> {
+                            val existing = remember(current.subId, current.apnId, networkRevision) {
+                                if (current.apnId != null && current.subId >= 0) {
+                                    repo.networkBackend.loadApns(current.subId)
+                                        .firstOrNull { it.id == current.apnId }
+                                } else {
+                                    null
+                                }
+                            }
+                            SetApnEditScreen(
+                                existing = existing,
+                                onBack = { navigateBack() },
+                                onSave = { entry ->
+                                    val res = runNetworkAction {
+                                        repo.networkBackend.saveApn(current.subId, entry)
+                                    }
+                                    if (res.isOk) navigateBack()
+                                },
+                                onDelete = { id ->
+                                    val res = runNetworkAction {
+                                        repo.networkBackend.deleteApn(current.subId, id)
+                                    }
+                                    if (res.isOk) navigateBack()
+                                },
+                            )
+                        }
+                        SettingsRoute.Cast -> {
+                            val castState = remember(networkRevision) {
+                                repo.networkBackend.loadCast()
+                            }
+                            LaunchedEffect(castState.wirelessDisplayEnabled) {
+                                if (castState.supported && castState.wirelessDisplayEnabled) {
+                                    repo.networkBackend.startWifiDisplayScan()
+                                }
+                            }
+                            SetCastScreen(
+                                state = castState,
+                                onBack = { navigateBack() },
+                                onToggleWirelessDisplay = { on ->
+                                    runNetworkAction { repo.networkBackend.setWirelessDisplayEnabled(on) }
+                                },
+                                onScan = {
+                                    runNetworkAction { repo.networkBackend.startWifiDisplayScan() }
+                                },
+                                onConnect = { dev ->
+                                    runNetworkAction { repo.networkBackend.connectWifiDisplay(dev.address) }
+                                },
+                                onDisconnect = {
+                                    runNetworkAction { repo.networkBackend.disconnectWifiDisplay() }
+                                },
+                                onRename = { dev, alias ->
+                                    runNetworkAction {
+                                        repo.networkBackend.renameWifiDisplay(dev.address, alias)
+                                    }
+                                },
+                                onForget = { dev ->
+                                    runNetworkAction { repo.networkBackend.forgetWifiDisplay(dev.address) }
+                                },
+                            )
+                        }
+                        SettingsRoute.Printing -> {
+                            val printState = remember(networkRevision) {
+                                repo.networkBackend.loadPrinting()
+                            }
+                            SetPrintingScreen(
+                                state = printState,
+                                onBack = { navigateBack() },
+                                onOpenService = { svc ->
+                                    navigateTo(SettingsRoute.PrintServiceDetail(svc.componentName))
+                                },
+                                onCancelJob = { job ->
+                                    runNetworkAction { repo.networkBackend.cancelPrintJob(job.id) }
+                                },
+                                onRestartJob = { job ->
+                                    runNetworkAction { repo.networkBackend.restartPrintJob(job.id) }
+                                },
+                            )
+                        }
+                        is SettingsRoute.PrintServiceDetail -> {
+                            val printState = remember(networkRevision) {
+                                repo.networkBackend.loadPrinting()
+                            }
+                            val svc = printState.services.firstOrNull {
+                                it.componentName == current.componentName
+                            } ?: PrintServiceItemUi(
+                                componentName = current.componentName,
+                                label = current.componentName,
+                                enabled = false,
+                            )
+                            val printers = remember(svc.componentName, svc.enabled, networkRevision) {
+                                if (svc.enabled) {
+                                    repo.networkBackend.loadDiscoveredPrinters(svc.componentName)
+                                } else {
+                                    emptyList()
+                                }
+                            }
+                            SetPrintServiceScreen(
+                                service = svc,
+                                printers = printers,
+                                onBack = { navigateBack() },
+                                onToggleEnabled = { on ->
+                                    runNetworkAction {
+                                        repo.networkBackend.setPrintServiceEnabled(svc.componentName, on)
+                                    }
+                                },
+                                onRefreshPrinters = { networkRevision++ },
+                                onOpenAddPrinters = {
+                                    svc.addPrintersActivityName?.let { act ->
+                                        runNetworkAction(refresh = false) {
+                                            repo.networkBackend.launchPrintServiceActivity(svc.componentName, act)
+                                        }
+                                    }
+                                },
+                                onOpenServiceSettings = {
+                                    svc.settingsActivityName?.let { act ->
+                                        runNetworkAction(refresh = false) {
+                                            repo.networkBackend.launchPrintServiceActivity(svc.componentName, act)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        SettingsRoute.Nfc -> {
+                            val nfcState = remember(networkRevision) {
+                                repo.networkBackend.loadNfc()
+                            }
+                            SetNfcScreen(
+                                state = nfcState,
+                                onBack = { navigateBack() },
+                                onToggleNfc = { on ->
+                                    runNetworkAction { repo.networkBackend.setNfcEnabled(on) }
+                                },
+                                onToggleSecureNfc = { on ->
+                                    runNetworkAction { repo.networkBackend.setSecureNfcEnabled(on) }
+                                },
+                                onOpenContactlessPayments = {
+                                    runNetworkAction(refresh = false) {
+                                        repo.networkBackend.launchWalletRolePicker()
+                                    }
+                                },
+                                onSelectLegacyPayment = { svc ->
+                                    runNetworkAction {
+                                        repo.networkBackend.setLegacyPaymentService(svc.componentName)
+                                    }
+                                },
+                                onOpenMacanNfcSe = {
+                                    runNetworkAction(refresh = false) {
+                                        repo.networkBackend.launchMacanNfcSe()
+                                    }
+                                },
+                            )
+                        }
                         SettingsRoute.Bluetooth -> SetConnectedScreen(
                             state = uiState.bluetooth,
                             onBack = { navigateBack() },
@@ -309,12 +942,9 @@ class SettingsActivity : ComponentActivity() {
                             onPairDevice = { dev -> runAction { repo.pairBluetoothDevice(dev.address) } },
                             onToggleBluetooth = { on -> runAction { repo.setBluetoothEnabled(on) } },
                             onToggleNfc = { on -> runAction { repo.setNfcEnabled(on) } },
-                            onOpenCast = {
-                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_CAST_SETTINGS) }
-                            },
-                            onOpenPrinting = {
-                                runAction(refresh = false) { repo.launchAospAction(Settings.ACTION_PRINT_SETTINGS) }
-                            },
+                            onOpenNfc = { navigateTo(SettingsRoute.Nfc) },
+                            onOpenCast = { navigateTo(SettingsRoute.Cast) },
+                            onOpenPrinting = { navigateTo(SettingsRoute.Printing) },
                             onOpenQuickShare = {
                                 runAction(refresh = false) {
                                     repo.launchQuickShare(uiState.bluetooth.quickShareComponent)
@@ -2678,9 +3308,25 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
+    private inline fun runNetworkAction(
+        refresh: Boolean = true,
+        block: () -> SettingsActionResult,
+    ): SettingsActionResult {
+        val result = block()
+        reportResult(result)
+        networkRevision++
+        if (refresh || !result.isOk) {
+            refreshState()
+        }
+        return result
+    }
+
     private fun handleSelectWifiNetwork(net: WifiNetworkEntry) {
         wifiError = null
-        if (net.connected) return
+        if (net.connected) {
+            navigateTo(SettingsRoute.WifiDetails(net.ssid, net.savedNetworkId))
+            return
+        }
         when {
             net.savedNetworkId != null -> {
                 repo.connectSavedWifi(net.savedNetworkId) { res ->
@@ -2692,7 +3338,7 @@ class SettingsActivity : ComponentActivity() {
                 }
             }
             WifiSecuritySupport.isEnterprise(net.authKind) -> {
-                val res = repo.launchWifiSettings()
+                val res = repo.networkBackend.launchAospEnterpriseWifi()
                 if (!res.isOk) {
                     wifiError = (res as SettingsActionResult.Failed).message
                     reportResult(res)
@@ -2710,10 +3356,9 @@ class SettingsActivity : ComponentActivity() {
             }
             else -> {
                 navigateTo(
-                    SettingsRoute.WifiConnect(
-                        ssid = net.ssid,
-                        secured = true,
-                        securityTypes = net.securityTypes,
+                    SettingsRoute.WifiAddEdit(
+                        presetSsid = net.ssid,
+                        presetSecurityTypes = net.securityTypes,
                     ),
                 )
             }
@@ -2845,21 +3490,60 @@ class SettingsActivity : ComponentActivity() {
                 }
             }
             else -> {
-                val resolvedSecurity = resolveSecurityRouteFromIntent(intent)
-                if (resolvedSecurity != null) {
-                    backStack.add(resolvedSecurity)
+                val resolvedNetwork = resolveNetworkRouteFromIntent(intent)
+                if (resolvedNetwork != null) {
+                    backStack.add(resolvedNetwork)
                     launchedDirectly = true
                 } else {
-                    val resolvedApps = resolveAppsRouteFromIntent(intent)
-                    if (resolvedApps != null) {
-                        backStack.add(resolvedApps)
+                    val resolvedSecurity = resolveSecurityRouteFromIntent(intent)
+                    if (resolvedSecurity != null) {
+                        backStack.add(resolvedSecurity)
                         launchedDirectly = true
                     } else {
-                        backStack.add(SettingsRoute.Main)
-                        launchedDirectly = false
+                        val resolvedApps = resolveAppsRouteFromIntent(intent)
+                        if (resolvedApps != null) {
+                            backStack.add(resolvedApps)
+                            launchedDirectly = true
+                        } else {
+                            backStack.add(SettingsRoute.Main)
+                            launchedDirectly = false
+                        }
                     }
                 }
             }
+        }
+    }
+
+    private fun resolveNetworkRouteFromIntent(intent: Intent?): SettingsRoute? {
+        if (intent == null) return null
+        val subId = intent.getIntExtra(
+            Settings.EXTRA_SUB_ID,
+            intent.getIntExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, -1),
+        )
+        val wifiKey = intent.getStringExtra("key_chosen_wifientry_key")
+            ?: intent.getStringExtra("ssid")
+        return when (val dest = NetworkSettingsLogic.resolveNetworkIntent(intent.action, subId, wifiKey)) {
+            NetworkSettingsLogic.ResolvedNetworkDestination.Network -> SettingsRoute.Network
+            NetworkSettingsLogic.ResolvedNetworkDestination.Internet -> SettingsRoute.Internet
+            NetworkSettingsLogic.ResolvedNetworkDestination.WifiSavedNetworks -> SettingsRoute.WifiSavedNetworks
+            NetworkSettingsLogic.ResolvedNetworkDestination.WifiPreferences -> SettingsRoute.WifiPreferences
+            is NetworkSettingsLogic.ResolvedNetworkDestination.WifiDetails ->
+                dest.ssid?.let { SettingsRoute.WifiDetails(it) } ?: SettingsRoute.Internet
+            NetworkSettingsLogic.ResolvedNetworkDestination.HotspotTethering -> SettingsRoute.HotspotTethering
+            NetworkSettingsLogic.ResolvedNetworkDestination.WifiHotspot -> SettingsRoute.WifiHotspot
+            NetworkSettingsLogic.ResolvedNetworkDestination.VpnList -> SettingsRoute.VpnList
+            NetworkSettingsLogic.ResolvedNetworkDestination.PrivateDns -> SettingsRoute.PrivateDns
+            NetworkSettingsLogic.ResolvedNetworkDestination.DataSaver -> SettingsRoute.DataSaver
+            NetworkSettingsLogic.ResolvedNetworkDestination.MobileSims -> SettingsRoute.MobileSims
+            is NetworkSettingsLogic.ResolvedNetworkDestination.MobileNetworkDetail ->
+                SettingsRoute.MobileNetworkDetail(dest.subId)
+            is NetworkSettingsLogic.ResolvedNetworkDestination.ApnList ->
+                SettingsRoute.ApnList(dest.subId)
+            NetworkSettingsLogic.ResolvedNetworkDestination.Bluetooth -> SettingsRoute.Bluetooth
+            NetworkSettingsLogic.ResolvedNetworkDestination.Cast -> SettingsRoute.Cast
+            NetworkSettingsLogic.ResolvedNetworkDestination.Printing -> SettingsRoute.Printing
+            NetworkSettingsLogic.ResolvedNetworkDestination.Nfc -> SettingsRoute.Nfc
+            null -> null
         }
     }
 
@@ -2989,6 +3673,7 @@ class SettingsActivity : ComponentActivity() {
 
     private fun refreshState() {
         uiState = repo.readState(wifiScanning = wifiScanning, wifiError = wifiError)
+        networkRevision++
     }
 
     @Suppress("DEPRECATION")
@@ -3005,8 +3690,11 @@ class SettingsActivity : ComponentActivity() {
             addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+            addAction(WifiManager.WIFI_AP_STATE_CHANGED_ACTION)
             addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION)
             addAction(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
+            addAction(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED)
+            addAction(DisplayManager.ACTION_WIFI_DISPLAY_STATUS_CHANGED)
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
             addAction(BluetoothAdapter.ACTION_DISCOVERY_STARTED)
             addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)

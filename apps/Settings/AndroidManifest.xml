@@ -29,6 +29,13 @@
     <uses-permission android:name="android.permission.BATTERY_STATS" />
     <uses-permission android:name="android.permission.READ_NETWORK_USAGE_HISTORY" />
     <uses-permission android:name="android.permission.MODIFY_APPWIDGET_BIND_PERMISSIONS" />
+    <!-- Native v5 Network pages (v36-native-network, AOSP packages/apps/Settings/AndroidManifest.xml) -->
+    <uses-permission android:name="android.permission.READ_WIFI_CREDENTIAL" />
+    <uses-permission android:name="android.permission.TETHER_PRIVILEGED" />
+    <uses-permission android:name="android.permission.LOCAL_MAC_ADDRESS" />
+    <uses-permission android:name="android.permission.GET_APP_OPS_STATS" />
+    <uses-permission android:name="android.permission.WRITE_APN_SETTINGS" />
+    <uses-permission android:name="android.permission.OBSERVE_ROLE_HOLDERS" />
 
     <!-- Platform-signature / preinstalled permissions -->
     <uses-permission android:name="android.permission.NETWORK_SETTINGS" />
@@ -60,6 +67,13 @@
     <uses-permission android:name="android.permission.SET_AND_VERIFY_LOCKSCREEN_CREDENTIALS" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC_INTERNAL" />
     <uses-permission android:name="android.permission.MANAGE_BIOMETRIC" />
+    <!-- Native v5 Network pages signature/preinstalled permissions (v36-native-network) -->
+    <uses-permission android:name="android.permission.CONTROL_ALWAYS_ON_VPN" />
+    <uses-permission android:name="android.permission.OBSERVE_NETWORK_POLICY" />
+    <uses-permission android:name="android.permission.MANAGE_ETHERNET_NETWORKS" />
+    <uses-permission android:name="android.permission.CONFIGURE_WIFI_DISPLAY" />
+    <uses-permission android:name="com.android.printspooler.permission.ACCESS_ALL_PRINT_JOBS" />
+    <uses-permission android:name="android.permission.START_PRINT_SERVICE_CONFIG_ACTIVITY" />
 
     <!-- Normal & runtime permissions (runtime pre-granted via default-permissions XML) -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -67,8 +81,12 @@
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.GET_PACKAGE_SIZE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.NFC" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
@@ -204,6 +222,50 @@
             </intent-filter>
             <intent-filter>
                 <action android:name="org.vibeos.settings.ACTION_FINGERPRINT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_NETWORK" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_WIFI_SAVED" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_WIFI_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_HOTSPOT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_VPN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_PRIVATE_DNS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_DATA_SAVER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_SIMS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_CAST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_PRINTING" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_NFC" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
@@ -546,6 +608,196 @@
             android:targetActivity=".SettingsActivity">
             <intent-filter android:priority="10">
                 <action android:name="android.settings.FINGERPRINT_ENROLL" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <!--
+          Public network / Wi-Fi / tethering / VPN / Data Saver / SIM / Cast / Printing / NFC
+          intent aliases (v36-native-network). Mirrors packages/apps/Settings/AndroidManifest.xml
+          at priority 10 (winning over AOSP's priority 1) while sharing org.vibeos.settings'
+          default taskAffinity so all settings intents join the single Settings task in Recents.
+        -->
+        <activity-alias
+            android:name=".NetworkWirelessAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.WIRELESS_SETTINGS" />
+                <action android:name="android.settings.AIRPLANE_MODE_SETTINGS" />
+                <action android:name="com.android.settings.sim.SIM_SUB_INFO_SETTINGS" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".NetworkWifiAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.WIFI_SETTINGS" />
+                <action android:name="android.settings.NETWORK_PROVIDER_SETTINGS" />
+                <action android:name="android.net.wifi.PICK_WIFI_NETWORK" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".NetworkWifiSavedAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.WIFI_SAVED_NETWORK_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".NetworkWifiPrefsAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.WIFI_IP_SETTINGS" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".NetworkWifiDetailsAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.WIFI_DETAILS_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".NetworkTetherAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.TETHER_SETTINGS" />
+                <action android:name="com.android.settings.WIFI_TETHER_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".NetworkVpnAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.VPN_SETTINGS" />
+                <action android:name="android.net.vpn.SETTINGS" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".NetworkDataSaverAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.DATA_SAVER_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".NetworkMobileListAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.MOBILE_NETWORK_LIST" />
+                <action android:name="android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".NetworkMobileDetailAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.NETWORK_OPERATOR_SETTINGS" />
+                <action android:name="android.settings.DATA_ROAMING_SETTINGS" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".NetworkApnAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.APN_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".NetworkConnectedAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.BLUETOOTH_SETTINGS" />
+                <action android:name="android.settings.CONNECTED_DEVICES" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".NetworkCastAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.CAST_SETTINGS" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".NetworkPrintAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.ACTION_PRINT_SETTINGS" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".NetworkNfcAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.NFC_SETTINGS" />
+                <action android:name="android.settings.NFC_PAYMENT_SETTINGS" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>

@@ -269,6 +269,7 @@ fun SetConnectedScreen(
     onPairDevice: (BluetoothDeviceEntry) -> Unit = {},
     onToggleBluetooth: (Boolean) -> Unit = {},
     onToggleNfc: (Boolean) -> Unit = {},
+    onOpenNfc: (() -> Unit)? = null,
     onOpenCast: () -> Unit = {},
     onOpenPrinting: () -> Unit = {},
     onOpenQuickShare: () -> Unit = {},
@@ -323,6 +324,7 @@ fun SetConnectedScreen(
                 subtitle = "Tap to pay and share",
                 checked = state.nfcEnabled,
                 onCheckedChange = onToggleNfc,
+                onClick = onOpenNfc,
                 leading = { IconBadge(VibeIcons.Nfc) },
             )
         }

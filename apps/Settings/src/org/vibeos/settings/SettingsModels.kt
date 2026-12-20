@@ -15,6 +15,47 @@ sealed interface SettingsRoute {
         val secured: Boolean,
         val securityTypes: List<Int> = emptyList(),
     ) : SettingsRoute
+    data class WifiAddEdit(
+        val editNetworkId: Int? = null,
+        val presetSsid: String = "",
+        val presetSecurityTypes: List<Int> = emptyList(),
+    ) : SettingsRoute
+    data object WifiSavedNetworks : SettingsRoute
+    data class WifiDetails(
+        val ssid: String,
+        val networkId: Int? = null,
+    ) : SettingsRoute
+    data object WifiPreferences : SettingsRoute
+    data object HotspotTethering : SettingsRoute
+    data object WifiHotspot : SettingsRoute
+    data object VpnList : SettingsRoute
+    data class VpnProfileEdit(
+        val profileKey: String? = null,
+    ) : SettingsRoute
+    data class VpnAppDetail(
+        val packageName: String,
+        val userId: Int = 0,
+    ) : SettingsRoute
+    data object PrivateDns : SettingsRoute
+    data object DataSaver : SettingsRoute
+    data object UnrestrictedData : SettingsRoute
+    data object MobileSims : SettingsRoute
+    data class MobileNetworkDetail(
+        val subId: Int,
+    ) : SettingsRoute
+    data class ApnList(
+        val subId: Int,
+    ) : SettingsRoute
+    data class ApnEdit(
+        val subId: Int,
+        val apnId: Long? = null,
+    ) : SettingsRoute
+    data object Cast : SettingsRoute
+    data object Printing : SettingsRoute
+    data class PrintServiceDetail(
+        val componentName: String,
+    ) : SettingsRoute
+    data object Nfc : SettingsRoute
     data object Bluetooth : SettingsRoute
     data object Apps : SettingsRoute
     data object AllApps : SettingsRoute

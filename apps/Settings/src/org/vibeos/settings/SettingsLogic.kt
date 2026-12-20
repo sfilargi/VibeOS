@@ -60,6 +60,19 @@ object SettingsActions {
     const val ACTION_SECURITY = "org.vibeos.settings.ACTION_SECURITY"
     const val ACTION_SCREEN_LOCK = "org.vibeos.settings.ACTION_SCREEN_LOCK"
     const val ACTION_FINGERPRINT = "org.vibeos.settings.ACTION_FINGERPRINT"
+
+    /** Native v5 Network / Wi-Fi / Tethering / VPN / DNS / Data Saver / Mobile / Cast / Print / NFC (`v36-native-network`). */
+    const val ACTION_NETWORK = "org.vibeos.settings.ACTION_NETWORK"
+    const val ACTION_WIFI_SAVED = "org.vibeos.settings.ACTION_WIFI_SAVED"
+    const val ACTION_WIFI_PREFERENCES = "org.vibeos.settings.ACTION_WIFI_PREFERENCES"
+    const val ACTION_HOTSPOT = "org.vibeos.settings.ACTION_HOTSPOT"
+    const val ACTION_VPN = "org.vibeos.settings.ACTION_VPN"
+    const val ACTION_PRIVATE_DNS = "org.vibeos.settings.ACTION_PRIVATE_DNS"
+    const val ACTION_DATA_SAVER = "org.vibeos.settings.ACTION_DATA_SAVER"
+    const val ACTION_SIMS = "org.vibeos.settings.ACTION_SIMS"
+    const val ACTION_CAST = "org.vibeos.settings.ACTION_CAST"
+    const val ACTION_PRINTING = "org.vibeos.settings.ACTION_PRINTING"
+    const val ACTION_NFC = "org.vibeos.settings.ACTION_NFC"
 }
 
 /**
