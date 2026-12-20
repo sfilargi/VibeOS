@@ -49,13 +49,10 @@ import com.vibeos.ui.components.LocalFloatingOverlay
 import com.vibeos.ui.components.PinnedHeaderScaffold
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.SectionLabel
-import com.vibeos.ui.components.TextWithCaret
 import com.vibeos.ui.components.VibeIcon
-import com.vibeos.ui.components.VibeKeyboard
 import com.vibeos.ui.components.VibeScreen
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextLine
-import com.vibeos.ui.components.rememberKeyboardState
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
@@ -66,6 +63,10 @@ import org.vibeos.launcher.LauncherCatalogSpec
 import org.vibeos.launcher.handleAllAppsHardwareKey
 import org.vibeos.launcher.notifications.NotificationDotState
 import org.vibeos.launcher.notifications.hasDot
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.layout.imePadding
 
 /**
  * VibeOS v5 universal on-device search screen opened from the Home screen's bottom search bar.
@@ -91,29 +92,20 @@ fun HomeSearchScreen(
     initialKeyboardVisible: Boolean = true,
 ) {
     var query by rememberSaveable { mutableStateOf(initialQuery) }
-    var keyboardVisible by rememberSaveable { mutableStateOf(initialKeyboardVisible) }
-    val keyboardState = rememberKeyboardState(text = query)
+    // The search box is a real text field typed with the system keyboard (LauncherSearchField).
+    // Opening Search focuses it, so the keyboard comes up; Back with the keyboard up is taken by
+    // the keyboard, and the next Back closes Search.
+    var keyboardVisible by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
+    val fieldFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(query) {
-        if (keyboardState.text != query) keyboardState.text = query
-    }
-    LaunchedEffect(keyboardState.text) {
-        if (keyboardState.text != query) query = keyboardState.text
-    }
     LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
-    }
-
-    BackHandler {
-        if (keyboardVisible && query.isEmpty()) {
-            onClose()
-        } else if (keyboardVisible) {
-            keyboardVisible = false
-        } else {
-            onClose()
+        runCatching {
+            if (initialKeyboardVisible) fieldFocusRequester.requestFocus() else focusRequester.requestFocus()
         }
     }
+
+    BackHandler { onClose() }
 
     val matchedApps = remember(apps, query) {
         if (query.trim().isEmpty()) {
@@ -140,23 +132,27 @@ fun HomeSearchScreen(
 
     val margin = VibeTheme.dimens.pageMargin
 
+    val focusManager = LocalFocusManager.current
     VibeScreen(
         modifier = modifier
             .focusRequester(focusRequester)
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
+                // Once the field has focus it takes typing, Backspace and Enter itself.
+                if (keyboardVisible && keyEvent.key != Key.Escape) return@onPreviewKeyEvent false
                 handleAllAppsHardwareKey(
                     event = keyEvent,
                     query = query,
                     keyboardVisible = keyboardVisible,
                     onQuery = { query = it },
                     onEnter = { if (hasResults) launchTopResult() },
-                    onHideKeyboard = { keyboardVisible = false },
+                    onHideKeyboard = { focusManager.clearFocus() },
                     onClose = onClose,
                 )
             },
     ) {
-        Column(Modifier.fillMaxSize()) {
+        // adjustNothing launcher window: the list makes room for the system keyboard itself.
+        Column(Modifier.fillMaxSize().imePadding()) {
             PinnedHeaderScaffold(
                 header = { halo ->
                     ScreenHeader(
@@ -166,11 +162,14 @@ fun HomeSearchScreen(
                     )
                 },
                 pinned = {
-                    HomeSearchInputPill(
+                    LauncherSearchField(
                         query = query,
-                        active = keyboardVisible,
-                        onClick = { keyboardVisible = true },
-                        onClear = { query = "" },
+                        onQuery = { query = it },
+                        placeholder = "Search apps, contacts, settings",
+                        contentDescription = if (query.isEmpty()) "Search apps, contacts, settings" else "Search, $query",
+                        focusRequester = fieldFocusRequester,
+                        onFocusChanged = { keyboardVisible = it },
+                        onGo = { if (hasResults) launchTopResult() },
                     )
                 },
                 modifier = Modifier.weight(1f),
@@ -291,87 +290,6 @@ fun HomeSearchScreen(
                     }
                 }
             }
-
-            AnimatedVisibility(
-                visible = keyboardVisible,
-                enter = expandVertically(tween(200), expandFrom = Alignment.Top) +
-                    slideInVertically(tween(200)) { it },
-                exit = shrinkVertically(tween(200), shrinkTowards = Alignment.Top) +
-                    slideOutVertically(tween(200)) { it },
-            ) {
-                VibeKeyboard(
-                    state = keyboardState,
-                    enterLabel = if (hasResults) "Open" else "Enter",
-                    onEnter = { if (hasResults) launchTopResult() },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeSearchInputPill(
-    query: String,
-    active: Boolean,
-    onClick: () -> Unit,
-    onClear: () -> Unit,
-) {
-    val description = if (query.isEmpty()) "Search apps, contacts, settings" else "Search, $query"
-    FloatingSearchPill(
-        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = description },
-        floating = LocalFloatingOverlay.current,
-        onClick = onClick,
-        role = Role.Button,
-        contentDescription = description,
-    ) {
-        VibeIcon(
-            icon = VibeIcons.Search,
-            size = 18.dp,
-            tint = VibeTheme.colors.content.copy(alpha = VibeAlpha.Muted),
-        )
-        Box(
-            modifier = Modifier.weight(1f),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (query.isEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (active) {
-                        TextWithCaret(
-                            text = "",
-                            style = VibeTheme.type.label,
-                            caretHeight = 20.dp,
-                            caretDrop = 3.dp,
-                        )
-                    }
-                    VibeTextLine(
-                        text = "Search apps, contacts, settings",
-                        style = VibeTheme.type.label,
-                        alpha = VibeAlpha.Placeholder,
-                    )
-                }
-            } else if (active) {
-                TextWithCaret(
-                    text = query,
-                    style = VibeTheme.type.label,
-                    caretHeight = 20.dp,
-                    caretDrop = 3.dp,
-                )
-            } else {
-                VibeTextLine(
-                    text = query,
-                    style = VibeTheme.type.label,
-                )
-            }
-        }
-        if (query.isNotEmpty()) {
-            CircleIconButton(
-                icon = VibeIcons.Close,
-                contentDescription = "Clear search",
-                onClick = onClear,
-                size = 32.dp,
-                iconSize = 16.dp,
-                outlined = false,
-            )
         }
     }
 }

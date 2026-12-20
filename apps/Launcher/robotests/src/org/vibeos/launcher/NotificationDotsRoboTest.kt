@@ -429,8 +429,6 @@ class NotificationDotsRoboTest {
                 query = "",
                 keyboardVisible = false,
                 notificationDots = dots,
-                onActivateSearch = {},
-                onClearQuery = {},
                 onLaunchApp = { _, _ -> },
                 onClose = {},
             )

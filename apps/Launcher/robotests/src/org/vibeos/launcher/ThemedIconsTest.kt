@@ -74,8 +74,6 @@ class ThemedIconsTest {
                     apps = apps,
                     query = "",
                     keyboardVisible = false,
-                    onActivateSearch = {},
-                    onClearQuery = {},
                     onLaunchApp = { _, _ -> },
                     onClose = {},
                 )

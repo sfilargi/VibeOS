@@ -43,6 +43,11 @@ import org.robolectric.annotation.Config
 import org.vibeos.rams.design.DrawerState
 import org.vibeos.rams.design.rememberDrawerState
 import org.vibeos.rams.screenshot.RamsScreenshotRule
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assert
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -52,7 +57,7 @@ class AllAppsDrawerTest {
     val screenshotRule = RamsScreenshotRule()
 
     @Test
-    fun drawerShowsAllAppsIncludingThirdPartyAndEmbeddedKeyboardFiltersAndLaunchesTopMatch() {
+    fun drawerShowsAllAppsAndSearchTypedWithTheSystemKeyboardFiltersAndLaunchesTopMatch() {
         val user = Process.myUserHandle()
         val apps = listOf(
             sampleApp("com.example.art", "Art", user, isWork = false),
@@ -89,21 +94,25 @@ class AllAppsDrawerTest {
         rule.onNodeWithText("Fennec").assertIsDisplayed()
         rule.onNodeWithText("Work").assertIsDisplayed()
 
-        // Tap the v5 outlined search pill to raise the embedded VibeKeyboard.
+        // The search box is a real text field: tapping it focuses it (the system keyboard comes
+        // up), and the launcher draws no keyboard of its own (owner 2026-12-19).
         rule.onNodeWithContentDescription("Search apps").performClick()
         rule.waitForIdle()
+        rule.onNodeWithContentDescription("Search apps").assertIsFocused()
+        rule.onNodeWithContentDescription("q").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Open").assertDoesNotExist()
 
-        // Type "ca" on the embedded VibeKeyboard keys.
-        rule.onNodeWithContentDescription("c").performClick()
-        rule.onNodeWithContentDescription("a").performClick()
+        // Type "ca" as the system keyboard does.
+        rule.onNodeWithContentDescription("Search apps").performTextInput("ca")
         rule.waitForIdle()
 
         rule.onNodeWithText("Calculator").assertIsDisplayed()
         rule.onNodeWithText("Calendar").assertIsDisplayed()
         rule.onNodeWithText("Camera").assertIsDisplayed()
 
-        // Press Enter ("Open") on the embedded VibeKeyboard -> launches top match ("Calculator").
-        rule.onNodeWithContentDescription("Open").performClick()
+        // The keyboard's Go action launches the top match ("Calculator"), as Launcher3's
+        // AllAppsSearchBarController.onEditorAction does.
+        rule.onNodeWithContentDescription("Search apps").performImeAction()
         rule.waitForIdle()
 
         assertEquals("org.vibeos.calculator", launched?.packageName)
@@ -137,8 +146,7 @@ class AllAppsDrawerTest {
         rule.waitForIdle()
         assertTrue(latestLayerState.keyboardVisible)
 
-        rule.onNodeWithContentDescription("z").performClick()
-        rule.onNodeWithContentDescription("z").performClick()
+        rule.onNodeWithContentDescription("Search apps").performTextInput("zz")
         rule.waitForIdle()
 
         rule.onNodeWithText("No app called “zz”.").assertIsDisplayed()
@@ -160,7 +168,7 @@ class AllAppsDrawerTest {
     }
 
     @Test
-    fun tappingEnterOnEmptySearchDoesNotLaunchFirstAppAndQueryIsReadInSemantics() {
+    fun goOnEmptySearchDoesNotLaunchFirstAppAndTypedQueryIsReadInSemantics() {
         val user = Process.myUserHandle()
         val apps = listOf(
             sampleApp("org.vibeos.calculator", "Calculator", user, isWork = false),
@@ -183,16 +191,15 @@ class AllAppsDrawerTest {
         rule.onNodeWithContentDescription("Search apps").performClick()
         rule.waitForIdle()
 
-        // Pressing Enter when query is empty must NOT launch the first app.
-        rule.onNodeWithContentDescription("Enter").performClick()
+        // The keyboard's Go action on an empty search must NOT launch the first app.
+        rule.onNodeWithContentDescription("Search apps").performImeAction()
         rule.waitForIdle()
-        assertNull("Enter on empty search must not launch an app", launched)
+        assertNull("Go on empty search must not launch an app", launched)
 
-        // Typing updates the merged TalkBack description to include the typed query.
-        rule.onNodeWithContentDescription("c").performClick()
-        rule.onNodeWithContentDescription("a").performClick()
+        // TalkBack reads the field's typed text.
+        rule.onNodeWithContentDescription("Search apps").performTextInput("ca")
         rule.waitForIdle()
-        rule.onNodeWithContentDescription("Search apps, ca").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Search apps").assert(hasText("ca"))
     }
 
     @Test
@@ -215,8 +222,6 @@ class AllAppsDrawerTest {
                     apps = apps,
                     query = "",
                     keyboardVisible = false,
-                    onActivateSearch = {},
-                    onClearQuery = {},
                     onLaunchApp = { _, _ -> },
                     onClose = {},
                     privateSpace = privateState.value,

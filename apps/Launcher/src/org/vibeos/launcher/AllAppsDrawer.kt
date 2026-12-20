@@ -77,13 +77,10 @@ import com.vibeos.ui.components.PillButton
 import com.vibeos.ui.components.PinnedHeaderScaffold
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.SectionLabel
-import com.vibeos.ui.components.TextWithCaret
 import com.vibeos.ui.components.VibeIcon
-import com.vibeos.ui.components.VibeKeyboard
 import com.vibeos.ui.components.VibeScreen
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextLine
-import com.vibeos.ui.components.rememberKeyboardState
 import com.vibeos.ui.components.topDivider
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
@@ -92,13 +89,16 @@ import org.vibeos.launcher.notifications.NotificationDotOverlay
 import org.vibeos.launcher.notifications.NotificationDotState
 import org.vibeos.launcher.notifications.hasDot
 import org.vibeos.rams.design.DrawerState
+import org.vibeos.launcher.search.LauncherSearchField
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.layout.imePadding
 
 /**
  * VibeOS v5 App Drawer ("All apps"), driven by [DrawerState] (1:1 vertical drag from Home,
  * settle animation, midpoint haptic tick, and predictive back).
  *
  * Built strictly from v5 shared components (`VibeScreen`, `ScreenHeader`, `ListRow`,
- * `IconBadge`, `InitialBadge`, `SectionLabel`, `PillButton`, `VibeKeyboard`, `TextWithCaret`):
+ * `IconBadge`, `InitialBadge`, `SectionLabel`, `PillButton`, and a real search field typed with the system keyboard):
  * - Every installed launchable app across Personal, Work, and unlocked Private Space profiles
  *   (including third-party apps such as F-Droid and Fennec) is listed alphabetically and searchable.
  * - Known system tools render with `IconBadge(VibeIcons.*)`; third-party apps render with
@@ -123,26 +123,19 @@ fun AllAppsDrawer(
     hiddenDuringDragToHome: Boolean = false,
     onStartDragToHome: ((InstalledApp, Offset) -> Unit)? = null,
 ) {
-    // Back closes the embedded keyboard first; a second Back is handled by LauncherRoot's
-    // PredictiveBackHandler to dismiss the drawer.
-    BackHandler(enabled = keyboardVisible) { onKeyboard(false) }
-
+    // The search box is a real text field typed with the system keyboard (LauncherSearchField,
+    // as Launcher3's All apps search). keyboardVisible mirrors its focus: Back with the keyboard
+    // up is taken by the keyboard, then LauncherRoot's back handler closes the drawer.
     val searchFocusRequester = remember { FocusRequester() }
-    val keyboardState = rememberKeyboardState(text = query)
-
-    // Keep KeyboardState and external query state synchronized in both directions.
-    LaunchedEffect(query) {
-        if (keyboardState.text != query) {
-            keyboardState.text = query
-        }
-    }
-    LaunchedEffect(keyboardState.text) {
-        if (keyboardState.text != query) {
-            onQuery(keyboardState.text)
-        }
+    val fieldFocusRequester = remember { FocusRequester() }
+    var fieldFocused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(keyboardVisible) {
+        if (!keyboardVisible && fieldFocused) focusManager.clearFocus()
     }
 
-    // Request focus when the drawer opens so Bluetooth/USB hardware keyboards type immediately.
+    // Focus the drawer (not the field) when it opens, so Bluetooth/USB hardware keyboards start a
+    // search by typing without popping up the on-screen keyboard (Launcher3 type-to-search).
     LaunchedEffect(Unit) {
         runCatching { searchFocusRequester.requestFocus() }
     }
@@ -170,7 +163,9 @@ fun AllAppsDrawer(
             .focusRequester(searchFocusRequester)
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
-                handleAllAppsHardwareKey(
+                // Once the field has focus it takes typing, Backspace and Enter itself.
+                if (fieldFocused && keyEvent.key != Key.Escape) return@onPreviewKeyEvent false
+                val handled = handleAllAppsHardwareKey(
                     event = keyEvent,
                     query = query,
                     keyboardVisible = keyboardVisible,
@@ -183,6 +178,10 @@ fun AllAppsDrawer(
                     onHideKeyboard = { onKeyboard(false) },
                     onClose = onClose,
                 )
+                if (handled && !fieldFocused && query.isNotEmpty()) {
+                    runCatching { fieldFocusRequester.requestFocus() }
+                }
+                handled
             }
             // Non-consuming pointer input node placed before graphicsLayer translation stops
             // hit-testing from reaching Home underneath without cancelling child drag slop
@@ -194,18 +193,26 @@ fun AllAppsDrawer(
             }
             .topDivider(),
     ) {
-        Column(Modifier.fillMaxSize()) {
+        // The launcher window is adjustNothing (as Launcher3's), so the list makes room for the
+        // system keyboard itself.
+        Column(Modifier.fillMaxSize().imePadding()) {
             AllAppsDrawerBody(
                 apps = visibleApps,
                 query = query,
                 keyboardVisible = keyboardVisible,
                 listState = listState,
                 drawer = drawer,
-                onActivateSearch = {
-                    onKeyboard(true)
-                    runCatching { searchFocusRequester.requestFocus() }
+                onQuery = onQuery,
+                searchFocusRequester = fieldFocusRequester,
+                onSearchFocusChanged = { focused ->
+                    fieldFocused = focused
+                    onKeyboard(focused)
                 },
-                onClearQuery = { onQuery("") },
+                onGo = {
+                    if (canLaunchTopMatch) {
+                        topMatch?.let { app -> onLaunchApp(app, topMatchBounds.snapshotOrNull()) }
+                    }
+                },
                 onLaunchApp = onLaunchApp,
                 onTopMatchBounds = { rect ->
                     if (rect != null) topMatchBounds.copyFrom(rect) else topMatchBounds.clear()
@@ -217,24 +224,6 @@ fun AllAppsDrawer(
                 onStartDragToHome = onStartDragToHome,
                 modifier = Modifier.weight(1f),
             )
-
-            AnimatedVisibility(
-                visible = keyboardVisible,
-                enter = expandVertically(tween(200), expandFrom = Alignment.Top) +
-                    slideInVertically(tween(200)) { it },
-                exit = shrinkVertically(tween(200), shrinkTowards = Alignment.Top) +
-                    slideOutVertically(tween(200)) { it },
-            ) {
-                VibeKeyboard(
-                    state = keyboardState,
-                    enterLabel = if (canLaunchTopMatch) "Open" else "Enter",
-                    onEnter = {
-                        if (canLaunchTopMatch) {
-                            topMatch?.let { app -> onLaunchApp(app, topMatchBounds.snapshotOrNull()) }
-                        }
-                    },
-                )
-            }
         }
     }
 }
@@ -247,8 +236,6 @@ fun AllAppsDrawerBody(
     apps: List<InstalledApp>,
     query: String,
     keyboardVisible: Boolean,
-    onActivateSearch: () -> Unit,
-    onClearQuery: () -> Unit,
     onLaunchApp: (InstalledApp, Rect?) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -259,6 +246,10 @@ fun AllAppsDrawerBody(
     privateSpace: PrivateSpaceState? = null,
     onSetPrivateSpaceLocked: (Boolean) -> Unit = {},
     onStartDragToHome: ((InstalledApp, Offset) -> Unit)? = null,
+    onQuery: (String) -> Unit = {},
+    searchFocusRequester: FocusRequester = remember { FocusRequester() },
+    onSearchFocusChanged: (Boolean) -> Unit = {},
+    onGo: () -> Unit = {},
 ) {
     val view = LocalView.current
     val badgeSizePx = with(LocalDensity.current) { VibeTheme.dimens.badge.roundToPx() }
@@ -306,11 +297,14 @@ fun AllAppsDrawerBody(
             )
         },
         pinned = {
-            AllAppsSearchPill(
+            LauncherSearchField(
                 query = query,
-                active = keyboardVisible,
-                onClick = onActivateSearch,
-                onClear = onClearQuery,
+                onQuery = onQuery,
+                placeholder = "Search apps",
+                contentDescription = "Search apps",
+                focusRequester = searchFocusRequester,
+                onFocusChanged = onSearchFocusChanged,
+                onGo = onGo,
             )
         },
         modifier = modifier,
@@ -491,76 +485,9 @@ internal fun PrivateSpaceControlRow(
 }
 
 /**
- * VibeOS v5 outlined 48 dp search pill (`SetMain` / `PhoneSearch` pattern):
- * 1.5 dp cream outline, leading 18 dp search icon, placeholder at `VibeAlpha.Placeholder`,
- * orange caret (`TextWithCaret`) while typing, and trailing clear button when non-empty.
+ * Hardware keyboard type-to-search in [AllAppsDrawer] while the search field is not focused
+ * (Launcher3 starts a search the same way); once focused, the field takes the keys itself.
  */
-@Composable
-internal fun AllAppsSearchPill(
-    query: String,
-    active: Boolean,
-    onClick: () -> Unit,
-    onClear: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val searchDescription = if (query.isEmpty()) "Search apps" else "Search apps, $query"
-    FloatingSearchPill(
-        modifier = modifier
-            .semantics(mergeDescendants = true) { contentDescription = searchDescription },
-        floating = LocalFloatingOverlay.current,
-        onClick = onClick,
-        role = Role.Button,
-        contentDescription = searchDescription,
-    ) {
-        VibeIcon(VibeIcons.Search, 18.dp, tint = VibeTheme.colors.content.copy(alpha = VibeAlpha.Muted))
-        Box(
-            modifier = Modifier.weight(1f),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (query.isEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (active) {
-                        TextWithCaret(
-                            text = "",
-                            style = VibeTheme.type.label,
-                            caretHeight = 20.dp,
-                            caretDrop = 3.dp,
-                        )
-                    }
-                    VibeTextLine(
-                        text = "Search apps",
-                        style = VibeTheme.type.label,
-                        alpha = VibeAlpha.Placeholder,
-                    )
-                }
-            } else if (active) {
-                TextWithCaret(
-                    text = query,
-                    style = VibeTheme.type.label,
-                    caretHeight = 20.dp,
-                    caretDrop = 3.dp,
-                )
-            } else {
-                VibeTextLine(
-                    text = query,
-                    style = VibeTheme.type.label,
-                )
-            }
-        }
-        if (query.isNotEmpty()) {
-            CircleIconButton(
-                icon = VibeIcons.Close,
-                contentDescription = "Clear search",
-                onClick = onClear,
-                size = 32.dp,
-                iconSize = 16.dp,
-                outlined = false,
-            )
-        }
-    }
-}
-
-/** Handles hardware keyboard typing, backspace, enter, and escape in [AllAppsDrawer]. */
 fun handleAllAppsHardwareKey(
     event: KeyEvent,
     query: String,

@@ -24,6 +24,8 @@ import org.vibeos.launcher.search.HomeSearchScreen
 import org.vibeos.launcher.widgets.WidgetPickerScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 import kotlin.math.abs
+import org.vibeos.launcher.search.LAUNCHER_SEARCH_PILL_TAG
+import androidx.compose.ui.test.onNodeWithTag
 
 /**
  * Captures VibeOS v5.1 Launcher non-mockup surfaces (`AllAppsDrawer`, `AllAppsDrawerScrolled`,
@@ -53,8 +55,6 @@ class LauncherV5ScreenshotTest {
                 apps = sampleApps,
                 query = "",
                 keyboardVisible = false,
-                onActivateSearch = {},
-                onClearQuery = {},
                 onLaunchApp = { _, _ -> },
                 onClose = {},
             )
@@ -62,7 +62,7 @@ class LauncherV5ScreenshotTest {
         assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, drawerBmp.width)
         assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, drawerBmp.height)
         val searchBoundsBefore = screenshotRule.composeRule
-            .onNodeWithContentDescription("Search apps")
+            .onNodeWithTag(LAUNCHER_SEARCH_PILL_TAG)
             .fetchSemanticsNode().boundsInRoot
         try {
             assertEquals("AllApps search pill must start at headerHeight (104 dp)", 312f, searchBoundsBefore.top, 1.5f)
@@ -81,8 +81,6 @@ class LauncherV5ScreenshotTest {
                 query = "",
                 keyboardVisible = false,
                 listState = LazyListState(firstVisibleItemIndex = 4, firstVisibleItemScrollOffset = 140),
-                onActivateSearch = {},
-                onClearQuery = {},
                 onLaunchApp = { _, _ -> },
                 onClose = {},
             )
@@ -90,7 +88,7 @@ class LauncherV5ScreenshotTest {
         assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, scrolledDrawerBmp.width)
         assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, scrolledDrawerBmp.height)
         val searchBoundsAfter = screenshotRule.composeRule
-            .onNodeWithContentDescription("Search apps")
+            .onNodeWithTag(LAUNCHER_SEARCH_PILL_TAG)
             .fetchSemanticsNode().boundsInRoot
         assertEquals(searchBoundsBefore.top, searchBoundsAfter.top, 0.5f)
         assertEquals(searchBoundsBefore.bottom, searchBoundsAfter.bottom, 0.5f)
