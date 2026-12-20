@@ -1,0 +1,1532 @@
+From e95e87d20042121a4a060100f16ee4b16923deb4 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:00:29 -0800
+Subject: [PATCH] Apply VibeOS v5 theme, colors, Inter typography, shapes, and
+ modifiers
+
+Port VibeOS v5 design tokens (pure black #000000 canvas, cream #F4ECDB ink,
+orange #F26B1F accent, alpha scale, 1.5 dp CSS-snapped vibeOutline, blackHalo,
+and VibePressIndication) from vendor/vibeos/ui/design into Bitwarden's :ui
+theme module. Map light, dark, and dynamic BitwardenColorScheme variants onto
+vibeBitwardenColorScheme, disable Material ripples, map BitwardenTypography
+onto the bundled Inter variable font (ExtraLight for titles/display, Light for
+body/controls, SemiBold for emphasis spans), and enforce dark edge-to-edge
+system bars and pure black window backgrounds.
+---
+ app/src/main/res/values-night/values.xml      |   2 +-
+ app/src/main/res/values/styles.xml            |   4 +-
+ app/src/main/res/values/values.xml            |   2 +-
+ .../platform/base/util/ColorSchemeOverride.kt |  31 +-
+ .../ui/platform/theme/BitwardenTheme.kt       |  81 ++--
+ .../bitwarden/ui/platform/theme/VibeTokens.kt | 216 +++++++++
+ .../ui/platform/theme/color/ColorScheme.kt    | 442 +++++-------------
+ .../ui/platform/theme/ripple/RippleConfigs.kt |  17 +-
+ .../ui/platform/theme/shape/Shapes.kt         |  24 +-
+ .../ui/platform/theme/type/Typography.kt      | 362 +++++---------
+ .../util/ComponentActivityExtensions.kt       |  12 +-
+ 11 files changed, 518 insertions(+), 675 deletions(-)
+ create mode 100644 ui/src/main/kotlin/com/bitwarden/ui/platform/theme/VibeTokens.kt
+
+diff --git a/app/src/main/res/values-night/values.xml b/app/src/main/res/values-night/values.xml
+index 7f0ce6b..d0f51c7 100644
+--- a/app/src/main/res/values-night/values.xml
++++ b/app/src/main/res/values-night/values.xml
+@@ -1,4 +1,4 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <color name="windowBackground">@android:color/transparent</color>
++    <color name="windowBackground">#FF000000</color>
+ </resources>
+diff --git a/app/src/main/res/values/styles.xml b/app/src/main/res/values/styles.xml
+index 05cf29f..3b1792e 100644
+--- a/app/src/main/res/values/styles.xml
++++ b/app/src/main/res/values/styles.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+ 
+-    <style name="BaseTheme" parent="Theme.AppCompat.Light.NoActionBar">
++    <style name="BaseTheme" parent="Theme.AppCompat.NoActionBar">
+         <item name="android:textCursorDrawable">@null</item>
+         <item name="android:windowActionBar">false</item>
+         <item name="android:windowNoTitle">true</item>
+@@ -11,7 +11,7 @@
+         <item name="android:windowBackground">@color/windowBackground</item>
+     </style>
+ 
+-    <!-- Launch theme (for auto dark/light based on system) -->
++    <!-- Launch theme (VibeOS v5 pure black splash with cream Key icon) -->
+     <style name="LaunchTheme" parent="Theme.SplashScreen">
+         <item name="postSplashScreenTheme">@style/BaseTheme</item>
+         <item name="windowSplashScreenAnimatedIcon">@drawable/logo_shield_icon</item>
+diff --git a/app/src/main/res/values/values.xml b/app/src/main/res/values/values.xml
+index e64680e..0f2a017 100644
+--- a/app/src/main/res/values/values.xml
++++ b/app/src/main/res/values/values.xml
+@@ -2,5 +2,5 @@
+ <resources>
+     <!-- default -->
+     <integer name="displayCutoutMode">0</integer>
+-    <color name="windowBackground">@android:color/transparent</color>
++    <color name="windowBackground">#FF000000</color>
+ </resources>
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/base/util/ColorSchemeOverride.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/base/util/ColorSchemeOverride.kt
+index 98ea4d4..a64ed8a 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/base/util/ColorSchemeOverride.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/base/util/ColorSchemeOverride.kt
+@@ -3,42 +3,19 @@ package com.bitwarden.ui.platform.base.util
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.CompositionLocalProvider
+ import com.bitwarden.ui.platform.feature.settings.appearance.model.AppTheme
+-import com.bitwarden.ui.platform.theme.BitwardenTheme
+ import com.bitwarden.ui.platform.theme.LocalBitwardenColorScheme
+-import com.bitwarden.ui.platform.theme.LocalBitwardenDynamicDarkColorScheme
+-import com.bitwarden.ui.platform.theme.LocalBitwardenDynamicLightColorScheme
+-import com.bitwarden.ui.platform.theme.color.BitwardenColorScheme
+-import com.bitwarden.ui.platform.theme.color.darkBitwardenColorScheme
+-import com.bitwarden.ui.platform.theme.color.lightBitwardenColorScheme
++import com.bitwarden.ui.platform.theme.color.vibeBitwardenColorScheme
+ 
+ /**
+- * Overrides the [BitwardenColorScheme] for the [content] based on the provided [AppTheme].
++ * Overrides the [BitwardenColorScheme] for the [content] (unified to VibeOS v5).
+  */
+ @Composable
+ fun ColorSchemeOverride(
+-    appTheme: AppTheme,
++    @Suppress("UNUSED_PARAMETER") appTheme: AppTheme,
+     content: @Composable () -> Unit,
+ ) {
+-    val colorSchemeOverride = when (appTheme) {
+-        AppTheme.DEFAULT -> BitwardenTheme.colorScheme
+-        AppTheme.DARK -> {
+-            if (BitwardenTheme.colorScheme.isDynamicTheme) {
+-                LocalBitwardenDynamicDarkColorScheme.current
+-            } else {
+-                darkBitwardenColorScheme
+-            }
+-        }
+-
+-        AppTheme.LIGHT -> {
+-            if (BitwardenTheme.colorScheme.isDynamicTheme) {
+-                LocalBitwardenDynamicLightColorScheme.current
+-            } else {
+-                lightBitwardenColorScheme
+-            }
+-        }
+-    }
+     CompositionLocalProvider(
+-        value = LocalBitwardenColorScheme provides colorSchemeOverride,
++        value = LocalBitwardenColorScheme provides vibeBitwardenColorScheme,
+         content = content,
+     )
+ }
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/BitwardenTheme.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/BitwardenTheme.kt
+index cac9de9..535f6a7 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/BitwardenTheme.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/BitwardenTheme.kt
+@@ -1,35 +1,30 @@
+ package com.bitwarden.ui.platform.theme
+ 
+ import android.content.Context
+-import android.os.Build
+-import androidx.compose.foundation.isSystemInDarkTheme
++import androidx.compose.foundation.LocalIndication
++import androidx.compose.foundation.text.selection.LocalTextSelectionColors
++import androidx.compose.foundation.text.selection.TextSelectionColors
+ import androidx.compose.material3.LocalRippleConfiguration
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.darkColorScheme
+-import androidx.compose.material3.dynamicDarkColorScheme
+-import androidx.compose.material3.dynamicLightColorScheme
+-import androidx.compose.material3.lightColorScheme
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.runtime.ProvidableCompositionLocal
+ import androidx.compose.runtime.ReadOnlyComposable
+ import androidx.compose.runtime.compositionLocalOf
+ import androidx.compose.ui.platform.LocalContext
+-import com.bitwarden.core.util.isBuildVersionAtLeast
+ import com.bitwarden.ui.platform.components.field.interceptor.IncognitoInput
+ import com.bitwarden.ui.platform.feature.settings.appearance.model.AppTheme
+ import com.bitwarden.ui.platform.theme.color.BitwardenColorScheme
+ import com.bitwarden.ui.platform.theme.color.darkBitwardenColorScheme
+-import com.bitwarden.ui.platform.theme.color.dynamicBitwardenColorScheme
+ import com.bitwarden.ui.platform.theme.color.lightBitwardenColorScheme
+ import com.bitwarden.ui.platform.theme.color.toMaterialColorScheme
+-import com.bitwarden.ui.platform.theme.ripple.toRippleConfig
++import com.bitwarden.ui.platform.theme.color.vibeBitwardenColorScheme
+ import com.bitwarden.ui.platform.theme.shape.BitwardenShapes
+ import com.bitwarden.ui.platform.theme.shape.bitwardenShapes
+ import com.bitwarden.ui.platform.theme.type.BitwardenTypography
+ import com.bitwarden.ui.platform.theme.type.bitwardenTypography
+ import com.bitwarden.ui.platform.theme.type.toMaterialTypography
+-import com.bitwarden.ui.platform.util.isDarkMode
+ 
+ /**
+  * Static wrapper to make accessing the theme components easier.
+@@ -61,58 +56,44 @@ object BitwardenTheme {
+ }
+ 
+ /**
+- * The overall application theme. This can be configured to support a [theme] and [dynamicColor].
++ * The overall application theme, unified to VibeOS v5 (black canvas, cream ink, orange accent,
++ * Inter ExtraLight/Light, no Material press ripple).
+  */
+ @Composable
+ fun BitwardenTheme(
+-    context: Context = LocalContext.current,
+-    theme: AppTheme = AppTheme.DEFAULT,
+-    dynamicColor: Boolean = false,
++    @Suppress("UNUSED_PARAMETER") context: Context = LocalContext.current,
++    @Suppress("UNUSED_PARAMETER") theme: AppTheme = AppTheme.DEFAULT,
++    @Suppress("UNUSED_PARAMETER") dynamicColor: Boolean = false,
+     content: @Composable () -> Unit,
+ ) {
+-    val isDarkTheme = theme.isDarkMode(isSystemDarkMode = isSystemInDarkTheme())
+-    val isDynamicEnabled = dynamicColor && isBuildVersionAtLeast(version = Build.VERSION_CODES.S)
+-    // Get the material color schemes from the OS.
+-    val darkMaterialColorScheme = if (isDynamicEnabled) {
+-        dynamicDarkColorScheme(context = context)
+-    } else {
+-        darkColorScheme()
+-    }
+-    val lightMaterialColorScheme = if (isDynamicEnabled) {
+-        dynamicLightColorScheme(context = context)
+-    } else {
+-        lightColorScheme()
+-    }
+-    val materialColorScheme = if (isDarkTheme) darkMaterialColorScheme else lightMaterialColorScheme
+-    // Convert the material color schemes to Bitwarden color schemes.
+-    val lightDynamicColorScheme = dynamicBitwardenColorScheme(
+-        materialColorScheme = lightMaterialColorScheme,
+-        isDarkTheme = false,
+-    )
+-    val darkDynamicColorScheme = dynamicBitwardenColorScheme(
+-        materialColorScheme = darkMaterialColorScheme,
+-        isDarkTheme = true,
++    val bitwardenColorScheme = vibeBitwardenColorScheme
++    val materialColorScheme = bitwardenColorScheme.toMaterialColorScheme(
++        defaultColorScheme = darkColorScheme(),
+     )
+-    val bitwardenColorScheme = when {
+-        isDynamicEnabled -> if (isDarkTheme) darkDynamicColorScheme else lightDynamicColorScheme
+-        isDarkTheme -> darkBitwardenColorScheme
+-        else -> lightBitwardenColorScheme
+-    }
+-    // Provide the selected color scheme as well as the dynamic ones for override support.
+     CompositionLocalProvider(
+         LocalBitwardenColorScheme provides bitwardenColorScheme,
+-        LocalBitwardenDynamicLightColorScheme provides lightDynamicColorScheme,
+-        LocalBitwardenDynamicDarkColorScheme provides darkDynamicColorScheme,
++        LocalBitwardenDynamicLightColorScheme provides bitwardenColorScheme,
++        LocalBitwardenDynamicDarkColorScheme provides bitwardenColorScheme,
+         LocalBitwardenShapes provides bitwardenShapes,
+         LocalBitwardenTypography provides bitwardenTypography,
+-        LocalRippleConfiguration provides bitwardenColorScheme.toRippleConfig(),
++        LocalIndication provides VibePressIndication,
++        LocalRippleConfiguration provides null,
++        LocalTextSelectionColors provides TextSelectionColors(
++            handleColor = VibePalette.Orange,
++            backgroundColor = VibePalette.Orange.copy(alpha = VibeAlpha.Line),
++        ),
+     ) {
+         MaterialTheme(
+-            colorScheme = bitwardenColorScheme.toMaterialColorScheme(
+-                defaultColorScheme = materialColorScheme,
+-            ),
++            colorScheme = materialColorScheme,
+             typography = bitwardenTypography.toMaterialTypography(),
+-        ) { IncognitoInput(content = content) }
++        ) {
++            CompositionLocalProvider(
++                LocalIndication provides VibePressIndication,
++                LocalRippleConfiguration provides null,
++            ) {
++                IncognitoInput(content = content)
++            }
++        }
+     }
+ }
+ 
+@@ -120,18 +101,16 @@ fun BitwardenTheme(
+  * Provides access to the Bitwarden colors throughout the app.
+  */
+ val LocalBitwardenColorScheme: ProvidableCompositionLocal<BitwardenColorScheme> =
+-    compositionLocalOf { lightBitwardenColorScheme }
++    compositionLocalOf { vibeBitwardenColorScheme }
+ 
+ /**
+  * Provides access to the Bitwarden dynamic light-mode colors throughout the app.
+- * This is only to be used for scenarios that require the UI to have its colors overridden.
+  */
+ val LocalBitwardenDynamicLightColorScheme: ProvidableCompositionLocal<BitwardenColorScheme> =
+     compositionLocalOf { lightBitwardenColorScheme }
+ 
+ /**
+  * Provides access to the Bitwarden default dark-mode colors throughout the app.
+- * This is only to be used for dynamic that require the UI to have its colors overridden.
+  */
+ val LocalBitwardenDynamicDarkColorScheme: ProvidableCompositionLocal<BitwardenColorScheme> =
+     compositionLocalOf { darkBitwardenColorScheme }
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/VibeTokens.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/VibeTokens.kt
+new file mode 100644
+index 0000000..8f7a6b7
+--- /dev/null
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/VibeTokens.kt
+@@ -0,0 +1,216 @@
++package com.bitwarden.ui.platform.theme
++
++import androidx.compose.foundation.IndicationNodeFactory
++import androidx.compose.foundation.background
++import androidx.compose.foundation.interaction.InteractionSource
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.ProvidableCompositionLocal
++import androidx.compose.runtime.compositionLocalOf
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.drawWithCache
++import androidx.compose.ui.draw.dropShadow
++import androidx.compose.ui.geometry.CornerRadius
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.geometry.RoundRect
++import androidx.compose.ui.geometry.Size
++import androidx.compose.ui.geometry.isSimple
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.Outline
++import androidx.compose.ui.graphics.Path
++import androidx.compose.ui.graphics.PathOperation
++import androidx.compose.ui.graphics.RectangleShape
++import androidx.compose.ui.graphics.Shape
++import androidx.compose.ui.graphics.addOutline
++import androidx.compose.ui.graphics.drawscope.ContentDrawScope
++import androidx.compose.ui.graphics.drawscope.Stroke
++import androidx.compose.ui.graphics.shadow.Shadow
++import androidx.compose.ui.node.DelegatableNode
++import androidx.compose.ui.node.DrawModifierNode
++import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.dp
++import kotlin.math.ceil
++import kotlin.math.floor
++import kotlin.math.min
++
++/**
++ * VibeOS v5 palette tokens ported from `vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt`.
++ */
++object VibePalette {
++    val Black: Color = Color(color = 0xFF000000)
++    val Cream: Color = Color(color = 0xFFF4ECDB)
++    val Orange: Color = Color(color = 0xFFF26B1F)
++    val CreamHighlight: Color = Color(color = 0xFFFBF6EC)
++    val CreamShade: Color = Color(color = 0xFFEEE4CF)
++}
++
++/**
++ * VibeOS v5 emphasis alphas ported from `vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt`.
++ */
++object VibeAlpha {
++    const val Muted: Float = 0.7f
++    const val Soft: Float = 0.75f
++    const val Quiet: Float = 0.8f
++    const val Faint: Float = 0.6f
++    const val Placeholder: Float = 0.5f
++    const val Line: Float = 0.35f
++    const val Tint: Float = 0.14f
++}
++
++/**
++ * Shared VibeOS v5 dimensions ported from `vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Dimens.kt`.
++ */
++object VibeDimens {
++    val pageMargin: Dp = 24.dp
++    val outline: Dp = 1.5.dp
++    val divider: Dp = 1.dp
++    val button: Dp = 48.dp
++    val badge: Dp = 40.dp
++    val gap: Dp = 12.dp
++    val haloBlur: Dp = 20.dp
++    val haloSpread: Dp = 14.dp
++    val fabHaloBlur: Dp = 16.dp
++    val fabHaloSpread: Dp = 10.dp
++}
++
++/**
++ * VibeOS v5 press indication (no ripple/overlay), ported from
++ * `vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Indication.kt`.
++ */
++object VibePressIndication : IndicationNodeFactory {
++    override fun create(interactionSource: InteractionSource): DelegatableNode = PlainNode()
++    override fun equals(other: Any?): Boolean = other === this
++    override fun hashCode(): Int = javaClass.hashCode()
++
++    private class PlainNode : Modifier.Node(), DrawModifierNode {
++        override fun ContentDrawScope.draw() = drawContent()
++    }
++}
++
++/**
++ * Controls whether icon buttons inside a top app bar render with the v5 48 dp circular cream ring.
++ */
++val LocalHeaderIconOutlined: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
++
++/**
++ * CSS Values 4 "snap as a border width" in device pixels, ported from
++ * `vendor/vibeos/ui/design/src/com/vibeos/ui/components/Buttons.kt`.
++ */
++fun snapBorderWidth(px: Float): Float = when {
++    px <= 0f -> 0f
++    px < 1f -> 1f
++    else -> floor(px)
++}
++
++/**
++ * CSS Values 4 snapped border width in [Dp].
++ */
++@Composable
++fun cssBorderInset(width: Dp = VibeDimens.outline): Dp {
++    val density = LocalDensity.current
++    return with(density) { snapBorderWidth(width.toPx()).toDp() }
++}
++
++/**
++ * Draws the VibeOS v5 1.5 dp snapped outline behind content, ported from
++ * `vendor/vibeos/ui/design/src/com/vibeos/ui/components/Buttons.kt`.
++ */
++@Composable
++fun Modifier.vibeOutline(
++    shape: Shape,
++    width: Dp = VibeDimens.outline,
++    color: Color = VibePalette.Cream,
++): Modifier = drawWithCache {
++    val w = min(snapBorderWidth(width.toPx()), ceil(size.minDimension / 2))
++    val half = w / 2
++    val inset = Size(size.width - w, size.height - w)
++    when (val outline = shape.createOutline(size, layoutDirection, this)) {
++        is Outline.Rectangle -> onDrawBehind {
++            drawRect(color, topLeft = Offset(half, half), size = inset, style = Stroke(w))
++        }
++
++        is Outline.Rounded -> {
++            val rr = outline.roundRect
++            if (rr.isSimple) {
++                val r = rr.topLeftCornerRadius
++                val centre = CornerRadius(
++                    (r.x - half).coerceAtLeast(0f),
++                    (r.y - half).coerceAtLeast(0f),
++                )
++                onDrawBehind {
++                    drawRoundRect(
++                        color = color,
++                        topLeft = Offset(half, half),
++                        size = inset,
++                        cornerRadius = centre,
++                        style = Stroke(w),
++                    )
++                }
++            } else {
++                val ring = roundRectRing(rr, w)
++                onDrawBehind { drawPath(ring, color) }
++            }
++        }
++
++        is Outline.Generic -> {
++            val inner = Path().apply {
++                addOutline(
++                    shape.createOutline(
++                        Size(size.width - 2 * w, size.height - 2 * w),
++                        layoutDirection,
++                        this@drawWithCache,
++                    ),
++                )
++                translate(Offset(w, w))
++            }
++            val ring = Path.combine(PathOperation.Difference, outline.path, inner)
++            onDrawBehind { drawPath(ring, color) }
++        }
++    }
++}
++
++private fun roundRectRing(outer: RoundRect, w: Float): Path {
++    fun CornerRadius.shrink() = CornerRadius((x - w).coerceAtLeast(0f), (y - w).coerceAtLeast(0f))
++    val inner = RoundRect(
++        left = outer.left + w,
++        top = outer.top + w,
++        right = outer.right - w,
++        bottom = outer.bottom - w,
++        topLeftCornerRadius = outer.topLeftCornerRadius.shrink(),
++        topRightCornerRadius = outer.topRightCornerRadius.shrink(),
++        bottomRightCornerRadius = outer.bottomRightCornerRadius.shrink(),
++        bottomLeftCornerRadius = outer.bottomLeftCornerRadius.shrink(),
++    )
++    return Path.combine(
++        PathOperation.Difference,
++        Path().apply { addRoundRect(outer) },
++        Path().apply { addRoundRect(inner) },
++    )
++}
++
++/**
++ * Black halo around floating v5 controls, ported from
++ * `vendor/vibeos/ui/design/src/com/vibeos/ui/components/Halo.kt`.
++ */
++@Composable
++fun Modifier.blackHalo(
++    shape: Shape = RectangleShape,
++    blur: Dp = VibeDimens.haloBlur,
++    spread: Dp = VibeDimens.haloSpread,
++): Modifier = dropShadow(
++    shape = shape,
++    shadow = Shadow(radius = blur, color = VibePalette.Black, spread = spread),
++)
++
++/**
++ * Opaque black surface with black halo for floating overlays.
++ */
++@Composable
++fun Modifier.floatingSurface(
++    shape: Shape = RectangleShape,
++    blur: Dp = VibeDimens.haloBlur,
++    spread: Dp = VibeDimens.haloSpread,
++    color: Color = VibePalette.Black,
++): Modifier = this
++    .blackHalo(shape = shape, blur = blur, spread = spread)
++    .background(color = color, shape = shape)
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/color/ColorScheme.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/color/ColorScheme.kt
+index 18fef89..1da28e6 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/color/ColorScheme.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/color/ColorScheme.kt
+@@ -2,377 +2,173 @@ package com.bitwarden.ui.platform.theme.color
+ 
+ import androidx.compose.material3.ColorScheme
+ import androidx.compose.ui.graphics.Color
++import com.bitwarden.ui.platform.theme.VibeAlpha
++import com.bitwarden.ui.platform.theme.VibePalette
++
++private val vibeCreamMuted: Color = VibePalette.Cream.copy(alpha = VibeAlpha.Muted)
++private val vibeCreamSoft: Color = VibePalette.Cream.copy(alpha = VibeAlpha.Soft)
++private val vibeCreamLine: Color = VibePalette.Cream.copy(alpha = VibeAlpha.Line)
++private val vibeCreamTint: Color = VibePalette.Cream.copy(alpha = VibeAlpha.Tint)
+ 
+ /**
+- * The default [BitwardenColorScheme] for dark mode.
++ * VibeOS v5 color scheme: pure black canvas, cream ink, single orange accent.
++ * Ported from `vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt`.
+  */
+-val darkBitwardenColorScheme: BitwardenColorScheme = BitwardenColorScheme(
++val vibeBitwardenColorScheme: BitwardenColorScheme = BitwardenColorScheme(
+     isDarkTheme = true,
+     isDynamicTheme = false,
+     text = BitwardenColorScheme.TextColors(
+-        primary = PrimitiveColors.gray200,
+-        secondary = PrimitiveColors.gray500,
+-        interaction = PrimitiveColors.blue400,
+-        reversed = PrimitiveColors.gray1200,
+-        codePink = PrimitiveColors.pink200,
+-        codeBlue = PrimitiveColors.blue400,
++        primary = VibePalette.Cream,
++        secondary = vibeCreamMuted,
++        interaction = VibePalette.Orange,
++        reversed = VibePalette.Black,
++        codePink = VibePalette.Orange,
++        codeBlue = vibeCreamSoft,
+     ),
+     background = BitwardenColorScheme.BackgroundColors(
+-        primary = PrimitiveColors.gray1200,
+-        secondary = PrimitiveColors.gray1100,
+-        tertiary = PrimitiveColors.gray1000,
+-        alert = PrimitiveColors.gray300,
+-        scrim = PrimitiveColors.gray1400.copy(alpha = 0.4f),
+-        pressed = PrimitiveColors.gray500,
++        primary = VibePalette.Black,
++        secondary = VibePalette.Black,
++        tertiary = VibePalette.Black,
++        alert = VibePalette.Black,
++        scrim = VibePalette.Black.copy(alpha = 0.75f),
++        pressed = Color.Transparent,
+     ),
+     stroke = BitwardenColorScheme.StrokeColors(
+-        divider = PrimitiveColors.gray900,
+-        border = PrimitiveColors.blue400,
+-        segmentedNav = PrimitiveColors.gray900,
++        divider = vibeCreamLine,
++        border = VibePalette.Cream,
++        segmentedNav = VibePalette.Cream,
+     ),
+     icon = BitwardenColorScheme.IconColors(
+-        primary = PrimitiveColors.gray500,
+-        secondary = PrimitiveColors.blue400,
+-        reversed = PrimitiveColors.gray1100,
+-        badgeBackground = PrimitiveColors.pink200,
+-        badgeForeground = PrimitiveColors.gray1100,
++        primary = VibePalette.Cream,
++        secondary = VibePalette.Orange,
++        reversed = VibePalette.Black,
++        badgeBackground = VibePalette.Orange,
++        badgeForeground = VibePalette.Black,
+     ),
+     filledButton = BitwardenColorScheme.FilledButtonColors(
+-        background = PrimitiveColors.blue400,
+-        backgroundDisabled = PrimitiveColors.gray1000,
+-        backgroundReversed = PrimitiveColors.gray1100,
+-        foreground = PrimitiveColors.gray1100,
+-        foregroundDisabled = PrimitiveColors.gray900,
+-        foregroundReversed = PrimitiveColors.blue400,
++        background = VibePalette.Cream,
++        backgroundDisabled = VibePalette.Black,
++        backgroundReversed = VibePalette.Cream,
++        foreground = VibePalette.Black,
++        foregroundDisabled = vibeCreamLine,
++        foregroundReversed = VibePalette.Black,
+     ),
+     outlineButton = BitwardenColorScheme.OutlineButtonColors(
+-        border = PrimitiveColors.blue400,
+-        borderDisabled = PrimitiveColors.gray900,
+-        borderReversed = PrimitiveColors.gray1100,
+-        foreground = PrimitiveColors.blue400,
+-        foregroundDisabled = PrimitiveColors.gray900,
+-        foregroundReversed = PrimitiveColors.gray1100,
++        border = VibePalette.Cream,
++        borderDisabled = vibeCreamLine,
++        borderReversed = VibePalette.Cream,
++        foreground = VibePalette.Cream,
++        foregroundDisabled = vibeCreamLine,
++        foregroundReversed = VibePalette.Cream,
+     ),
+     toggleButton = BitwardenColorScheme.ToggleButtonColors(
+-        backgroundOn = PrimitiveColors.blue400,
+-        backgroundOff = PrimitiveColors.gray900,
+-        switch = PrimitiveColors.gray100,
++        backgroundOn = VibePalette.Orange,
++        backgroundOff = VibePalette.Black,
++        switch = VibePalette.Cream,
+     ),
+     sliderButton = BitwardenColorScheme.SliderButtonColors(
+-        knobBackground = PrimitiveColors.blue400,
+-        knobLabel = PrimitiveColors.gray1100,
+-        filled = PrimitiveColors.blue400,
+-        unfilled = PrimitiveColors.gray900,
++        knobBackground = VibePalette.Cream,
++        knobLabel = VibePalette.Black,
++        filled = VibePalette.Orange,
++        unfilled = vibeCreamLine,
+     ),
+     status = BitwardenColorScheme.StatusColors(
+-        strong = PrimitiveColors.green200,
+-        good = PrimitiveColors.blue400,
+-        weak1 = PrimitiveColors.red200,
+-        weak2 = PrimitiveColors.yellow200,
+-        error = PrimitiveColors.red200,
++        strong = VibePalette.Cream,
++        good = vibeCreamMuted,
++        weak1 = VibePalette.Orange,
++        weak2 = VibePalette.Orange.copy(alpha = VibeAlpha.Soft),
++        error = VibePalette.Orange,
+     ),
+     statusBadge = BitwardenColorScheme.StatusBadgeColors(
+         success = BitwardenColorScheme.StatusBadgeVariantColors(
+-            border = PrimitiveColors.green800,
+-            background = PrimitiveColors.green950,
+-            text = PrimitiveColors.green150,
++            border = VibePalette.Cream,
++            background = VibePalette.Black,
++            text = VibePalette.Cream,
+         ),
+         error = BitwardenColorScheme.StatusBadgeVariantColors(
+-            border = PrimitiveColors.red800,
+-            background = PrimitiveColors.red950,
+-            text = PrimitiveColors.red150,
++            border = VibePalette.Orange,
++            background = VibePalette.Black,
++            text = VibePalette.Orange,
+         ),
+         warning = BitwardenColorScheme.StatusBadgeVariantColors(
+-            border = PrimitiveColors.orange800,
+-            background = PrimitiveColors.orange950,
+-            text = PrimitiveColors.orange200,
++            border = VibePalette.Orange,
++            background = VibePalette.Black,
++            text = VibePalette.Orange,
+         ),
+         primary = BitwardenColorScheme.StatusBadgeVariantColors(
+-            border = PrimitiveColors.blue600,
+-            background = PrimitiveColors.blue700,
+-            text = PrimitiveColors.blue150,
++            border = VibePalette.Cream,
++            background = VibePalette.Black,
++            text = VibePalette.Cream,
+         ),
+     ),
+     illustration = BitwardenColorScheme.IllustrationColors(
+-        stroke = PrimitiveColors.gray1100,
+-        fillPrimary = PrimitiveColors.blue200,
+-        fillSecondary = PrimitiveColors.blue300,
+-        fillTertiary = PrimitiveColors.blue100,
+-        fillAccent = PrimitiveColors.teal400,
+-        logo = PrimitiveColors.gray100,
++        stroke = VibePalette.Cream,
++        fillPrimary = VibePalette.Black,
++        fillSecondary = vibeCreamTint,
++        fillTertiary = VibePalette.Black,
++        fillAccent = VibePalette.Orange,
++        logo = VibePalette.Cream,
+     ),
+ )
+ 
+ /**
+- * The default [BitwardenColorScheme] for light mode.
++ * The default [BitwardenColorScheme] for dark mode (VibeOS v5).
+  */
+-val lightBitwardenColorScheme: BitwardenColorScheme = BitwardenColorScheme(
+-    isDarkTheme = false,
+-    isDynamicTheme = false,
+-    text = BitwardenColorScheme.TextColors(
+-        primary = PrimitiveColors.gray1300,
+-        secondary = PrimitiveColors.gray700,
+-        interaction = PrimitiveColors.blue500,
+-        reversed = PrimitiveColors.gray100,
+-        codePink = PrimitiveColors.pink100,
+-        codeBlue = PrimitiveColors.blue500,
+-    ),
+-    background = BitwardenColorScheme.BackgroundColors(
+-        primary = PrimitiveColors.gray200,
+-        secondary = PrimitiveColors.gray100,
+-        tertiary = PrimitiveColors.blue100,
+-        alert = PrimitiveColors.blue700,
+-        scrim = PrimitiveColors.gray1400.copy(alpha = 0.4f),
+-        pressed = PrimitiveColors.gray1000,
+-    ),
+-    stroke = BitwardenColorScheme.StrokeColors(
+-        divider = PrimitiveColors.gray400,
+-        border = PrimitiveColors.blue500,
+-        segmentedNav = PrimitiveColors.blue100,
+-    ),
+-    icon = BitwardenColorScheme.IconColors(
+-        primary = PrimitiveColors.gray700,
+-        secondary = PrimitiveColors.blue500,
+-        reversed = PrimitiveColors.gray100,
+-        badgeBackground = PrimitiveColors.pink100,
+-        badgeForeground = PrimitiveColors.gray100,
+-    ),
+-    filledButton = BitwardenColorScheme.FilledButtonColors(
+-        background = PrimitiveColors.blue500,
+-        backgroundDisabled = PrimitiveColors.gray400,
+-        backgroundReversed = PrimitiveColors.gray100,
+-        foreground = PrimitiveColors.gray100,
+-        foregroundDisabled = PrimitiveColors.gray500,
+-        foregroundReversed = PrimitiveColors.blue500,
+-    ),
+-    outlineButton = BitwardenColorScheme.OutlineButtonColors(
+-        border = PrimitiveColors.blue500,
+-        borderDisabled = PrimitiveColors.gray500,
+-        borderReversed = PrimitiveColors.gray100,
+-        foreground = PrimitiveColors.blue500,
+-        foregroundDisabled = PrimitiveColors.gray500,
+-        foregroundReversed = PrimitiveColors.gray100,
+-    ),
+-    toggleButton = BitwardenColorScheme.ToggleButtonColors(
+-        backgroundOn = PrimitiveColors.blue500,
+-        backgroundOff = PrimitiveColors.gray600,
+-        switch = PrimitiveColors.gray100,
+-    ),
+-    sliderButton = BitwardenColorScheme.SliderButtonColors(
+-        knobBackground = PrimitiveColors.blue500,
+-        knobLabel = PrimitiveColors.gray100,
+-        filled = PrimitiveColors.blue500,
+-        unfilled = PrimitiveColors.gray300,
+-    ),
+-    status = BitwardenColorScheme.StatusColors(
+-        strong = PrimitiveColors.green300,
+-        good = PrimitiveColors.blue500,
+-        weak1 = PrimitiveColors.red300,
+-        weak2 = PrimitiveColors.yellow300,
+-        error = PrimitiveColors.red300,
+-    ),
+-    statusBadge = BitwardenColorScheme.StatusBadgeColors(
+-        success = BitwardenColorScheme.StatusBadgeVariantColors(
+-            border = PrimitiveColors.green150,
+-            background = PrimitiveColors.green050,
+-            text = PrimitiveColors.green400,
+-        ),
+-        error = BitwardenColorScheme.StatusBadgeVariantColors(
+-            border = PrimitiveColors.red150,
+-            background = PrimitiveColors.red050,
+-            text = PrimitiveColors.red400,
+-        ),
+-        warning = BitwardenColorScheme.StatusBadgeVariantColors(
+-            border = PrimitiveColors.orange200,
+-            background = PrimitiveColors.orange050,
+-            text = PrimitiveColors.orange700,
+-        ),
++val darkBitwardenColorScheme: BitwardenColorScheme = vibeBitwardenColorScheme
+ 
+-        primary = BitwardenColorScheme.StatusBadgeVariantColors(
+-            border = PrimitiveColors.blue150,
+-            background = PrimitiveColors.blue050,
+-            text = PrimitiveColors.blue600,
+-        ),
+-    ),
+-    illustration = BitwardenColorScheme.IllustrationColors(
+-        stroke = PrimitiveColors.blue600,
+-        fillPrimary = PrimitiveColors.blue050,
+-        fillSecondary = PrimitiveColors.blue200,
+-        fillTertiary = PrimitiveColors.gray100,
+-        fillAccent = PrimitiveColors.teal400,
+-        logo = PrimitiveColors.blue500,
+-    ),
+-)
++/**
++ * The default [BitwardenColorScheme] for light mode (VibeOS v5 always uses pure black/cream/orange).
++ */
++val lightBitwardenColorScheme: BitwardenColorScheme = vibeBitwardenColorScheme
+ 
+ /**
+- * Creates a [BitwardenColorScheme] based on dynamic Material You colors.
++ * Dynamic Material You color scheme is mapped to VibeOS v5 so no Material tinted surfaces appear.
+  */
+-@Suppress("LongMethod")
+ internal fun dynamicBitwardenColorScheme(
+-    materialColorScheme: ColorScheme,
+-    isDarkTheme: Boolean,
+-): BitwardenColorScheme {
+-    val defaultTheme = if (isDarkTheme) darkBitwardenColorScheme else lightBitwardenColorScheme
+-    return BitwardenColorScheme(
+-        isDarkTheme = isDarkTheme,
+-        isDynamicTheme = true,
+-        text = BitwardenColorScheme.TextColors(
+-            primary = materialColorScheme.onBackground,
+-            secondary = materialColorScheme.onSurface,
+-            interaction = materialColorScheme.primary,
+-            reversed = materialColorScheme.onTertiary,
+-            codePink = defaultTheme.text.codePink,
+-            codeBlue = defaultTheme.text.codeBlue,
+-        ),
+-        background = BitwardenColorScheme.BackgroundColors(
+-            primary = materialColorScheme.background,
+-            secondary = materialColorScheme.surfaceContainer,
+-            tertiary = materialColorScheme.surfaceContainerHighest,
+-            alert = materialColorScheme.inverseSurface,
+-            scrim = materialColorScheme.scrim.copy(alpha = 0.4f),
+-            pressed = materialColorScheme.onSurfaceVariant,
+-        ),
+-        stroke = BitwardenColorScheme.StrokeColors(
+-            divider = materialColorScheme.outlineVariant,
+-            border = materialColorScheme.primary,
+-            segmentedNav = materialColorScheme.outline,
+-        ),
+-        icon = BitwardenColorScheme.IconColors(
+-            primary = materialColorScheme.onBackground,
+-            secondary = materialColorScheme.primary,
+-            reversed = materialColorScheme.inversePrimary,
+-            badgeBackground = materialColorScheme.error,
+-            badgeForeground = materialColorScheme.onError,
+-        ),
+-        filledButton = BitwardenColorScheme.FilledButtonColors(
+-            background = materialColorScheme.primary,
+-            backgroundDisabled = materialColorScheme.onSurface.copy(alpha = 0.12f),
+-            backgroundReversed = materialColorScheme.surfaceContainerHighest,
+-            foreground = materialColorScheme.onPrimary,
+-            foregroundDisabled = materialColorScheme.onSurface.copy(alpha = 0.38f),
+-            foregroundReversed = materialColorScheme.onSurface,
+-        ),
+-        outlineButton = BitwardenColorScheme.OutlineButtonColors(
+-            border = materialColorScheme.outlineVariant,
+-            borderDisabled = materialColorScheme.outlineVariant,
+-            borderReversed = materialColorScheme.outlineVariant,
+-            foreground = materialColorScheme.primary,
+-            foregroundDisabled = materialColorScheme.onSurface,
+-            foregroundReversed = materialColorScheme.inversePrimary,
+-        ),
+-        toggleButton = BitwardenColorScheme.ToggleButtonColors(
+-            backgroundOn = materialColorScheme.primary,
+-            backgroundOff = materialColorScheme.onSurfaceVariant,
+-            switch = materialColorScheme.onPrimary,
+-        ),
+-        sliderButton = BitwardenColorScheme.SliderButtonColors(
+-            knobBackground = materialColorScheme.primary,
+-            knobLabel = materialColorScheme.onPrimary,
+-            filled = materialColorScheme.primary,
+-            unfilled = materialColorScheme.secondaryContainer,
+-        ),
+-        status = BitwardenColorScheme.StatusColors(
+-            strong = defaultTheme.status.strong,
+-            good = defaultTheme.status.good,
+-            weak1 = defaultTheme.status.weak1,
+-            weak2 = defaultTheme.status.weak2,
+-            error = defaultTheme.status.error,
+-        ),
+-        statusBadge = BitwardenColorScheme.StatusBadgeColors(
+-            success = defaultTheme.statusBadge.success,
+-            error = defaultTheme.statusBadge.error,
+-            warning = defaultTheme.statusBadge.warning,
+-            primary = defaultTheme.statusBadge.primary,
+-        ),
+-        illustration = BitwardenColorScheme.IllustrationColors(
+-            stroke = materialColorScheme.onSurface,
+-            fillPrimary = if (isDarkTheme) {
+-                materialColorScheme.outlineVariant
+-            } else {
+-                materialColorScheme.surfaceContainerHighest
+-            },
+-            fillSecondary = if (isDarkTheme) {
+-                materialColorScheme.surfaceContainerHighest
+-            } else {
+-                materialColorScheme.outlineVariant
+-            },
+-            fillTertiary = materialColorScheme.surface,
+-            fillAccent = materialColorScheme.tertiaryContainer,
+-            logo = materialColorScheme.primary,
+-        ),
+-    )
+-}
++    @Suppress("UNUSED_PARAMETER") materialColorScheme: ColorScheme,
++    @Suppress("UNUSED_PARAMETER") isDarkTheme: Boolean,
++): BitwardenColorScheme = vibeBitwardenColorScheme
+ 
+ /**
+- * Derives a Material [ColorScheme] from the [BitwardenColorScheme] using the [defaultColorScheme]
+- * as a baseline.
++ * Derives a Material [ColorScheme] from the [BitwardenColorScheme] mapped strictly to VibeOS v5.
+  */
+ internal fun BitwardenColorScheme.toMaterialColorScheme(
+     defaultColorScheme: ColorScheme,
+ ): ColorScheme = defaultColorScheme.copy(
+-    primary = this.stroke.border,
+-    onSurfaceVariant = this.text.secondary,
++    primary = VibePalette.Cream,
++    onPrimary = VibePalette.Black,
++    primaryContainer = VibePalette.Black,
++    onPrimaryContainer = VibePalette.Cream,
++    inversePrimary = VibePalette.Orange,
++    secondary = VibePalette.Orange,
++    onSecondary = VibePalette.Black,
++    secondaryContainer = VibePalette.Black,
++    onSecondaryContainer = VibePalette.Cream,
++    tertiary = VibePalette.Orange,
++    onTertiary = VibePalette.Black,
++    tertiaryContainer = VibePalette.Black,
++    onTertiaryContainer = VibePalette.Cream,
++    background = VibePalette.Black,
++    onBackground = VibePalette.Cream,
++    surface = VibePalette.Black,
++    onSurface = VibePalette.Cream,
++    surfaceVariant = VibePalette.Black,
++    onSurfaceVariant = vibeCreamMuted,
++    surfaceTint = Color.Transparent,
++    inverseSurface = VibePalette.Cream,
++    inverseOnSurface = VibePalette.Black,
++    error = VibePalette.Orange,
++    onError = VibePalette.Black,
++    errorContainer = VibePalette.Black,
++    onErrorContainer = VibePalette.Orange,
++    outline = VibePalette.Cream,
++    outlineVariant = vibeCreamLine,
++    scrim = VibePalette.Black.copy(alpha = 0.75f),
++    surfaceBright = VibePalette.Black,
++    surfaceDim = VibePalette.Black,
++    surfaceContainer = VibePalette.Black,
++    surfaceContainerHigh = VibePalette.Black,
++    surfaceContainerHighest = VibePalette.Black,
++    surfaceContainerLow = VibePalette.Black,
++    surfaceContainerLowest = VibePalette.Black,
+ )
+-
+-/**
+- * The raw colors that support the [BitwardenColorScheme].
+- */
+-private data object PrimitiveColors {
+-    val gray100: Color = Color(color = 0xFFFFFFFF)
+-    val gray200: Color = Color(color = 0xFFF3F6F9)
+-    val gray300: Color = Color(color = 0xFFE6E9EF)
+-    val gray400: Color = Color(color = 0xFFD3D9E3)
+-    val gray500: Color = Color(color = 0xFF96A3BB)
+-    val gray600: Color = Color(color = 0xFF7F8FAD)
+-    val gray700: Color = Color(color = 0xFF5A6D91)
+-    val gray800: Color = Color(color = 0xFF79808E)
+-    val gray900: Color = Color(color = 0xFF657185)
+-    val gray1000: Color = Color(color = 0xFF303946)
+-    val gray1100: Color = Color(color = 0xFF202733)
+-    val gray1200: Color = Color(color = 0xFF121A27)
+-    val gray1300: Color = Color(color = 0xFF1B2029)
+-    val gray1400: Color = Color(color = 0xFF000000)
+-
+-    val blue050: Color = Color(color = 0xFFEEF6FF)
+-    val blue100: Color = Color(color = 0xFFDBE5F6)
+-    val blue150: Color = Color(color = 0xFFBEDBFF)
+-    val blue200: Color = Color(color = 0xFFAAC3EF)
+-    val blue300: Color = Color(color = 0xFF79A1E9)
+-    val blue400: Color = Color(color = 0xFF65ABFF)
+-    val blue500: Color = Color(color = 0xFF175DDC)
+-    val blue600: Color = Color(color = 0xFF1A41AC)
+-    val blue700: Color = Color(color = 0xFF020F66)
+-
+-    val teal400: Color = Color(color = 0xFF2CDDE9)
+-
+-    val green050: Color = Color(color = 0xFFF0FDF4)
+-    val green100: Color = Color(color = 0xFFBFECC3)
+-    val green150: Color = Color(color = 0xFFB9F8CF)
+-    val green200: Color = Color(color = 0xFF6BF178)
+-    val green300: Color = Color(color = 0xFF0C8018)
+-    val green400: Color = Color(color = 0xFF08540F)
+-    val green800: Color = Color(color = 0xFF016630)
+-    val green950: Color = Color(color = 0xFF032E15)
+-
+-    val red050: Color = Color(color = 0xFFFEF2F2)
+-    val red100: Color = Color(color = 0xFFFFECEF)
+-    val red150: Color = Color(color = 0xFFFFC9C9)
+-    val red200: Color = Color(color = 0xFFFF4E63)
+-    val red300: Color = Color(color = 0xFFCB263A)
+-    val red400: Color = Color(color = 0xFF951B2A)
+-    val red800: Color = Color(color = 0xFF9F0712)
+-    val red950: Color = Color(color = 0xFF460809)
+-
+-    val yellow100: Color = Color(color = 0xFFFFF8E4)
+-    val yellow200: Color = Color(color = 0xFFFFBF00)
+-    val yellow300: Color = Color(color = 0xFFAC5800)
+-
+-    val orange050: Color = Color(color = 0xFFFFF8F1)
+-    val orange200: Color = Color(color = 0xFFFCD9BD)
+-    val orange700: Color = Color(color = 0xFFB23300)
+-    val orange800: Color = Color(color = 0xFF8A2203)
+-    val orange950: Color = Color(color = 0xFF441600)
+-
+-    val pink100: Color = Color(color = 0xFFC01176)
+-    val pink200: Color = Color(color = 0xFFFF8FD0)
+-}
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/ripple/RippleConfigs.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/ripple/RippleConfigs.kt
+index 7575a2c..036d089 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/ripple/RippleConfigs.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/ripple/RippleConfigs.kt
+@@ -2,26 +2,23 @@ package com.bitwarden.ui.platform.theme.ripple
+ 
+ import androidx.compose.material.ripple.RippleAlpha
+ import androidx.compose.material3.RippleConfiguration
+-import androidx.compose.material3.RippleDefaults
++import androidx.compose.ui.graphics.Color
+ import com.bitwarden.ui.platform.theme.color.BitwardenColorScheme
+ 
+ /**
+- * A default [RippleConfiguration] with the [RippleAlpha.focusedAlpha] cleared to disable the focus
+- * state.
++ * VibeOS v5 disables all Material press/focus/hover ripples.
+  */
+ internal val NoFocusRippleConfig: RippleConfiguration = RippleConfiguration(
++    color = Color.Transparent,
+     rippleAlpha = RippleAlpha(
+-        draggedAlpha = RippleDefaults.RippleAlpha.draggedAlpha,
++        draggedAlpha = 0f,
+         focusedAlpha = 0f,
+         hoveredAlpha = 0f,
+-        pressedAlpha = RippleDefaults.RippleAlpha.pressedAlpha,
++        pressedAlpha = 0f,
+     ),
+ )
+ 
+ /**
+- * Derives a standard [RippleConfiguration] with the color overridden using the
+- * [BitwardenColorScheme].
++ * Derives a zero-alpha [RippleConfiguration] matching VibeOS v5's no-ripple interaction style.
+  */
+-internal fun BitwardenColorScheme.toRippleConfig(): RippleConfiguration = RippleConfiguration(
+-    color = this.background.pressed,
+-)
++internal fun BitwardenColorScheme.toRippleConfig(): RippleConfiguration = NoFocusRippleConfig
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/shape/Shapes.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/shape/Shapes.kt
+index a7b497d..df05345 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/shape/Shapes.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/shape/Shapes.kt
+@@ -6,26 +6,26 @@ import androidx.compose.ui.graphics.RectangleShape
+ import androidx.compose.ui.unit.dp
+ 
+ /**
+- * The default [BitwardenShapes] for the app.
++ * VibeOS v5 shapes for [BitwardenShapes].
+  */
+ val bitwardenShapes: BitwardenShapes = BitwardenShapes(
+-    actionCard = RoundedCornerShape(size = 12.dp),
+-    badge = RoundedCornerShape(size = 12.dp),
++    actionCard = RoundedCornerShape(size = 20.dp),
++    badge = CircleShape,
+     bottomSheet = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+     button = CircleShape,
+-    coachmark = RoundedCornerShape(size = 8.dp),
+-    content = RoundedCornerShape(size = 8.dp),
+-    contentBottom = RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp),
++    coachmark = RoundedCornerShape(size = 16.dp),
++    content = RectangleShape,
++    contentBottom = RectangleShape,
+     contentMiddle = RectangleShape,
+-    contentTop = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+-    dialog = RoundedCornerShape(size = 28.dp),
++    contentTop = RectangleShape,
++    dialog = RoundedCornerShape(size = 24.dp),
+     fab = CircleShape,
+-    fabItem = RoundedCornerShape(size = 12.dp),
+-    infoCallout = RoundedCornerShape(size = 8.dp),
+-    menu = RoundedCornerShape(size = 4.dp),
++    fabItem = CircleShape,
++    infoCallout = RoundedCornerShape(size = 16.dp),
++    menu = RoundedCornerShape(size = 16.dp),
+     progressIndicator = CircleShape,
+     row = RectangleShape,
+     segmentedControl = CircleShape,
+-    snackbar = RoundedCornerShape(size = 8.dp),
++    snackbar = RoundedCornerShape(size = 24.dp),
+     favicon = CircleShape,
+ )
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/type/Typography.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/type/Typography.kt
+index 96613b3..a5e77df 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/type/Typography.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/theme/type/Typography.kt
+@@ -16,303 +16,187 @@ import androidx.compose.ui.text.font.FontFamily
+ import androidx.compose.ui.text.font.FontVariation
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.LineHeightStyle
++import androidx.compose.ui.text.style.TextMotion
+ import androidx.compose.ui.tooling.preview.Preview
++import androidx.compose.ui.unit.TextUnit
+ import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.em
+ import androidx.compose.ui.unit.sp
+ import com.bitwarden.ui.R
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
+ 
+ /**
+- * The app's primary font family, backed by the Inter variable font. Each weight used by the app
+- * is declared so that the matching [FontWeight] renders the real weight from the font's weight
+- * axis instead of a synthesized one.
++ * VibeOS v5 Inter typeface: ExtraLight (200) for titles/display and Light (300) for body/controls,
++ * backed by the bundled Inter variable font (`wght` axis 100..900).
+  */
+ val bitwardenFontFamily: FontFamily = FontFamily(
++    interVariableFont(weight = FontWeight.ExtraLight),
++    interVariableFont(weight = FontWeight.Light),
+     interVariableFont(weight = FontWeight.Normal),
+     interVariableFont(weight = FontWeight.Medium),
+     interVariableFont(weight = FontWeight.SemiBold),
+     interVariableFont(weight = FontWeight.Bold),
+ )
+ 
++private val vibeLineHeightStyle: LineHeightStyle = LineHeightStyle(
++    alignment = LineHeightStyle.Alignment.Center,
++    trim = LineHeightStyle.Trim.None,
++)
++
++private fun vibeTextStyle(
++    fontSize: TextUnit,
++    lineHeight: TextUnit,
++    fontWeight: FontWeight = FontWeight.Light,
++    letterSpacing: TextUnit = 0.sp,
++    fontFamily: FontFamily = bitwardenFontFamily,
++    tabularNumbers: Boolean = false,
++): TextStyle = TextStyle(
++    fontSize = fontSize,
++    lineHeight = lineHeight,
++    fontFamily = fontFamily,
++    fontWeight = fontWeight,
++    letterSpacing = letterSpacing,
++    fontFeatureSettings = if (tabularNumbers) "tnum" else null,
++    lineHeightStyle = vibeLineHeightStyle,
++    platformStyle = PlatformTextStyle(includeFontPadding = false),
++    textMotion = TextMotion.Animated,
++)
++
+ /**
+- * The default [BitwardenTypography] for the app.
++ * VibeOS v5 typography scale mapped onto [BitwardenTypography], ported from
++ * `vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Type.kt`.
+  */
+ val bitwardenTypography: BitwardenTypography = BitwardenTypography(
+-    displayLarge = TextStyle(
++    displayLarge = vibeTextStyle(
+         fontSize = 56.sp,
+-        lineHeight = 64.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.SemiBold,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++        lineHeight = 1.em,
++        fontWeight = FontWeight.ExtraLight,
++        letterSpacing = (-1).sp,
++        tabularNumbers = true,
+     ),
+-    displayMedium = TextStyle(
++    displayMedium = vibeTextStyle(
+         fontSize = 44.sp,
+-        lineHeight = 52.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.SemiBold,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++        lineHeight = 1.em,
++        fontWeight = FontWeight.ExtraLight,
++        letterSpacing = (-1).sp,
++        tabularNumbers = true,
+     ),
+-    displaySmall = TextStyle(
++    displaySmall = vibeTextStyle(
+         fontSize = 36.sp,
+-        lineHeight = 44.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.SemiBold,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
+-    ),
+-    headlineLarge = TextStyle(
+-        fontSize = 32.sp,
+-        lineHeight = 40.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.SemiBold,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++        lineHeight = 42.sp,
++        fontWeight = FontWeight.ExtraLight,
++        letterSpacing = (-0.5).sp,
+     ),
+-    headlineMedium = TextStyle(
+-        fontSize = 28.sp,
+-        lineHeight = 36.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.SemiBold,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++    headlineLarge = vibeTextStyle(
++        fontSize = 30.sp,
++        lineHeight = 38.sp,
++        fontWeight = FontWeight.ExtraLight,
++        letterSpacing = (-0.4).sp,
+     ),
+-    headlineSmall = TextStyle(
+-        fontSize = 18.sp,
+-        lineHeight = 22.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.SemiBold,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++    headlineMedium = vibeTextStyle(
++        fontSize = 30.sp,
++        lineHeight = 38.sp,
++        fontWeight = FontWeight.ExtraLight,
++        letterSpacing = (-0.4).sp,
+     ),
+-    titleExtraLarge = TextStyle(
+-        fontSize = 24.sp,
++    headlineSmall = vibeTextStyle(
++        fontSize = 22.sp,
+         lineHeight = 28.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.SemiBold,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++        fontWeight = FontWeight.ExtraLight,
++        letterSpacing = (-0.3).sp,
++    ),
++    titleExtraLarge = vibeTextStyle(
++        fontSize = 25.sp,
++        lineHeight = 32.sp,
++        fontWeight = FontWeight.ExtraLight,
++        letterSpacing = (-0.4).sp,
++    ),
++    titleLarge = vibeTextStyle(
++        fontSize = 25.sp,
++        lineHeight = 32.sp,
++        fontWeight = FontWeight.ExtraLight,
++        letterSpacing = (-0.4).sp,
+     ),
+-    titleLarge = TextStyle(
++    titleMedium = vibeTextStyle(
+         fontSize = 19.sp,
+-        lineHeight = 28.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.SemiBold,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++        lineHeight = 24.sp,
++        fontWeight = FontWeight.Light,
+     ),
+-    titleMedium = TextStyle(
++    titleSmall = vibeTextStyle(
+         fontSize = 16.sp,
+-        lineHeight = 20.sp,
+-        fontFamily = bitwardenFontFamily,
++        lineHeight = 22.sp,
++        fontWeight = FontWeight.Light,
++    ),
++    bodyLarge = vibeTextStyle(
++        fontSize = 17.sp,
++        lineHeight = 22.sp,
++        fontWeight = FontWeight.Light,
++    ),
++    bodyLargeEmphasis = vibeTextStyle(
++        fontSize = 17.sp,
++        lineHeight = 22.sp,
+         fontWeight = FontWeight.SemiBold,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
+     ),
+-    titleSmall = TextStyle(
++    bodyMedium = vibeTextStyle(
+         fontSize = 14.sp,
+         lineHeight = 18.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.SemiBold,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
+-    ),
+-    bodyLarge = TextStyle(
+-        fontSize = 15.sp,
+-        lineHeight = 20.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.Normal,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
+-    ),
+-    bodyLargeEmphasis = TextStyle(
+-        fontSize = 15.sp,
+-        lineHeight = 20.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.Bold,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++        fontWeight = FontWeight.Light,
+     ),
+-    bodyMedium = TextStyle(
+-        fontSize = 13.sp,
++    bodyMediumEmphasis = vibeTextStyle(
++        fontSize = 14.sp,
+         lineHeight = 18.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.Normal,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++        fontWeight = FontWeight.SemiBold,
+     ),
+-    bodyMediumEmphasis = TextStyle(
++    bodySmall = vibeTextStyle(
+         fontSize = 13.sp,
+         lineHeight = 18.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.Bold,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++        fontWeight = FontWeight.Light,
+     ),
+-    bodySmall = TextStyle(
+-        fontSize = 12.sp,
+-        lineHeight = 16.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.Normal,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++    labelLarge = vibeTextStyle(
++        fontSize = 16.sp,
++        lineHeight = 20.sp,
++        fontWeight = FontWeight.Light,
+     ),
+-    labelLarge = TextStyle(
+-        fontSize = 14.sp,
++    labelLargeEmphasis = vibeTextStyle(
++        fontSize = 16.sp,
+         lineHeight = 20.sp,
+-        fontFamily = bitwardenFontFamily,
+         fontWeight = FontWeight.SemiBold,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
+     ),
+-    labelLargeEmphasis = TextStyle(
+-        fontSize = 14.sp,
++    labelLargeRegular = vibeTextStyle(
++        fontSize = 15.sp,
+         lineHeight = 20.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.Bold,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++        fontWeight = FontWeight.Light,
+     ),
+-    labelLargeRegular = TextStyle(
++    labelMedium = vibeTextStyle(
+         fontSize = 14.sp,
+-        lineHeight = 20.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.Normal,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
+-    ),
+-    labelMedium = TextStyle(
+-        fontSize = 12.sp,
+-        lineHeight = 16.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.SemiBold,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++        lineHeight = 18.sp,
++        fontWeight = FontWeight.Light,
+     ),
+-    labelSmall = TextStyle(
+-        fontSize = 12.sp,
++    labelSmall = vibeTextStyle(
++        fontSize = 13.sp,
+         lineHeight = 16.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.Normal,
+-        letterSpacing = 0.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++        fontWeight = FontWeight.Light,
++        tabularNumbers = true,
+     ),
+-    sensitiveInfoSmall = TextStyle(
+-        fontSize = 14.sp,
++    sensitiveInfoSmall = vibeTextStyle(
++        fontSize = 15.sp,
+         lineHeight = 20.sp,
+-        fontFamily = FontFamily(Font(R.font.roboto_regular_mono)),
+         fontWeight = FontWeight.Normal,
+-        letterSpacing = 0.5.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++        letterSpacing = 0.4.sp,
++        fontFamily = FontFamily(Font(R.font.roboto_regular_mono)),
+     ),
+-    sensitiveInfoMedium = TextStyle(
+-        fontSize = 16.sp,
++    sensitiveInfoMedium = vibeTextStyle(
++        fontSize = 18.sp,
+         lineHeight = 24.sp,
+-        fontFamily = FontFamily(Font(R.font.roboto_regular_mono)),
+         fontWeight = FontWeight.Normal,
+-        letterSpacing = 0.5.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++        letterSpacing = 0.4.sp,
++        fontFamily = FontFamily(Font(R.font.roboto_regular_mono)),
+     ),
+-    eyebrowMedium = TextStyle(
+-        fontSize = 12.sp,
++    eyebrowMedium = vibeTextStyle(
++        fontSize = 13.sp,
+         lineHeight = 18.sp,
+-        fontFamily = bitwardenFontFamily,
+-        fontWeight = FontWeight.Bold,
+-        letterSpacing = 0.6.sp,
+-        lineHeightStyle = LineHeightStyle(
+-            alignment = LineHeightStyle.Alignment.Center,
+-            trim = LineHeightStyle.Trim.None,
+-        ),
+-        platformStyle = PlatformTextStyle(includeFontPadding = false),
++        fontWeight = FontWeight.Light,
++        letterSpacing = 0.4.sp,
+     ),
+ )
+ 
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/util/ComponentActivityExtensions.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/util/ComponentActivityExtensions.kt
+index 8ab0332..639110f 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/util/ComponentActivityExtensions.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/util/ComponentActivityExtensions.kt
+@@ -43,15 +43,9 @@ fun ComponentActivity.setupEdgeToEdge(
+                 appTheme.isDarkMode(isSystemDarkMode = isSystemDarkMode)
+             }
+                 .distinctUntilChanged()
+-                .collect { isDarkMode ->
+-                    // This handles all the settings to go edge-to-edge. We are using a transparent
+-                    // scrim for system bars and switching between "light" and "dark" based on the
+-                    // system and internal app theme settings.
+-                    val style = if (isDarkMode) {
+-                        SystemBarStyle.dark(scrim = SCRIM_COLOR)
+-                    } else {
+-                        SystemBarStyle.light(scrim = SCRIM_COLOR, darkScrim = SCRIM_COLOR)
+-                    }
++                .collect {
++                    // VibeOS v5 is always pure black with light/cream system bar glyphs.
++                    val style = SystemBarStyle.dark(scrim = SCRIM_COLOR)
+                     enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                 }
+         }
+-- 
+2.47.3
+

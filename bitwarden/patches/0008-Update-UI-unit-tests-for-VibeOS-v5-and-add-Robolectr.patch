@@ -1,0 +1,1676 @@
+From 2fc0723bfe7be9b0ea6c8ebff3748f3d3c1009db Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:00:29 -0800
+Subject: [PATCH] Update UI unit tests for VibeOS v5 and add Robolectric
+ screenshot suite
+
+Update ColorExtensionsTest, BitwardenRemoteViewsTest, and
+InlinePresentationSpecExtensionsTest for VibeOS v5's always-black/cream color
+scheme, add performScrollTo() on three PlanScreenTest bottom-row assertions for
+the 24 dp VibeOS page margin, align two VaultItemScreenTest bank-account copy
+clicks with upstream's SemanticsActions.OnClick pattern, and add
+VibeV5ScreenshotsTest covering 30 screens at 1272x2800 / 480 dpi (gated on
+VIBEOS_SCREENSHOTS_DIR so normal unit test runs stay fast).
+---
+ .../bitwarden/ui/VibeV5ScreenshotsTest.kt     | 1526 +++++++++++++++++
+ .../ui/autofill/BitwardenRemoteViewsTest.kt   |   16 +-
+ .../InlinePresentationSpecExtensionsTest.kt   |    4 +-
+ .../feature/premium/plan/PlanScreenTest.kt    |    3 +
+ .../vault/feature/item/VaultItemScreenTest.kt |    4 +-
+ .../platform/base/util/ColorExtensionsTest.kt |    6 +-
+ 6 files changed, 1545 insertions(+), 14 deletions(-)
+ create mode 100644 app/src/test/kotlin/com/x8bit/bitwarden/ui/VibeV5ScreenshotsTest.kt
+
+diff --git a/app/src/test/kotlin/com/x8bit/bitwarden/ui/VibeV5ScreenshotsTest.kt b/app/src/test/kotlin/com/x8bit/bitwarden/ui/VibeV5ScreenshotsTest.kt
+new file mode 100644
+index 0000000..5997170
+--- /dev/null
++++ b/app/src/test/kotlin/com/x8bit/bitwarden/ui/VibeV5ScreenshotsTest.kt
+@@ -0,0 +1,1526 @@
++package com.x8bit.bitwarden.ui
++
++import android.graphics.Bitmap
++import android.graphics.Canvas
++import android.graphics.Color
++import android.view.View
++import android.widget.LinearLayout
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.asAndroidBitmap
++import androidx.compose.ui.test.captureToImage
++import androidx.compose.ui.test.isDialog
++import androidx.compose.ui.test.junit4.createAndroidComposeRule
++import androidx.activity.ComponentActivity
++import com.bitwarden.core.data.repository.util.bufferedMutableSharedFlow
++import com.bitwarden.data.repository.model.Environment
++import com.bitwarden.data.repository.util.baseIconUrl
++import com.bitwarden.data.repository.util.baseWebSendUrl
++import com.bitwarden.send.SendType
++import com.bitwarden.ui.platform.components.account.model.AccountSummary
++import com.bitwarden.ui.platform.components.dialog.BitwardenSelectionDialog
++import com.bitwarden.ui.platform.components.dialog.row.BitwardenSelectionRow
++import com.bitwarden.ui.platform.components.icon.model.IconData
++import com.bitwarden.ui.platform.components.navigation.model.NavigationItem
++import com.bitwarden.ui.platform.components.scaffold.BitwardenScaffold
++import com.bitwarden.ui.platform.components.scaffold.model.ScaffoldNavigationData
++import com.bitwarden.ui.platform.feature.settings.appearance.model.AppLanguage
++import com.bitwarden.ui.platform.feature.settings.appearance.model.AppTheme
++import com.bitwarden.ui.platform.manager.IntentManager
++import com.bitwarden.ui.platform.manager.biometrics.BiometricsManager
++import com.bitwarden.ui.platform.manager.exit.ExitManager
++import com.bitwarden.ui.platform.resource.BitwardenDrawable
++import com.bitwarden.ui.platform.resource.BitwardenString
++import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.util.asText
++import com.bitwarden.vault.CipherType
++import com.bitwarden.network.model.TwoFactorAuthMethod
++import com.x8bit.bitwarden.data.auth.repository.model.VaultUnlockType
++import com.x8bit.bitwarden.data.autofill.model.AutofillAppInfo
++import com.x8bit.bitwarden.data.autofill.model.AutofillCipher
++import com.x8bit.bitwarden.data.autofill.model.AutofillSelectionData
++import com.x8bit.bitwarden.data.platform.manager.util.AppResumeStateManager
++import com.x8bit.bitwarden.data.platform.repository.model.UriMatchType as UriMatchTypeModel
++import com.x8bit.bitwarden.data.platform.repository.model.VaultTimeout
++import com.x8bit.bitwarden.data.platform.repository.model.VaultTimeoutAction
++import com.x8bit.bitwarden.ui.auth.feature.environment.EnvironmentEvent
++import com.x8bit.bitwarden.ui.auth.feature.environment.EnvironmentScreen
++import com.x8bit.bitwarden.ui.auth.feature.environment.EnvironmentState
++import com.x8bit.bitwarden.ui.auth.feature.environment.EnvironmentViewModel
++import com.x8bit.bitwarden.ui.auth.feature.landing.LandingEvent
++import com.x8bit.bitwarden.ui.auth.feature.landing.LandingScreen
++import com.x8bit.bitwarden.ui.auth.feature.landing.LandingState
++import com.x8bit.bitwarden.ui.auth.feature.landing.LandingViewModel
++import com.x8bit.bitwarden.ui.auth.feature.login.LoginEvent
++import com.x8bit.bitwarden.ui.auth.feature.login.LoginScreen
++import com.x8bit.bitwarden.ui.auth.feature.login.LoginState
++import com.x8bit.bitwarden.ui.auth.feature.login.LoginViewModel
++import com.x8bit.bitwarden.ui.auth.feature.twofactorlogin.TwoFactorLoginEvent
++import com.x8bit.bitwarden.ui.auth.feature.twofactorlogin.TwoFactorLoginScreen
++import com.x8bit.bitwarden.ui.auth.feature.twofactorlogin.TwoFactorLoginState
++import com.x8bit.bitwarden.ui.auth.feature.twofactorlogin.TwoFactorLoginViewModel
++import com.x8bit.bitwarden.ui.auth.feature.vaultunlock.VaultUnlockEvent
++import com.x8bit.bitwarden.ui.auth.feature.vaultunlock.VaultUnlockScreen
++import com.x8bit.bitwarden.ui.auth.feature.vaultunlock.VaultUnlockState
++import com.x8bit.bitwarden.ui.auth.feature.vaultunlock.VaultUnlockViewModel
++import com.x8bit.bitwarden.ui.autofill.buildAutofillRemoteViews
++import com.x8bit.bitwarden.ui.autofill.buildVaultItemAutofillRemoteViews
++import com.x8bit.bitwarden.ui.credentials.manager.CredentialProviderCompletionManager
++import com.x8bit.bitwarden.ui.platform.composition.LocalManagerProvider
++import com.x8bit.bitwarden.ui.platform.feature.search.SearchEvent
++import com.x8bit.bitwarden.ui.platform.feature.search.SearchScreen
++import com.x8bit.bitwarden.ui.platform.feature.search.SearchState
++import com.x8bit.bitwarden.ui.platform.feature.search.SearchTypeData
++import com.x8bit.bitwarden.ui.platform.feature.search.SearchViewModel
++import com.x8bit.bitwarden.ui.platform.feature.settings.SettingsEvent
++import com.x8bit.bitwarden.ui.platform.feature.settings.SettingsScreen
++import com.x8bit.bitwarden.ui.platform.feature.settings.SettingsState
++import com.x8bit.bitwarden.ui.platform.feature.settings.SettingsViewModel
++import com.x8bit.bitwarden.ui.platform.feature.settings.about.AboutEvent
++import com.x8bit.bitwarden.ui.platform.feature.settings.about.AboutScreen
++import com.x8bit.bitwarden.ui.platform.feature.settings.about.AboutState
++import com.x8bit.bitwarden.ui.platform.feature.settings.about.AboutViewModel
++import com.x8bit.bitwarden.ui.platform.feature.settings.accountsecurity.AccountSecurityEvent
++import com.x8bit.bitwarden.ui.platform.feature.settings.accountsecurity.AccountSecurityScreen
++import com.x8bit.bitwarden.ui.platform.feature.settings.accountsecurity.AccountSecurityState
++import com.x8bit.bitwarden.ui.platform.feature.settings.accountsecurity.AccountSecurityViewModel
++import com.x8bit.bitwarden.ui.platform.feature.settings.appearance.AppearanceEvent
++import com.x8bit.bitwarden.ui.platform.feature.settings.appearance.AppearanceScreen
++import com.x8bit.bitwarden.ui.platform.feature.settings.appearance.AppearanceState
++import com.x8bit.bitwarden.ui.platform.feature.settings.appearance.AppearanceViewModel
++import com.x8bit.bitwarden.ui.platform.feature.settings.folders.FoldersEvent
++import com.x8bit.bitwarden.ui.platform.feature.settings.folders.FoldersScreen
++import com.x8bit.bitwarden.ui.platform.feature.settings.folders.FoldersState
++import com.x8bit.bitwarden.ui.platform.feature.settings.folders.FoldersViewModel
++import com.x8bit.bitwarden.ui.platform.feature.settings.folders.addedit.FolderAddEditEvent
++import com.x8bit.bitwarden.ui.platform.feature.settings.folders.addedit.FolderAddEditScreen
++import com.x8bit.bitwarden.ui.platform.feature.settings.folders.addedit.FolderAddEditState
++import com.x8bit.bitwarden.ui.platform.feature.settings.folders.addedit.FolderAddEditViewModel
++import com.x8bit.bitwarden.ui.platform.feature.settings.folders.model.FolderAddEditType
++import com.x8bit.bitwarden.ui.platform.feature.settings.folders.model.FolderDisplayItem
++import com.x8bit.bitwarden.ui.platform.feature.vaultunlockednavbar.model.VaultUnlockedNavBarTab
++import com.x8bit.bitwarden.ui.platform.manager.keychain.KeyChainManager
++import com.x8bit.bitwarden.ui.platform.manager.nfc.NfcManager
++import com.x8bit.bitwarden.ui.platform.manager.permissions.PermissionsManager
++import com.x8bit.bitwarden.ui.platform.manager.review.AppReviewManager
++import com.x8bit.bitwarden.ui.platform.model.AuthTabLaunchers
++import com.x8bit.bitwarden.ui.platform.model.FeatureFlagsState
++import com.x8bit.bitwarden.ui.tools.feature.generator.GeneratorEvent
++import com.x8bit.bitwarden.ui.tools.feature.generator.GeneratorScreen
++import com.x8bit.bitwarden.ui.tools.feature.generator.GeneratorState
++import com.x8bit.bitwarden.ui.tools.feature.generator.GeneratorViewModel
++import com.x8bit.bitwarden.ui.tools.feature.send.SendEvent
++import com.x8bit.bitwarden.ui.tools.feature.send.SendScreen
++import com.x8bit.bitwarden.ui.tools.feature.send.SendState
++import com.x8bit.bitwarden.ui.tools.feature.send.SendViewModel
++import com.x8bit.bitwarden.ui.tools.feature.send.addedit.AddEditSendEvent
++import com.x8bit.bitwarden.ui.tools.feature.send.addedit.AddEditSendScreen
++import com.x8bit.bitwarden.ui.tools.feature.send.addedit.AddEditSendState
++import com.x8bit.bitwarden.ui.tools.feature.send.addedit.AddEditSendViewModel
++import com.x8bit.bitwarden.ui.tools.feature.send.addedit.model.AddEditSendType
++import com.x8bit.bitwarden.ui.tools.feature.send.addedit.model.SendAuth
++import com.x8bit.bitwarden.ui.tools.feature.send.model.SendItemType
++import com.x8bit.bitwarden.ui.vault.feature.addedit.VaultAddEditEvent
++import com.x8bit.bitwarden.ui.vault.feature.addedit.VaultAddEditScreen
++import com.x8bit.bitwarden.ui.vault.feature.addedit.VaultAddEditState
++import com.x8bit.bitwarden.ui.vault.feature.addedit.VaultAddEditViewModel
++import com.x8bit.bitwarden.ui.vault.feature.addedit.model.UriItem
++import com.x8bit.bitwarden.ui.vault.feature.item.VaultItemEvent
++import com.x8bit.bitwarden.ui.vault.feature.item.VaultItemScreen
++import com.x8bit.bitwarden.ui.vault.feature.item.VaultItemState
++import com.x8bit.bitwarden.ui.vault.feature.item.VaultItemViewModel
++import com.x8bit.bitwarden.ui.vault.feature.item.model.TotpCodeItemData
++import com.x8bit.bitwarden.ui.vault.feature.itemlisting.VaultItemListingEvent
++import com.x8bit.bitwarden.ui.vault.feature.itemlisting.VaultItemListingScreen
++import com.x8bit.bitwarden.ui.vault.feature.itemlisting.VaultItemListingState
++import com.x8bit.bitwarden.ui.vault.feature.itemlisting.VaultItemListingViewModel
++import com.x8bit.bitwarden.ui.vault.feature.itemlisting.model.ListingItemOverflowAction
++import com.x8bit.bitwarden.ui.vault.feature.vault.VaultEvent
++import com.x8bit.bitwarden.ui.vault.feature.vault.VaultScreen
++import com.x8bit.bitwarden.ui.vault.feature.vault.VaultState
++import com.x8bit.bitwarden.ui.vault.feature.vault.VaultViewModel
++import com.x8bit.bitwarden.ui.vault.feature.vault.model.VaultFilterType
++import com.x8bit.bitwarden.ui.vault.model.VaultAddEditType
++import com.x8bit.bitwarden.ui.vault.model.VaultCardBrand
++import com.x8bit.bitwarden.ui.vault.model.VaultItemCipherType
++import dagger.hilt.android.testing.HiltTestApplication
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.collections.immutable.persistentListOf
++import kotlinx.collections.immutable.persistentSetOf
++import kotlinx.coroutines.flow.MutableStateFlow
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++import java.io.File
++import java.io.FileOutputStream
++import java.time.Clock
++import java.time.Instant
++import java.time.ZoneOffset
++
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@Config(
++    application = HiltTestApplication::class,
++    sdk = [35],
++    qualifiers = "w424dp-h933dp-xxhdpi",
++)
++@RunWith(RobolectricTestRunner::class)
++class VibeV5ScreenshotsTest {
++
++    @get:Rule
++    val composeRule = createAndroidComposeRule<ComponentActivity>()
++
++    private val outDir: File? = (System.getenv("VIBEOS_SCREENSHOTS_DIR")
++        ?: System.getProperty("vibeos.screenshots.dir"))
++        ?.takeIf { it.isNotBlank() }
++        ?.let { File(it).apply { mkdirs() } }
++
++    private fun renderScreen(name: String, content: @Composable () -> Unit) {
++        composeRule.setContent {
++            LocalManagerProvider(
++                featureFlagsState = FeatureFlagsState(isVfo1FoundationEnabled = true),
++                authTabLaunchers = AuthTabLaunchers(
++                    duo = mockk(relaxed = true),
++                    sso = mockk(relaxed = true),
++                    webAuthn = mockk(relaxed = true),
++                    cookie = mockk(relaxed = true),
++                    premiumCheckout = mockk(relaxed = true),
++                    stripePortal = mockk(relaxed = true),
++                ),
++                appResumeStateManager = mockk<AppResumeStateManager>(relaxed = true),
++                appReviewManager = mockk<AppReviewManager>(relaxed = true),
++                biometricsManager = mockk<BiometricsManager>(relaxed = true) {
++                    every { isBiometricsSupported } returns true
++                },
++                clock = Clock.fixed(Instant.parse("2026-12-19T12:00:00Z"), ZoneOffset.UTC),
++                exitManager = mockk<ExitManager>(relaxed = true),
++                intentManager = mockk<IntentManager>(relaxed = true),
++                credentialProviderCompletionManager = mockk<CredentialProviderCompletionManager>(
++                    relaxed = true,
++                ),
++                keyChainManager = mockk<KeyChainManager>(relaxed = true),
++                nfcManager = mockk<NfcManager>(relaxed = true),
++                permissionsManager = mockk<PermissionsManager>(relaxed = true),
++                credentialExchangeImporter = mockk(relaxed = true),
++                credentialExchangeCompletionManager = mockk(relaxed = true),
++                credentialExchangeRequestValidator = mockk(relaxed = true),
++                cardTextAnalyzer = mockk(relaxed = true),
++                qrCodeAnalyzer = mockk(relaxed = true),
++            ) {
++                BitwardenTheme {
++                    content()
++                }
++            }
++        }
++        composeRule.waitForIdle()
++        val dir = outDir ?: return
++        val bitmap = Bitmap.createBitmap(MACAN_W, MACAN_H, Bitmap.Config.ARGB_8888)
++        composeRule.activityRule.scenario.onActivity { activity ->
++            val root = activity.window.decorView
++            root.measure(
++                View.MeasureSpec.makeMeasureSpec(MACAN_W, View.MeasureSpec.EXACTLY),
++                View.MeasureSpec.makeMeasureSpec(MACAN_H, View.MeasureSpec.EXACTLY),
++            )
++            root.layout(0, 0, MACAN_W, MACAN_H)
++            val canvas = Canvas(bitmap)
++            canvas.drawColor(Color.BLACK)
++            root.draw(canvas)
++        }
++        FileOutputStream(File(dir, "$name.png")).use { out ->
++            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
++        }
++    }
++
++    @Composable
++    private fun WithNavBar(
++        selectedIndex: Int,
++        content: @Composable () -> Unit,
++    ) {
++        val navItems = persistentListOf<NavigationItem>(
++            VaultUnlockedNavBarTab.Vault(labelRes = BitwardenString.my_vault),
++            VaultUnlockedNavBarTab.Send,
++            VaultUnlockedNavBarTab.Generator,
++            VaultUnlockedNavBarTab.Settings(notificationCount = 0),
++        )
++        BitwardenScaffold(
++            navigationData = ScaffoldNavigationData(
++                navigationItems = navItems,
++                selectedNavigationItem = navItems[selectedIndex],
++                onNavigationClick = {},
++                shouldDimNavigation = false,
++            ),
++        ) {
++            Box(modifier = Modifier.fillMaxSize()) {
++                content()
++            }
++        }
++    }
++
++    @Test
++    fun capture_01_landing() {
++        val vm = mockk<LandingViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<LandingEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                LandingState(
++                    emailInput = "alex@vibeos.org",
++                    isContinueButtonEnabled = true,
++                    isRememberEmailEnabled = true,
++                    selectedEnvironmentType = Environment.Type.US,
++                    selectedEnvironmentLabel = Environment.Prod.Us.label,
++                    isSelectedEnvironmentFedRamp = false,
++                    dialog = null,
++                    accountSummaries = persistentListOf(),
++                    isFedRampEnabled = false,
++                    disableCreateAccount = false,
++                ),
++            )
++        }
++        renderScreen("01_landing") {
++            LandingScreen(
++                onNavigateToLogin = {},
++                onNavigateToEnvironment = {},
++                onNavigateToStartRegistration = {},
++                onNavigateToPreAuthSettings = {},
++                viewModel = vm,
++            )
++        }
++    }
++
++    @Test
++    fun capture_02_environment() {
++        val vm = mockk<EnvironmentViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<EnvironmentEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                EnvironmentState(
++                    serverUrl = "https://vault.example.org",
++                    keyAlias = "",
++                    webVaultServerUrl = "",
++                    apiServerUrl = "",
++                    identityServerUrl = "",
++                    iconsServerUrl = "",
++                    keyHost = null,
++                    dialog = null,
++                    isRelease = true,
++                ),
++            )
++        }
++        renderScreen("02_environment") {
++            EnvironmentScreen(onNavigateBack = {}, viewModel = vm)
++        }
++    }
++
++    @Test
++    fun capture_03_login() {
++        val vm = mockk<LoginViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<LoginEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                LoginState(
++                    emailAddress = "alex@vibeos.org",
++                    isLoginButtonEnabled = true,
++                    passwordInput = "••••••••••••",
++                    environmentLabel = "bitwarden.com",
++                    dialogState = null,
++                    accountSummaries = persistentListOf(),
++                    shouldShowLoginWithDevice = true,
++                ),
++            )
++        }
++        renderScreen("03_login") {
++            LoginScreen(
++                onNavigateBack = {},
++                onNavigateToMasterPasswordHint = {},
++                onNavigateToEnterpriseSignOn = {},
++                onNavigateToLoginWithDevice = {},
++                onNavigateToTwoFactorLogin = { _, _, _ -> },
++                viewModel = vm,
++            )
++        }
++    }
++
++    @Test
++    fun capture_04_two_factor() {
++        val vm = mockk<TwoFactorLoginViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<TwoFactorLoginEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                TwoFactorLoginState(
++                    authMethod = TwoFactorAuthMethod.AUTHENTICATOR_APP,
++                    availableAuthMethods = listOf(
++                        TwoFactorAuthMethod.AUTHENTICATOR_APP,
++                        TwoFactorAuthMethod.EMAIL,
++                        TwoFactorAuthMethod.RECOVERY_CODE,
++                    ),
++                    codeInput = "482910",
++                    displayEmail = "al***@vibeos.org",
++                    dialogState = null,
++                    isContinueButtonEnabled = true,
++                    isRememberEnabled = true,
++                    isNewDeviceVerification = false,
++                    email = "alex@vibeos.org",
++                    password = "password",
++                    orgIdentifier = null,
++                ),
++            )
++        }
++        renderScreen("04_two_factor") {
++            TwoFactorLoginScreen(onNavigateBack = {}, viewModel = vm)
++        }
++    }
++
++    @Test
++    fun capture_05_unlock_pin_biometric() {
++        val vm = mockk<VaultUnlockViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<VaultUnlockEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                VaultUnlockState(
++                    accountSummaries = persistentListOf(SAMPLE_ACCOUNT),
++                    avatarColorString = "#F4ECDB",
++                    dialog = null,
++                    email = "alex@vibeos.org",
++                    environmentUrl = "bitwarden.com",
++                    hideInput = false,
++                    initials = "AV",
++                    input = "",
++                    isBiometricsValid = true,
++                    isBiometricEnabled = true,
++                    showAccountMenu = true,
++                    showBiometricInvalidatedMessage = false,
++                    userId = SAMPLE_ACCOUNT.userId,
++                    vaultUnlockType = VaultUnlockType.PIN,
++                    hasMasterPassword = true,
++                    isFromLockFlow = false,
++                ),
++            )
++        }
++        renderScreen("05_unlock_pin_biometric") {
++            VaultUnlockScreen(viewModel = vm)
++        }
++    }
++
++    @Test
++    fun capture_06_vault_list() {
++        val vm = mockk<VaultViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<VaultEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                VaultState(
++                    appBarTitle = BitwardenString.my_vault.asText(),
++                    avatarColorString = "#F4ECDB",
++                    initials = "AV",
++                    accountSummaries = persistentListOf(SAMPLE_ACCOUNT),
++                    viewState = VaultState.ViewState.Content(
++                        loginItemsCount = 24,
++                        cardItemsCount = 3,
++                        identityItemsCount = 2,
++                        secureNoteItemsCount = 5,
++                        favoriteItems = listOf(
++                            VaultState.ViewState.VaultItem.Login(
++                                id = "1",
++                                name = "GitHub".asText(),
++                                username = "alex@vibeos.org".asText(),
++                                startIcon = IconData.Local(BitwardenDrawable.ic_globe),
++                                overflowOptions = persistentListOf(),
++                                shouldShowMasterPasswordReprompt = false,
++                                hasDecryptionError = false,
++                            ),
++                            VaultState.ViewState.VaultItem.Login(
++                                id = "2",
++                                name = "Fastmail".asText(),
++                                username = "alex@fastmail.com".asText(),
++                                startIcon = IconData.Local(BitwardenDrawable.ic_globe),
++                                overflowOptions = persistentListOf(),
++                                shouldShowMasterPasswordReprompt = false,
++                                hasDecryptionError = false,
++                            ),
++                        ),
++                        folderItems = listOf(
++                            VaultState.ViewState.FolderItem(
++                                id = "f1",
++                                name = "Work".asText(),
++                                itemCount = 12,
++                            ),
++                            VaultState.ViewState.FolderItem(
++                                id = "f2",
++                                name = "Finance".asText(),
++                                itemCount = 6,
++                            ),
++                        ),
++                        noFolderItems = emptyList(),
++                        collectionItems = emptyList(),
++                        trashItemsCount = 1,
++                        totpItemsCount = 8,
++                        itemTypesCount = 5,
++                        sshKeyItemsCount = 2,
++                        bankAccountItemsCount = 0,
++                        licenseItemsCount = 0,
++                        passportItemsCount = 0,
++                        archivedItemsCount = 0,
++                        archiveSubText = null,
++                        archiveEndIcon = null,
++                        showCardGroup = true,
++                        showBankAccountGroup = false,
++                        showLicenseGroup = false,
++                        showPassportGroup = false,
++                    ),
++                    isPremium = true,
++                    isPullToRefreshSettingEnabled = true,
++                    baseIconUrl = Environment.Prod.Us.baseIconUrl,
++                    isIconLoadingDisabled = true,
++                    hasMasterPassword = true,
++                    isRefreshing = false,
++                    showImportActionCard = false,
++                    flightRecorderSnackBar = null,
++                    cipherDecryptionFailureIds = persistentListOf(),
++                    hasShownDecryptionFailureAlert = false,
++                    restrictItemTypesPolicyOrgIds = emptyList(),
++                    isIntroducingArchiveActionCardDismissed = true,
++                    validTotpIds = persistentSetOf("1"),
++                    policyBanner = null,
++                ),
++            )
++        }
++        renderScreen("06_vault_list") {
++            WithNavBar(selectedIndex = 0) {
++                VaultScreen(
++                    viewModel = vm,
++                    onNavigateToVaultAddItemScreen = {},
++                    onNavigateToVaultItemScreen = {},
++                    onNavigateToVaultEditItemScreen = {},
++                    onNavigateToVerificationCodeScreen = {},
++                    onNavigateToVaultItemListingScreen = {},
++                    onNavigateToSearchVault = {},
++                    onDimBottomNavBarRequest = {},
++                    onNavigateToImportLogins = {},
++                    onNavigateToAddFolderScreen = {},
++                    onNavigateToAboutScreen = {},
++                    onNavigateToAutofillScreen = {},
++                    onNavigateToPlan = {},
++                )
++            }
++        }
++    }
++
++    @Test
++    fun capture_07_search() {
++        val vm = mockk<SearchViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<SearchEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                SearchState(
++                    searchTerm = "git",
++                    searchType = SearchTypeData.Vault.All,
++                    viewState = SearchState.ViewState.Content(
++                        displayItems = persistentListOf(
++                            SearchState.DisplayItem(
++                                id = "1",
++                                title = "GitHub",
++                                titleTestTag = "CipherNameLabel",
++                                subtitle = "alex@vibeos.org",
++                                subtitleTestTag = "CipherSubTitleLabel",
++                                totpCode = null,
++                                iconData = IconData.Local(BitwardenDrawable.ic_globe),
++                                extraIconList = persistentListOf(),
++                                overflowOptions = persistentListOf(),
++                                overflowTestTag = null,
++                                autofillSelectionOptions = persistentListOf(),
++                                shouldDisplayMasterPasswordReprompt = false,
++                                itemType = SearchState.DisplayItem.ItemType.Vault(
++                                    type = CipherType.LOGIN,
++                                ),
++                            ),
++                            SearchState.DisplayItem(
++                                id = "2",
++                                title = "GitLab Self-Hosted",
++                                titleTestTag = "CipherNameLabel",
++                                subtitle = "alex@work.org",
++                                subtitleTestTag = "CipherSubTitleLabel",
++                                totpCode = null,
++                                iconData = IconData.Local(BitwardenDrawable.ic_globe),
++                                extraIconList = persistentListOf(),
++                                overflowOptions = persistentListOf(),
++                                overflowTestTag = null,
++                                autofillSelectionOptions = persistentListOf(),
++                                shouldDisplayMasterPasswordReprompt = false,
++                                itemType = SearchState.DisplayItem.ItemType.Vault(
++                                    type = CipherType.LOGIN,
++                                ),
++                            ),
++                        ),
++                    ),
++                    dialogState = null,
++                    vaultFilterData = null,
++                    baseWebSendUrl = Environment.Prod.Us.baseWebSendUrl,
++                    baseIconUrl = Environment.Prod.Us.baseIconUrl,
++                    isIconLoadingDisabled = true,
++                    hasMasterPassword = true,
++                    totpData = null,
++                    autofillSelectionData = null,
++                    isPremium = true,
++                    restrictItemTypesPolicyOrgIds = persistentListOf(),
++                ),
++            )
++        }
++        renderScreen("07_search") {
++            SearchScreen(
++                onNavigateBack = {},
++                onNavigateToAddEditSend = {},
++                onNavigateToViewSend = {},
++                onNavigateToEditCipher = {},
++                onNavigateToViewCipher = {},
++                onNavigateToPlan = {},
++                viewModel = vm,
++            )
++        }
++    }
++
++    @Test
++    fun capture_08_folders() {
++        val vm = mockk<FoldersViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<FoldersEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                FoldersState(
++                    viewState = FoldersState.ViewState.Content(
++                        folderList = listOf(
++                            FolderDisplayItem(id = "1", name = "Work"),
++                            FolderDisplayItem(id = "2", name = "Finance"),
++                            FolderDisplayItem(id = "3", name = "Servers & SSH"),
++                        ),
++                    ),
++                ),
++            )
++        }
++        renderScreen("08_folders") {
++            FoldersScreen(
++                onNavigateBack = {},
++                onNavigateToAddFolderScreen = {},
++                onNavigateToEditFolderScreen = {},
++                viewModel = vm,
++            )
++        }
++    }
++
++    @Test
++    fun capture_09_folder_edit() {
++        val vm = mockk<FolderAddEditViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<FolderAddEditEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                FolderAddEditState(
++                    folderAddEditType = FolderAddEditType.EditItem(folderId = "1"),
++                    viewState = FolderAddEditState.ViewState.Content(folderName = "Finance"),
++                    dialog = null,
++                    parentFolderName = null,
++                ),
++            )
++        }
++        renderScreen("09_folder_edit") {
++            FolderAddEditScreen(onNavigateBack = {}, viewModel = vm)
++        }
++    }
++
++    @Test
++    fun capture_10_item_view_login() {
++        renderVaultItem(
++            name = "10_item_view_login",
++            cipherType = VaultItemCipherType.LOGIN,
++            common = sampleItemCommon("GitHub", BitwardenDrawable.ic_globe),
++            type = VaultItemState.ViewState.Content.ItemType.Login(
++                username = "alex@vibeos.org",
++                passwordData = VaultItemState.ViewState.Content.ItemType.Login.PasswordData(
++                    password = "CorrectHorseBatteryStaple!42",
++                    isVisible = true,
++                    canViewPassword = true,
++                ),
++                uris = listOf(
++                    VaultItemState.ViewState.Content.ItemType.Login.UriData(
++                        uri = "https://github.com",
++                        isCopyable = true,
++                        isLaunchable = true,
++                    ),
++                ),
++                passwordRevisionDate = BitwardenString.password_updated.asText("Dec 12, 2026"),
++                isPremiumUser = true,
++                totpCodeItemData = TotpCodeItemData(
++                    periodSeconds = 30,
++                    timeLeftSeconds = 18,
++                    verificationCode = "482 910",
++                ),
++                fido2CredentialCreationDateText = BitwardenString.created_x.asText("Dec 10, 2026"),
++                canViewTotpCode = true,
++            ),
++        )
++    }
++
++    @Test
++    fun capture_11_item_view_card() {
++        renderVaultItem(
++            name = "11_item_view_card",
++            cipherType = VaultItemCipherType.CARD,
++            common = sampleItemCommon("Personal Visa", BitwardenDrawable.ic_payment_card),
++            type = VaultItemState.ViewState.Content.ItemType.Card(
++                cardholderName = "Alex Rivera",
++                number = VaultItemState.ViewState.Content.ItemType.Card.NumberData(
++                    number = "4532 8821 0041 9912",
++                    isVisible = false,
++                ),
++                brand = VaultCardBrand.VISA,
++                expiration = "09 / 2029",
++                securityCode = VaultItemState.ViewState.Content.ItemType.Card.CodeData(
++                    code = "842",
++                    isVisible = false,
++                ),
++                paymentCardBrandIconData = IconData.Local(BitwardenDrawable.ic_payment_card_brand_visa),
++            ),
++        )
++    }
++
++    @Test
++    fun capture_12_item_view_identity() {
++        renderVaultItem(
++            name = "12_item_view_identity",
++            cipherType = VaultItemCipherType.IDENTITY,
++            common = sampleItemCommon("Home Address", BitwardenDrawable.ic_id_card),
++            type = VaultItemState.ViewState.Content.ItemType.Identity(
++                username = "alex",
++                identityName = "Alex Rivera",
++                company = "VibeOS",
++                ssn = null,
++                passportNumber = null,
++                licenseNumber = "D-4918204",
++                email = "alex@vibeos.org",
++                phone = "+1 (555) 234-5678",
++                address = "742 Evergreen Terrace\nHelsinki 00100",
++            ),
++        )
++    }
++
++    @Test
++    fun capture_13_item_view_note() {
++        renderVaultItem(
++            name = "13_item_view_note",
++            cipherType = VaultItemCipherType.SECURE_NOTE,
++            common = sampleItemCommon(
++                "Recovery Codes",
++                BitwardenDrawable.ic_note,
++                notes = "Backup recovery keys stored offline.\n1. 4928-1102\n2. 8841-9920\n3. 3012-7741",
++            ),
++            type = VaultItemState.ViewState.Content.ItemType.SecureNote,
++        )
++    }
++
++    @Test
++    fun capture_14_item_view_ssh_key() {
++        renderVaultItem(
++            name = "14_item_view_ssh_key",
++            cipherType = VaultItemCipherType.SSH_KEY,
++            common = sampleItemCommon("Production Server Key", BitwardenDrawable.ic_ssh_key),
++            type = VaultItemState.ViewState.Content.ItemType.SshKey(
++                name = "Production Server Key",
++                publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...",
++                privateKey = "-----BEGIN OPENSSH PRIVATE KEY-----",
++                fingerprint = "SHA256:9xK2pLm8qR4vT7wZ1nB5cD8fG3hJ6kL0mN2pQ4rS6tU",
++                showPrivateKey = false,
++            ),
++        )
++    }
++
++    private fun renderVaultItem(
++        name: String,
++        cipherType: VaultItemCipherType,
++        common: VaultItemState.ViewState.Content.Common,
++        type: VaultItemState.ViewState.Content.ItemType,
++    ) {
++        val vm = mockk<VaultItemViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<VaultItemEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                VaultItemState(
++                    vaultItemId = "item-1",
++                    cipherType = cipherType,
++                    viewState = VaultItemState.ViewState.Content(common = common, type = type),
++                    dialog = null,
++                    baseIconUrl = "https://example.com/",
++                    isIconLoadingDisabled = true,
++                    hasPremium = true,
++                ),
++            )
++        }
++        renderScreen(name) {
++            VaultItemScreen(
++                viewModel = vm,
++                onNavigateBack = {},
++                onNavigateToVaultAddEditItem = {},
++                onNavigateToMoveToOrganization = { _, _ -> },
++                onNavigateToAttachments = {},
++                onNavigateToPasswordHistory = {},
++                onNavigateToPreviewAttachment = {},
++                onNavigateToPlan = {},
++            )
++        }
++    }
++
++    @Test
++    fun capture_15_item_edit_login() {
++        renderVaultAddEdit(
++            name = "15_item_edit_login",
++            cipherType = VaultItemCipherType.LOGIN,
++            common = VaultAddEditState.ViewState.Content.Common(
++                name = "GitHub",
++                selectedFolderId = "f1",
++                availableFolders = SAMPLE_FOLDERS,
++                favorite = true,
++            ),
++            type = VaultAddEditState.ViewState.Content.ItemType.Login(
++                username = "alex@vibeos.org",
++                password = "CorrectHorseBatteryStaple!42",
++                uriList = listOf(
++                    UriItem(id = "u1", uri = "https://github.com", match = null, checksum = null),
++                ),
++            ),
++        )
++    }
++
++    @Test
++    fun capture_16_item_edit_card() {
++        renderVaultAddEdit(
++            name = "16_item_edit_card",
++            cipherType = VaultItemCipherType.CARD,
++            common = VaultAddEditState.ViewState.Content.Common(
++                name = "Personal Visa",
++                availableFolders = SAMPLE_FOLDERS,
++            ),
++            type = VaultAddEditState.ViewState.Content.ItemType.Card(
++                cardHolderName = "Alex Rivera",
++                number = "4532 8821 0041 9912",
++                brand = VaultCardBrand.VISA,
++                expirationYear = "2029",
++                securityCode = "842",
++            ),
++        )
++    }
++
++    @Test
++    fun capture_17_item_edit_identity() {
++        renderVaultAddEdit(
++            name = "17_item_edit_identity",
++            cipherType = VaultItemCipherType.IDENTITY,
++            common = VaultAddEditState.ViewState.Content.Common(
++                name = "Home Address",
++                availableFolders = SAMPLE_FOLDERS,
++            ),
++            type = VaultAddEditState.ViewState.Content.ItemType.Identity(
++                firstName = "Alex",
++                lastName = "Rivera",
++                email = "alex@vibeos.org",
++                phone = "+1 555 234 5678",
++            ),
++        )
++    }
++
++    @Test
++    fun capture_18_item_edit_note() {
++        renderVaultAddEdit(
++            name = "18_item_edit_note",
++            cipherType = VaultItemCipherType.SECURE_NOTE,
++            common = VaultAddEditState.ViewState.Content.Common(
++                name = "Recovery Codes",
++                notes = "Backup recovery keys stored offline.",
++                availableFolders = SAMPLE_FOLDERS,
++            ),
++            type = VaultAddEditState.ViewState.Content.ItemType.SecureNotes,
++        )
++    }
++
++    @Test
++    fun capture_19_item_edit_ssh_key() {
++        renderVaultAddEdit(
++            name = "19_item_edit_ssh_key",
++            cipherType = VaultItemCipherType.SSH_KEY,
++            common = VaultAddEditState.ViewState.Content.Common(
++                name = "Production Server Key",
++                availableFolders = SAMPLE_FOLDERS,
++            ),
++            type = VaultAddEditState.ViewState.Content.ItemType.SshKey(
++                publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...",
++                privateKey = "-----BEGIN OPENSSH PRIVATE KEY-----",
++                fingerprint = "SHA256:9xK2pLm8qR4vT7wZ1nB5cD8fG3hJ6kL0",
++            ),
++        )
++    }
++
++    private fun renderVaultAddEdit(
++        name: String,
++        cipherType: VaultItemCipherType,
++        common: VaultAddEditState.ViewState.Content.Common,
++        type: VaultAddEditState.ViewState.Content.ItemType,
++    ) {
++        val vm = mockk<VaultAddEditViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<VaultAddEditEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                VaultAddEditState(
++                    vaultAddEditType = VaultAddEditType.EditItem(vaultItemId = "item-1"),
++                    cipherType = cipherType,
++                    viewState = VaultAddEditState.ViewState.Content(
++                        common = common,
++                        type = type,
++                        isIndividualVaultDisabled = false,
++                    ),
++                    dialog = null,
++                    bottomSheetState = null,
++                    shouldShowCoachMarkTour = false,
++                    defaultUriMatchType = UriMatchTypeModel.EXACT,
++                    hasPremium = true,
++                    isCardScannerEnabled = false,
++                    isVfo1FoundationEnabled = true,
++                ),
++            )
++        }
++        renderScreen(name) {
++            VaultAddEditScreen(
++                onNavigateBack = {},
++                onNavigateToQrCodeScanScreen = {},
++                onNavigateToCardScanScreen = {},
++                viewModel = vm,
++                onNavigateToManualCodeEntryScreen = {},
++                onNavigateToGeneratorModal = {},
++                onNavigateToAttachments = {},
++                onNavigateToMoveToOrganization = { _, _ -> },
++                onNavigateToPlan = {},
++                onCloseAndNavigateToVaultItem = { _, _ -> },
++            )
++        }
++    }
++
++    @Test
++    fun capture_20_generator() {
++        val vm = mockk<GeneratorViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<GeneratorEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                GeneratorState(
++                    generatedText = "K9#mP2@xQ7!vL4&nR8",
++                    selectedType = GeneratorState.MainType.Password(
++                        length = 18,
++                        useCapitals = true,
++                        useLowercase = true,
++                        useNumbers = true,
++                        useSpecialChars = true,
++                        minNumbers = 2,
++                        minSpecial = 2,
++                    ),
++                    currentEmailAddress = "alex@vibeos.org",
++                    shouldShowCoachMarkTour = false,
++                ),
++            )
++        }
++        renderScreen("20_generator") {
++            WithNavBar(selectedIndex = 2) {
++                GeneratorScreen(
++                    viewModel = vm,
++                    onNavigateToPasswordHistory = {},
++                    navigateToVaultAddItem = {},
++                    onNavigateBack = {},
++                    onDimNavBarRequest = {},
++                )
++            }
++        }
++    }
++
++    @Test
++    fun capture_21_send_list() {
++        val vm = mockk<SendViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<SendEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                SendState(
++                    viewState = SendState.ViewState.Content(
++                        textTypeCount = 2,
++                        fileTypeCount = 1,
++                        sendItems = listOf(
++                            SendState.ViewState.Content.SendItem(
++                                id = "s1",
++                                name = "Wi-Fi Guest Credentials",
++                                deletionDate = "Dec 26, 2026, 12:00 PM",
++                                type = SendState.ViewState.Content.SendItem.Type.TEXT,
++                                iconList = persistentListOf(
++                                    IconData.Local(BitwardenDrawable.ic_key),
++                                ),
++                                shareUrl = "https://send.bitwarden.com/#1",
++                                hasPassword = true,
++                                overflowItems = persistentListOf(),
++                            ),
++                            SendState.ViewState.Content.SendItem(
++                                id = "s2",
++                                name = "Lease Agreement.pdf",
++                                deletionDate = "Dec 22, 2026, 09:00 AM",
++                                type = SendState.ViewState.Content.SendItem.Type.FILE,
++                                iconList = persistentListOf(),
++                                shareUrl = "https://send.bitwarden.com/#2",
++                                hasPassword = false,
++                                overflowItems = persistentListOf(),
++                            ),
++                        ),
++                    ),
++                    dialogState = null,
++                    isPullToRefreshSettingEnabled = false,
++                    policyDisablesSend = false,
++                    singleAllowedSendType = null,
++                    isRefreshing = false,
++                    isPremiumUser = true,
++                ),
++            )
++        }
++        renderScreen("21_send_list") {
++            WithNavBar(selectedIndex = 1) {
++                SendScreen(
++                    onNavigateToAddEditSend = {},
++                    onNavigateToViewSend = {},
++                    onNavigateToSendFilesList = {},
++                    onNavigateToSendTextList = {},
++                    onNavigateToSearchSend = {},
++                    onNavigateToPlan = {},
++                    viewModel = vm,
++                )
++            }
++        }
++    }
++
++    @Test
++    fun capture_22_send_edit() {
++        val vm = mockk<AddEditSendViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<AddEditSendEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                AddEditSendState(
++                    addEditSendType = AddEditSendType.AddItem,
++                    viewState = AddEditSendState.ViewState.Content(
++                        common = AddEditSendState.ViewState.Content.Common(
++                            name = "Guest Wi-Fi",
++                            currentAccessCount = null,
++                            maxAccessCount = 5,
++                            passwordInput = "",
++                            noteInput = "Expires Sunday evening",
++                            isHideEmailChecked = true,
++                            isDeactivateChecked = false,
++                            deletionDate = Instant.parse("2026-12-26T12:00:00Z"),
++                            expirationDate = null,
++                            sendUrl = null,
++                            hasPassword = false,
++                            isHideEmailAddressEnabled = true,
++                            sendAuth = SendAuth.None,
++                        ),
++                        selectedType = AddEditSendState.ViewState.Content.SendType.Text(
++                            input = "SSID: VibeGuest / Pass: studio-42-cream",
++                            isHideByDefaultChecked = true,
++                        ),
++                    ),
++                    dialogState = null,
++                    shouldFinishOnComplete = false,
++                    isShared = false,
++                    baseWebSendUrl = Environment.Prod.Us.baseWebSendUrl,
++                    policyDisablesSend = false,
++                    isSendControlsEnabled = false,
++                    allowedDomains = null,
++                    allowedSendTypes = null,
++                    deletionHours = null,
++                    whoCanAccess = null,
++                    sendType = SendItemType.TEXT,
++                    isPremium = true,
++                ),
++            )
++        }
++        renderScreen("22_send_edit") {
++            AddEditSendScreen(
++                viewModel = vm,
++                onNavigateBack = {},
++                onNavigateUpToSearchOrRoot = {},
++                onNavigateToGeneratorModal = {},
++                onNavigateToPlan = {},
++            )
++        }
++    }
++
++    @Test
++    fun capture_23_settings() {
++        val vm = mockk<SettingsViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<SettingsEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                SettingsState(
++                    isPreAuth = false,
++                    securityCount = 0,
++                    autoFillCount = 0,
++                    vaultCount = 0,
++                    showPlanBadge = false,
++                    isPlanRowEligible = false,
++                ),
++            )
++        }
++        renderScreen("23_settings") {
++            WithNavBar(selectedIndex = 3) {
++                SettingsScreen(
++                    onNavigateBack = {},
++                    onNavigateToAbout = {},
++                    onNavigateToAccountSecurity = {},
++                    onNavigateToAppearance = {},
++                    onNavigateToAutoFill = {},
++                    onNavigateToOther = {},
++                    onNavigateToVault = {},
++                    onNavigateToPlan = {},
++                    viewModel = vm,
++                )
++            }
++        }
++    }
++
++    @Test
++    fun capture_24_settings_appearance() {
++        val vm = mockk<AppearanceViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<AppearanceEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                AppearanceState(
++                    language = AppLanguage.DEFAULT,
++                    showWebsiteIcons = false,
++                    theme = AppTheme.DARK,
++                    isDynamicColorsEnabled = false,
++                    isDynamicColorsSupported = true,
++                    dialogState = null,
++                ),
++            )
++        }
++        renderScreen("24_settings_appearance") {
++            AppearanceScreen(onNavigateBack = {}, viewModel = vm)
++        }
++    }
++
++    @Test
++    fun capture_25_settings_security() {
++        val vm = mockk<AccountSecurityViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<AccountSecurityEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                AccountSecurityState(
++                    dialog = null,
++                    fingerprintPhrase = "studio-cream-orange-vibe-key".asText(),
++                    isAuthenticatorSyncChecked = false,
++                    isUnlockWithBiometricsEnabled = true,
++                    isUnlockWithPasswordEnabled = true,
++                    isUnlockWithPinEnabled = true,
++                    isManageDevicesEnabled = true,
++                    userId = SAMPLE_ACCOUNT.userId,
++                    shouldShowEnableAuthenticatorSync = false,
++                    vaultTimeout = VaultTimeout.FifteenMinutes,
++                    vaultTimeoutAction = VaultTimeoutAction.LOCK,
++                    vaultTimeoutPolicy = null,
++                    shouldShowUnlockActionCard = false,
++                    removeUnlockWithPinPolicyEnabled = false,
++                ),
++            )
++        }
++        renderScreen("25_settings_security") {
++            AccountSecurityScreen(
++                onNavigateBack = {},
++                onNavigateToDeleteAccount = {},
++                onNavigateToPendingRequests = {},
++                onNavigateToSetupUnlockScreen = {},
++                onNavigateToManageDevices = {},
++                viewModel = vm,
++            )
++        }
++    }
++
++    @Test
++    fun capture_26_settings_about() {
++        val vm = mockk<AboutViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<AboutEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                AboutState(
++                    version = "Version: 2026.12.0 (22118)".asText(),
++                    sdkVersion = "SDK: 4.0.0-10849-569e7756".asText(),
++                    serverData = "Server: 2026.12.0 @ bitwarden.com".asText(),
++                    deviceData = "OnePlus 15R (macan)".asText(),
++                    ciData = "VibeOS".asText(),
++                    isSubmitCrashLogsEnabled = false,
++                    shouldShowCrashLogsButton = false,
++                    isFlightRecorderEnabled = false,
++                    flightRecorderSubtext = null,
++                    copyrightInfo = "Based on Bitwarden (GPL-3.0)\n© Bitwarden Inc. 2015-2026".asText(),
++                ),
++            )
++        }
++        renderScreen("26_settings_about") {
++            AboutScreen(
++                onNavigateBack = {},
++                onNavigateToFlightRecorder = {},
++                onNavigateToRecordedLogs = {},
++                viewModel = vm,
++            )
++        }
++    }
++
++    @Test
++    fun capture_27_autofill_selection() {
++        val vm = mockk<VaultItemListingViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<VaultItemListingEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                VaultItemListingState(
++                    itemListingType = VaultItemListingState.ItemListingType.Vault.Login,
++                    activeAccountSummary = SAMPLE_ACCOUNT,
++                    accountSummaries = persistentListOf(SAMPLE_ACCOUNT),
++                    viewState = VaultItemListingState.ViewState.Content(
++                        displayItemList = listOf(
++                            VaultItemListingState.DisplayItem(
++                                id = "1",
++                                title = "GitHub".asText(),
++                                titleTestTag = "CipherNameLabel",
++                                secondSubtitle = null,
++                                secondSubtitleTestTag = null,
++                                subtitle = "alex@vibeos.org",
++                                subtitleTestTag = "CipherSubTitleLabel",
++                                iconData = IconData.Local(BitwardenDrawable.ic_globe),
++                                extraIconList = persistentListOf(),
++                                overflowOptions = persistentListOf(),
++                                optionsTestTag = "CipherOptionsButton",
++                                isAutofill = true,
++                                isCredentialCreation = false,
++                                shouldShowMasterPasswordReprompt = false,
++                                iconTestTag = null,
++                                itemType = VaultItemListingState.DisplayItem.ItemType.Vault(
++                                    type = CipherType.LOGIN,
++                                ),
++                            ),
++                            VaultItemListingState.DisplayItem(
++                                id = "2",
++                                title = "GitHub Work".asText(),
++                                titleTestTag = "CipherNameLabel",
++                                secondSubtitle = null,
++                                secondSubtitleTestTag = null,
++                                subtitle = "alex@company.org",
++                                subtitleTestTag = "CipherSubTitleLabel",
++                                iconData = IconData.Local(BitwardenDrawable.ic_globe),
++                                extraIconList = persistentListOf(),
++                                overflowOptions = persistentListOf(),
++                                optionsTestTag = "CipherOptionsButton",
++                                isAutofill = true,
++                                isCredentialCreation = false,
++                                shouldShowMasterPasswordReprompt = false,
++                                iconTestTag = null,
++                                itemType = VaultItemListingState.DisplayItem.ItemType.Vault(
++                                    type = CipherType.LOGIN,
++                                ),
++                            ),
++                        ),
++                        displayFolderList = emptyList(),
++                        displayCollectionList = emptyList(),
++                    ),
++                    vaultFilterType = VaultFilterType.AllVaults,
++                    baseWebSendUrl = Environment.Prod.Us.baseWebSendUrl,
++                    isIconLoadingDisabled = true,
++                    baseIconUrl = Environment.Prod.Us.baseIconUrl,
++                    isPullToRefreshSettingEnabled = false,
++                    dialogState = null,
++                    policyDisablesSend = false,
++                    hasMasterPassword = true,
++                    isPremium = true,
++                    isRefreshing = false,
++                    restrictItemTypesPolicyOrgIds = persistentListOf(),
++                    autofillSelectionData = AutofillSelectionData(
++                        type = AutofillSelectionData.Type.LOGIN,
++                        framework = AutofillSelectionData.Framework.AUTOFILL,
++                        uri = "https://github.com",
++                    ),
++                ),
++            )
++        }
++        renderScreen("27_autofill_selection") {
++            VaultItemListingScreen(
++                onNavigateBack = {},
++                onNavigateToVaultItemScreen = {},
++                onNavigateToVaultEditItemScreen = {},
++                onNavigateToVaultItemListing = {},
++                onNavigateToVaultAddItemScreen = {},
++                onNavigateToAddFolder = {},
++                onNavigateToAddEditSendItem = {},
++                onNavigateToViewSendItem = {},
++                onNavigateToSearch = {},
++                onNavigateToPlan = {},
++                viewModel = vm,
++            )
++        }
++    }
++
++    @Test
++    fun capture_28_passkey_selection() {
++        val vm = mockk<VaultItemListingViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<VaultItemListingEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                VaultItemListingState(
++                    itemListingType = VaultItemListingState.ItemListingType.Vault.Login,
++                    activeAccountSummary = SAMPLE_ACCOUNT,
++                    accountSummaries = persistentListOf(SAMPLE_ACCOUNT),
++                    viewState = VaultItemListingState.ViewState.Content(
++                        displayItemList = listOf(
++                            VaultItemListingState.DisplayItem(
++                                id = "p1",
++                                title = "webauthn.io".asText(),
++                                titleTestTag = "CipherNameLabel",
++                                secondSubtitle = "Passkey",
++                                secondSubtitleTestTag = null,
++                                subtitle = "alex@vibeos.org",
++                                subtitleTestTag = "CipherSubTitleLabel",
++                                iconData = IconData.Local(BitwardenDrawable.ic_bw_passkey),
++                                extraIconList = persistentListOf(),
++                                overflowOptions = persistentListOf(),
++                                optionsTestTag = "CipherOptionsButton",
++                                isAutofill = false,
++                                isCredentialCreation = true,
++                                shouldShowMasterPasswordReprompt = false,
++                                iconTestTag = null,
++                                itemType = VaultItemListingState.DisplayItem.ItemType.Vault(
++                                    type = CipherType.LOGIN,
++                                ),
++                            ),
++                        ),
++                        displayFolderList = emptyList(),
++                        displayCollectionList = emptyList(),
++                    ),
++                    vaultFilterType = VaultFilterType.AllVaults,
++                    baseWebSendUrl = Environment.Prod.Us.baseWebSendUrl,
++                    isIconLoadingDisabled = true,
++                    baseIconUrl = Environment.Prod.Us.baseIconUrl,
++                    isPullToRefreshSettingEnabled = false,
++                    dialogState = null,
++                    policyDisablesSend = false,
++                    hasMasterPassword = true,
++                    isPremium = true,
++                    isRefreshing = false,
++                    restrictItemTypesPolicyOrgIds = persistentListOf(),
++                ),
++            )
++        }
++        renderScreen("28_passkey_selection") {
++            VaultItemListingScreen(
++                onNavigateBack = {},
++                onNavigateToVaultItemScreen = {},
++                onNavigateToVaultEditItemScreen = {},
++                onNavigateToVaultItemListing = {},
++                onNavigateToVaultAddItemScreen = {},
++                onNavigateToAddFolder = {},
++                onNavigateToAddEditSendItem = {},
++                onNavigateToViewSendItem = {},
++                onNavigateToSearch = {},
++                onNavigateToPlan = {},
++                viewModel = vm,
++            )
++        }
++    }
++
++    @Test
++    fun capture_29_autofill_remoteviews() {
++        val dir = outDir ?: return
++        composeRule.activityRule.scenario.onActivity { activity ->
++            val info = AutofillAppInfo(
++                context = activity,
++                packageName = activity.packageName,
++                sdkInt = 35,
++            )
++            val loginCipher = AutofillCipher.Login(
++                cipherId = "1",
++                isTotpEnabled = false,
++                name = "GitHub",
++                password = "secret",
++                subtitle = "alex@vibeos.org",
++                username = "alex@vibeos.org",
++                website = "https://github.com",
++            )
++            val root = LinearLayout(activity).apply {
++                orientation = LinearLayout.VERTICAL
++                setBackgroundColor(Color.BLACK)
++                setPadding(72, 160, 72, 72)
++            }
++            val views = listOf(
++                buildAutofillRemoteViews(info, loginCipher),
++                buildVaultItemAutofillRemoteViews(info, isLocked = false),
++                buildVaultItemAutofillRemoteViews(info, isLocked = true),
++            )
++            views.forEach { rv ->
++                val inflated = rv.apply(activity, root)
++                root.addView(
++                    inflated,
++                    LinearLayout.LayoutParams(
++                        LinearLayout.LayoutParams.MATCH_PARENT,
++                        LinearLayout.LayoutParams.WRAP_CONTENT,
++                    ).apply { bottomMargin = 24 },
++                )
++            }
++            root.measure(
++                View.MeasureSpec.makeMeasureSpec(MACAN_W, View.MeasureSpec.EXACTLY),
++                View.MeasureSpec.makeMeasureSpec(MACAN_H, View.MeasureSpec.EXACTLY),
++            )
++            root.layout(0, 0, MACAN_W, MACAN_H)
++            val bitmap = Bitmap.createBitmap(MACAN_W, MACAN_H, Bitmap.Config.ARGB_8888)
++            val canvas = Canvas(bitmap)
++            canvas.drawColor(Color.BLACK)
++            root.draw(canvas)
++            FileOutputStream(File(dir, "29_autofill_remoteviews.png")).use { out ->
++                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
++            }
++        }
++    }
++
++    @Test
++    fun capture_30_dialog_selection() {
++        val vm = mockk<AccountSecurityViewModel>(relaxed = true) {
++            every { eventFlow } returns bufferedMutableSharedFlow<AccountSecurityEvent>()
++            every { stateFlow } returns MutableStateFlow(
++                AccountSecurityState(
++                    dialog = null,
++                    fingerprintPhrase = "studio-cream-orange-vibe-key".asText(),
++                    isAuthenticatorSyncChecked = false,
++                    isUnlockWithBiometricsEnabled = true,
++                    isUnlockWithPasswordEnabled = true,
++                    isUnlockWithPinEnabled = true,
++                    isManageDevicesEnabled = true,
++                    userId = SAMPLE_ACCOUNT.userId,
++                    shouldShowEnableAuthenticatorSync = false,
++                    vaultTimeout = VaultTimeout.FifteenMinutes,
++                    vaultTimeoutAction = VaultTimeoutAction.LOCK,
++                    vaultTimeoutPolicy = null,
++                    shouldShowUnlockActionCard = false,
++                    removeUnlockWithPinPolicyEnabled = false,
++                ),
++            )
++        }
++        composeRule.setContent {
++            LocalManagerProvider(
++                featureFlagsState = FeatureFlagsState(isVfo1FoundationEnabled = true),
++                authTabLaunchers = AuthTabLaunchers(
++                    duo = mockk(relaxed = true),
++                    sso = mockk(relaxed = true),
++                    webAuthn = mockk(relaxed = true),
++                    cookie = mockk(relaxed = true),
++                    premiumCheckout = mockk(relaxed = true),
++                    stripePortal = mockk(relaxed = true),
++                ),
++                appResumeStateManager = mockk(relaxed = true),
++                appReviewManager = mockk(relaxed = true),
++                biometricsManager = mockk(relaxed = true),
++                clock = Clock.fixed(Instant.parse("2026-12-19T12:00:00Z"), ZoneOffset.UTC),
++                exitManager = mockk(relaxed = true),
++                intentManager = mockk(relaxed = true),
++                credentialProviderCompletionManager = mockk(relaxed = true),
++                keyChainManager = mockk(relaxed = true),
++                nfcManager = mockk(relaxed = true),
++                permissionsManager = mockk(relaxed = true),
++                credentialExchangeImporter = mockk(relaxed = true),
++                credentialExchangeCompletionManager = mockk(relaxed = true),
++                credentialExchangeRequestValidator = mockk(relaxed = true),
++                cardTextAnalyzer = mockk(relaxed = true),
++                qrCodeAnalyzer = mockk(relaxed = true),
++            ) {
++                BitwardenTheme {
++                    AccountSecurityScreen(
++                        onNavigateBack = {},
++                        onNavigateToDeleteAccount = {},
++                        onNavigateToPendingRequests = {},
++                        onNavigateToSetupUnlockScreen = {},
++                        onNavigateToManageDevices = {},
++                        viewModel = vm,
++                    )
++                    BitwardenSelectionDialog(
++                        title = "Session timeout",
++                        subTitle = "Choose when your vault locks automatically.",
++                        onDismissRequest = {},
++                    ) {
++                        BitwardenSelectionRow(
++                            text = "Immediately".asText(),
++                            isSelected = false,
++                            onClick = {},
++                        )
++                        BitwardenSelectionRow(
++                            text = "5 minutes".asText(),
++                            isSelected = false,
++                            onClick = {},
++                        )
++                        BitwardenSelectionRow(
++                            text = "15 minutes".asText(),
++                            isSelected = true,
++                            onClick = {},
++                        )
++                        BitwardenSelectionRow(
++                            text = "1 hour".asText(),
++                            isSelected = false,
++                            onClick = {},
++                        )
++                    }
++                }
++            }
++        }
++        composeRule.waitForIdle()
++        val dir = outDir ?: return
++        val bgBitmap = Bitmap.createBitmap(MACAN_W, MACAN_H, Bitmap.Config.ARGB_8888)
++        composeRule.activityRule.scenario.onActivity { activity ->
++            val root = activity.window.decorView
++            root.measure(
++                View.MeasureSpec.makeMeasureSpec(MACAN_W, View.MeasureSpec.EXACTLY),
++                View.MeasureSpec.makeMeasureSpec(MACAN_H, View.MeasureSpec.EXACTLY),
++            )
++            root.layout(0, 0, MACAN_W, MACAN_H)
++            val canvas = Canvas(bgBitmap)
++            canvas.drawColor(Color.BLACK)
++            root.draw(canvas)
++            // Scrim behind the dialog
++            canvas.drawColor(Color.argb(190, 0, 0, 0))
++        }
++        val dialogBmp = composeRule.onNode(isDialog()).captureToImage().asAndroidBitmap()
++        val canvas = Canvas(bgBitmap)
++        val left = (MACAN_W - dialogBmp.width) / 2f
++        val top = (MACAN_H - dialogBmp.height) / 2f
++        canvas.drawBitmap(dialogBmp, left, top, null)
++        FileOutputStream(File(dir, "30_dialog_selection.png")).use { out ->
++            bgBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
++        }
++    }
++
++    private fun sampleItemCommon(
++        name: String,
++        iconRes: Int,
++        notes: String? = "Primary personal account.",
++    ): VaultItemState.ViewState.Content.Common = VaultItemState.ViewState.Content.Common(
++        name = name,
++        created = BitwardenString.created.asText("Jan 14, 2025"),
++        lastUpdated = BitwardenString.last_edited.asText("Dec 18, 2026"),
++        notes = notes,
++        customFields = persistentListOf(),
++        requiresCloneConfirmation = false,
++        attachments = persistentListOf(),
++        canDelete = true,
++        canRestore = false,
++        canAssignToCollections = false,
++        canEdit = true,
++        favorite = true,
++        archived = false,
++        passwordHistoryCount = 3,
++        iconData = IconData.Local(iconRes = iconRes),
++        relatedLocations = persistentListOf(),
++        hasOrganizations = false,
++        isInAppUpgradeAvailable = false,
++    )
++
++    companion object {
++        private const val MACAN_W = 1272
++        private const val MACAN_H = 2800
++
++        private val SAMPLE_ACCOUNT = AccountSummary(
++            userId = "user-1",
++            name = "Alex Vibe",
++            email = "alex@vibeos.org",
++            avatarColorHex = "#F4ECDB",
++            environmentLabel = "bitwarden.com",
++            isActive = true,
++            isLoggedIn = true,
++            isVaultUnlocked = true,
++        )
++
++        private val SAMPLE_FOLDERS = listOf(
++            VaultAddEditState.Folder(id = null, name = "No Folder"),
++            VaultAddEditState.Folder(id = "f1", name = "Work"),
++            VaultAddEditState.Folder(id = "f2", name = "Finance"),
++        )
++    }
++}
+diff --git a/app/src/test/kotlin/com/x8bit/bitwarden/ui/autofill/BitwardenRemoteViewsTest.kt b/app/src/test/kotlin/com/x8bit/bitwarden/ui/autofill/BitwardenRemoteViewsTest.kt
+index bedebcf..b1a382f 100644
+--- a/app/src/test/kotlin/com/x8bit/bitwarden/ui/autofill/BitwardenRemoteViewsTest.kt
++++ b/app/src/test/kotlin/com/x8bit/bitwarden/ui/autofill/BitwardenRemoteViewsTest.kt
+@@ -384,14 +384,14 @@ class BitwardenRemoteViewsTest {
+ }
+ 
+ private const val APP_NAME = "Bitwarden"
+-private const val COLOR_DARK_BACKGROUND: Int = -15590873
+-private const val COLOR_DARK_ICON_TINT: Int = -6904901
+-private const val COLOR_DARK_TEXT_PRIMARY: Int = -788743
+-private const val COLOR_DARK_TEXT_SECONDARY: Int = -6904901
+-private const val COLOR_LIGHT_BACKGROUND: Int = -788743
+-private const val COLOR_LIGHT_ICON_TINT: Int = -10850927
+-private const val COLOR_LIGHT_TEXT_PRIMARY: Int = -14999511
+-private const val COLOR_LIGHT_TEXT_SECONDARY: Int = -10850927
++private const val COLOR_DARK_BACKGROUND: Int = 0xFF000000.toInt()
++private const val COLOR_DARK_ICON_TINT: Int = 0xFFF4ECDB.toInt()
++private const val COLOR_DARK_TEXT_PRIMARY: Int = 0xFFF4ECDB.toInt()
++private const val COLOR_DARK_TEXT_SECONDARY: Int = 0xB3F4ECDB.toInt()
++private const val COLOR_LIGHT_BACKGROUND: Int = 0xFF000000.toInt()
++private const val COLOR_LIGHT_ICON_TINT: Int = 0xFFF4ECDB.toInt()
++private const val COLOR_LIGHT_TEXT_PRIMARY: Int = 0xFFF4ECDB.toInt()
++private const val COLOR_LIGHT_TEXT_SECONDARY: Int = 0xB3F4ECDB.toInt()
+ private const val GO_TO_MY_VAULT = "Go to my vault"
+ private const val ICON_RES: Int = 41421421
+ private const val NAME: String = "NAME"
+diff --git a/app/src/test/kotlin/com/x8bit/bitwarden/ui/autofill/util/InlinePresentationSpecExtensionsTest.kt b/app/src/test/kotlin/com/x8bit/bitwarden/ui/autofill/util/InlinePresentationSpecExtensionsTest.kt
+index 7e42a94..2961f2e 100644
+--- a/app/src/test/kotlin/com/x8bit/bitwarden/ui/autofill/util/InlinePresentationSpecExtensionsTest.kt
++++ b/app/src/test/kotlin/com/x8bit/bitwarden/ui/autofill/util/InlinePresentationSpecExtensionsTest.kt
+@@ -426,8 +426,8 @@ private const val LOGIN = "Login"
+ private const val APP_NAME = "Bitwarden"
+ private const val AUTOFILL_CIPHER_NAME = "Cipher1"
+ private const val AUTOFILL_CIPHER_SUBTITLE = "Subtitle"
+-private const val COLOR_DARK_ICON_TINT: Int = -6904901
+-private const val COLOR_LIGHT_ICON_TINT: Int = -10850927
++private const val COLOR_DARK_ICON_TINT: Int = 0xFFF4ECDB.toInt()
++private const val COLOR_LIGHT_ICON_TINT: Int = 0xFFF4ECDB.toInt()
+ private const val MY_VAULT = "My vault"
+ private const val PENDING_INTENT_CODE: Int = 0
+ private const val PENDING_INTENT_FLAGS: Int =
+diff --git a/app/src/test/kotlin/com/x8bit/bitwarden/ui/platform/feature/premium/plan/PlanScreenTest.kt b/app/src/test/kotlin/com/x8bit/bitwarden/ui/platform/feature/premium/plan/PlanScreenTest.kt
+index cb751f7..1af060b 100644
+--- a/app/src/test/kotlin/com/x8bit/bitwarden/ui/platform/feature/premium/plan/PlanScreenTest.kt
++++ b/app/src/test/kotlin/com/x8bit/bitwarden/ui/platform/feature/premium/plan/PlanScreenTest.kt
+@@ -868,6 +868,7 @@ class PlanScreenTest : BitwardenComposeTest() {
+             .assertExists()
+         composeTestRule
+             .onNodeWithText("$45.55 / year")
++            .performScrollTo()
+             .assertIsDisplayed()
+     }
+ 
+@@ -885,6 +886,7 @@ class PlanScreenTest : BitwardenComposeTest() {
+             .assertExists()
+         composeTestRule
+             .onNodeWithText("$0.00 / month")
++            .performScrollTo()
+             .assertIsDisplayed()
+     }
+ 
+@@ -1296,6 +1298,7 @@ class PlanScreenTest : BitwardenComposeTest() {
+             .assertIsDisplayed()
+         composeTestRule
+             .onNodeWithText("Breach monitoring")
++            .performScrollTo()
+             .assertIsDisplayed()
+     }
+ 
+diff --git a/app/src/test/kotlin/com/x8bit/bitwarden/ui/vault/feature/item/VaultItemScreenTest.kt b/app/src/test/kotlin/com/x8bit/bitwarden/ui/vault/feature/item/VaultItemScreenTest.kt
+index 79c51dc..26eda3c 100644
+--- a/app/src/test/kotlin/com/x8bit/bitwarden/ui/vault/feature/item/VaultItemScreenTest.kt
++++ b/app/src/test/kotlin/com/x8bit/bitwarden/ui/vault/feature/item/VaultItemScreenTest.kt
+@@ -3556,7 +3556,7 @@ class VaultItemScreenTest : BitwardenComposeTest() {
+         mutableStateFlow.update { it.copy(viewState = DEFAULT_BANK_ACCOUNT_VIEW_STATE) }
+         composeTestRule
+             .onNodeWithContentDescriptionAfterScroll("Copy branch number")
+-            .performClick()
++            .performSemanticsAction(SemanticsActions.OnClick)
+ 
+         verify(exactly = 1) {
+             viewModel.trySendAction(
+@@ -3583,7 +3583,7 @@ class VaultItemScreenTest : BitwardenComposeTest() {
+         mutableStateFlow.update { it.copy(viewState = DEFAULT_BANK_ACCOUNT_VIEW_STATE) }
+         composeTestRule
+             .onNodeWithContentDescriptionAfterScroll("Copy bank contact phone")
+-            .performClick()
++            .performSemanticsAction(SemanticsActions.OnClick)
+ 
+         verify(exactly = 1) {
+             viewModel.trySendAction(
+diff --git a/ui/src/test/kotlin/com/bitwarden/ui/platform/base/util/ColorExtensionsTest.kt b/ui/src/test/kotlin/com/bitwarden/ui/platform/base/util/ColorExtensionsTest.kt
+index ab6616d..1d4a0f1 100644
+--- a/ui/src/test/kotlin/com/bitwarden/ui/platform/base/util/ColorExtensionsTest.kt
++++ b/ui/src/test/kotlin/com/bitwarden/ui/platform/base/util/ColorExtensionsTest.kt
+@@ -27,8 +27,9 @@ class ColorExtensionsTest : BaseComposeTest() {
+     @Test
+     fun `toSafeOverlayColor for a dark color in light mode should use the surface color`() =
+         setContent(theme = AppTheme.LIGHT) {
++            // VibeOS v5 always uses a pure black surface with cream ink.
+             assertEquals(
+-                BitwardenTheme.colorScheme.background.primary,
++                BitwardenTheme.colorScheme.text.primary,
+                 Color.Blue.toSafeOverlayColor(),
+             )
+         }
+@@ -45,8 +46,9 @@ class ColorExtensionsTest : BaseComposeTest() {
+     @Test
+     fun `toSafeOverlayColor for a light color in light mode should use the onSurface color`() =
+         setContent(theme = AppTheme.LIGHT) {
++            // VibeOS v5 always uses a pure black surface with cream ink.
+             assertEquals(
+-                BitwardenTheme.colorScheme.text.primary,
++                BitwardenTheme.colorScheme.background.primary,
+                 Color.Yellow.toSafeOverlayColor(),
+             )
+         }
+-- 
+2.47.3
+

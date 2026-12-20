@@ -189,7 +189,7 @@ class TestBitwarden(unittest.TestCase):
 
     def test_patches_branding_icon_telemetry_and_browser_allowlist(self) -> None:
         patches = sorted(p for p in PATCHES_DIR.glob("*.patch"))
-        self.assertEqual(len(patches), 4, f"expected 4 patches in {PATCHES_DIR}, got {patches}")
+        self.assertEqual(len(patches), 8, f"expected 8 patches in {PATCHES_DIR}, got {patches}")
         sdk_patches = sorted(p for p in SDK_PATCHES_DIR.glob("*.patch"))
         self.assertGreaterEqual(len(sdk_patches), 1)
 
@@ -231,6 +231,47 @@ class TestBitwarden(unittest.TestCase):
         self.assertIn('"package_name": "org.vibeos.browser"', combined)
         self.assertIn(expected_fp, combined)
         self.assertIn('android:name="org.vibeos.browser"', combined)
+
+    def test_patches_v5_restyle_tokens_components_icons_and_screenshots(self) -> None:
+        patches = sorted(p for p in PATCHES_DIR.glob("000[5-8]-*.patch"))
+        self.assertEqual(len(patches), 4, f"expected 4 v5 restyle patches in {PATCHES_DIR}, got {patches}")
+        combined = "\n".join(p.read_text(encoding="utf-8") for p in patches)
+
+        # Patch 0005: VibeOS v5 tokens, colors, Inter typography, no ripple, dark edge-to-edge
+        for needle in (
+            "object VibePalette",
+            "0xFF000000",
+            "0xFFF4ECDB",
+            "0xFFF26B1F",
+            "fun Modifier.vibeOutline",
+            "fun Modifier.blackHalo",
+            "val vibeBitwardenColorScheme",
+            "interVariableFont(weight = FontWeight.ExtraLight)",
+            "LocalRippleConfiguration provides null",
+        ):
+            self.assertIn(needle, combined)
+
+        # Patch 0006: v5 components (floating pill bottom bar, VibeSwitch, outlined header circles, FAB)
+        for needle in (
+            "BitwardenBottomAppBar.kt",
+            "BitwardenSwitch.kt",
+            "BitwardenTopAppBar.kt",
+            "BitwardenFloatingActionButton.kt",
+            "LocalHeaderIconOutlined provides true",
+            "VibeDimens.pageMargin",
+        ):
+            self.assertIn(needle, combined)
+
+        # Patch 0007: VibeIcons stroke drawables, v5 illustrations, and pure-black Autofill RemoteViews
+        self.assertIn("autofill_remote_view.xml", combined)
+        self.assertIn("ill_authenticator.xml", combined)
+        for icon_name in ("ArrowLeft", "Close", "Search", "Plus", "Copy", "Eye", "Lock", "Trash"):
+            for path_data in _extract_vibe_icon_paths(icon_name):
+                self.assertIn(path_data, combined, f"missing VibeIcons.{icon_name} path {path_data}")
+
+        # Patch 0008: updated UI unit tests and 30-screen Robolectric screenshot suite
+        self.assertIn("VibeV5ScreenshotsTest.kt", combined)
+        self.assertIn("VIBEOS_SCREENSHOTS_DIR", combined)
 
     def test_framework_v3_upgrade_patch_and_product_wiring(self) -> None:
         v3_patches = sorted(

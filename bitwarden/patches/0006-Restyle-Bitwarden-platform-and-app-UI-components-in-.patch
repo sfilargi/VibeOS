@@ -1,0 +1,3002 @@
+From 951ee1908364636375006a4d8ac105ed1149d192 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:00:29 -0800
+Subject: [PATCH] Restyle Bitwarden platform and app UI components in VibeOS v5
+
+Port VibeOS v5 component treatments from vendor/vibeos/ui/design into :ui and
+app-level shared components so every upstream screen inherits the v5 look:
+- Floating 60 dp pill SegmentedTabs bottom bar with cream active pill and
+  orange numeric notification badge (BitwardenBottomAppBar).
+- Pure black top bars with floatingSurface halo and 48 dp circular outlined
+  navigation/action buttons (BitwardenTopAppBar, BitwardenMediumTopAppBar,
+  BitwardenSearchTopAppBar).
+- Exact 60x36 dp VibeSwitch with 1.5 dp cream outline, 27 dp cream knob, and
+  8 dp orange dot (BitwardenSwitch), plus cream/orange radio buttons and
+  outlined segmented pills.
+- Pure black list rows with 1 dp cream hairline dividers (24 dp page margin),
+  40 dp circular IconBadges on vault/group items, filled cream / outlined black
+  pill buttons, 56 dp cream FAB with black halo, orange-underlined text fields,
+  and cream-outlined dialogs, bottom sheets, callouts, and snackbars.
+---
+ .../BitwardenClientCertificateInfoDialog.kt   |  11 +-
+ .../dialog/BitwardenMasterPasswordDialog.kt   |  11 +-
+ .../components/dialog/BitwardenPinDialog.kt   |  11 +-
+ .../dropdown/EnvironmentSelector.kt           |   3 +-
+ .../components/listitem/BitwardenGroupItem.kt |  36 +++--
+ .../components/listitem/BitwardenListItem.kt  |  44 ++++--
+ .../platform/base/util/ModifierExtensions.kt  |  41 ++---
+ .../account/BitwardenAccountActionItem.kt     |  73 +++++----
+ .../account/BitwardenAccountSwitcher.kt       |  51 +++---
+ .../BitwardenPlaceholderAccountItem.kt        |  38 ++---
+ .../appbar/BitwardenMediumTopAppBar.kt        |  64 ++++----
+ .../appbar/BitwardenSearchTopAppBar.kt        |  46 ++++--
+ .../components/appbar/BitwardenTopAppBar.kt   |  75 ++++++---
+ .../action/BitwardenOverflowActionItem.kt     |   6 +-
+ .../components/badge/BitwardenStatusBadge.kt  |   3 +-
+ .../bottomsheet/BitwardenModalBottomSheet.kt  |   6 +
+ .../components/button/BitwardenBaseButton.kt  |   6 +-
+ .../button/BitwardenFilledButton.kt           |  22 ++-
+ .../button/BitwardenFilledIconButton.kt       |  47 +++---
+ .../button/BitwardenOutlinedButton.kt         |  15 +-
+ .../button/BitwardenStandardIconButton.kt     |  28 ++++
+ .../button/BitwardenTonalIconButton.kt        |  47 +++---
+ .../components/card/BitwardenActionCard.kt    |  11 +-
+ .../card/BitwardenActionCardSmall.kt          |   9 +-
+ .../components/card/BitwardenContentCard.kt   |  10 +-
+ .../card/BitwardenInfoCalloutCard.kt          |   5 +-
+ .../components/dialog/BitwardenBasicDialog.kt |   4 +-
+ .../dialog/BitwardenDatePickerDialog.kt       |   4 +
+ .../dialog/BitwardenSelectionDialog.kt        |   4 +-
+ .../dialog/BitwardenTextEntryDialog.kt        |  11 +-
+ .../dialog/BitwardenTimePickerDialog.kt       |   4 +
+ .../dialog/BitwardenTwoButtonDialog.kt        |   4 +-
+ .../dialog/row/BitwardenBasicDialogRow.kt     |   3 +-
+ .../divider/BitwardenHorizontalDivider.kt     |   3 +-
+ ...BitwardenExpandableFloatingActionButton.kt |  58 ++++---
+ .../fab/BitwardenFloatingActionButton.kt      |  49 +++---
+ .../field/BitwardenPasswordField.kt           |   8 +
+ .../components/field/BitwardenTextField.kt    |  13 +-
+ .../field/color/BitwardenTextFieldColors.kt   |  24 +--
+ .../navigation/BitwardenBottomAppBar.kt       | 148 +++++++++++++++---
+ .../components/radio/BitwardenRadioButton.kt  |  52 ++++--
+ .../components/row/BitwardenPushRow.kt        |  36 +++--
+ .../components/row/BitwardenTextRow.kt        |   4 +-
+ .../segment/BitwardenSegmentedButton.kt       |  19 ++-
+ .../components/slider/BitwardenSlider.kt      |   5 +-
+ .../components/snackbar/BitwardenSnackbar.kt  |  31 ++--
+ .../components/stepper/BitwardenStepper.kt    |   3 +
+ .../components/text/BitwardenClickableText.kt |   3 +-
+ .../components/toggle/BitwardenSwitch.kt      |  69 ++++++--
+ 49 files changed, 853 insertions(+), 425 deletions(-)
+
+diff --git a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dialog/BitwardenClientCertificateInfoDialog.kt b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dialog/BitwardenClientCertificateInfoDialog.kt
+index 1bbb054..8410d84 100644
+--- a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dialog/BitwardenClientCertificateInfoDialog.kt
++++ b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dialog/BitwardenClientCertificateInfoDialog.kt
+@@ -26,6 +26,7 @@ import com.bitwarden.ui.platform.components.field.BitwardenTextField
+ import com.bitwarden.ui.platform.components.model.CardStyle
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+  * Represents a Bitwarden-styled dialog for entering client certificate password and alias.
+@@ -104,10 +105,12 @@ fun BitwardenClientCertificateDialog(
+         iconContentColor = BitwardenTheme.colorScheme.icon.secondary,
+         titleContentColor = BitwardenTheme.colorScheme.text.primary,
+         textContentColor = BitwardenTheme.colorScheme.text.primary,
+-        modifier = modifier.semantics {
+-            testTagsAsResourceId = true
+-            testTag = "AlertPopup"
+-        },
++        modifier = modifier
++            .vibeOutline(shape = BitwardenTheme.shapes.dialog)
++            .semantics {
++                testTagsAsResourceId = true
++                testTag = "AlertPopup"
++            },
+     )
+ }
+ 
+diff --git a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dialog/BitwardenMasterPasswordDialog.kt b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dialog/BitwardenMasterPasswordDialog.kt
+index 2cdcb64..57ed8fc 100644
+--- a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dialog/BitwardenMasterPasswordDialog.kt
++++ b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dialog/BitwardenMasterPasswordDialog.kt
+@@ -25,6 +25,7 @@ import com.bitwarden.ui.platform.components.field.BitwardenPasswordField
+ import com.bitwarden.ui.platform.components.model.CardStyle
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+  * Represents a Bitwarden-styled dialog for entering your master password.
+@@ -100,9 +101,11 @@ fun BitwardenMasterPasswordDialog(
+         iconContentColor = BitwardenTheme.colorScheme.icon.secondary,
+         titleContentColor = BitwardenTheme.colorScheme.text.primary,
+         textContentColor = BitwardenTheme.colorScheme.text.primary,
+-        modifier = Modifier.semantics {
+-            testTagsAsResourceId = true
+-            testTag = "AlertPopup"
+-        },
++        modifier = Modifier
++            .vibeOutline(shape = BitwardenTheme.shapes.dialog)
++            .semantics {
++                testTagsAsResourceId = true
++                testTag = "AlertPopup"
++            },
+     )
+ }
+diff --git a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dialog/BitwardenPinDialog.kt b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dialog/BitwardenPinDialog.kt
+index 1c7096c..1af3c60 100644
+--- a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dialog/BitwardenPinDialog.kt
++++ b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dialog/BitwardenPinDialog.kt
+@@ -19,6 +19,7 @@ import com.bitwarden.ui.platform.components.field.BitwardenPasswordField
+ import com.bitwarden.ui.platform.components.model.CardStyle
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+  * Represents a Bitwarden-styled dialog for the user to enter their PIN.
+@@ -73,9 +74,11 @@ fun BitwardenPinDialog(
+         iconContentColor = BitwardenTheme.colorScheme.icon.secondary,
+         titleContentColor = BitwardenTheme.colorScheme.text.primary,
+         textContentColor = BitwardenTheme.colorScheme.text.primary,
+-        modifier = Modifier.semantics {
+-            testTagsAsResourceId = true
+-            testTag = "AlertPopup"
+-        },
++        modifier = Modifier
++            .vibeOutline(shape = BitwardenTheme.shapes.dialog)
++            .semantics {
++                testTagsAsResourceId = true
++                testTag = "AlertPopup"
++            },
+     )
+ }
+diff --git a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dropdown/EnvironmentSelector.kt b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dropdown/EnvironmentSelector.kt
+index 903cd70..8c648b0 100644
+--- a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dropdown/EnvironmentSelector.kt
++++ b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/dropdown/EnvironmentSelector.kt
+@@ -29,6 +29,7 @@ import com.bitwarden.ui.platform.components.util.rememberVectorPainter
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibePressIndication
+ import com.x8bit.bitwarden.ui.platform.util.displayLabel
+ import kotlinx.collections.immutable.ImmutableList
+ 
+@@ -69,7 +70,7 @@ fun EnvironmentSelector(
+         modifier = modifier
+             .defaultMinSize(minHeight = 48.dp)
+             .clickable(
+-                indication = ripple(color = BitwardenTheme.colorScheme.background.pressed),
++                indication = VibePressIndication,
+                 interactionSource = interactionSource,
+                 onClick = { shouldShowDialog = !shouldShowDialog },
+             )
+diff --git a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/listitem/BitwardenGroupItem.kt b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/listitem/BitwardenGroupItem.kt
+index 74072c6..14b8f89 100644
+--- a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/listitem/BitwardenGroupItem.kt
++++ b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/listitem/BitwardenGroupItem.kt
+@@ -1,6 +1,8 @@
+ package com.x8bit.bitwarden.ui.platform.components.listitem
+ 
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+@@ -8,10 +10,12 @@ import androidx.compose.foundation.layout.defaultMinSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.semantics.Role
+ import androidx.compose.ui.tooling.preview.Preview
+ import androidx.compose.ui.unit.dp
+@@ -21,6 +25,9 @@ import com.bitwarden.ui.platform.components.icon.model.IconData
+ import com.bitwarden.ui.platform.components.model.CardStyle
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+  * A reusable composable function that displays a group item.
+@@ -48,23 +55,30 @@ fun BitwardenGroupItem(
+ ) {
+     Row(
+         modifier = modifier
+-            .defaultMinSize(minHeight = 60.dp)
++            .defaultMinSize(minHeight = 72.dp)
+             .cardStyle(
+                 cardStyle = cardStyle,
+                 onClick = onClick,
+                 role = Role.Button,
+-                paddingHorizontal = 16.dp,
++                paddingHorizontal = 0.dp,
+             ),
+         verticalAlignment = Alignment.CenterVertically,
+-        horizontalArrangement = Arrangement.spacedBy(16.dp),
++        horizontalArrangement = Arrangement.spacedBy(12.dp),
+     ) {
+-        BitwardenIcon(
+-            iconData = startIcon,
+-            tint = BitwardenTheme.colorScheme.icon.primary,
++        Box(
+             modifier = Modifier
+-                .defaultMinSize(minHeight = 36.dp)
+-                .size(size = 24.dp),
+-        )
++                .size(size = VibeDimens.badge)
++                .clip(shape = CircleShape)
++                .background(color = VibePalette.Black)
++                .vibeOutline(shape = CircleShape),
++            contentAlignment = Alignment.Center,
++        ) {
++            BitwardenIcon(
++                iconData = startIcon,
++                tint = BitwardenTheme.colorScheme.icon.primary,
++                modifier = Modifier.size(size = 18.dp),
++            )
++        }
+ 
+         Column(modifier = Modifier.weight(weight = 1f)) {
+             Text(
+@@ -86,8 +100,8 @@ fun BitwardenGroupItem(
+ 
+         Text(
+             text = supportingLabel,
+-            style = BitwardenTheme.typography.labelSmall,
+-            color = BitwardenTheme.colorScheme.text.primary,
++            style = BitwardenTheme.typography.labelLargeRegular,
++            color = BitwardenTheme.colorScheme.text.secondary,
+         )
+         endIcon?.let {
+             BitwardenIcon(
+diff --git a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/listitem/BitwardenListItem.kt b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/listitem/BitwardenListItem.kt
+index 2617c6d..c050a1a 100644
+--- a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/listitem/BitwardenListItem.kt
++++ b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/components/listitem/BitwardenListItem.kt
+@@ -1,12 +1,15 @@
+ package com.x8bit.bitwarden.ui.platform.components.listitem
+ 
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.defaultMinSize
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+@@ -15,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.painter.Painter
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.res.stringResource
+@@ -36,6 +40,9 @@ import com.bitwarden.ui.platform.components.model.CardStyle
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.vibeOutline
+ import kotlinx.collections.immutable.ImmutableList
+ import kotlinx.collections.immutable.persistentListOf
+ 
+@@ -81,24 +88,41 @@ fun BitwardenListItem(
+     var shouldShowDialog by rememberSaveable { mutableStateOf(false) }
+     Row(
+         modifier = modifier
+-            .defaultMinSize(minHeight = 60.dp)
++            .defaultMinSize(minHeight = 72.dp)
+             .cardStyle(
+                 cardStyle = cardStyle,
+                 onClick = onClick,
+                 role = Role.Button,
+-                paddingStart = 16.dp,
+-                paddingEnd = 4.dp,
++                paddingStart = 0.dp,
++                paddingEnd = 0.dp,
+             ),
+         verticalAlignment = Alignment.CenterVertically,
+-        horizontalArrangement = Arrangement.spacedBy(16.dp),
++        horizontalArrangement = Arrangement.spacedBy(12.dp),
+     ) {
+-        BitwardenIcon(
+-            iconData = startIcon,
+-            tint = BitwardenTheme.colorScheme.icon.primary,
++        val isNetworkIcon = startIcon is IconData.Network
++        Box(
+             modifier = Modifier
+-                .nullableTestTag(tag = startIconTestTag)
+-                .size(size = 24.dp),
+-        )
++                .size(size = VibeDimens.badge)
++                .clip(shape = CircleShape)
++                .background(color = VibePalette.Black)
++                .vibeOutline(
++                    shape = CircleShape,
++                    color = if (isNetworkIcon) {
++                        BitwardenTheme.colorScheme.stroke.divider
++                    } else {
++                        VibePalette.Cream
++                    },
++                ),
++            contentAlignment = Alignment.Center,
++        ) {
++            BitwardenIcon(
++                iconData = startIcon,
++                tint = BitwardenTheme.colorScheme.icon.primary,
++                modifier = Modifier
++                    .nullableTestTag(tag = startIconTestTag)
++                    .size(size = if (isNetworkIcon) 22.dp else 18.dp),
++            )
++        }
+ 
+         Column(modifier = Modifier.weight(1f)) {
+             Row(
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/base/util/ModifierExtensions.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/base/util/ModifierExtensions.kt
+index 0717bb2..976de8a 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/base/util/ModifierExtensions.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/base/util/ModifierExtensions.kt
+@@ -60,6 +60,9 @@ import com.bitwarden.annotation.OmitFromCoverage
+ import com.bitwarden.ui.platform.components.model.CardStyle
+ import com.bitwarden.ui.platform.model.WindowSize
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.VibePressIndication
+ import com.bitwarden.ui.platform.theme.animation.focusAnimationSpec
+ import com.bitwarden.ui.platform.util.getWindowSize
+ 
+@@ -151,14 +154,14 @@ fun Modifier.scrolledContainerBottomDivider(
+ fun Modifier.nullableClickable(
+     onClick: (() -> Unit)?,
+     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+-    indicationColor: Color = BitwardenTheme.colorScheme.background.pressed,
++    @Suppress("UNUSED_PARAMETER") indicationColor: Color = BitwardenTheme.colorScheme.background.pressed,
+     enabled: Boolean = true,
+     role: Role? = null,
+ ): Modifier =
+     if (onClick != null) {
+         this.clickable(
+             interactionSource = interactionSource,
+-            indication = ripple(color = indicationColor),
++            indication = VibePressIndication,
+             onClick = onClick,
+             enabled = enabled,
+             role = role,
+@@ -186,7 +189,7 @@ fun Modifier.nullableTestTag(
+ fun Modifier.topDivider(
+     paddingStart: Dp = 0.dp,
+     paddingEnd: Dp = 0.dp,
+-    thickness: Dp = (0.5).dp,
++    thickness: Dp = VibeDimens.divider,
+     color: Color = BitwardenTheme.colorScheme.stroke.divider,
+     enabled: Boolean = true,
+     alpha: Float = 1f,
+@@ -218,7 +221,7 @@ fun Modifier.topDivider(
+ fun Modifier.bottomDivider(
+     paddingStart: Dp = 0.dp,
+     paddingEnd: Dp = 0.dp,
+-    thickness: Dp = (0.5).dp,
++    thickness: Dp = VibeDimens.divider,
+     color: Color = BitwardenTheme.colorScheme.stroke.divider,
+     enabled: Boolean = true,
+     alpha: Float = 1f,
+@@ -250,7 +253,7 @@ fun Modifier.bottomDivider(
+ fun Modifier.endDivider(
+     paddingTop: Dp = 0.dp,
+     paddingBottom: Dp = 0.dp,
+-    thickness: Dp = (0.5).dp,
++    thickness: Dp = VibeDimens.divider,
+     color: Color = BitwardenTheme.colorScheme.stroke.divider,
+     enabled: Boolean = true,
+     alpha: Float = 1f,
+@@ -365,7 +368,7 @@ fun Modifier.tabNavigation(): Modifier {
+ @Stable
+ @Composable
+ fun Modifier.standardHorizontalMargin(
+-    compact: Dp = 16.dp,
++    compact: Dp = VibeDimens.pageMargin,
+     medium: Dp = 48.dp,
+ ): Modifier =
+     standardHorizontalMargin(
+@@ -380,7 +383,7 @@ fun Modifier.standardHorizontalMargin(
+ @OmitFromCoverage
+ @Stable
+ fun Modifier.standardHorizontalMargin(
+-    compact: Dp = 16.dp,
++    compact: Dp = VibeDimens.pageMargin,
+     medium: Dp = 48.dp,
+     windowAdaptiveInfo: WindowAdaptiveInfo,
+ ): Modifier =
+@@ -548,30 +551,16 @@ fun Modifier.cardStyle(
+ @Composable
+ fun Modifier.cardBackground(
+     cardStyle: CardStyle?,
+-    color: Color = BitwardenTheme.colorScheme.background.secondary,
++    color: Color = VibePalette.Black,
+     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+ ): Modifier {
+     cardStyle ?: return this
+-    val shape = if ("robolectric" == Build.FINGERPRINT) {
+-        // TODO: This is here to ensure our click events work in robolectric tests because of the
+-        //  uneven rounded corners that need to be clipped. This should be removed when the bug is
+-        //  resolved: https://issuetracker.google.com/issues/366255137
+-        RectangleShape
+-    } else {
+-        when (cardStyle) {
+-            is CardStyle.Top -> BitwardenTheme.shapes.contentTop
+-            is CardStyle.Middle -> BitwardenTheme.shapes.contentMiddle
+-            CardStyle.Bottom -> BitwardenTheme.shapes.contentBottom
+-            CardStyle.Full -> BitwardenTheme.shapes.content
+-        }
+-    }
+     return this
+-        .clip(shape = shape)
+-        .background(color = color, shape = shape)
+-        .interactiveBorder(interactionSource = interactionSource, shape = shape)
++        .background(color = color)
++        .interactiveBorder(interactionSource = interactionSource, shape = RectangleShape)
+         .bottomDivider(
+-            paddingStart = cardStyle.dividerPadding,
+-            enabled = cardStyle.hasDivider,
++            paddingStart = 0.dp,
++            enabled = true,
+         )
+ }
+ 
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/account/BitwardenAccountActionItem.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/account/BitwardenAccountActionItem.kt
+index de98202..ce2d708 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/account/BitwardenAccountActionItem.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/account/BitwardenAccountActionItem.kt
+@@ -1,76 +1,75 @@
+ package com.bitwarden.ui.platform.components.account
+ 
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+-import androidx.compose.material3.Icon
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material3.IconButton
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.remember
++import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.contentDescription
++import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.text.TextStyle
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.tooling.preview.Preview
+ import androidx.compose.ui.unit.dp
+-import com.bitwarden.ui.platform.base.util.interactiveBorder
+-import com.bitwarden.ui.platform.base.util.toSafeOverlayColor
+ import com.bitwarden.ui.platform.base.util.toUnscaledTextUnit
+ import com.bitwarden.ui.platform.components.button.color.bitwardenStandardIconButtonColors
+-import com.bitwarden.ui.platform.components.util.rememberVectorPainter
+-import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
+ import com.bitwarden.ui.platform.theme.type.bitwardenFontFamily
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+- * Displays an icon representing a Bitwarden account with the user's initials superimposed.
+- * The icon is typically a colored circle with the initials centered on it.
+- *
+- * @param initials The initials of the user to be displayed on top of the icon.
+- * @param color The color to be applied as the tint for the icon.
+- * @param onClick An action to be invoked when the icon is clicked.
+- * @param modifier A [Modifier] for the composable.
+- * @param interactionSource A [MutableInteractionSource] for observing and emitting interactions
+- * for this component.
++ * VibeOS v5 account initial badge (ported from `InitialBadge` in
++ * `vendor/vibeos/ui/design/src/com/vibeos/ui/components/Rows.kt`): 48 dp black circle with
++ * 1.5 dp cream outline and Inter ExtraLight cream initials.
+  */
+ @Composable
+ fun BitwardenAccountActionItem(
+     initials: String,
+-    color: Color,
++    @Suppress("UNUSED_PARAMETER") color: Color,
+     onClick: () -> Unit,
+     modifier: Modifier = Modifier,
+     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+ ) {
+-    val iconPainter = rememberVectorPainter(id = BitwardenDrawable.ic_account_initials_container)
+-    val contentDescription = stringResource(id = BitwardenString.account)
++    val accountContentDescription = stringResource(id = BitwardenString.account)
+     IconButton(
+         onClick = onClick,
+-        colors = bitwardenStandardIconButtonColors(),
++        colors = bitwardenStandardIconButtonColors(contentColor = VibePalette.Cream),
+         interactionSource = interactionSource,
+         modifier = modifier
+-            .interactiveBorder(
+-                interactionSource = interactionSource,
+-                shape = BitwardenTheme.shapes.button,
+-            )
++            .size(size = VibeDimens.button)
++            .clip(shape = CircleShape)
++            .background(color = VibePalette.Black)
++            .vibeOutline(shape = CircleShape)
++            .semantics(mergeDescendants = true) {
++                contentDescription = accountContentDescription
++            }
+             .testTag(tag = "CurrentActiveAccount"),
+     ) {
+-        Icon(
+-            painter = iconPainter,
+-            contentDescription = contentDescription,
+-            tint = color,
+-        )
+-        Text(
+-            text = initials,
+-            style = TextStyle(
+-                fontSize = 11.dp.toUnscaledTextUnit(),
+-                lineHeight = 13.dp.toUnscaledTextUnit(),
+-                fontFamily = bitwardenFontFamily,
+-                fontWeight = FontWeight.SemiBold,
+-            ),
+-            color = color.toSafeOverlayColor(),
+-        )
++        Box(contentAlignment = Alignment.Center) {
++            Text(
++                text = initials,
++                style = TextStyle(
++                    fontSize = 16.dp.toUnscaledTextUnit(),
++                    lineHeight = 18.dp.toUnscaledTextUnit(),
++                    fontFamily = bitwardenFontFamily,
++                    fontWeight = FontWeight.ExtraLight,
++                ),
++                color = VibePalette.Cream,
++            )
++        }
+     }
+ }
+ 
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/account/BitwardenAccountSwitcher.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/account/BitwardenAccountSwitcher.kt
+index ac8155c..53e263c 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/account/BitwardenAccountSwitcher.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/account/BitwardenAccountSwitcher.kt
+@@ -5,6 +5,7 @@ import androidx.compose.animation.ExperimentalAnimationApi
+ import androidx.compose.animation.core.updateTransition
+ import androidx.compose.animation.slideInVertically
+ import androidx.compose.animation.slideOutVertically
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.combinedClickable
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+@@ -28,13 +29,13 @@ import androidx.compose.foundation.layout.width
+ import androidx.compose.foundation.layout.windowInsetsPadding
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TopAppBarDefaults
+ import androidx.compose.material3.TopAppBarScrollBehavior
+ import androidx.compose.material3.rememberTopAppBarState
+-import androidx.compose.material3.ripple
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+@@ -42,13 +43,16 @@ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.semantics.Role
+ import androidx.compose.ui.semantics.clearAndSetSemantics
++import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.tooling.preview.Preview
+ import androidx.compose.ui.unit.dp
++import com.bitwarden.ui.platform.base.util.bottomDivider
+ import com.bitwarden.ui.platform.base.util.interactiveBorder
+ import com.bitwarden.ui.platform.base.util.lowercaseWithCurrentLocal
+ import com.bitwarden.ui.platform.base.util.scrolledContainerBackground
+@@ -69,6 +73,10 @@ import com.bitwarden.ui.platform.components.util.rememberVectorPainter
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.VibePressIndication
++import com.bitwarden.ui.platform.theme.vibeOutline
+ import kotlinx.collections.immutable.ImmutableList
+ import kotlinx.collections.immutable.toImmutableList
+ 
+@@ -242,11 +250,9 @@ private fun AnimatedAccountSwitcher(
+         LazyColumn(
+             modifier = modifier
+                 .testTag("AccountListView")
+-                // To prevent going all the way up to the bottom of the screen, we'll add some small
+-                // bottom padding.
+                 .padding(bottom = 24.dp)
+-                // Match the color of the switcher the different states of the app bar.
+                 .scrolledContainerBackground(topAppBarScrollBehavior)
++                .bottomDivider(thickness = VibeDimens.outline, color = VibePalette.Cream)
+                 .windowInsetsPadding(windowInsets),
+         ) {
+             items(accountSummaries) { accountSummary ->
+@@ -256,9 +262,11 @@ private fun AnimatedAccountSwitcher(
+                     onSwitchAccountLongClick = onSwitchAccountLongClick,
+                     modifier = Modifier
+                         .fillMaxWidth()
+-                        .padding(horizontal = 16.dp),
++                        .padding(horizontal = VibeDimens.pageMargin),
++                )
++                BitwardenHorizontalDivider(
++                    modifier = Modifier.padding(horizontal = VibeDimens.pageMargin),
+                 )
+-                BitwardenHorizontalDivider()
+             }
+             if (accountSummaries.size < MAXIMUM_ACCOUNT_LIMIT && isAddAccountAvailable) {
+                 item {
+@@ -267,7 +275,7 @@ private fun AnimatedAccountSwitcher(
+                         modifier = Modifier
+                             .fillMaxWidth()
+                             .testTag("AddAccountButton")
+-                            .padding(horizontal = 16.dp),
++                            .padding(horizontal = VibeDimens.pageMargin),
+                     )
+                 }
+             }
+@@ -292,7 +300,7 @@ private fun AccountSummaryItem(
+             .requiredHeightIn(min = 60.dp)
+             .combinedClickable(
+                 interactionSource = interactionSource,
+-                indication = ripple(color = BitwardenTheme.colorScheme.background.pressed),
++                indication = VibePressIndication,
+                 onClick = { onSwitchAccountClick(accountSummary) },
+                 onLongClick = { onSwitchAccountLongClick(accountSummary) },
+                 role = Role.Button,
+@@ -301,27 +309,24 @@ private fun AccountSummaryItem(
+                 interactionSource = interactionSource,
+                 shape = BitwardenTheme.shapes.row,
+             )
+-            .padding(vertical = 8.dp)
++            .padding(vertical = 12.dp)
+             .then(modifier),
+     ) {
+         Box(
+             contentAlignment = Alignment.Center,
++            modifier = Modifier
++                .size(size = 40.dp)
++                .clip(shape = CircleShape)
++                .background(color = VibePalette.Black)
++                .vibeOutline(shape = CircleShape),
+         ) {
+-            Icon(
+-                painter = rememberVectorPainter(
+-                    id = BitwardenDrawable.ic_account_initials_container,
+-                ),
+-                contentDescription = null,
+-                tint = accountSummary.avatarColor,
+-                modifier = Modifier.size(24.dp),
+-            )
+-
+             Text(
+                 text = accountSummary.initials,
+-                style = BitwardenTheme.typography.titleMedium
+-                    // Do not allow scaling
+-                    .copy(fontSize = 12.dp.toUnscaledTextUnit()),
+-                color = accountSummary.avatarColor.toSafeOverlayColor(),
++                style = BitwardenTheme.typography.titleMedium.copy(
++                    fontSize = 15.dp.toUnscaledTextUnit(),
++                    fontWeight = FontWeight.ExtraLight,
++                ),
++                color = VibePalette.Cream,
+                 modifier = Modifier.clearAndSetSemantics { },
+             )
+         }
+@@ -425,7 +430,7 @@ private fun AddAccountItem(
+         modifier = Modifier
+             .clickable(
+                 interactionSource = interactionSource,
+-                indication = ripple(color = BitwardenTheme.colorScheme.background.pressed),
++                indication = VibePressIndication,
+                 onClick = onClick,
+                 role = Role.Button,
+             )
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/account/BitwardenPlaceholderAccountItem.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/account/BitwardenPlaceholderAccountItem.kt
+index 0d315c7..ba97b1d 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/account/BitwardenPlaceholderAccountItem.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/account/BitwardenPlaceholderAccountItem.kt
+@@ -1,30 +1,32 @@
+ package com.bitwarden.ui.platform.components.account
+ 
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.interaction.MutableInteractionSource
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.IconButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.semantics.testTag
+ import androidx.compose.ui.tooling.preview.Preview
+-import com.bitwarden.ui.platform.base.util.interactiveBorder
++import androidx.compose.ui.unit.dp
+ import com.bitwarden.ui.platform.components.button.color.bitwardenStandardIconButtonColors
+ import com.bitwarden.ui.platform.components.util.rememberVectorPainter
+ import com.bitwarden.ui.platform.feature.settings.appearance.model.AppTheme
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+- * A placeholder item to be used to represent an account.
+- *
+- * @param onClick An action to be invoked when the icon is clicked.
+- * @param modifier A [Modifier] for the composable.
+- * @param interactionSource A [MutableInteractionSource] for observing and emitting interactions
+- * for this component.
++ * VibeOS v5 placeholder account icon button: 48 dp black circle with 1.5 dp cream outline.
+  */
+ @Composable
+ fun BitwardenPlaceholderAccountActionItem(
+@@ -34,27 +36,21 @@ fun BitwardenPlaceholderAccountActionItem(
+ ) {
+     IconButton(
+         onClick = onClick,
+-        colors = bitwardenStandardIconButtonColors(),
+-        shape = BitwardenTheme.shapes.button,
++        colors = bitwardenStandardIconButtonColors(contentColor = VibePalette.Cream),
++        shape = CircleShape,
+         interactionSource = interactionSource,
+         modifier = modifier
+-            .interactiveBorder(
+-                interactionSource = interactionSource,
+-                shape = BitwardenTheme.shapes.button,
+-            )
++            .size(size = VibeDimens.button)
++            .clip(shape = CircleShape)
++            .background(color = VibePalette.Black)
++            .vibeOutline(shape = CircleShape)
+             .semantics(mergeDescendants = true) { testTag = "CurrentActiveAccount" },
+     ) {
+-        Icon(
+-            painter = rememberVectorPainter(
+-                id = BitwardenDrawable.ic_account_initials_container,
+-            ),
+-            contentDescription = null,
+-            tint = BitwardenTheme.colorScheme.background.tertiary,
+-        )
+         Icon(
+             painter = rememberVectorPainter(id = BitwardenDrawable.ic_dots),
+             contentDescription = stringResource(id = BitwardenString.account),
+-            tint = BitwardenTheme.colorScheme.text.interaction,
++            tint = VibePalette.Cream,
++            modifier = Modifier.size(size = 20.dp),
+         )
+     }
+ }
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/BitwardenMediumTopAppBar.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/BitwardenMediumTopAppBar.kt
+index 430fe28..3d824ec 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/BitwardenMediumTopAppBar.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/BitwardenMediumTopAppBar.kt
+@@ -1,11 +1,16 @@
+ package com.bitwarden.ui.platform.components.appbar
+ 
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.RowScope
++import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.WindowInsets
+ import androidx.compose.foundation.layout.WindowInsetsSides
+ import androidx.compose.foundation.layout.displayCutout
+ import androidx.compose.foundation.layout.only
++import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.union
++import androidx.compose.foundation.layout.width
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.MediumTopAppBar
+ import androidx.compose.material3.Text
+@@ -14,6 +19,8 @@ import androidx.compose.material3.TopAppBarDefaults
+ import androidx.compose.material3.TopAppBarScrollBehavior
+ import androidx.compose.material3.rememberTopAppBarState
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.tooling.preview.Preview
+@@ -26,6 +33,9 @@ import com.bitwarden.ui.platform.components.appbar.model.TopAppBarDividerStyle
+ import com.bitwarden.ui.platform.components.button.BitwardenStandardIconButton
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.LocalHeaderIconOutlined
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.floatingSurface
+ 
+ /**
+  * A custom Bitwarden-themed medium top app bar with support for actions.
+@@ -61,44 +71,44 @@ fun BitwardenMediumTopAppBar(
+         windowInsets = windowInsets,
+         colors = bitwardenTopAppBarColors(),
+         scrollBehavior = scrollBehavior,
+-        expandedHeight = 56.dp,
++        expandedHeight = 72.dp,
+         navigationIcon = {
+             navigationIcon?.let {
+-                BitwardenStandardIconButton(
+-                    painter = it.navigationIcon,
+-                    contentDescription = it.navigationIconContentDescription,
+-                    onClick = it.onNavigationIconClick,
+-                    modifier = Modifier
+-                        .testTag(tag = "CloseButton")
+-                        .mirrorIfRtl(),
+-                )
++                CompositionLocalProvider(LocalHeaderIconOutlined provides true) {
++                    BitwardenStandardIconButton(
++                        painter = it.navigationIcon,
++                        contentDescription = it.navigationIconContentDescription,
++                        onClick = it.onNavigationIconClick,
++                        modifier = Modifier
++                            .padding(start = 16.dp, end = 8.dp)
++                            .testTag(tag = "CloseButton")
++                            .mirrorIfRtl(),
++                    )
++                }
+             }
+         },
+         title = {
+             Text(
+                 text = title,
+                 style = BitwardenTheme.typography.headlineMedium,
+-                modifier = Modifier.testTag(tag = "PageTitleLabel"),
++                modifier = Modifier
++                    .padding(start = if (navigationIcon == null) 8.dp else 0.dp)
++                    .testTag(tag = "PageTitleLabel"),
+             )
+         },
+         modifier = modifier
+-            .testTag(tag = "HeaderBarComponent")
+-            .scrolledContainerBottomDivider(
+-                topAppBarScrollBehavior = scrollBehavior,
+-                enabled = when (dividerStyle) {
+-                    TopAppBarDividerStyle.NONE -> false
+-                    TopAppBarDividerStyle.STATIC -> false
+-                    TopAppBarDividerStyle.ON_SCROLL -> true
+-                },
+-            )
+-            .bottomDivider(
+-                enabled = when (dividerStyle) {
+-                    TopAppBarDividerStyle.NONE -> false
+-                    TopAppBarDividerStyle.STATIC -> true
+-                    TopAppBarDividerStyle.ON_SCROLL -> false
+-                },
+-            ),
+-        actions = actions,
++            .floatingSurface(blur = VibeDimens.haloBlur, spread = VibeDimens.haloSpread)
++            .testTag(tag = "HeaderBarComponent"),
++        actions = {
++            CompositionLocalProvider(LocalHeaderIconOutlined provides true) {
++                Row(
++                    horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
++                    verticalAlignment = Alignment.CenterVertically,
++                    content = actions,
++                )
++                Spacer(modifier = Modifier.width(width = 16.dp))
++            }
++        },
+     )
+ }
+ 
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/BitwardenSearchTopAppBar.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/BitwardenSearchTopAppBar.kt
+index 5a71797..7dd569d 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/BitwardenSearchTopAppBar.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/BitwardenSearchTopAppBar.kt
+@@ -5,13 +5,16 @@ import androidx.compose.animation.fadeIn
+ import androidx.compose.animation.fadeOut
+ import androidx.compose.animation.scaleIn
+ import androidx.compose.animation.scaleOut
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.layout.WindowInsets
+ import androidx.compose.foundation.layout.WindowInsetsSides
+ import androidx.compose.foundation.layout.displayCutout
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.only
++import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.union
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.text.KeyboardOptions
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.Text
+@@ -20,13 +23,16 @@ import androidx.compose.material3.TopAppBar
+ import androidx.compose.material3.TopAppBarDefaults
+ import androidx.compose.material3.TopAppBarScrollBehavior
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.focus.FocusRequester
+ import androidx.compose.ui.focus.focusRequester
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.text.input.ImeAction
++import androidx.compose.ui.unit.dp
+ import com.bitwarden.ui.platform.base.util.bottomDivider
+ import com.bitwarden.ui.platform.base.util.interactiveBorder
+ import com.bitwarden.ui.platform.base.util.mirrorIfRtl
+@@ -36,6 +42,11 @@ import com.bitwarden.ui.platform.components.button.BitwardenStandardIconButton
+ import com.bitwarden.ui.platform.components.field.color.bitwardenTextFieldColors
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.LocalHeaderIconOutlined
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.floatingSurface
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+  * Represents a Bitwarden styled [TopAppBar] that assumes the following components:
+@@ -59,30 +70,35 @@ fun BitwardenSearchTopAppBar(
+     autoFocus: Boolean = true,
+ ) {
+     val focusRequester = remember { FocusRequester() }
++    val pillShape = RoundedCornerShape(size = 24.dp)
+     TopAppBar(
+         modifier = modifier
+-            .testTag(tag = "HeaderBarComponent")
+-            .bottomDivider(),
++            .floatingSurface(blur = VibeDimens.haloBlur, spread = VibeDimens.haloSpread)
++            .testTag(tag = "HeaderBarComponent"),
+         windowInsets = windowInsets,
+         colors = bitwardenTopAppBarColors(),
+         scrollBehavior = scrollBehavior,
++        expandedHeight = 68.dp,
+         navigationIcon = {
+             navigationIcon?.let {
+-                BitwardenStandardIconButton(
+-                    painter = it.navigationIcon,
+-                    contentDescription = it.navigationIconContentDescription,
+-                    onClick = it.onNavigationIconClick,
+-                    modifier = Modifier
+-                        .testTag(tag = "CloseButton")
+-                        .mirrorIfRtl(),
+-                )
++                CompositionLocalProvider(LocalHeaderIconOutlined provides true) {
++                    BitwardenStandardIconButton(
++                        painter = it.navigationIcon,
++                        contentDescription = it.navigationIconContentDescription,
++                        onClick = it.onNavigationIconClick,
++                        modifier = Modifier
++                            .padding(start = 16.dp, end = 8.dp)
++                            .testTag(tag = "CloseButton")
++                            .mirrorIfRtl(),
++                    )
++                }
+             }
+         },
+         title = {
+             val interactionSource = remember { MutableInteractionSource() }
+             TextField(
+                 colors = bitwardenTextFieldColors(),
+-                textStyle = BitwardenTheme.typography.bodyLarge,
++                textStyle = BitwardenTheme.typography.labelLarge,
+                 placeholder = { Text(text = placeholder) },
+                 value = searchTerm,
+                 singleLine = true,
+@@ -103,11 +119,11 @@ fun BitwardenSearchTopAppBar(
+                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                 interactionSource = interactionSource,
+                 modifier = Modifier
++                    .padding(end = 16.dp)
+                     .tabNavigation()
+-                    .interactiveBorder(
+-                        interactionSource = interactionSource,
+-                        shape = BitwardenTheme.shapes.content,
+-                    )
++                    .clip(shape = pillShape)
++                    .background(color = VibePalette.Black)
++                    .vibeOutline(shape = pillShape)
+                     .testTag("SearchFieldEntry")
+                     .focusRequester(focusRequester)
+                     .fillMaxWidth(),
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/BitwardenTopAppBar.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/BitwardenTopAppBar.kt
+index b58a682..5d61325 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/BitwardenTopAppBar.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/BitwardenTopAppBar.kt
+@@ -1,11 +1,16 @@
+ package com.bitwarden.ui.platform.components.appbar
+ 
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.RowScope
++import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.WindowInsets
+ import androidx.compose.foundation.layout.WindowInsetsSides
+ import androidx.compose.foundation.layout.displayCutout
+ import androidx.compose.foundation.layout.only
++import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.union
++import androidx.compose.foundation.layout.width
+ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.MediumTopAppBar
+ import androidx.compose.material3.Text
+@@ -14,10 +19,12 @@ import androidx.compose.material3.TopAppBarDefaults
+ import androidx.compose.material3.TopAppBarScrollBehavior
+ import androidx.compose.material3.rememberTopAppBarState
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.painter.Painter
+ import androidx.compose.ui.layout.SubcomposeLayout
+@@ -37,6 +44,9 @@ import com.bitwarden.ui.platform.components.appbar.model.TopAppBarDividerStyle
+ import com.bitwarden.ui.platform.components.button.BitwardenStandardIconButton
+ import com.bitwarden.ui.platform.components.util.rememberVectorPainter
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.LocalHeaderIconOutlined
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.floatingSurface
+ 
+ /**
+  * Represents a Bitwarden styled [TopAppBar] that assumes the following components:
+@@ -103,7 +113,7 @@ fun BitwardenTopAppBar(
+         .union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
+     dividerStyle: TopAppBarDividerStyle = TopAppBarDividerStyle.ON_SCROLL,
+     actions: @Composable RowScope.() -> Unit = {},
+-    minimumHeight: Dp = 48.dp,
++    minimumHeight: Dp = 64.dp,
+ ) {
+     var titleTextHasOverflow by remember(key1 = title) { mutableStateOf(false) }
+     // Without this sub-compose layout, there would be flickering when displaying the
+@@ -173,10 +183,28 @@ private fun InternalMediumTopAppBar(
+         windowInsets = windowInsets,
+         colors = bitwardenTopAppBarColors(),
+         scrollBehavior = scrollBehavior,
+-        navigationIcon = { NavigationIconButton(navigationIcon = navigationIcon) },
++        navigationIcon = {
++            CompositionLocalProvider(LocalHeaderIconOutlined provides true) {
++                NavigationIconButton(navigationIcon = navigationIcon)
++            }
++        },
+         collapsedHeight = minimumHeight,
+-        title = { TitleText(title = title) },
+-        actions = actions,
++        title = {
++            TitleText(
++                title = title,
++                modifier = Modifier.padding(start = if (navigationIcon == null) 8.dp else 0.dp),
++            )
++        },
++        actions = {
++            CompositionLocalProvider(LocalHeaderIconOutlined provides true) {
++                Row(
++                    horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
++                    verticalAlignment = Alignment.CenterVertically,
++                    content = actions,
++                )
++                Spacer(modifier = Modifier.width(width = 16.dp))
++            }
++        },
+         modifier = modifier.topAppBarModifier(
+             scrollBehavior = scrollBehavior,
+             dividerStyle = dividerStyle,
+@@ -201,7 +229,11 @@ private fun InternalDefaultTopAppBar(
+         windowInsets = windowInsets,
+         colors = bitwardenTopAppBarColors(),
+         scrollBehavior = scrollBehavior,
+-        navigationIcon = { NavigationIconButton(navigationIcon = navigationIcon) },
++        navigationIcon = {
++            CompositionLocalProvider(LocalHeaderIconOutlined provides true) {
++                NavigationIconButton(navigationIcon = navigationIcon)
++            }
++        },
+         expandedHeight = minimumHeight,
+         title = {
+             TitleText(
+@@ -209,9 +241,19 @@ private fun InternalDefaultTopAppBar(
+                 maxLines = 1,
+                 softWrap = false,
+                 onTextLayout = onTitleTextLayout,
++                modifier = Modifier.padding(start = if (navigationIcon == null) 8.dp else 0.dp),
+             )
+         },
+-        actions = actions,
++        actions = {
++            CompositionLocalProvider(LocalHeaderIconOutlined provides true) {
++                Row(
++                    horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
++                    verticalAlignment = Alignment.CenterVertically,
++                    content = actions,
++                )
++                Spacer(modifier = Modifier.width(width = 16.dp))
++            }
++        },
+         modifier = modifier.topAppBarModifier(
+             scrollBehavior = scrollBehavior,
+             dividerStyle = dividerStyle,
+@@ -230,6 +272,7 @@ private fun NavigationIconButton(
+             contentDescription = it.navigationIconContentDescription,
+             onClick = it.onNavigationIconClick,
+             modifier = modifier
++                .padding(start = 16.dp, end = 8.dp)
+                 .testTag(tag = "CloseButton")
+                 .mirrorIfRtl(),
+         )
+@@ -258,25 +301,11 @@ private fun TitleText(
+ @OptIn(ExperimentalMaterial3Api::class)
+ @Composable
+ private fun Modifier.topAppBarModifier(
+-    scrollBehavior: TopAppBarScrollBehavior,
+-    dividerStyle: TopAppBarDividerStyle,
++    @Suppress("UNUSED_PARAMETER") scrollBehavior: TopAppBarScrollBehavior,
++    @Suppress("UNUSED_PARAMETER") dividerStyle: TopAppBarDividerStyle,
+ ): Modifier = this
++    .floatingSurface(blur = VibeDimens.haloBlur, spread = VibeDimens.haloSpread)
+     .testTag(tag = "HeaderBarComponent")
+-    .scrolledContainerBottomDivider(
+-        topAppBarScrollBehavior = scrollBehavior,
+-        enabled = when (dividerStyle) {
+-            TopAppBarDividerStyle.NONE -> false
+-            TopAppBarDividerStyle.STATIC -> false
+-            TopAppBarDividerStyle.ON_SCROLL -> true
+-        },
+-    )
+-    .bottomDivider(
+-        enabled = when (dividerStyle) {
+-            TopAppBarDividerStyle.NONE -> false
+-            TopAppBarDividerStyle.STATIC -> true
+-            TopAppBarDividerStyle.ON_SCROLL -> false
+-        },
+-    )
+ 
+ @OptIn(ExperimentalMaterial3Api::class)
+ @Preview
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/action/BitwardenOverflowActionItem.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/action/BitwardenOverflowActionItem.kt
+index c3acacd..5c7a5d1 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/action/BitwardenOverflowActionItem.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/appbar/action/BitwardenOverflowActionItem.kt
+@@ -1,6 +1,7 @@
+ package com.bitwarden.ui.platform.components.appbar.action
+ 
+ import androidx.annotation.DrawableRes
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.widthIn
+@@ -36,6 +37,8 @@ import com.bitwarden.ui.platform.components.button.BitwardenStandardIconButton
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
+ import kotlinx.collections.immutable.ImmutableList
+ import kotlinx.collections.immutable.persistentListOf
+ 
+@@ -80,7 +83,8 @@ fun BitwardenOverflowActionItem(
+             expanded = isOverflowMenuVisible,
+             onDismissRequest = { isOverflowMenuVisible = false },
+             offset = DpOffset(x = (-12).dp, y = 0.dp),
+-            containerColor = BitwardenTheme.colorScheme.background.primary,
++            containerColor = VibePalette.Black,
++            border = BorderStroke(width = VibeDimens.outline, color = VibePalette.Cream),
+             modifier = Modifier
+                 .semantics { testTagsAsResourceId = true }
+                 .testTag("FloatingOptionsContent")
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/badge/BitwardenStatusBadge.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/badge/BitwardenStatusBadge.kt
+index f6b24f1..21a8d5b 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/badge/BitwardenStatusBadge.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/badge/BitwardenStatusBadge.kt
+@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
+ import com.bitwarden.annotation.OmitFromCoverage
+ import com.bitwarden.ui.platform.feature.settings.appearance.model.AppTheme
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
+ import com.bitwarden.ui.platform.theme.color.BitwardenColorScheme
+ 
+ /**
+@@ -35,7 +36,7 @@ fun BitwardenStatusBadge(
+         modifier = modifier
+             .height(24.dp)
+             .border(
+-                width = 1.dp,
++                width = VibeDimens.outline,
+                 color = colors.border,
+                 shape = BitwardenTheme.shapes.badge,
+             ),
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/bottomsheet/BitwardenModalBottomSheet.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/bottomsheet/BitwardenModalBottomSheet.kt
+index ca7f027..9fef99d 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/bottomsheet/BitwardenModalBottomSheet.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/bottomsheet/BitwardenModalBottomSheet.kt
+@@ -24,6 +24,8 @@ import com.bitwarden.ui.platform.components.util.rememberVectorPainter
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.vibeOutline
+ import kotlinx.coroutines.launch
+ import org.jetbrains.annotations.VisibleForTesting
+ 
+@@ -60,6 +62,9 @@ fun BitwardenModalBottomSheet(
+         modifier = modifier.semantics { this.IsBottomSheet = true },
+         dragHandle = null,
+         sheetState = sheetState,
++        containerColor = VibePalette.Black,
++        contentColor = VibePalette.Cream,
++        scrimColor = VibePalette.Black.copy(alpha = 0.75f),
+         contentWindowInsets = {
+             WindowInsets(left = 0, top = 0, right = 0, bottom = 0)
+         },
+@@ -84,6 +89,7 @@ fun BitwardenModalBottomSheet(
+                 )
+             },
+             modifier = Modifier
++                .vibeOutline(shape = BitwardenTheme.shapes.bottomSheet)
+                 .nestedScroll(scrollBehavior.nestedScrollConnection)
+                 .fillMaxSize(),
+         ) {
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenBaseButton.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenBaseButton.kt
+index 4d7d776..31d8145 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenBaseButton.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenBaseButton.kt
+@@ -30,8 +30,8 @@ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.unit.dp
+ import com.bitwarden.ui.platform.base.util.interactiveBorder
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
+ import com.bitwarden.ui.platform.theme.animation.focusAnimationSpec
+-import com.bitwarden.ui.platform.theme.ripple.NoFocusRippleConfig
+ 
+ /**
+  * A customized based button similar to the Material3 [Button] but with our own custom focus state.
+@@ -53,7 +53,7 @@ internal fun BitwardenBaseButton(
+     val contentColor = if (enabled) colors.contentColor else colors.disabledContentColor
+     val isFocused by interactionSource.collectIsFocusedAsState()
+     val isHovered by interactionSource.collectIsHoveredAsState()
+-    CompositionLocalProvider(LocalRippleConfiguration provides NoFocusRippleConfig) {
++    CompositionLocalProvider(LocalRippleConfiguration provides null) {
+         Surface(
+             onClick = onClick,
+             enabled = enabled,
+@@ -68,7 +68,7 @@ internal fun BitwardenBaseButton(
+                 modifier = Modifier
+                     .defaultMinSize(
+                         minWidth = ButtonDefaults.MinWidth,
+-                        minHeight = ButtonDefaults.MinHeight,
++                        minHeight = VibeDimens.button,
+                     )
+                     .interactiveBorder(
+                         interactionSource = interactionSource,
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenFilledButton.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenFilledButton.kt
+index 635a821..81c5a6c 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenFilledButton.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenFilledButton.kt
+@@ -1,5 +1,6 @@
+ package com.bitwarden.ui.platform.components.button
+ 
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.PaddingValues
+@@ -19,7 +20,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.tooling.preview.Preview
+ import androidx.compose.ui.unit.dp
+-import com.bitwarden.ui.platform.base.util.cardStyle
++import com.bitwarden.ui.platform.base.util.cardPadding
+ import com.bitwarden.ui.platform.base.util.nullableTestTag
+ import com.bitwarden.ui.platform.components.button.color.bitwardenFilledButtonColors
+ import com.bitwarden.ui.platform.components.button.model.BitwardenButtonData
+@@ -29,6 +30,7 @@ import com.bitwarden.ui.platform.components.util.throttledClick
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
+ 
+ /**
+  * Represents a Bitwarden-styled filled [Button].
+@@ -107,16 +109,24 @@ fun BitwardenFilledButton(
+             .semantics(mergeDescendants = true) {
+                 contentDescription = formattedContentDescription
+             }
+-            .cardStyle(cardStyle = cardStyle, padding = cardInsets),
++            .cardPadding(cardStyle = cardStyle, paddingValues = cardInsets),
+         onClick = throttledClick(onClick = onClick),
+         enabled = isEnabled,
+         contentPadding = PaddingValues(
+-            top = 10.dp,
+-            bottom = 10.dp,
+-            start = if (icon == null) 24.dp else 16.dp,
+-            end = 24.dp,
++            top = 12.dp,
++            bottom = 12.dp,
++            start = if (icon == null) 22.dp else 18.dp,
++            end = 22.dp,
+         ),
+         shape = BitwardenTheme.shapes.button,
++        border = if (!isEnabled) {
++            BorderStroke(
++                width = VibeDimens.outline,
++                color = BitwardenTheme.colorScheme.outlineButton.borderDisabled,
++            )
++        } else {
++            null
++        },
+         colors = colors,
+         focusColor = colors.contentColor,
+         interactionSource = interactionSource,
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenFilledIconButton.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenFilledIconButton.kt
+index 5bccd3e..e946338 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenFilledIconButton.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenFilledIconButton.kt
+@@ -1,34 +1,31 @@
+ package com.bitwarden.ui.platform.components.button
+ 
+ import androidx.annotation.DrawableRes
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+-import androidx.compose.material3.FilledIconButton
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material3.Icon
++import androidx.compose.material3.IconButton
+ import androidx.compose.material3.LocalRippleConfiguration
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.semantics.contentDescription
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.tooling.preview.Preview
+-import com.bitwarden.ui.platform.base.util.interactiveBorder
+-import com.bitwarden.ui.platform.components.button.color.bitwardenFilledIconButtonColors
++import androidx.compose.ui.unit.dp
++import com.bitwarden.ui.platform.components.button.color.bitwardenStandardIconButtonColors
+ import com.bitwarden.ui.platform.components.util.rememberVectorPainter
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
+-import com.bitwarden.ui.platform.theme.ripple.NoFocusRippleConfig
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+- * A filled icon button that displays an icon.
+- *
+- * @param vectorIconRes Icon to display on the button.
+- * @param contentDescription The content description for this icon button.
+- * @param onClick Callback for when the icon button is clicked.
+- * @param modifier A [Modifier] for the composable.
+- * @param interactionSource A [MutableInteractionSource] for observing and emitting interactions
+- * for this component.
+- * @param isEnabled Whether the button should be enabled.
++ * VibeOS v5 circular outlined icon button (replaces Material filled icon button).
+  */
+ @Composable
+ fun BitwardenFilledIconButton(
+@@ -39,20 +36,23 @@ fun BitwardenFilledIconButton(
+     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+     isEnabled: Boolean = true,
+ ) {
+-    val colors = bitwardenFilledIconButtonColors()
+-    CompositionLocalProvider(LocalRippleConfiguration provides NoFocusRippleConfig) {
+-        FilledIconButton(
++    val ringColor = if (isEnabled) {
++        VibePalette.Cream
++    } else {
++        BitwardenTheme.colorScheme.outlineButton.borderDisabled
++    }
++    CompositionLocalProvider(LocalRippleConfiguration provides null) {
++        IconButton(
+             onClick = onClick,
+-            colors = colors,
++            colors = bitwardenStandardIconButtonColors(contentColor = VibePalette.Cream),
+             enabled = isEnabled,
+-            shape = BitwardenTheme.shapes.button,
++            shape = CircleShape,
+             interactionSource = interactionSource,
+             modifier = modifier
+-                .interactiveBorder(
+-                    interactionSource = interactionSource,
+-                    shape = BitwardenTheme.shapes.button,
+-                    color = colors.containerColor,
+-                )
++                .size(size = 40.dp)
++                .clip(shape = CircleShape)
++                .background(color = VibePalette.Black)
++                .vibeOutline(shape = CircleShape, color = ringColor)
+                 .semantics(mergeDescendants = true) {
+                     this.contentDescription = contentDescription
+                 },
+@@ -60,6 +60,7 @@ fun BitwardenFilledIconButton(
+             Icon(
+                 painter = rememberVectorPainter(id = vectorIconRes),
+                 contentDescription = null,
++                modifier = Modifier.size(size = 18.dp),
+             )
+         }
+     }
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenOutlinedButton.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenOutlinedButton.kt
+index 4116d51..0c0911e 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenOutlinedButton.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenOutlinedButton.kt
+@@ -19,7 +19,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.tooling.preview.Preview
+ import androidx.compose.ui.unit.dp
+-import com.bitwarden.ui.platform.base.util.cardStyle
++import com.bitwarden.ui.platform.base.util.cardPadding
+ import com.bitwarden.ui.platform.base.util.nullableTestTag
+ import com.bitwarden.ui.platform.components.button.color.bitwardenOutlinedButtonColors
+ import com.bitwarden.ui.platform.components.button.model.BitwardenButtonData
+@@ -30,6 +30,7 @@ import com.bitwarden.ui.platform.components.util.throttledClick
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
+ 
+ /**
+  * Represents a Bitwarden-styled filled [OutlinedButton].
+@@ -108,20 +109,20 @@ fun BitwardenOutlinedButton(
+             .semantics(mergeDescendants = true) {
+                 contentDescription = formattedContentDescription
+             }
+-            .cardStyle(cardStyle = cardStyle, padding = cardInsets),
++            .cardPadding(cardStyle = cardStyle, paddingValues = cardInsets),
+         onClick = throttledClick(onClick = onClick),
+         enabled = isEnabled,
+         interactionSource = interactionSource,
+         contentPadding = PaddingValues(
+-            top = 10.dp,
+-            bottom = 10.dp,
+-            start = if (icon == null) 24.dp else 16.dp,
+-            end = 24.dp,
++            top = 12.dp,
++            bottom = 12.dp,
++            start = if (icon == null) 22.dp else 18.dp,
++            end = 22.dp,
+         ),
+         colors = colors.materialButtonColors,
+         focusColor = colors.materialButtonColors.contentColor,
+         border = BorderStroke(
+-            width = 1.dp,
++            width = VibeDimens.outline,
+             color = if (isEnabled) {
+                 colors.outlineBorderColor
+             } else {
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenStandardIconButton.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenStandardIconButton.kt
+index eb87463..aed2583 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenStandardIconButton.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenStandardIconButton.kt
+@@ -1,24 +1,33 @@
+ package com.bitwarden.ui.platform.components.button
+ 
+ import androidx.annotation.DrawableRes
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.interaction.MutableInteractionSource
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.IconButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.painter.Painter
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.semantics.contentDescription
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.tooling.preview.Preview
++import androidx.compose.ui.unit.dp
+ import com.bitwarden.ui.platform.base.util.interactiveBorder
+ import com.bitwarden.ui.platform.components.button.color.bitwardenStandardIconButtonColors
+ import com.bitwarden.ui.platform.components.util.rememberVectorPainter
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.LocalHeaderIconOutlined
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+  * A standard icon button that displays an icon.
+@@ -93,6 +102,23 @@ fun BitwardenStandardIconButton(
+     } else {
+         contentDescription
+     }
++    val isHeaderOutlined = LocalHeaderIconOutlined.current
++    val outlineModifier = if (isHeaderOutlined) {
++        Modifier
++            .size(size = VibeDimens.button)
++            .clip(shape = CircleShape)
++            .background(color = VibePalette.Black)
++            .vibeOutline(
++                shape = CircleShape,
++                color = if (isEnabled) {
++                    contentColor
++                } else {
++                    BitwardenTheme.colorScheme.outlineButton.borderDisabled
++                },
++            )
++    } else {
++        Modifier
++    }
+     IconButton(
+         onClick = onClick,
+         colors = bitwardenStandardIconButtonColors(contentColor = contentColor),
+@@ -100,6 +126,7 @@ fun BitwardenStandardIconButton(
+         shape = BitwardenTheme.shapes.button,
+         interactionSource = interactionSource,
+         modifier = modifier
++            .then(outlineModifier)
+             .interactiveBorder(
+                 interactionSource = interactionSource,
+                 shape = BitwardenTheme.shapes.button,
+@@ -112,6 +139,7 @@ fun BitwardenStandardIconButton(
+         Icon(
+             painter = painter,
+             contentDescription = null,
++            modifier = if (isHeaderOutlined) Modifier.size(size = 20.dp) else Modifier,
+         )
+     }
+ }
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenTonalIconButton.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenTonalIconButton.kt
+index fe85498..e61b089 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenTonalIconButton.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/button/BitwardenTonalIconButton.kt
+@@ -1,34 +1,31 @@
+ package com.bitwarden.ui.platform.components.button
+ 
+ import androidx.annotation.DrawableRes
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+-import androidx.compose.material3.FilledIconButton
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material3.Icon
++import androidx.compose.material3.IconButton
+ import androidx.compose.material3.LocalRippleConfiguration
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.semantics.contentDescription
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.tooling.preview.Preview
+-import com.bitwarden.ui.platform.base.util.interactiveBorder
+-import com.bitwarden.ui.platform.components.button.color.bitwardenTonalIconButtonColors
++import androidx.compose.ui.unit.dp
++import com.bitwarden.ui.platform.components.button.color.bitwardenStandardIconButtonColors
+ import com.bitwarden.ui.platform.components.util.rememberVectorPainter
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
+-import com.bitwarden.ui.platform.theme.ripple.NoFocusRippleConfig
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+- * A tonal icon button that displays an icon.
+- *
+- * @param vectorIconRes Icon to display on the button.
+- * @param contentDescription The content description for this icon button.
+- * @param onClick Callback for when the icon button is clicked.
+- * @param modifier A [Modifier] for the composable.
+- * @param interactionSource A [MutableInteractionSource] for observing and emitting interactions
+- * for this component.
+- * @param isEnabled Whether the button should be enabled.
++ * VibeOS v5 circular outlined icon button (replaces Material tonal icon button).
+  */
+ @Composable
+ fun BitwardenTonalIconButton(
+@@ -39,20 +36,23 @@ fun BitwardenTonalIconButton(
+     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+     isEnabled: Boolean = true,
+ ) {
+-    val colors = bitwardenTonalIconButtonColors()
+-    CompositionLocalProvider(LocalRippleConfiguration provides NoFocusRippleConfig) {
+-        FilledIconButton(
++    val ringColor = if (isEnabled) {
++        VibePalette.Cream
++    } else {
++        BitwardenTheme.colorScheme.outlineButton.borderDisabled
++    }
++    CompositionLocalProvider(LocalRippleConfiguration provides null) {
++        IconButton(
+             onClick = onClick,
+-            colors = colors,
++            colors = bitwardenStandardIconButtonColors(contentColor = VibePalette.Cream),
+             enabled = isEnabled,
+-            shape = BitwardenTheme.shapes.button,
++            shape = CircleShape,
+             interactionSource = interactionSource,
+             modifier = modifier
+-                .interactiveBorder(
+-                    interactionSource = interactionSource,
+-                    shape = BitwardenTheme.shapes.button,
+-                    color = colors.containerColor,
+-                )
++                .size(size = 40.dp)
++                .clip(shape = CircleShape)
++                .background(color = VibePalette.Black)
++                .vibeOutline(shape = CircleShape, color = ringColor)
+                 .semantics(mergeDescendants = true) {
+                     this.contentDescription = contentDescription
+                 },
+@@ -60,6 +60,7 @@ fun BitwardenTonalIconButton(
+             Icon(
+                 painter = rememberVectorPainter(id = vectorIconRes),
+                 contentDescription = null,
++                modifier = Modifier.size(size = 18.dp),
+             )
+         }
+     }
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenActionCard.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenActionCard.kt
+index d0f2635..b6726e3 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenActionCard.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenActionCard.kt
+@@ -37,6 +37,8 @@ import com.bitwarden.ui.platform.components.util.rememberVectorPainter
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
+ import com.bitwarden.ui.util.asText
+ 
+ /**
+@@ -66,9 +68,12 @@ fun BitwardenActionCard(
+     Card(
+         modifier = modifier,
+         shape = BitwardenTheme.shapes.actionCard,
+-        colors = bitwardenCardColors(),
+-        elevation = CardDefaults.elevatedCardElevation(),
+-        border = BorderStroke(width = 1.dp, color = BitwardenTheme.colorScheme.stroke.border),
++        colors = bitwardenCardColors(containerColor = VibePalette.Black),
++        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
++        border = BorderStroke(
++            width = VibeDimens.outline,
++            color = BitwardenTheme.colorScheme.stroke.border,
++        ),
+     ) {
+         var rowBottomPx by remember { mutableIntStateOf(0) }
+         var titleBottomPx by remember { mutableIntStateOf(0) }
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenActionCardSmall.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenActionCardSmall.kt
+index b923ee6..1d0cfb9 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenActionCardSmall.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenActionCardSmall.kt
+@@ -39,8 +39,9 @@ import com.bitwarden.ui.platform.components.card.color.bitwardenCardColors
+ import com.bitwarden.ui.platform.components.util.rememberVectorPainter
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
+ import com.bitwarden.ui.platform.theme.animation.focusAnimationSpec
+-import com.bitwarden.ui.platform.theme.ripple.NoFocusRippleConfig
+ 
+ /**
+  * A reusable card for displaying actions to the user.
+@@ -60,15 +61,15 @@ fun BitwardenActionCardSmall(
+     val isFocused by interactionSource.collectIsFocusedAsState()
+     val isHovered by interactionSource.collectIsHoveredAsState()
+     val borderWidth by animateDpAsState(
+-        targetValue = if (isFocused || isHovered) 2.dp else 1.dp,
++        targetValue = if (isFocused || isHovered) 2.dp else VibeDimens.outline,
+         animationSpec = focusAnimationSpec(),
+     )
+-    CompositionLocalProvider(LocalRippleConfiguration provides NoFocusRippleConfig) {
++    CompositionLocalProvider(LocalRippleConfiguration provides null) {
+         Card(
+             onClick = onCardClicked,
+             shape = BitwardenTheme.shapes.actionCard,
+             colors = colors,
+-            elevation = CardDefaults.elevatedCardElevation(),
++            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+             border = BorderStroke(
+                 width = borderWidth,
+                 color = BitwardenTheme.colorScheme.stroke.border,
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenContentCard.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenContentCard.kt
+index 9f72191..ca4d4b9 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenContentCard.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenContentCard.kt
+@@ -1,16 +1,18 @@
+ package com.bitwarden.ui.platform.components.card
+ 
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.runtime.Composable
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.text.TextStyle
+-import com.bitwarden.ui.platform.base.util.cardBackground
+ import com.bitwarden.ui.platform.components.content.BitwardenContentBlock
+ import com.bitwarden.ui.platform.components.content.model.ContentBlockData
+-import com.bitwarden.ui.platform.components.model.CardStyle
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.vibeOutline
+ import kotlinx.collections.immutable.ImmutableList
+ 
+ /**
+@@ -35,7 +37,9 @@ fun BitwardenContentCard(
+     Column(
+         modifier = modifier
+             .fillMaxWidth()
+-            .cardBackground(cardStyle = CardStyle.Full, color = contentBackgroundColor),
++            .clip(shape = BitwardenTheme.shapes.actionCard)
++            .background(color = VibePalette.Black)
++            .vibeOutline(shape = BitwardenTheme.shapes.actionCard),
+     ) {
+         contentItems.forEachIndexed { index, item ->
+             BitwardenContentBlock(
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenInfoCalloutCard.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenInfoCalloutCard.kt
+index 4b4f967..bdc9581 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenInfoCalloutCard.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/card/BitwardenInfoCalloutCard.kt
+@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.dp
+ import com.bitwarden.ui.platform.components.icon.BitwardenIcon
+ import com.bitwarden.ui.platform.components.icon.model.IconData
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+  * Represents a Bitwarden-styled info callout.
+@@ -35,9 +37,10 @@ fun BitwardenInfoCalloutCard(
+         modifier = modifier
+             .defaultMinSize(minHeight = 50.dp)
+             .background(
+-                color = BitwardenTheme.colorScheme.background.tertiary,
++                color = VibePalette.Black,
+                 shape = BitwardenTheme.shapes.infoCallout,
+             )
++            .vibeOutline(shape = BitwardenTheme.shapes.infoCallout)
+             .padding(all = 16.dp),
+     ) {
+         startIcon?.let {
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenBasicDialog.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenBasicDialog.kt
+index f7fa00e..fada6aa 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenBasicDialog.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenBasicDialog.kt
+@@ -34,6 +34,7 @@ import com.bitwarden.ui.platform.composition.LocalIntentManager
+ import com.bitwarden.ui.platform.manager.IntentManager
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+  * Represents a Bitwarden-styled dialog.
+@@ -72,7 +73,8 @@ fun BitwardenBasicDialog(
+                 .background(
+                     color = BitwardenTheme.colorScheme.background.primary,
+                     shape = BitwardenTheme.shapes.dialog,
+-                ),
++                )
++                .vibeOutline(shape = BitwardenTheme.shapes.dialog),
+             horizontalAlignment = Alignment.End,
+         ) {
+             Spacer(modifier = Modifier.height(height = 24.dp))
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenDatePickerDialog.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenDatePickerDialog.kt
+index fafa735..52512c9 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenDatePickerDialog.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenDatePickerDialog.kt
+@@ -1,5 +1,6 @@
+ package com.bitwarden.ui.platform.components.dialog
+ 
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+@@ -32,6 +33,8 @@ import com.bitwarden.ui.platform.components.field.color.bitwardenTextFieldColors
+ import com.bitwarden.ui.platform.composition.LocalClock
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
+ import java.time.Clock
+ import java.time.Instant
+ import java.time.LocalDate
+@@ -108,6 +111,7 @@ fun BitwardenDatePickerDialog(
+                 .heightIn(max = 568.0.dp),
+             shape = BitwardenTheme.shapes.dialog,
+             color = colors.containerColor,
++            border = BorderStroke(width = VibeDimens.outline, color = VibePalette.Cream),
+         ) {
+             Column {
+                 // Wrap the content in a Box with a weight of 1f to ensure that any buttons
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenSelectionDialog.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenSelectionDialog.kt
+index 6261e90..12404fc 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenSelectionDialog.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenSelectionDialog.kt
+@@ -31,6 +31,7 @@ import com.bitwarden.ui.platform.components.dialog.util.maxDialogHeight
+ import com.bitwarden.ui.platform.components.divider.BitwardenHorizontalDivider
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+  * Displays a dialog with a title and "Cancel" button.
+@@ -73,7 +74,8 @@ fun BitwardenSelectionDialog(
+                 .background(
+                     color = BitwardenTheme.colorScheme.background.primary,
+                     shape = BitwardenTheme.shapes.dialog,
+-                ),
++                )
++                .vibeOutline(shape = BitwardenTheme.shapes.dialog),
+             horizontalAlignment = Alignment.End,
+         ) {
+             Text(
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenTextEntryDialog.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenTextEntryDialog.kt
+index 1af9b3e..2575012 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenTextEntryDialog.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenTextEntryDialog.kt
+@@ -23,6 +23,7 @@ import com.bitwarden.ui.platform.components.field.BitwardenTextField
+ import com.bitwarden.ui.platform.components.model.CardStyle
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+  * Represents a Bitwarden-styled dialog that is used to enter text.
+@@ -91,10 +92,12 @@ fun BitwardenTextEntryDialog(
+         iconContentColor = BitwardenTheme.colorScheme.icon.secondary,
+         titleContentColor = BitwardenTheme.colorScheme.text.primary,
+         textContentColor = BitwardenTheme.colorScheme.text.primary,
+-        modifier = Modifier.semantics {
+-            testTagsAsResourceId = true
+-            testTag = "AlertPopup"
+-        },
++        modifier = Modifier
++            .vibeOutline(shape = BitwardenTheme.shapes.dialog)
++            .semantics {
++                testTagsAsResourceId = true
++                testTag = "AlertPopup"
++            },
+     )
+ 
+     if (autoFocus && shouldRequestFocus) {
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenTimePickerDialog.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenTimePickerDialog.kt
+index ad7930c..9ba02cd 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenTimePickerDialog.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenTimePickerDialog.kt
+@@ -1,5 +1,6 @@
+ package com.bitwarden.ui.platform.components.dialog
+ 
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.ColumnScope
+ import androidx.compose.foundation.layout.IntrinsicSize
+@@ -36,6 +37,8 @@ import com.bitwarden.ui.platform.components.button.BitwardenTextButton
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
+ 
+ /**
+  * A custom composable representing a dialog that displays the time picker dialog.
+@@ -141,6 +144,7 @@ private fun TimePickerDialog(
+             shape = BitwardenTheme.shapes.dialog,
+             color = BitwardenTheme.colorScheme.background.primary,
+             contentColor = BitwardenTheme.colorScheme.text.primary,
++            border = BorderStroke(width = VibeDimens.outline, color = VibePalette.Cream),
+             modifier = Modifier
+                 .semantics {
+                     testTagsAsResourceId = true
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenTwoButtonDialog.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenTwoButtonDialog.kt
+index 2322f30..5c536d0 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenTwoButtonDialog.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/BitwardenTwoButtonDialog.kt
+@@ -33,6 +33,7 @@ import com.bitwarden.ui.platform.components.dialog.util.maxDialogHeight
+ import com.bitwarden.ui.platform.components.dialog.util.maxDialogWidth
+ import com.bitwarden.ui.platform.components.divider.BitwardenHorizontalDivider
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+  * Represents a Bitwarden-styled dialog with two buttons.
+@@ -175,7 +176,8 @@ fun BitwardenTwoButtonDialog(
+                 .background(
+                     color = BitwardenTheme.colorScheme.background.primary,
+                     shape = BitwardenTheme.shapes.dialog,
+-                ),
++                )
++                .vibeOutline(shape = BitwardenTheme.shapes.dialog),
+             horizontalAlignment = Alignment.End,
+         ) {
+             Spacer(modifier = Modifier.height(24.dp))
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/row/BitwardenBasicDialogRow.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/row/BitwardenBasicDialogRow.kt
+index 43a1ebc..46d97ce 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/row/BitwardenBasicDialogRow.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/dialog/row/BitwardenBasicDialogRow.kt
+@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
+ import com.bitwarden.ui.platform.base.util.interactiveBorder
+ import com.bitwarden.ui.platform.components.dialog.BitwardenSelectionDialog
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibePressIndication
+ 
+ /**
+  * A simple clickable row for use within a [BitwardenSelectionDialog] as an alternative to a
+@@ -39,7 +40,7 @@ fun BitwardenBasicDialogRow(
+         modifier = modifier
+             .clickable(
+                 interactionSource = interactionSource,
+-                indication = ripple(color = BitwardenTheme.colorScheme.background.pressed),
++                indication = VibePressIndication,
+                 onClick = onClick,
+                 role = Role.Button,
+             )
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/divider/BitwardenHorizontalDivider.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/divider/BitwardenHorizontalDivider.kt
+index ef5ad29..13caef6 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/divider/BitwardenHorizontalDivider.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/divider/BitwardenHorizontalDivider.kt
+@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.dp
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
+ 
+ /**
+  * A divider line.
+@@ -19,7 +20,7 @@ import com.bitwarden.ui.platform.theme.BitwardenTheme
+ @Composable
+ fun BitwardenHorizontalDivider(
+     modifier: Modifier = Modifier,
+-    thickness: Dp = (0.5).dp,
++    thickness: Dp = VibeDimens.divider,
+     color: Color = BitwardenTheme.colorScheme.stroke.divider,
+ ) {
+     HorizontalDivider(
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/fab/BitwardenExpandableFloatingActionButton.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/fab/BitwardenExpandableFloatingActionButton.kt
+index c343b6c..0c9515c 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/fab/BitwardenExpandableFloatingActionButton.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/fab/BitwardenExpandableFloatingActionButton.kt
+@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.sizeIn
+ import androidx.compose.foundation.layout.wrapContentSize
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material3.ExtendedFloatingActionButton
+ import androidx.compose.material3.FloatingActionButton
++import androidx.compose.material3.FloatingActionButtonDefaults
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.LocalRippleConfiguration
+ import androidx.compose.material3.Text
+@@ -36,7 +38,10 @@ import com.bitwarden.ui.platform.components.fab.model.ExpandableFabIcon
+ import com.bitwarden.ui.platform.components.fab.model.ExpandableFabOption
+ import com.bitwarden.ui.platform.components.util.rememberVectorPainter
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
+-import com.bitwarden.ui.platform.theme.ripple.NoFocusRippleConfig
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.blackHalo
++import com.bitwarden.ui.platform.theme.vibeOutline
+ import com.bitwarden.ui.util.Text
+ import kotlinx.collections.immutable.ImmutableList
+ 
+@@ -95,7 +100,7 @@ fun BitwardenExpandableFloatingActionButton(
+     isExpanded: Boolean,
+     onIsExpandedChange: (isExpanded: Boolean) -> Unit,
+ ) {
+-    CompositionLocalProvider(LocalRippleConfiguration provides NoFocusRippleConfig) {
++    CompositionLocalProvider(LocalRippleConfiguration provides null) {
+         Column(
+             horizontalAlignment = Alignment.End,
+             verticalArrangement = Arrangement.Bottom,
+@@ -137,15 +142,21 @@ fun BitwardenExpandableFloatingActionButton(
+             ExtendedFloatingActionButton(
+                 onClick = { onIsExpandedChange(!isExpanded) },
+                 expanded = if (label != null) !isExpanded else false,
+-                containerColor = BitwardenTheme.colorScheme.filledButton.background,
+-                contentColor = contentColor,
+-                shape = BitwardenTheme.shapes.fab,
++                containerColor = VibePalette.Cream,
++                contentColor = VibePalette.Black,
++                elevation = FloatingActionButtonDefaults.elevation(
++                    defaultElevation = 0.dp,
++                    pressedElevation = 0.dp,
++                    focusedElevation = 0.dp,
++                    hoveredElevation = 0.dp,
++                ),
++                shape = CircleShape,
+                 interactionSource = interactionSource,
+                 text = {
+                     label?.let {
+                         Text(
+                             text = it(),
+-                            style = BitwardenTheme.typography.labelMedium,
++                            style = BitwardenTheme.typography.labelLarge,
+                         )
+                     }
+                 },
+@@ -158,11 +169,10 @@ fun BitwardenExpandableFloatingActionButton(
+                             .nullableTestTag(tag = expandableFabIcon.icon.testTag),
+                     )
+                 },
+-                modifier = Modifier.interactiveBorder(
+-                    interactionSource = interactionSource,
+-                    shape = BitwardenTheme.shapes.fab,
+-                    color = contentColor,
+-                    inset = 2.dp,
++                modifier = Modifier.blackHalo(
++                    shape = CircleShape,
++                    blur = VibeDimens.fabHaloBlur,
++                    spread = VibeDimens.fabHaloSpread,
+                 ),
+             )
+         }
+@@ -178,18 +188,24 @@ private fun ExpandableFabOption(
+ ) {
+     FloatingActionButton(
+         onClick = { onFabOptionClick(expandableFabOption) },
+-        containerColor = BitwardenTheme.colorScheme.filledButton.background,
+-        contentColor = BitwardenTheme.colorScheme.filledButton.foreground,
+-        shape = BitwardenTheme.shapes.fabItem,
++        containerColor = VibePalette.Black,
++        contentColor = VibePalette.Cream,
++        elevation = FloatingActionButtonDefaults.elevation(
++            defaultElevation = 0.dp,
++            pressedElevation = 0.dp,
++            focusedElevation = 0.dp,
++            hoveredElevation = 0.dp,
++        ),
++        shape = CircleShape,
+         interactionSource = interactionSource,
+         modifier = modifier
+-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+-            .interactiveBorder(
+-                interactionSource = interactionSource,
+-                shape = BitwardenTheme.shapes.fabItem,
+-                color = BitwardenTheme.colorScheme.filledButton.foreground,
+-                inset = 2.dp,
+-            ),
++            .blackHalo(
++                shape = CircleShape,
++                blur = VibeDimens.fabHaloBlur,
++                spread = VibeDimens.fabHaloSpread,
++            )
++            .vibeOutline(shape = CircleShape)
++            .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+     ) {
+         Row(
+             horizontalArrangement = Arrangement.spacedBy(space = 12.dp),
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/fab/BitwardenFloatingActionButton.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/fab/BitwardenFloatingActionButton.kt
+index 0c18579..ab28fd2 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/fab/BitwardenFloatingActionButton.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/fab/BitwardenFloatingActionButton.kt
+@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.WindowInsetsSides
+ import androidx.compose.foundation.layout.displayCutout
+ import androidx.compose.foundation.layout.navigationBars
+ import androidx.compose.foundation.layout.only
++import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.union
+ import androidx.compose.foundation.layout.windowInsetsPadding
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material3.FloatingActionButton
++import androidx.compose.material3.FloatingActionButtonDefaults
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.LocalRippleConfiguration
+ import androidx.compose.runtime.Composable
+@@ -17,21 +20,13 @@ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.painter.Painter
+ import androidx.compose.ui.unit.dp
+-import com.bitwarden.ui.platform.base.util.interactiveBorder
+-import com.bitwarden.ui.platform.theme.BitwardenTheme
+-import com.bitwarden.ui.platform.theme.ripple.NoFocusRippleConfig
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.blackHalo
+ 
+ /**
+- * Represents a Bitwarden-styled [FloatingActionButton].
+- *
+- * @param onClick The callback when the button is clicked.
+- * @param painter The icon for the button.
+- * @param contentDescription The content description for the button.
+- * @param modifier The [Modifier] to be applied to the button.
+- * @param interactionSource A [MutableInteractionSource] for observing and emitting interactions
+- * for this component.
+- * @param windowInsets The insets to be applied to this composable. By default this will account for
+- * the insets that are on the sides and bottom of the screen (Display Cutout and Navigation bars).
++ * VibeOS v5 floating circular action button: 56 dp solid cream disc with black icon and
++ * 16 dp / 10 dp black halo (ported from `CircleButton` / `FloatingCircleButton`).
+  */
+ @Composable
+ fun BitwardenFloatingActionButton(
+@@ -44,26 +39,32 @@ fun BitwardenFloatingActionButton(
+         .only(sides = WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+         .union(insets = WindowInsets.navigationBars),
+ ) {
+-    val contentColor = BitwardenTheme.colorScheme.filledButton.foreground
+-    CompositionLocalProvider(LocalRippleConfiguration provides NoFocusRippleConfig) {
++    CompositionLocalProvider(LocalRippleConfiguration provides null) {
+         FloatingActionButton(
+-            containerColor = BitwardenTheme.colorScheme.filledButton.background,
+-            contentColor = contentColor,
++            containerColor = VibePalette.Cream,
++            contentColor = VibePalette.Black,
++            elevation = FloatingActionButtonDefaults.elevation(
++                defaultElevation = 0.dp,
++                pressedElevation = 0.dp,
++                focusedElevation = 0.dp,
++                hoveredElevation = 0.dp,
++            ),
+             onClick = onClick,
+-            shape = BitwardenTheme.shapes.fab,
++            shape = CircleShape,
+             interactionSource = interactionSource,
+             modifier = modifier
+                 .windowInsetsPadding(insets = windowInsets)
+-                .interactiveBorder(
+-                    interactionSource = interactionSource,
+-                    shape = BitwardenTheme.shapes.fab,
+-                    color = contentColor,
+-                    inset = 2.dp,
+-                ),
++                .blackHalo(
++                    shape = CircleShape,
++                    blur = VibeDimens.fabHaloBlur,
++                    spread = VibeDimens.fabHaloSpread,
++                )
++                .size(size = 56.dp),
+         ) {
+             Icon(
+                 painter = painter,
+                 contentDescription = contentDescription,
++                modifier = Modifier.size(size = 24.dp),
+             )
+         }
+     }
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/field/BitwardenPasswordField.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/field/BitwardenPasswordField.kt
+index 45efa53..05bbd58 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/field/BitwardenPasswordField.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/field/BitwardenPasswordField.kt
+@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.TextFieldValue
+ import androidx.compose.ui.text.input.VisualTransformation
+ import androidx.compose.ui.tooling.preview.Preview
+ import androidx.compose.ui.unit.dp
++import com.bitwarden.ui.platform.base.util.bottomDivider
+ import com.bitwarden.ui.platform.base.util.cardStyle
+ import com.bitwarden.ui.platform.base.util.nullableTestTag
+ import com.bitwarden.ui.platform.base.util.tabNavigation
+@@ -52,6 +53,8 @@ import com.bitwarden.ui.platform.components.util.passwordVisualTransformation
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
+ 
+ /**
+  * Represents a Bitwarden-styled password field that hoists show/hide password state to the caller.
+@@ -139,6 +142,11 @@ fun BitwardenPasswordField(
+                     paddingBottom = 0.dp,
+                     interactionSource = interactionSource,
+                 )
++                .bottomDivider(
++                    thickness = VibeDimens.outline,
++                    color = VibePalette.Orange,
++                    enabled = isFocused,
++                )
+                 .tabNavigation(),
+         ) {
+             TextField(
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/field/BitwardenTextField.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/field/BitwardenTextField.kt
+index c36872f..3458d4e 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/field/BitwardenTextField.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/field/BitwardenTextField.kt
+@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.TextFieldValue
+ import androidx.compose.ui.text.input.VisualTransformation
+ import androidx.compose.ui.tooling.preview.Preview
+ import androidx.compose.ui.unit.dp
++import com.bitwarden.ui.platform.base.util.bottomDivider
+ import com.bitwarden.ui.platform.base.util.cardStyle
+ import com.bitwarden.ui.platform.base.util.nullableTestTag
+ import com.bitwarden.ui.platform.base.util.simpleVerticalScrollbar
+@@ -63,6 +64,9 @@ import com.bitwarden.ui.platform.components.icon.model.IconData
+ import com.bitwarden.ui.platform.components.model.CardStyle
+ import com.bitwarden.ui.platform.components.row.BitwardenRowOfActions
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.vibeOutline
+ import kotlinx.collections.immutable.ImmutableList
+ import kotlinx.collections.immutable.persistentListOf
+ import kotlinx.collections.immutable.toImmutableList
+@@ -294,6 +298,11 @@ fun BitwardenTextField(
+                         paddingBottom = 0.dp,
+                         interactionSource = interactionSource,
+                     )
++                    .bottomDivider(
++                        thickness = VibeDimens.outline,
++                        color = VibePalette.Orange,
++                        enabled = isFocused || isError,
++                    )
+                     .fillMaxWidth(),
+             ) {
+                 TextField(
+@@ -402,7 +411,9 @@ private fun ExposedDropdownMenuBoxScope.AutocompleteDropDownMenu(
+             // This cannot be dismissed while the TextField has focus.
+         },
+         scrollState = scrollState,
+-        modifier = modifier.simpleVerticalScrollbar(state = scrollState),
++        modifier = modifier
++            .vibeOutline(shape = BitwardenTheme.shapes.menu)
++            .simpleVerticalScrollbar(state = scrollState),
+     ) {
+         autoCompleteList.forEach {
+             DropdownMenuItem(
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/field/color/BitwardenTextFieldColors.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/field/color/BitwardenTextFieldColors.kt
+index 1f72dd6..7dd3f02 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/field/color/BitwardenTextFieldColors.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/field/color/BitwardenTextFieldColors.kt
+@@ -5,6 +5,8 @@ import androidx.compose.material3.TextFieldColors
+ import androidx.compose.runtime.Composable
+ import androidx.compose.ui.graphics.Color
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeAlpha
++import com.bitwarden.ui.platform.theme.VibePalette
+ 
+ /**
+  * Provides a default set of Bitwarden-styled colors for a read-only text field button.
+@@ -43,16 +45,16 @@ fun bitwardenTextFieldColors(
+     unfocusedContainerColor = Color.Transparent,
+     disabledContainerColor = Color.Transparent,
+     errorContainerColor = Color.Transparent,
+-    cursorColor = BitwardenTheme.colorScheme.text.interaction,
+-    errorCursorColor = BitwardenTheme.colorScheme.text.interaction,
++    cursorColor = VibePalette.Orange,
++    errorCursorColor = VibePalette.Orange,
+     textSelectionColors = TextSelectionColors(
+-        handleColor = BitwardenTheme.colorScheme.stroke.border,
+-        backgroundColor = BitwardenTheme.colorScheme.stroke.border.copy(alpha = 0.4f),
++        handleColor = VibePalette.Orange,
++        backgroundColor = VibePalette.Orange.copy(alpha = VibeAlpha.Line),
+     ),
+     focusedIndicatorColor = focusedIndicatorColor,
+     unfocusedIndicatorColor = unfocusedIndicatorColor,
+     disabledIndicatorColor = disabledIndicatorColor,
+-    errorIndicatorColor = BitwardenTheme.colorScheme.status.error,
++    errorIndicatorColor = VibePalette.Orange,
+     focusedLeadingIconColor = BitwardenTheme.colorScheme.icon.primary,
+     unfocusedLeadingIconColor = BitwardenTheme.colorScheme.icon.primary,
+     disabledLeadingIconColor = disabledLeadingIconColor,
+@@ -60,15 +62,15 @@ fun bitwardenTextFieldColors(
+     focusedTrailingIconColor = BitwardenTheme.colorScheme.icon.primary,
+     unfocusedTrailingIconColor = BitwardenTheme.colorScheme.icon.primary,
+     disabledTrailingIconColor = disabledTrailingIconColor,
+-    errorTrailingIconColor = BitwardenTheme.colorScheme.status.error,
+-    focusedLabelColor = BitwardenTheme.colorScheme.text.secondary,
++    errorTrailingIconColor = VibePalette.Orange,
++    focusedLabelColor = VibePalette.Orange,
+     unfocusedLabelColor = BitwardenTheme.colorScheme.text.secondary,
+     disabledLabelColor = disabledLabelColor,
+-    errorLabelColor = BitwardenTheme.colorScheme.status.error,
+-    focusedPlaceholderColor = BitwardenTheme.colorScheme.text.secondary,
+-    unfocusedPlaceholderColor = BitwardenTheme.colorScheme.text.secondary,
++    errorLabelColor = VibePalette.Orange,
++    focusedPlaceholderColor = VibePalette.Cream.copy(alpha = VibeAlpha.Placeholder),
++    unfocusedPlaceholderColor = VibePalette.Cream.copy(alpha = VibeAlpha.Placeholder),
+     disabledPlaceholderColor = disabledPlaceholderColor,
+-    errorPlaceholderColor = BitwardenTheme.colorScheme.text.secondary,
++    errorPlaceholderColor = VibePalette.Cream.copy(alpha = VibeAlpha.Placeholder),
+     focusedSupportingTextColor = BitwardenTheme.colorScheme.text.secondary,
+     unfocusedSupportingTextColor = BitwardenTheme.colorScheme.text.secondary,
+     disabledSupportingTextColor = disabledSupportingTextColor,
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/navigation/BitwardenBottomAppBar.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/navigation/BitwardenBottomAppBar.kt
+index 7de1f4e..8342c33 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/navigation/BitwardenBottomAppBar.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/navigation/BitwardenBottomAppBar.kt
+@@ -1,19 +1,48 @@
+ package com.bitwarden.ui.platform.components.navigation
+ 
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.WindowInsets
+-import androidx.compose.material3.BottomAppBar
++import androidx.compose.foundation.layout.defaultMinSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.layout.windowInsetsPadding
++import androidx.compose.foundation.selection.selectable
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.BottomAppBarDefaults
++import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+-import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.platform.testTag
+-import com.bitwarden.ui.platform.base.util.topDivider
++import androidx.compose.ui.res.pluralStringResource
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.semantics.contentDescription
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
+ import com.bitwarden.ui.platform.components.navigation.model.NavigationItem
++import com.bitwarden.ui.platform.resource.BitwardenPlurals
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.floatingSurface
++import com.bitwarden.ui.platform.theme.vibeOutline
+ import kotlinx.collections.immutable.ImmutableList
+ 
+ /**
+- * A custom Bitwarden-themed bottom app bar.
++ * VibeOS v5 floating pill bottom bar (ported from `BottomBar` + `SegmentedTabs` in
++ * `vendor/vibeos/ui/design/src/com/vibeos/ui/components/Controls.kt`).
+  */
+ @Composable
+ fun BitwardenBottomAppBar(
+@@ -23,21 +52,104 @@ fun BitwardenBottomAppBar(
+     modifier: Modifier = Modifier,
+     windowInsets: WindowInsets = BottomAppBarDefaults.windowInsets,
+ ) {
+-    BottomAppBar(
+-        containerColor = BitwardenTheme.colorScheme.background.secondary,
+-        contentColor = Color.Unspecified,
+-        windowInsets = windowInsets,
+-        modifier = modifier.topDivider(),
++    val outerShape = RoundedCornerShape(size = 30.dp)
++    val pillShape = RoundedCornerShape(size = 24.dp)
++    val textStyle = if (navigationItems.size > 4) {
++        BitwardenTheme.typography.bodySmall
++    } else {
++        BitwardenTheme.typography.labelLargeRegular
++    }
++    Box(
++        modifier = modifier
++            .fillMaxWidth()
++            .background(color = VibePalette.Black)
++            .windowInsetsPadding(insets = windowInsets)
++            .padding(
++                start = VibeDimens.pageMargin,
++                end = VibeDimens.pageMargin,
++                top = 8.dp,
++                bottom = 20.dp,
++            ),
++        contentAlignment = Alignment.Center,
+     ) {
+-        navigationItems.forEach { navigationItem ->
+-            BitwardenNavigationBarItem(
+-                labelRes = navigationItem.labelRes,
+-                iconRes = navigationItem.iconRes,
+-                notificationCount = navigationItem.notificationCount,
+-                isSelected = selectedItem == navigationItem,
+-                onClick = { onClick(navigationItem) },
+-                modifier = Modifier.testTag(tag = navigationItem.testTag),
+-            )
++        Row(
++            modifier = Modifier
++                .fillMaxWidth()
++                .height(height = 60.dp)
++                .floatingSurface(shape = outerShape)
++                .vibeOutline(shape = outerShape)
++                .padding(all = 6.dp),
++            horizontalArrangement = Arrangement.spacedBy(space = 2.dp),
++            verticalAlignment = Alignment.CenterVertically,
++        ) {
++            navigationItems.forEach { navigationItem ->
++                val isSelected = selectedItem == navigationItem
++                val label = stringResource(id = navigationItem.labelRes)
++                val notifications = pluralStringResource(
++                    id = BitwardenPlurals.notifications_content_description,
++                    count = navigationItem.notificationCount,
++                    formatArgs = arrayOf(navigationItem.notificationCount),
++                )
++                val itemContentDescription = if (navigationItem.notificationCount > 0) {
++                    "$label, $notifications"
++                } else {
++                    label
++                }
++                Row(
++                    modifier = Modifier
++                        .weight(weight = 1f)
++                        .height(height = 48.dp)
++                        .clip(shape = pillShape)
++                        .then(
++                            if (isSelected) {
++                                Modifier.background(color = VibePalette.Cream)
++                            } else {
++                                Modifier
++                            },
++                        )
++                        .selectable(
++                            selected = isSelected,
++                            role = Role.Tab,
++                            onClick = { onClick(navigationItem) },
++                        )
++                        .semantics(mergeDescendants = true) {
++                            contentDescription = itemContentDescription
++                        }
++                        .testTag(tag = navigationItem.testTag)
++                        .padding(horizontal = 4.dp),
++                    horizontalArrangement = Arrangement.Center,
++                    verticalAlignment = Alignment.CenterVertically,
++                ) {
++                    Text(
++                        text = label,
++                        style = textStyle,
++                        color = if (isSelected) VibePalette.Black else VibePalette.Cream,
++                        maxLines = 1,
++                        overflow = TextOverflow.Ellipsis,
++                    )
++                    if (navigationItem.notificationCount > 0) {
++                        Spacer(modifier = Modifier.width(width = 4.dp))
++                        Box(
++                            contentAlignment = Alignment.Center,
++                            modifier = Modifier
++                                .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
++                                .background(color = VibePalette.Orange, shape = CircleShape)
++                                .padding(horizontal = 4.dp),
++                        ) {
++                            Text(
++                                text = navigationItem.notificationCount.toString(),
++                                style = BitwardenTheme.typography.labelSmall.copy(
++                                    fontSize = 11.sp,
++                                    lineHeight = 13.sp,
++                                    fontWeight = FontWeight.Medium,
++                                ),
++                                color = VibePalette.Black,
++                                maxLines = 1,
++                            )
++                        }
++                    }
++                }
++            }
+         }
+     }
+ }
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/radio/BitwardenRadioButton.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/radio/BitwardenRadioButton.kt
+index 92b765c..942cfc4 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/radio/BitwardenRadioButton.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/radio/BitwardenRadioButton.kt
+@@ -1,16 +1,22 @@
+ package com.bitwarden.ui.platform.components.radio
+ 
+-import androidx.compose.material3.RadioButton
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.selection.selectable
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+-import com.bitwarden.ui.platform.components.radio.color.bitwardenRadioButtonColors
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.unit.dp
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+- * A custom Bitwarden-themed radio button.
+- *
+- * @param isSelected Whether this radio button is selected or not.
+- * @param onClick The lambda to be invoked when the item is clicked.
+- * @param modifier The [Modifier] to be applied to this radio button.
++ * VibeOS v5 radio button: 22 dp cream-outlined circle on black with a 10 dp orange dot when
++ * selected.
+  */
+ @Composable
+ fun BitwardenRadioButton(
+@@ -18,10 +24,30 @@ fun BitwardenRadioButton(
+     onClick: (() -> Unit)?,
+     modifier: Modifier = Modifier,
+ ) {
+-    RadioButton(
+-        modifier = modifier,
+-        selected = isSelected,
+-        onClick = onClick,
+-        colors = bitwardenRadioButtonColors(),
+-    )
++    val selectableModifier = if (onClick != null) {
++        Modifier.selectable(
++            selected = isSelected,
++            onClick = onClick,
++            role = Role.RadioButton,
++        )
++    } else {
++        Modifier
++    }
++    Box(
++        modifier = modifier
++            .size(size = 22.dp)
++            .clip(shape = CircleShape)
++            .background(color = VibePalette.Black)
++            .vibeOutline(shape = CircleShape, color = VibePalette.Cream)
++            .then(selectableModifier),
++        contentAlignment = Alignment.Center,
++    ) {
++        if (isSelected) {
++            Box(
++                modifier = Modifier
++                    .size(size = 10.dp)
++                    .background(color = VibePalette.Orange, shape = CircleShape),
++            )
++        }
++    }
+ }
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/row/BitwardenPushRow.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/row/BitwardenPushRow.kt
+index 64510dc..7df01d0 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/row/BitwardenPushRow.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/row/BitwardenPushRow.kt
+@@ -1,6 +1,8 @@
+ package com.bitwarden.ui.platform.components.row
+ 
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+@@ -8,11 +10,13 @@ import androidx.compose.foundation.layout.defaultMinSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.semantics.Role
+ import androidx.compose.ui.tooling.preview.Preview
+ import androidx.compose.ui.unit.dp
+@@ -25,6 +29,9 @@ import com.bitwarden.ui.platform.components.model.CardStyle
+ import com.bitwarden.ui.platform.components.util.rememberVectorPainter
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+  * Reusable row with push icon built in.
+@@ -50,15 +57,15 @@ fun BitwardenPushRow(
+     Row(
+         modifier = modifier
+             .fillMaxWidth()
+-            .defaultMinSize(minHeight = 60.dp)
++            .defaultMinSize(minHeight = 72.dp)
+             .cardStyle(
+                 cardStyle = cardStyle,
+                 onClick = onClick,
+                 role = Role.Button,
+-                paddingStart = leadingIcon?.let { 12.dp } ?: 16.dp,
+-                paddingEnd = 20.dp,
+-                paddingTop = 6.dp,
+-                paddingBottom = 6.dp,
++                paddingStart = 0.dp,
++                paddingEnd = 0.dp,
++                paddingTop = 12.dp,
++                paddingBottom = 12.dp,
+             ),
+         horizontalArrangement = Arrangement.SpaceBetween,
+         verticalAlignment = Alignment.CenterVertically,
+@@ -70,11 +77,20 @@ fun BitwardenPushRow(
+                 .weight(weight = 1f),
+         ) {
+             leadingIcon?.let {
+-                BitwardenIcon(
+-                    iconData = it,
+-                    tint = BitwardenTheme.colorScheme.icon.primary,
+-                    modifier = Modifier.size(size = 24.dp),
+-                )
++                Box(
++                    modifier = Modifier
++                        .size(size = VibeDimens.badge)
++                        .clip(shape = CircleShape)
++                        .background(color = VibePalette.Black)
++                        .vibeOutline(shape = CircleShape),
++                    contentAlignment = Alignment.Center,
++                ) {
++                    BitwardenIcon(
++                        iconData = it,
++                        tint = BitwardenTheme.colorScheme.icon.primary,
++                        modifier = Modifier.size(size = 18.dp),
++                    )
++                }
+                 Spacer(modifier = Modifier.width(width = 12.dp))
+             }
+             Column {
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/row/BitwardenTextRow.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/row/BitwardenTextRow.kt
+index e701b47..6d565cf 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/row/BitwardenTextRow.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/row/BitwardenTextRow.kt
+@@ -71,13 +71,13 @@ fun BitwardenTextRow(
+     Box(
+         contentAlignment = Alignment.CenterStart,
+         modifier = modifier
+-            .defaultMinSize(minHeight = 60.dp)
++            .defaultMinSize(minHeight = 68.dp)
+             .cardStyle(
+                 cardStyle = cardStyle,
+                 onClick = onClick,
+                 clickEnabled = clickable,
+                 role = Role.Button,
+-                paddingHorizontal = 16.dp,
++                paddingHorizontal = 0.dp,
+             )
+             .semantics(mergeDescendants = true) { },
+     ) {
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/segment/BitwardenSegmentedButton.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/segment/BitwardenSegmentedButton.kt
+index 8571d60..43ef158 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/segment/BitwardenSegmentedButton.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/segment/BitwardenSegmentedButton.kt
+@@ -44,6 +44,9 @@ import com.bitwarden.ui.platform.base.util.toDp
+ import com.bitwarden.ui.platform.base.util.toMaxScale
+ import com.bitwarden.ui.platform.components.segment.color.bitwardenSegmentedButtonColors
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.vibeOutline
+ import com.bitwarden.ui.platform.theme.ripple.NoFocusRippleConfig
+ import kotlinx.collections.immutable.ImmutableList
+ 
+@@ -81,8 +84,13 @@ fun BitwardenSegmentedButton(
+     if (options.isEmpty()) return
+     Box(
+         modifier = modifier
+-            .background(color = BitwardenTheme.colorScheme.background.secondary)
+-            .padding(top = 4.dp, bottom = 8.dp, start = 16.dp, end = 16.dp)
++            .background(color = VibePalette.Black)
++            .padding(
++                top = 8.dp,
++                bottom = 12.dp,
++                start = VibeDimens.pageMargin,
++                end = VibeDimens.pageMargin,
++            )
+             .windowInsetsPadding(insets = windowInsets),
+     ) {
+         var weightedWidth by remember {
+@@ -92,13 +100,14 @@ fun BitwardenSegmentedButton(
+             modifier = Modifier
+                 .fillMaxWidth()
+                 .background(
+-                    color = BitwardenTheme.colorScheme.background.primary,
++                    color = VibePalette.Black,
+                     shape = BitwardenTheme.shapes.segmentedControl,
+                 )
++                .vibeOutline(shape = BitwardenTheme.shapes.segmentedControl)
+                 .onGloballyPositioned {
+-                    weightedWidth = (it.size.width / options.size).toDp(density)
++                    weightedWidth = ((it.size.width) / options.size).toDp(density)
+                 }
+-                .padding(horizontal = 2.dp, vertical = 2.dp)
++                .padding(horizontal = 4.dp, vertical = 4.dp)
+                 .height(IntrinsicSize.Min),
+             space = 0.dp,
+         ) {
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/slider/BitwardenSlider.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/slider/BitwardenSlider.kt
+index aebd193..6f4949d 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/slider/BitwardenSlider.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/slider/BitwardenSlider.kt
+@@ -151,13 +151,12 @@ fun BitwardenSlider(
+                 SliderDefaults.Thumb(
+                     interactionSource = remember { MutableInteractionSource() },
+                     colors = bitwardenSliderColors(),
+-                    thumbSize = DpSize(width = 20.dp, height = 20.dp),
+-                    modifier = Modifier.shadow(elevation = 2.dp, shape = CircleShape),
++                    thumbSize = DpSize(width = 22.dp, height = 22.dp),
+                 )
+             },
+             track = { sliderState ->
+                 SliderDefaults.Track(
+-                    modifier = Modifier.height(height = 4.dp),
++                    modifier = Modifier.height(height = 2.dp),
+                     drawStopIndicator = null,
+                     colors = bitwardenSliderColors(),
+                     sliderState = sliderState,
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/snackbar/BitwardenSnackbar.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/snackbar/BitwardenSnackbar.kt
+index 8052f63..0de7fa9 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/snackbar/BitwardenSnackbar.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/snackbar/BitwardenSnackbar.kt
+@@ -31,6 +31,10 @@ import com.bitwarden.ui.platform.components.snackbar.model.BitwardenSnackbarData
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeDimens
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.floatingSurface
++import com.bitwarden.ui.platform.theme.vibeOutline
+ import com.bitwarden.ui.util.asText
+ 
+ /**
+@@ -63,11 +67,14 @@ fun BitwardenSnackbar(
+         Row(
+             modifier = Modifier
+                 .fillMaxWidth()
+-                .background(
+-                    color = BitwardenTheme.colorScheme.background.alert,
++                .floatingSurface(
+                     shape = BitwardenTheme.shapes.snackbar,
++                    blur = VibeDimens.fabHaloBlur,
++                    spread = VibeDimens.fabHaloSpread,
++                    color = VibePalette.Black,
+                 )
+-                // I there is no explicit dismiss action, the Snackbar can be dismissed by clicking
++                .vibeOutline(shape = BitwardenTheme.shapes.snackbar)
++                // If there is no explicit dismiss action, the Snackbar can be dismissed by clicking
+                 // anywhere on the Snackbar.
+                 .clickable(
+                     enabled = !bitwardenSnackbarData.withDismissAction,
+@@ -76,24 +83,23 @@ fun BitwardenSnackbar(
+         ) {
+             Column(
+                 modifier = Modifier
+-                    .padding(top = 16.dp, bottom = 16.dp, start = 16.dp)
++                    .padding(top = 16.dp, bottom = 16.dp, start = 20.dp)
+                     .weight(weight = 1f),
+             ) {
+                 bitwardenSnackbarData.messageHeader?.let {
+                     Text(
+                         text = it(),
+-                        color = BitwardenTheme.colorScheme.text.reversed,
++                        color = VibePalette.Cream,
+                         style = BitwardenTheme.typography.titleSmall,
+                     )
+                     Spacer(Modifier.height(4.dp))
+                 }
+                 Text(
+                     text = bitwardenSnackbarData.message(),
+-                    color = BitwardenTheme.colorScheme.text.reversed,
++                    color = VibePalette.Cream,
+                     style = if (bitwardenSnackbarData.messageHeader != null) {
+                         BitwardenTheme.typography.bodyMedium
+                     } else {
+-                        // Upgrade the font when it is stand alone.
+                         BitwardenTheme.typography.titleSmall
+                     },
+                 )
+@@ -103,11 +109,8 @@ fun BitwardenSnackbar(
+                         label = it(),
+                         onClick = onActionClick,
+                         colors = bitwardenOutlinedButtonColors(
+-                            contentColor = BitwardenTheme.colorScheme.text.reversed,
+-                            outlineColor = BitwardenTheme
+-                                .colorScheme
+-                                .outlineButton
+-                                .borderReversed,
++                            contentColor = VibePalette.Cream,
++                            outlineColor = VibePalette.Cream,
+                         ),
+                     )
+                 }
+@@ -117,8 +120,8 @@ fun BitwardenSnackbar(
+                     onClick = onDismiss,
+                     vectorIconRes = BitwardenDrawable.ic_close,
+                     contentDescription = stringResource(BitwardenString.close),
+-                    contentColor = BitwardenTheme.colorScheme.icon.reversed,
+-                    focusColor = BitwardenTheme.colorScheme.icon.reversed,
++                    contentColor = VibePalette.Cream,
++                    focusColor = VibePalette.Cream,
+                 )
+             }
+         }
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/stepper/BitwardenStepper.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/stepper/BitwardenStepper.kt
+index d086387..ba193ae 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/stepper/BitwardenStepper.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/stepper/BitwardenStepper.kt
+@@ -2,7 +2,9 @@ package com.bitwarden.ui.platform.components.stepper
+ 
+ import androidx.compose.foundation.layout.ColumnScope
+ import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.width
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.ui.Modifier
+@@ -131,6 +133,7 @@ fun BitwardenStepper(
+                 isEnabled = isDecrementEnabled && !isAtRangeMinimum,
+                 modifier = Modifier.testTag("DecrementValue"),
+             )
++            Spacer(modifier = Modifier.width(width = 8.dp))
+             BitwardenFilledIconButton(
+                 vectorIconRes = BitwardenDrawable.ic_plus,
+                 contentDescription = stringResource(
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/text/BitwardenClickableText.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/text/BitwardenClickableText.kt
+index eb306a2..1f6caac 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/text/BitwardenClickableText.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/text/BitwardenClickableText.kt
+@@ -34,6 +34,7 @@ import com.bitwarden.ui.platform.base.util.interactiveBorder
+ import com.bitwarden.ui.platform.components.button.BitwardenTextButton
+ import com.bitwarden.ui.platform.resource.BitwardenString
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibePressIndication
+ 
+ /**
+  * Represents a Bitwarden-styled clickable text.
+@@ -74,7 +75,7 @@ fun BitwardenClickableText(
+             .clip(shape = shape)
+             .focusable(enabled = isEnabled)
+             .clickable(
+-                indication = ripple(color = BitwardenTheme.colorScheme.background.pressed),
++                indication = VibePressIndication,
+                 interactionSource = interactionSource,
+                 enabled = isEnabled,
+                 onClick = onClick,
+diff --git a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/toggle/BitwardenSwitch.kt b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/toggle/BitwardenSwitch.kt
+index e38fffe..83f88cd 100644
+--- a/ui/src/main/kotlin/com/bitwarden/ui/platform/components/toggle/BitwardenSwitch.kt
++++ b/ui/src/main/kotlin/com/bitwarden/ui/platform/components/toggle/BitwardenSwitch.kt
+@@ -1,6 +1,8 @@
+ package com.bitwarden.ui.platform.components.toggle
+ 
++import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.ColumnScope
+ import androidx.compose.foundation.layout.PaddingValues
+@@ -13,11 +15,13 @@ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
+-import androidx.compose.material3.Switch
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.semantics.Role
+ import androidx.compose.ui.semantics.contentDescription
+@@ -41,9 +45,12 @@ import com.bitwarden.ui.platform.components.divider.BitwardenHorizontalDivider
+ import com.bitwarden.ui.platform.components.model.CardStyle
+ import com.bitwarden.ui.platform.components.row.BitwardenRowOfActions
+ import com.bitwarden.ui.platform.components.support.BitwardenSupportingContent
+-import com.bitwarden.ui.platform.components.toggle.color.bitwardenSwitchColors
+ import com.bitwarden.ui.platform.resource.BitwardenDrawable
+ import com.bitwarden.ui.platform.theme.BitwardenTheme
++import com.bitwarden.ui.platform.theme.VibeAlpha
++import com.bitwarden.ui.platform.theme.VibePalette
++import com.bitwarden.ui.platform.theme.cssBorderInset
++import com.bitwarden.ui.platform.theme.vibeOutline
+ 
+ /**
+  * A custom switch composable
+@@ -271,9 +278,8 @@ fun BitwardenSwitch(
+     ) {
+         Row(
+             verticalAlignment = Alignment.CenterVertically,
+-            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
++            modifier = Modifier.defaultMinSize(minHeight = 56.dp),
+         ) {
+-            Spacer(modifier = Modifier.width(width = 16.dp))
+             Row(
+                 modifier = Modifier.weight(weight = 1f),
+                 verticalAlignment = Alignment.CenterVertically,
+@@ -322,17 +328,12 @@ fun BitwardenSwitch(
+                 helpData?.let { HelpButton(helpData = it, isVisible = subtext == null) }
+             }
+             Spacer(modifier = Modifier.width(width = 16.dp))
+-            Switch(
+-                modifier = Modifier
+-                    .height(height = 32.dp)
+-                    .testTag(tag = "SwitchToggle"),
+-                enabled = enabled,
++            VibeToggleControl(
+                 checked = isChecked,
+-                onCheckedChange = null,
+-                colors = bitwardenSwitchColors(),
++                enabled = enabled,
++                modifier = Modifier.testTag(tag = "SwitchToggle"),
+             )
+             actions?.let { BitwardenRowOfActions(actions = it) }
+-            Spacer(modifier = Modifier.width(width = if (actions == null) 16.dp else 4.dp))
+         }
+         supportingContent
+             ?.let { content ->
+@@ -345,6 +346,50 @@ fun BitwardenSwitch(
+     }
+ }
+ 
++@Composable
++private fun VibeToggleControl(
++    checked: Boolean,
++    enabled: Boolean,
++    modifier: Modifier = Modifier,
++) {
++    val shape = RoundedCornerShape(size = 18.dp)
++    val inkAlpha = if (enabled) 1f else VibeAlpha.Line
++    Row(
++        modifier = modifier
++            .size(width = 60.dp, height = 36.dp)
++            .clip(shape = shape)
++            .background(color = VibePalette.Black)
++            .vibeOutline(shape = shape, color = VibePalette.Cream.copy(alpha = inkAlpha))
++            .padding(all = cssBorderInset() + 3.dp),
++        horizontalArrangement = if (checked) Arrangement.End else Arrangement.Start,
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        if (checked) {
++            Box(
++                modifier = Modifier.weight(weight = 1f),
++                contentAlignment = Alignment.Center,
++            ) {
++                Box(
++                    modifier = Modifier
++                        .size(size = 8.dp)
++                        .background(
++                            color = VibePalette.Orange.copy(alpha = inkAlpha),
++                            shape = CircleShape,
++                        ),
++                )
++            }
++        }
++        Box(
++            modifier = Modifier
++                .size(size = 27.dp)
++                .background(
++                    color = VibePalette.Cream.copy(alpha = inkAlpha),
++                    shape = CircleShape,
++                ),
++        )
++    }
++}
++
+ @Composable
+ private fun ColumnScope.SupportingContent(
+     paddingValues: PaddingValues,
+-- 
+2.47.3
+
