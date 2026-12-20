@@ -668,7 +668,7 @@ class RamsKeyboardScreenshotTest {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = d.pageMargin, end = d.pageMargin, top = d.listTop, bottom = 340.dp),
+                    .padding(start = d.pageMargin, end = d.pageMargin, top = d.listTop, bottom = 368.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 VibeText(spec.label, labelStyle, alpha = VibeAlpha.Muted)

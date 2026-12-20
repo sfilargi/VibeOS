@@ -88,7 +88,6 @@ import com.vibeos.ui.components.VibeSwitch
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextLine
 import com.vibeos.ui.components.floatingSurface
-import com.vibeos.ui.components.snapBorderWidth
 import com.vibeos.ui.components.topDivider
 import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
@@ -132,13 +131,21 @@ private data class KeyPreview(
 
 object RamsKeyboardMetrics {
     val TopPad: Dp = 5.dp
-    val StripHeight: Dp = 44.dp
+    // Matches AOSP LatinIME config_suggestions_strip_height (40 dp, config.xml:71) + 1 dp vertical
+    // margin around the 40 dp strip buttons.
+    val StripHeight: Dp = 42.dp
     val StripButtonHeight: Dp = 40.dp
-    val KeyHeight: Dp = 48.dp
-    val KeyGap: Dp = 6.dp
-    val RowGap: Dp = 8.dp
-    val EdgePad: Dp = 6.dp
-    val Row2IndentPad: Dp = 26.dp
+    // +10 dp taller keys (+20.8% over 48 dp), delivering +10.2% live IME height (295 -> 325 dp)
+    // and +10.1% with macan's 24 dp gesture nav bar (297 -> 327 dp).
+    val KeyHeight: Dp = 58.dp
+    val KeyGap: Dp = 3.dp
+    val RowGap: Dp = 6.dp
+    // Full-width keys flush to display edges, matching AOSP LatinIME config_keyboard_left_padding
+    // and config_keyboard_right_padding (0%p, config-common.xml:101-102).
+    val EdgePad: Dp = 0.dp
+    // English 9-key row 2 turns its former 26 dp side indents into 1.5x edge keys ('a' and 'l'),
+    // matching AOSP LatinIME rows_qwerty.xml:31-38 and Key.java:581-587.
+    val Row2IndentPad: Dp = 0.dp
 }
 
 internal val VibeKeyboardTopPad = RamsKeyboardMetrics.TopPad
@@ -152,6 +159,7 @@ internal val VibeRow2IndentPad = RamsKeyboardMetrics.Row2IndentPad
 internal val VibeRowsHeight = VibeKeyHeight * 3 + VibeRowGap * 2
 internal val VibeKeyShape = RoundedCornerShape(10.dp)
 private val VibeHomeBarBottomSpace = 27.dp
+private val VibeMockupHeight = 344.dp
 private const val MAX_KEYCAP_FONT_SCALE = 1.25f
 
 object RamsKeyboardTags {
@@ -183,14 +191,15 @@ internal fun WithKeyCapFontScale(
  *
  * Matches the VibeOS v5 keyboard mockups (`KeyboardEnglish`, `KeyboardGreek`, `KeyboardSymbols`):
  * - Pure black `#000000` plate with a 1 dp cream hairline along the top edge (`topDivider`).
- * - 44 dp top strip showing 3-column dictionary suggestions (`WordsStrip`) while composing,
+ * - 42 dp top strip showing 3-column dictionary suggestions (`WordsStrip`) while composing,
  *   Paste / Cut / Copy / Select all / Clipboard controls when idle, or inline 1-hour / pinned
  *   clipboard history with 2-step `Erase recent` confirmation.
- * - Four rows of 48 dp rounded-10dp keys spaced 8 dp vertically and 6 dp horizontally, sized
- *   using CSS Flexbox §9.2.3 border-box rules (`Plain` tinted `10%` cream caps, `Special`
- *   caps with no fill or outline (owner 2026-12-19; the mockup outlines them), filled cream `Enter` cap with black icon) with gap-free
- *   [KeyHitArea] nearest-key touch routing, multi-touch rollover, repeating `Erase`, and
- *   key-press previews.
+ * - Four full-width rows of 58 dp rounded-10dp keys spaced 6 dp vertically and 3 dp horizontally
+ *   with 0 dp outer edge margin (`Plain` tinted `10%` cream caps, `Special` caps with no fill or
+ *   outline (owner 2026-12-19), filled cream `Enter` cap with black icon). English 9-key row 2
+ *   expands edge keys `a` and `l` to weight `1.5f` so every row spans `0..width` while preserving
+ *   QWERTY stagger, with gap-free [KeyHitArea] nearest-key touch routing, multi-touch rollover,
+ *   repeating `Erase`, and key-press previews.
  * - For [InputMode.Number] and [InputMode.Phone], renders [NumericKeyboard] in the v5 palette.
  */
 @Composable
@@ -533,13 +542,13 @@ fun RamsKeyboardTray(
         }
     }
 
-    fun letterKeySpec(ch: Char): KeySpec {
+    fun letterKeySpec(ch: Char, weight: Float = 1f): KeySpec {
         val raw = ch.toString()
         val display = if (upper) KeyboardLayouts.applyCase(raw, true) else raw
         return KeySpec(
             look = KeyLook.Plain,
             description = display,
-            weight = 1f,
+            weight = weight,
             previewLabel = display,
             onTap = { onType(raw) },
             content = { ink -> KeyText(display, 21.sp, ink) },
@@ -638,7 +647,7 @@ fun RamsKeyboardTray(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (showHomeBar) Modifier.height(316.dp) else Modifier)
+            .then(if (showHomeBar) Modifier.height(VibeMockupHeight) else Modifier)
             .background(colors.background)
             .topDivider()
             .consumeWindowInsets(systemBottomInsets)
@@ -894,8 +903,14 @@ fun RamsKeyboardTray(
                                             onPreviewChanged = handlePreviewChange,
                                         )
                                         VibeKeyRow(
-                                            specs = rows[1].map(::letterKeySpec),
-                                            horizontalPadding = VibeRow2IndentPad,
+                                            specs = rows[1].mapIndexed { index, ch ->
+                                                val weight = if (rows[1].length == 9 && (index == 0 || index == rows[1].lastIndex)) {
+                                                    1.5f
+                                                } else {
+                                                    1f
+                                                }
+                                                letterKeySpec(ch, weight = weight)
+                                            },
                                             trayTopLeftInRoot = trayTopLeftInRoot,
                                             onPreviewChanged = handlePreviewChange,
                                         )
@@ -978,10 +993,11 @@ private fun eraseKeySpec(onDelete: () -> Unit): KeySpec = KeySpec(
 )
 
 /**
- * One horizontal row of VibeOS v5 keys laid out per CSS Flexbox §9.2.3 (`flex: w 1 0` with
- * `box-sizing: border-box`): bordered (`Special`) keys receive `2 * snapBorderWidth(1.5.dp)` base
- * width before distributing remaining free space proportionally to `weight`, matching Chromium's
- * pixel coordinates while routing touches through [KeyHitArea].
+ * One full-width horizontal row of VibeOS v5 keys. Width after subtracting inter-key gaps is
+ * distributed proportionally to `weight` (matching AOSP LatinIME fractional key widths in
+ * `rows_qwerty.xml:40-51` and `row_qwerty4.xml:25-39`, without the former CSS border-box bonus
+ * since Special keys no longer have an outline). First key starts at `0` and last key ends at
+ * `totalWidth` so keys take all horizontal space with gap-free [KeyHitArea] touch routing.
  */
 @Composable
 private fun VibeKeyRow(
@@ -990,7 +1006,6 @@ private fun VibeKeyRow(
     onPreviewChanged: (KeyPreview?, String) -> Unit,
     horizontalPadding: Dp = VibeEdgePad,
 ) {
-    val outlineDp = VibeTheme.dimens.outline
     Layout(
         modifier = Modifier
             .fillMaxWidth()
@@ -1008,22 +1023,17 @@ private fun VibeKeyRow(
         val totalWidth = constraints.maxWidth
         val keyHeight = VibeKeyHeight.roundToPx()
         val gapPx = VibeKeyGap.roundToPx()
-        val borderPx = snapBorderWidth(outlineDp.toPx())
-        val baseWidths = FloatArray(specs.size) { i ->
-            if (specs[i].look == KeyLook.Special) 2f * borderPx else 0f
-        }
         val totalGap = gapPx * (specs.size - 1).coerceAtLeast(0)
-        val totalBase = baseWidths.sum()
         val totalWeight = specs.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
-        val freeSpace = (totalWidth - totalGap - totalBase).coerceAtLeast(0f)
+        val freeSpace = (totalWidth - totalGap).coerceAtLeast(0).toFloat()
 
         var cursorF = 0f
         val xs = IntArray(specs.size)
         val ws = IntArray(specs.size)
         for (i in specs.indices) {
-            val wF = baseWidths[i] + freeSpace * (specs[i].weight / totalWeight)
-            val startPx = cursorF.roundToInt()
-            val endPx = (cursorF + wF).roundToInt()
+            val wF = freeSpace * (specs[i].weight / totalWeight)
+            val startPx = if (i == 0) 0 else cursorF.roundToInt()
+            val endPx = if (i == specs.lastIndex) totalWidth else (cursorF + wF).roundToInt()
             xs[i] = startPx
             ws[i] = (endPx - startPx).coerceAtLeast(0)
             cursorF += wF + gapPx
@@ -1097,7 +1107,7 @@ private fun VibeKeyCap(
             }
             .clip(VibeKeyShape)
             // Special keys (shift, ?123, backspace, language) have no outline: owner 2026-12-19,
-            // "remove the highlighted border". Their widths keep the mockup's border-box sizing.
+            // "remove the highlighted border". Widths use pure proportional weights like AOSP.
             .background(bg)
             .clearAndSetSemantics {
                 contentDescription = spec.description
@@ -1128,7 +1138,8 @@ private fun KeyPreviewBubble(
     val density = LocalDensity.current
     val bubbleHeightPx = with(density) { 52.dp.roundToPx() }
     val minBubbleWidthPx = with(density) { 46.dp.roundToPx() }
-    val bubbleWidthPx = maxOf(minBubbleWidthPx, (preview.keyWidthPx * 1.25f).roundToInt())
+    val maxBubbleWidthPx = with(density) { 58.dp.roundToPx() }
+    val bubbleWidthPx = (preview.keyWidthPx * 1.25f).roundToInt().coerceIn(minBubbleWidthPx, maxBubbleWidthPx)
     val gapAboveKeyPx = with(density) { 6.dp.roundToPx() }
     val edgeMarginPx = with(density) { 6.dp.roundToPx() }
     val maxLeft = (trayWidthPx - bubbleWidthPx - edgeMarginPx).roundToInt().coerceAtLeast(edgeMarginPx)

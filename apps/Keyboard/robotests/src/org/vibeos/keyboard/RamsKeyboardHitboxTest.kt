@@ -186,7 +186,7 @@ class RamsKeyboardHitboxTest {
         val tPos = localCenter("t")
         val hPos = localCenter("h")
         val aBounds = composeRule.onNodeWithContentDescription("a").fetchSemanticsNode().boundsInRoot
-        // Left side dead-zone strip beside 'a' (half-key margin + Edge): still routes to 'a'.
+        // Left edge of 'a' reaches x = 0 directly (no dead side margin); touch at 2 dp routes to 'a'.
         val leftOfA = Offset(2f * densityPx, aBounds.center.y - areaBounds.top)
         val sPos = localCenter("s")
 
@@ -776,6 +776,293 @@ class RamsKeyboardHitboxTest {
             up()
         }
         assertEquals(1, spacePressed)
+    }
+
+    @Test
+    fun imeHeightIsTenPercentTallerThanBaseline() {
+        var hostView: View? = null
+        var densityPx = 3f
+        composeRule.setContent {
+            hostView = LocalView.current
+            densityPx = LocalDensity.current.density
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                RamsKeyboardTray(
+                    language = KeyboardLanguage.English,
+                    multiLanguage = true,
+                    nextLanguage = KeyboardLanguage.Greek,
+                    layer = KeyboardLayer.Letters,
+                    shift = ShiftState.Off,
+                    accent = AccentState.Off,
+                    enterIsAction = true,
+                    hasSelection = false,
+                    hasText = true,
+                    words = null,
+                    clipboardEnabled = true,
+                    freshClip = sampleClip,
+                    clips = listOf(sampleClip),
+                    confirmEraseRecent = false,
+                    onType = {},
+                    onSpace = {},
+                    onDelete = {},
+                    onEnter = {},
+                    onToggleShift = {},
+                    onToggleAccent = {},
+                    onToggleSymbols = {},
+                    onSwitchLanguage = {},
+                    onWord = {},
+                    onEdit = {},
+                    onPasteFresh = {},
+                    onToggleClipboard = {},
+                    onPasteClip = {},
+                    onTogglePin = {},
+                    onEraseRecentClick = {},
+                    modifier = Modifier.testTag("tray"),
+                    bottomClearance = null,
+                    formatClock = ::utcClock,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Previous live IME height at Grid.KeyboardLow (22 dp):
+        // 5 (TopPad) + 44 (Strip) + 8 (gap) + (48*3 + 8*2) + 8 (gap) + 48 (row 4) + 22 = 295 dp.
+        val baselineImeDp = 295f
+        val measuredImeDp = composeRule.onNodeWithTag("tray").fetchSemanticsNode().boundsInRoot.height / densityPx
+        assertEquals(
+            "Live IME height (${measuredImeDp}dp) must be +10% of ${baselineImeDp}dp within 1 dp",
+            baselineImeDp * 1.10f,
+            measuredImeDp,
+            1.0f,
+        )
+
+        // Every typing key is now 58 dp tall (+10 dp over 48 dp).
+        val qHeightDp = composeRule.onNodeWithContentDescription("q").fetchSemanticsNode().boundsInRoot.height / densityPx
+        assertEquals("Letter key height must be 58 dp", 58f, qHeightDp, 0.5f)
+
+        // With macan's 24 dp gesture navigation bar inset: previous height was 297 dp -> +10% = 326.7 dp.
+        val navPx = (24f * densityPx).toInt()
+        composeRule.runOnIdle {
+            val insets = AndroidWindowInsets.Builder()
+                .setInsets(AndroidWindowInsets.Type.navigationBars(), AndroidInsets.of(0, 0, 0, navPx))
+                .setVisible(AndroidWindowInsets.Type.navigationBars(), true)
+                .build()
+            hostView!!.dispatchApplyWindowInsets(insets)
+        }
+        composeRule.waitForIdle()
+
+        val baselineWithGestureBarDp = 297f
+        val measuredWithGestureBarDp =
+            composeRule.onNodeWithTag("tray").fetchSemanticsNode().boundsInRoot.height / densityPx
+        assertEquals(
+            "Live IME height with 24 dp gesture bar (${measuredWithGestureBarDp}dp) must be +10% within 1 dp",
+            baselineWithGestureBarDp * 1.10f,
+            measuredWithGestureBarDp,
+            1.0f,
+        )
+    }
+
+    @Test
+    fun numericKeyboardPortraitHeightIsTenPercentTallerThanBaseline() {
+        var densityPx = 3f
+        composeRule.setContent {
+            densityPx = LocalDensity.current.density
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                NumericKeyboard(
+                    inputMode = InputMode.Number,
+                    allowDecimal = false,
+                    allowSigned = false,
+                    enterIsAction = true,
+                    onDigit = {},
+                    onErase = {},
+                    onEnter = {},
+                    clipboardEnabled = false,
+                    modifier = Modifier.testTag("tray"),
+                    bottomClearance = Grid.KeyboardLow,
+                    formatClock = ::utcClock,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Previous portrait PIN numeric height: 16 + 68*5 + 9*4 + 22 = 414 dp -> +10% = 455.4 dp.
+        val baselineNumericDp = 414f
+        val measuredNumericDp =
+            composeRule.onNodeWithTag("tray").fetchSemanticsNode().boundsInRoot.height / densityPx
+        assertEquals(
+            "NumericKeyboard portrait height (${measuredNumericDp}dp) must be +10% of ${baselineNumericDp}dp within 1 dp",
+            baselineNumericDp * 1.10f,
+            measuredNumericDp,
+            1.0f,
+        )
+    }
+
+    @Test
+    fun everyRowOutermostKeysTouchScreenEdgesEnglishLetters() {
+        verifyOutermostKeysTouchEdges(
+            language = KeyboardLanguage.English,
+            layer = KeyboardLayer.Letters,
+            rowEdgePairs = listOf(
+                "q" to "p",
+                "a" to "l",
+                "Shift" to "Erase",
+                "Numbers and symbols" to "Enter",
+            ),
+        )
+        // Row-2 edge keys 'a' and 'l' absorb the former indent (1.5x weight vs inner 's').
+        val aWidth = composeRule.onNodeWithContentDescription("a").fetchSemanticsNode().boundsInRoot.width
+        val sWidth = composeRule.onNodeWithContentDescription("s").fetchSemanticsNode().boundsInRoot.width
+        val lWidth = composeRule.onNodeWithContentDescription("l").fetchSemanticsNode().boundsInRoot.width
+        assertEquals("Row-2 'a' must be 1.5x inner key width", sWidth * 1.5f, aWidth, 2f)
+        assertEquals("Row-2 'l' must be 1.5x inner key width", sWidth * 1.5f, lWidth, 2f)
+    }
+
+    @Test
+    fun everyRowOutermostKeysTouchScreenEdgesGreekLetters() {
+        verifyOutermostKeysTouchEdges(
+            language = KeyboardLanguage.Greek,
+            layer = KeyboardLayer.Letters,
+            rowEdgePairs = listOf(
+                ";" to "π",
+                "α" to "Accent",
+                "Shift" to "Erase",
+                "Numbers and symbols" to "Enter",
+            ),
+        )
+    }
+
+    @Test
+    fun everyRowOutermostKeysTouchScreenEdgesSymbolsAndSymbolsMore() {
+        verifyOutermostKeysTouchEdges(
+            language = KeyboardLanguage.English,
+            layer = KeyboardLayer.Symbols,
+            rowEdgePairs = listOf(
+                "1" to "0",
+                "@" to "/",
+                "More symbols" to "Erase",
+                "Letters" to "Enter",
+            ),
+        )
+    }
+
+    @Test
+    fun everyRowOutermostKeysTouchScreenEdgesSymbolsMore() {
+        verifyOutermostKeysTouchEdges(
+            language = KeyboardLanguage.English,
+            layer = KeyboardLayer.SymbolsMore,
+            rowEdgePairs = listOf(
+                "~" to ">",
+                "£" to "\\",
+                "Numbers and symbols" to "Erase",
+                "Letters" to "Enter",
+            ),
+        )
+    }
+
+    @Test
+    fun everyRowOutermostKeysTouchScreenEdgesNumericAndPhone() {
+        verifyNumericOutermostKeysTouchEdges(
+            inputMode = InputMode.Number,
+            allowDecimal = true,
+            allowSigned = true,
+            rowEdgePairs = listOf(
+                "1" to "3",
+                "4" to "6",
+                "7" to "9",
+                "Decimal point" to "Minus",
+                "Enter" to "Erase",
+            ),
+        )
+    }
+
+    @Test
+    fun everyRowOutermostKeysTouchScreenEdgesPhone() {
+        verifyNumericOutermostKeysTouchEdges(
+            inputMode = InputMode.Phone,
+            allowDecimal = false,
+            allowSigned = false,
+            rowEdgePairs = listOf(
+                "1" to "3",
+                "4" to "6",
+                "7" to "9",
+                "Plus" to "Minus",
+                "Enter" to "Erase",
+            ),
+        )
+    }
+
+    private fun verifyOutermostKeysTouchEdges(
+        language: KeyboardLanguage,
+        layer: KeyboardLayer,
+        rowEdgePairs: List<Pair<String, String>>,
+    ) {
+        composeRule.setContent {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                TestHitboxTray(
+                    language = language,
+                    multiLanguage = true,
+                    nextLanguage = if (language == KeyboardLanguage.English) KeyboardLanguage.Greek else KeyboardLanguage.English,
+                    layer = layer,
+                    onEvent = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val trayBounds = composeRule.onNodeWithTag("tray").fetchSemanticsNode().boundsInRoot
+        assertEquals("Tray must start at x = 0", 0f, trayBounds.left, 0.5f)
+        for ((leftDesc, rightDesc) in rowEdgePairs) {
+            val leftBounds = composeRule.onNodeWithContentDescription(leftDesc).fetchSemanticsNode().boundsInRoot
+            val rightBounds = composeRule.onNodeWithContentDescription(rightDesc).fetchSemanticsNode().boundsInRoot
+            assertEquals("Key '$leftDesc' must touch x = 0", 0f, leftBounds.left, 0.5f)
+            assertEquals(
+                "Key '$rightDesc' must touch x = width (${trayBounds.width})",
+                trayBounds.width,
+                rightBounds.right,
+                0.5f,
+            )
+        }
+    }
+
+    private fun verifyNumericOutermostKeysTouchEdges(
+        inputMode: InputMode,
+        allowDecimal: Boolean,
+        allowSigned: Boolean,
+        rowEdgePairs: List<Pair<String, String>>,
+    ) {
+        composeRule.setContent {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                NumericKeyboard(
+                    inputMode = inputMode,
+                    allowDecimal = allowDecimal,
+                    allowSigned = allowSigned,
+                    enterIsAction = true,
+                    onDigit = {},
+                    onErase = {},
+                    onEnter = {},
+                    clipboardEnabled = true,
+                    freshClip = sampleClip,
+                    clips = listOf(sampleClip),
+                    modifier = Modifier.testTag("tray"),
+                    bottomClearance = Grid.KeyboardLow,
+                    formatClock = ::utcClock,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val trayBounds = composeRule.onNodeWithTag("tray").fetchSemanticsNode().boundsInRoot
+        assertEquals("Numeric tray must start at x = 0", 0f, trayBounds.left, 0.5f)
+        for ((leftDesc, rightDesc) in rowEdgePairs) {
+            val leftBounds = composeRule.onNodeWithContentDescription(leftDesc).fetchSemanticsNode().boundsInRoot
+            val rightBounds = composeRule.onNodeWithContentDescription(rightDesc).fetchSemanticsNode().boundsInRoot
+            assertEquals("Numeric key '$leftDesc' must touch x = 0", 0f, leftBounds.left, 0.5f)
+            assertEquals(
+                "Numeric key '$rightDesc' must touch x = width (${trayBounds.width})",
+                trayBounds.width,
+                rightBounds.right,
+                0.5f,
+            )
+        }
     }
 
     private fun verifyTrayDenseGrid(

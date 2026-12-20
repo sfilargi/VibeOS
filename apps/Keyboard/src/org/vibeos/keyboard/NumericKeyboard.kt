@@ -56,7 +56,6 @@ import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.interNormalLineHeight
 import com.vibeos.ui.theme.vibeTextStyle
-import org.vibeos.rams.design.Grid
 import org.vibeos.rams.design.KeyHitArea
 import org.vibeos.rams.design.keyHitTarget
 
@@ -137,7 +136,8 @@ fun NumericKeyboard(
     val stripGapPx = with(density) { VibeKeyGap.roundToPx() }
     val stripHalfGapA = with(density) { (stripGapPx / 2).toDp() }
     val stripHalfGapB = with(density) { (stripGapPx - stripGapPx / 2).toDp() }
-    val horizontalMargin = VibeTheme.dimens.pageMargin
+    val horizontalMargin = VibeEdgePad
+    val clipboardMargin = VibeTheme.dimens.pageMargin
 
     Column(
         modifier
@@ -234,7 +234,7 @@ fun NumericKeyboard(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = horizontalMargin, end = horizontalMargin, bottom = keyAreaBottom)
+                    .padding(start = clipboardMargin, end = clipboardMargin, bottom = keyAreaBottom)
                     .height(padAreaHeight)
                     .clipToBounds(),
             ) {
@@ -294,7 +294,7 @@ fun NumericKeyboard(
                         digitRows.forEach { row ->
                             Row(
                                 Modifier.fillMaxWidth().height(keyHeight),
-                                horizontalArrangement = Arrangement.spacedBy(Grid.KeyGap),
+                                horizontalArrangement = Arrangement.spacedBy(VibeKeyGap),
                             ) {
                                 row.forEach { symbol ->
                                     if (symbol == null) {
@@ -330,7 +330,7 @@ fun NumericKeyboard(
                         // spacer middle, repeating Erase (outlined Backspace) at right.
                         Row(
                             Modifier.fillMaxWidth().height(keyHeight),
-                            horizontalArrangement = Arrangement.spacedBy(Grid.KeyGap),
+                            horizontalArrangement = Arrangement.spacedBy(VibeKeyGap),
                         ) {
                             NumericKey(
                                 modifier = Modifier.weight(1f),

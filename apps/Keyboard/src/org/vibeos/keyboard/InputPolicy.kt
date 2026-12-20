@@ -135,8 +135,9 @@ object InputPolicy {
     }
 
     /**
-     * Responsive vertical metrics for [NumericKeyboard]: full Braun 68 dp keys in portrait,
-     * capped compact height in landscape (`screenHeightDp < 500`) so the input field stays visible.
+     * Responsive vertical metrics for [NumericKeyboard]: 79 dp portrait keys (~10% taller keypad
+     * with 6 dp row gaps matching the letter keyboard), capped compact height in landscape
+     * (`screenHeightDp < 500`) so the input field stays visible.
      */
     fun numericLayoutMetrics(screenHeightDp: Int, showStrip: Boolean): NumericLayoutMetrics {
         val compact = screenHeightDp in 1 until COMPACT_HEIGHT_THRESHOLD_DP
@@ -159,10 +160,10 @@ object InputPolicy {
                 totalMinHeightDp = topPadding + stripExtra + keyHeight * 5 + rowGap * 4 + bottomMin,
             )
         } else {
-            val keyHeight = 68
-            val rowGap = 9
+            val keyHeight = 79
+            val rowGap = 6
             val stripHeight = 48
-            val topPadding = if (showStrip) 12 else 16
+            val topPadding = if (showStrip) 12 else 14
             val bottomMin = 22
             val stripExtra = if (showStrip) stripHeight + rowGap else 0
             NumericLayoutMetrics(

@@ -553,10 +553,12 @@ class RamsKeyboardEngineTest {
         assertEquals("-", InputPolicy.numericRow4Right(InputMode.Number, allowSigned = true))
         assertEquals("-", InputPolicy.numericRow4Right(InputMode.Phone, allowSigned = false))
 
-        // Portrait (933 dp) uses full 68 dp Braun keys; landscape (424 dp) caps total height well below 424 dp.
+        // Portrait (933 dp) uses 79 dp keys (+10% keypad height over 414 dp baseline);
+        // landscape (424 dp) caps total height well below 424 dp.
         val portraitNoStrip = InputPolicy.numericLayoutMetrics(screenHeightDp = 933, showStrip = false)
         assertFalse(portraitNoStrip.compact)
-        assertEquals(68, portraitNoStrip.keyHeightDp)
+        assertEquals(79, portraitNoStrip.keyHeightDp)
+        assertEquals(455, portraitNoStrip.totalMinHeightDp)
 
         val landscapeNoStrip = InputPolicy.numericLayoutMetrics(screenHeightDp = 424, showStrip = false)
         assertTrue(landscapeNoStrip.compact)
