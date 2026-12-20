@@ -189,7 +189,7 @@ class TestBitwarden(unittest.TestCase):
 
     def test_patches_branding_icon_telemetry_and_browser_allowlist(self) -> None:
         patches = sorted(p for p in PATCHES_DIR.glob("*.patch"))
-        self.assertEqual(len(patches), 8, f"expected 8 patches in {PATCHES_DIR}, got {patches}")
+        self.assertEqual(len(patches), 9, f"expected 9 patches in {PATCHES_DIR}, got {patches}")
         sdk_patches = sorted(p for p in SDK_PATCHES_DIR.glob("*.patch"))
         self.assertGreaterEqual(len(sdk_patches), 1)
 
@@ -272,6 +272,20 @@ class TestBitwarden(unittest.TestCase):
         # Patch 0008: updated UI unit tests and 30-screen Robolectric screenshot suite
         self.assertIn("VibeV5ScreenshotsTest.kt", combined)
         self.assertIn("VIBEOS_SCREENSHOTS_DIR", combined)
+
+        # Patch 0009: hide dead Theme and Dynamic colors rows in Settings > Appearance
+        patch_0009 = sorted(PATCHES_DIR.glob("0009-*.patch"))
+        self.assertEqual(len(patch_0009), 1, f"expected 1 patch 0009 in {PATCHES_DIR}, got {patch_0009}")
+        text_0009 = patch_0009[0].read_text(encoding="utf-8")
+        for needle in (
+            "AppearanceScreen.kt",
+            "AppearanceViewModel.kt",
+            "AppearanceScreenTest.kt",
+            "isThemeSupported = false",
+            "isDynamicColorsSupported = false",
+            "if (state.isThemeSupported)",
+        ):
+            self.assertIn(needle, text_0009)
 
     def test_framework_v3_upgrade_patch_and_product_wiring(self) -> None:
         v3_patches = sorted(

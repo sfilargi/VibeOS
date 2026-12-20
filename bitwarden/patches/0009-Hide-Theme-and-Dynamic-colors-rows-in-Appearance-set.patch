@@ -1,0 +1,229 @@
+From 77427e9f752a806f031bde57c6ddea56c995caa9 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 00:51:31 -0800
+Subject: [PATCH] Hide Theme and Dynamic colors rows in Appearance settings
+
+On VibeOS, Passwords always renders the VibeOS v5 color scheme
+(vibeBitwardenColorScheme), so the Theme selector and Use dynamic colors
+toggle in Settings > Appearance have no visible effect. Follow upstream's
+existing isDynamicColorsSupported conditional-row pattern in
+AppearanceScreen and AppearanceViewModel: add isThemeSupported to
+AppearanceState, default both isThemeSupported and
+isDynamicColorsSupported to false in AppearanceViewModel, keep the
+Language and Show website icons rows, and update AppearanceScreenTest,
+AppearanceViewModelTest, and VibeV5ScreenshotsTest.
+---
+ .../settings/appearance/AppearanceScreen.kt   | 20 +++++-----
+ .../appearance/AppearanceViewModel.kt         |  6 +--
+ .../bitwarden/ui/VibeV5ScreenshotsTest.kt     |  3 +-
+ .../appearance/AppearanceScreenTest.kt        | 38 ++++++++++++++++---
+ .../appearance/AppearanceViewModelTest.kt     | 13 +++++--
+ 5 files changed, 58 insertions(+), 22 deletions(-)
+
+diff --git a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceScreen.kt b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceScreen.kt
+index 42bc77d..b9c7d3d 100644
+--- a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceScreen.kt
++++ b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceScreen.kt
+@@ -103,15 +103,17 @@ fun AppearanceScreen(
+                     .fillMaxWidth(),
+             )
+             Spacer(modifier = Modifier.height(height = 8.dp))
+-            ThemeSelectionRow(
+-                currentSelection = state.theme,
+-                onThemeSelection = { viewModel.trySendAction(AppearanceAction.ThemeChange(it)) },
+-                modifier = Modifier
+-                    .testTag("ThemeChooser")
+-                    .standardHorizontalMargin()
+-                    .fillMaxWidth(),
+-            )
+-            Spacer(modifier = Modifier.height(height = 8.dp))
++            if (state.isThemeSupported) {
++                ThemeSelectionRow(
++                    currentSelection = state.theme,
++                    onThemeSelection = { viewModel.trySendAction(AppearanceAction.ThemeChange(it)) },
++                    modifier = Modifier
++                        .testTag("ThemeChooser")
++                        .standardHorizontalMargin()
++                        .fillMaxWidth(),
++                )
++                Spacer(modifier = Modifier.height(height = 8.dp))
++            }
+             if (state.isDynamicColorsSupported) {
+                 BitwardenSwitch(
+                     label = stringResource(id = BitwardenString.use_dynamic_colors),
+diff --git a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceViewModel.kt b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceViewModel.kt
+index 702ab15..e96f4b6 100644
+--- a/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceViewModel.kt
++++ b/app/src/main/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceViewModel.kt
+@@ -1,10 +1,8 @@
+ package com.x8bit.bitwarden.ui.platform.feature.settings.appearance
+ 
+-import android.os.Build
+ import android.os.Parcelable
+ import androidx.lifecycle.SavedStateHandle
+ import androidx.lifecycle.viewModelScope
+-import com.bitwarden.core.util.isBuildVersionAtLeast
+ import com.bitwarden.ui.platform.base.BaseViewModel
+ import com.bitwarden.ui.platform.feature.settings.appearance.model.AppLanguage
+ import com.bitwarden.ui.platform.feature.settings.appearance.model.AppTheme
+@@ -33,8 +31,9 @@ class AppearanceViewModel @Inject constructor(
+             language = settingsRepository.appLanguage,
+             showWebsiteIcons = !settingsRepository.isIconLoadingDisabled,
+             theme = settingsRepository.appTheme,
++            isThemeSupported = false,
+             isDynamicColorsEnabled = settingsRepository.isDynamicColorsEnabled,
+-            isDynamicColorsSupported = isBuildVersionAtLeast(Build.VERSION_CODES.S),
++            isDynamicColorsSupported = false,
+             dialogState = null,
+         ),
+ ) {
+@@ -151,6 +150,7 @@ data class AppearanceState(
+     val language: AppLanguage,
+     val showWebsiteIcons: Boolean,
+     val theme: AppTheme,
++    val isThemeSupported: Boolean,
+     val isDynamicColorsSupported: Boolean,
+     val isDynamicColorsEnabled: Boolean,
+     val dialogState: DialogState?,
+diff --git a/app/src/test/kotlin/com/x8bit/bitwarden/ui/VibeV5ScreenshotsTest.kt b/app/src/test/kotlin/com/x8bit/bitwarden/ui/VibeV5ScreenshotsTest.kt
+index 5997170..814189b 100644
+--- a/app/src/test/kotlin/com/x8bit/bitwarden/ui/VibeV5ScreenshotsTest.kt
++++ b/app/src/test/kotlin/com/x8bit/bitwarden/ui/VibeV5ScreenshotsTest.kt
+@@ -1078,8 +1078,9 @@ class VibeV5ScreenshotsTest {
+                     language = AppLanguage.DEFAULT,
+                     showWebsiteIcons = false,
+                     theme = AppTheme.DARK,
++                    isThemeSupported = false,
+                     isDynamicColorsEnabled = false,
+-                    isDynamicColorsSupported = true,
++                    isDynamicColorsSupported = false,
+                     dialogState = null,
+                 ),
+             )
+diff --git a/app/src/test/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceScreenTest.kt b/app/src/test/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceScreenTest.kt
+index 8941dc1..78d9caa 100644
+--- a/app/src/test/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceScreenTest.kt
++++ b/app/src/test/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceScreenTest.kt
+@@ -121,8 +121,26 @@ class AppearanceScreenTest : BitwardenComposeTest() {
+         composeTestRule.assertNoDialogExists()
+     }
+ 
++    @Test
++    fun `theme row should be displayed based on state`() {
++        composeTestRule
++            .onNodeWithContentDescription(label = "Default (System). Theme")
++            .assertIsNotDisplayed()
++
++        mutableStateFlow.update {
++            it.copy(isThemeSupported = true)
++        }
++        composeTestRule
++            .onNodeWithContentDescription(label = "Default (System). Theme")
++            .performScrollTo()
++            .assertIsDisplayed()
++    }
++
+     @Test
+     fun `on theme row click should display theme selection dialog`() {
++        mutableStateFlow.update {
++            it.copy(isThemeSupported = true)
++        }
+         composeTestRule
+             .onNodeWithContentDescription(label = "Default (System). Theme")
+             .performScrollTo()
+@@ -135,6 +153,9 @@ class AppearanceScreenTest : BitwardenComposeTest() {
+ 
+     @Test
+     fun `on theme selection dialog item click should send ThemeChange`() {
++        mutableStateFlow.update {
++            it.copy(isThemeSupported = true)
++        }
+         composeTestRule
+             .onNodeWithContentDescription(label = "Default (System). Theme")
+             .performScrollTo()
+@@ -156,6 +177,9 @@ class AppearanceScreenTest : BitwardenComposeTest() {
+ 
+     @Test
+     fun `on theme selection dialog cancel click should dismiss dialog`() {
++        mutableStateFlow.update {
++            it.copy(isThemeSupported = true)
++        }
+         composeTestRule
+             .onNodeWithContentDescription(label = "Default (System). Theme")
+             .performScrollTo()
+@@ -203,18 +227,21 @@ class AppearanceScreenTest : BitwardenComposeTest() {
+     @Test
+     fun `use dynamic colors should be displayed based on state`() {
+         composeTestRule.onNodeWithText("Use dynamic colors")
+-            .performScrollTo()
+-            .assertIsDisplayed()
++            .assertIsNotDisplayed()
+ 
+         mutableStateFlow.update {
+-            it.copy(isDynamicColorsSupported = false)
++            it.copy(isDynamicColorsSupported = true)
+         }
+         composeTestRule.onNodeWithText("Use dynamic colors")
+-            .assertIsNotDisplayed()
++            .performScrollTo()
++            .assertIsDisplayed()
+     }
+ 
+     @Test
+     fun `on DynamicColorsToggle should send DynamicColorsToggle`() {
++        mutableStateFlow.update {
++            it.copy(isDynamicColorsSupported = true)
++        }
+         composeTestRule.onNodeWithText("Use dynamic colors")
+             .performScrollTo()
+             .performClick()
+@@ -248,7 +275,8 @@ private val DEFAULT_STATE = AppearanceState(
+     language = AppLanguage.DEFAULT,
+     showWebsiteIcons = false,
+     theme = AppTheme.DEFAULT,
++    isThemeSupported = false,
+     isDynamicColorsEnabled = false,
+-    isDynamicColorsSupported = true,
++    isDynamicColorsSupported = false,
+     dialogState = null,
+ )
+diff --git a/app/src/test/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceViewModelTest.kt b/app/src/test/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceViewModelTest.kt
+index 126947c..50d610f 100644
+--- a/app/src/test/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceViewModelTest.kt
++++ b/app/src/test/kotlin/com/x8bit/bitwarden/ui/platform/feature/settings/appearance/AppearanceViewModelTest.kt
+@@ -171,15 +171,19 @@ class AppearanceViewModelTest : BaseViewModelTest() {
+     @Test
+     fun `on DynamicColorsStateFlow value updated, view model isDynamicColorsEnabled state should change`() =
+         runTest {
+-            val viewModel = createViewModel(settingsRepository = mockSettingsRepository)
++            val state = DEFAULT_STATE.copy(isDynamicColorsSupported = true)
++            val viewModel = createViewModel(
++                state = state,
++                settingsRepository = mockSettingsRepository,
++            )
+             viewModel.stateFlow.test {
+                 assertEquals(
+-                    DEFAULT_STATE,
++                    state,
+                     awaitItem(),
+                 )
+                 mutableIsDynamicColorsEnabledFlow.update { true }
+                 assertEquals(
+-                    DEFAULT_STATE.copy(isDynamicColorsEnabled = true),
++                    state.copy(isDynamicColorsEnabled = true),
+                     awaitItem(),
+                 )
+             }
+@@ -250,7 +254,8 @@ class AppearanceViewModelTest : BaseViewModelTest() {
+             language = AppLanguage.DEFAULT,
+             showWebsiteIcons = true,
+             theme = AppTheme.DEFAULT,
+-            isDynamicColorsSupported = true,
++            isThemeSupported = false,
++            isDynamicColorsSupported = false,
+             isDynamicColorsEnabled = false,
+             dialogState = null,
+         )
+-- 
+2.47.3
+
