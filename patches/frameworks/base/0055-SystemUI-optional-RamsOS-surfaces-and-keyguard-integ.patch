@@ -13,14 +13,14 @@ and routes:
   initialized while zero stock icons paint).
 - QuickSettingsScene, ShadeScene, QuickSettingsShadeOverlay, and
   NotificationsShadeOverlay -> RamsControlsHost (LiveRamsControlsSheet
-  wired to ScreenBrightnessInteractor, FlashlightInteractor preserving Oplus
-  patches 0009/0019, ZenModeController, and ActivityStarter).
+  wired to ScreenBrightnessInteractor, FlashlightInteractor,
+  ZenModeController, and ActivityStarter).
 - LockscreenContent -> RamsLockscreenHost (LiveRamsLockscreen with
   LockscreenFrontScrim preserved for black AOD, CameraGestureHelper secure
   camera occlusion, and DECISION-8 single 8 dp unlit ink ring while UDFPS
   is armed), while suppressing AuthRippleScrim/AuthRippleController and
-  hiding sharedNotificationContainer (notifications live in Ledger;
-  fullScreenIntent calls and alarms remain unaffected).
+  hiding sharedNotificationContainer (fullScreenIntent calls and alarms
+  remain unaffected).
 - BouncerOverlay -> RamsBouncerHost (RamsBouncer wired directly to
   AuthenticationInteractor, BouncerInteractor, SimBouncerInteractor,
   BouncerActionButtonInteractor, and LockPatternUtils with credential
@@ -30,35 +30,37 @@ and routes:
 - GlobalActionsImpl -> RamsGlobalActionsHost (full-screen RamsOS Power
   menu with lockdown/emergency security parity and spinner-free shutdown UI).
 
+Trailing rams*Host constructor parameters carry Kotlin default values so
+existing AOSP SystemUiRoboTests constructors continue to compile cleanly.
 Remains a complete no-op when config_vibeosRamsUiEnabled is false.
 
 Change-Id: I5e72cbbdaa127362c3916bbfa96e2dee3e5d323b
 ---
  packages/SystemUI/Android.bp                  |   2 +
  .../systemui/scene/LockscreenSceneModule.kt   |   2 +
- .../bouncer/ui/composable/BouncerOverlay.kt   |  14 +-
+ .../bouncer/ui/composable/BouncerOverlay.kt   |  15 +-
  .../keyguard/ui/composable/AuthRippleScrim.kt |   5 +
  .../ui/composable/LockscreenContent.kt        |  45 +-
  .../composable/NotificationsShadeOverlay.kt   |   7 +
- .../qs/ui/composable/QuickSettingsScene.kt    |   7 +
- .../composable/QuickSettingsShadeOverlay.kt   |   7 +
- .../shade/ui/composable/ShadeScene.kt         |   7 +
+ .../qs/ui/composable/QuickSettingsScene.kt    |   8 +
+ .../composable/QuickSettingsShadeOverlay.kt   |   8 +
+ .../shade/ui/composable/ShadeScene.kt         |   8 +
  packages/SystemUI/res/values/config.xml       |   4 +
  .../biometrics/AuthRippleController.kt        |   2 +
  .../dagger/SystemUICoreStartableModule.kt     |   8 +
  .../globalactions/GlobalActionsImpl.java      |  33 +-
  .../android/systemui/rams/RamsBouncerHost.kt  | 409 ++++++++++++++++++
- .../android/systemui/rams/RamsControlsHost.kt | 157 +++++++
+ .../android/systemui/rams/RamsControlsHost.kt | 155 +++++++
  .../systemui/rams/RamsGlobalActionsHost.kt    | 313 ++++++++++++++
  .../systemui/rams/RamsLockscreenHost.kt       | 135 ++++++
  .../systemui/rams/RamsStatusBarHost.kt        | 103 +++++
  .../com/android/systemui/rams/RamsUiConfig.kt |  43 ++
  .../systemui/rams/RamsVolumeDialogHost.kt     | 185 ++++++++
  .../ui/view/SceneWindowRootViewBinder.kt      |   7 +
- .../shared/ui/composable/StatusBarRoot.kt     |  26 ++
- .../systemui/volume/dialog/VolumeDialog.kt    |  32 +-
+ .../shared/ui/composable/StatusBarRoot.kt     |  27 ++
+ .../systemui/volume/dialog/VolumeDialog.kt    |  33 +-
  .../volume/dialog/VolumeDialogPlugin.kt       |   4 +-
- 24 files changed, 1532 insertions(+), 25 deletions(-)
+ 24 files changed, 1536 insertions(+), 25 deletions(-)
  create mode 100644 packages/SystemUI/src/com/android/systemui/rams/RamsBouncerHost.kt
  create mode 100644 packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
  create mode 100644 packages/SystemUI/src/com/android/systemui/rams/RamsGlobalActionsHost.kt
@@ -101,18 +103,19 @@ index 023a067bda98..8732d2f05cc1 100644
          }
      }
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/bouncer/ui/composable/BouncerOverlay.kt b/packages/SystemUI/compose/features/src/com/android/systemui/bouncer/ui/composable/BouncerOverlay.kt
-index f8f72c55d0ac..cca0aad2481a 100644
+index f8f72c55d0ac..f16f43dac612 100644
 --- a/packages/SystemUI/compose/features/src/com/android/systemui/bouncer/ui/composable/BouncerOverlay.kt
 +++ b/packages/SystemUI/compose/features/src/com/android/systemui/bouncer/ui/composable/BouncerOverlay.kt
-@@ -95,6 +95,7 @@ constructor(
+@@ -95,6 +95,8 @@ constructor(
      private val contentViewModelFactory: BouncerOverlayContentViewModel.Factory,
      private val dialogFactory: SystemUIDialog.Factory,
      private val faceAuthRetryButtonViewModelFactory: FaceAuthRetryButtonViewModel.Factory,
-+    private val ramsBouncerHost: dagger.Lazy<com.android.systemui.rams.RamsBouncerHost>,
++    private val ramsBouncerHost: dagger.Lazy<com.android.systemui.rams.RamsBouncerHost> =
++        dagger.Lazy { error("ramsBouncerHost not provided") },
  ) : Overlay {
      override val key = Overlays.Bouncer
  
-@@ -122,8 +123,19 @@ constructor(
+@@ -122,8 +124,19 @@ constructor(
              }
          }
  
@@ -260,7 +263,7 @@ index 9316d99315e1..8d5d74531345 100644
          val shadeDimensions =
              if (Flags.unifiedShadeDimensions()) ShadeDimens.Notifications else null
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsScene.kt b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsScene.kt
-index 8da8e1ef199a..096b30d289b6 100644
+index 8da8e1ef199a..bcd1682cdff4 100644
 --- a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsScene.kt
 +++ b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsScene.kt
 @@ -51,6 +51,7 @@ import androidx.compose.runtime.snapshotFlow
@@ -271,15 +274,16 @@ index 8da8e1ef199a..096b30d289b6 100644
  import androidx.compose.ui.platform.LocalDensity
  import androidx.compose.ui.platform.LocalWindowInfo
  import androidx.compose.ui.platform.testTag
-@@ -124,6 +125,7 @@ constructor(
+@@ -124,6 +125,8 @@ constructor(
      private val actionsViewModelFactory: QuickSettingsUserActionsViewModel.Factory,
      private val contentViewModelFactory: QuickSettingsSceneContentViewModel.Factory,
      private val jankMonitor: InteractionJankMonitor,
-+    private val ramsControlsHost: Lazy<com.android.systemui.rams.RamsControlsHost>,
++    private val ramsControlsHost: Lazy<com.android.systemui.rams.RamsControlsHost> =
++        Lazy { error("ramsControlsHost not provided") },
  ) : ExclusiveActivatable(), Scene {
      override val key = Scenes.QuickSettings
  
-@@ -142,6 +144,11 @@ constructor(
+@@ -142,6 +145,11 @@ constructor(
  
      @Composable
      override fun ContentScope.Content(modifier: Modifier) {
@@ -292,7 +296,7 @@ index 8da8e1ef199a..096b30d289b6 100644
              rememberViewModel("QuickSettingsScene-viewModel") { contentViewModelFactory.create() }
          val notificationsPlaceholderViewModel =
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
-index 563ba7a3784e..1a5d382a72d8 100644
+index 563ba7a3784e..0f8539fd446f 100644
 --- a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
 +++ b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
 @@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.Brush
@@ -303,15 +307,16 @@ index 563ba7a3784e..1a5d382a72d8 100644
  import androidx.compose.ui.platform.LocalDensity
  import androidx.compose.ui.platform.LocalResources
  import androidx.compose.ui.platform.LocalView
-@@ -153,6 +154,7 @@ constructor(
+@@ -153,6 +154,8 @@ constructor(
      private val quickSettingsContainerViewModelFactory: QuickSettingsContainerViewModel.Factory,
      private val notificationStackScrollView: Lazy<NotificationScrollView>,
      private val notificationsPlaceholderViewModelFactory: NotificationsPlaceholderViewModel.Factory,
-+    private val ramsControlsHost: Lazy<com.android.systemui.rams.RamsControlsHost>,
++    private val ramsControlsHost: Lazy<com.android.systemui.rams.RamsControlsHost> =
++        Lazy { error("ramsControlsHost not provided") },
  ) : Overlay {
  
      override val key = Overlays.QuickSettingsShade
-@@ -171,6 +173,11 @@ constructor(
+@@ -171,6 +174,11 @@ constructor(
  
      @Composable
      override fun ContentScope.Content(modifier: Modifier) {
@@ -324,7 +329,7 @@ index 563ba7a3784e..1a5d382a72d8 100644
          val contentViewModel =
              rememberViewModel("QuickSettingsShadeOverlayContent", key = coroutineScope) {
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/ShadeScene.kt b/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/ShadeScene.kt
-index f2cb83454cee..a076fd7035f6 100644
+index f2cb83454cee..ca3f2ca94f7f 100644
 --- a/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/ShadeScene.kt
 +++ b/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/ShadeScene.kt
 @@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.graphicsLayer
@@ -335,15 +340,16 @@ index f2cb83454cee..a076fd7035f6 100644
  import androidx.compose.ui.platform.LocalDensity
  import androidx.compose.ui.platform.LocalLayoutDirection
  import androidx.compose.ui.platform.testTag
-@@ -177,6 +178,7 @@ constructor(
+@@ -177,6 +178,8 @@ constructor(
      private val notificationsPlaceholderViewModelFactory: NotificationsPlaceholderViewModel.Factory,
      private val notificationRulesParentViewModelFactory: NotificationRulesParentViewModel.Factory,
      private val jankMonitor: InteractionJankMonitor,
-+    private val ramsControlsHost: Lazy<com.android.systemui.rams.RamsControlsHost>,
++    private val ramsControlsHost: Lazy<com.android.systemui.rams.RamsControlsHost> =
++        Lazy { error("ramsControlsHost not provided") },
  ) : ExclusiveActivatable(), Scene {
  
      override val key = Scenes.Shade
-@@ -196,6 +198,11 @@ constructor(
+@@ -196,6 +199,11 @@ constructor(
  
      @Composable
      override fun ContentScope.Content(modifier: Modifier) {
@@ -356,7 +362,7 @@ index f2cb83454cee..a076fd7035f6 100644
              rememberViewModel("ShadeScene-viewModel") { contentViewModelFactory.create() }
          val headerViewModel =
 diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
-index cb7d37e3e222..8ba641e5238a 100644
+index bc3f3ca857f8..e71b8fb8a47c 100644
 --- a/packages/SystemUI/res/values/config.xml
 +++ b/packages/SystemUI/res/values/config.xml
 @@ -567,6 +567,10 @@
@@ -928,10 +934,10 @@ index 000000000000..6c763cf897ce
 +}
 diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
 new file mode 100644
-index 000000000000..7381888d0f1a
+index 000000000000..2dc00687092a
 --- /dev/null
 +++ b/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,155 @@
 +/*
 + * Copyright (C) 2026 The VibeOS Project
 + * SPDX-License-Identifier: Apache-2.0
@@ -970,7 +976,7 @@ index 000000000000..7381888d0f1a
 +import org.vibeos.rams.systemui.controls.TorchUnavailableReason
 +
 +/**
-+ * Bridges SystemUI's brightness, flashlight (Oplus patches 0009/0019), zen mode, activity starter,
++ * Bridges SystemUI's brightness, flashlight (`FlashlightInteractor`), zen mode, activity starter,
 + * and shade interactors into [LiveRamsControlsSheet] when `R.bool.config_vibeosRamsUiEnabled` is
 + * true. Mounted across `QuickSettingsScene`, `ShadeScene`, `QuickSettingsShadeOverlay`, and
 + * `NotificationsShadeOverlay` so every pull-down or Controls button opens the single RamsOS sheet.
@@ -1024,8 +1030,6 @@ index 000000000000..7381888d0f1a
 +                when (val fl = flashlightState) {
 +                    is FlashlightModel.Available ->
 +                        Triple(true, fl.enabled, TorchUnavailableReason.None)
-+                    is FlashlightModel.Unavailable.Temporarily.HighTemperature ->
-+                        Triple(true, false, TorchUnavailableReason.HighTemperature)
 +                    is FlashlightModel.Unavailable.Temporarily.CameraInUse ->
 +                        Triple(true, false, TorchUnavailableReason.CameraInUse)
 +                    is FlashlightModel.Unavailable.Permanently.NotSupported ->
@@ -1917,7 +1921,7 @@ index d575df633902..075e6a7f69cc 100644
                      // non-zero margins from its time as a child of legacyView.
                      val marginLayoutParams =
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt
-index 73919f656ebd..5c2d16d4cc87 100644
+index 73919f656ebd..351a1803cad4 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/shared/ui/composable/StatusBarRoot.kt
 @@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
@@ -1928,11 +1932,12 @@ index 73919f656ebd..5c2d16d4cc87 100644
  import androidx.compose.foundation.layout.widthIn
  import androidx.compose.foundation.layout.wrapContentSize
  import androidx.compose.foundation.layout.wrapContentWidth
-@@ -191,8 +192,33 @@ constructor(
+@@ -191,8 +192,34 @@ constructor(
      private val statusBarRegionSamplingViewModelFactory: StatusBarRegionSamplingViewModel.Factory,
      @DisplayAware private val statusBarContentInsetsViewModel: StatusBarContentInsetsViewModel,
      private val shadeWindowRootView: WindowRootView,
-+    private val ramsStatusBarHost: dagger.Lazy<com.android.systemui.rams.RamsStatusBarHost>,
++    private val ramsStatusBarHost: dagger.Lazy<com.android.systemui.rams.RamsStatusBarHost> =
++        dagger.Lazy { error("ramsStatusBarHost not provided") },
  ) {
      fun create(root: ViewGroup, andThen: (ViewGroup) -> Unit): ComposeView {
 +        if (com.android.systemui.rams.RamsUiConfig.isEnabled(root.context)) {
@@ -1963,18 +1968,19 @@ index 73919f656ebd..5c2d16d4cc87 100644
  
          var windowInsets by mutableStateOf<WindowInsets?>(null)
 diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/VolumeDialog.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/VolumeDialog.kt
-index f2bde6f6d353..81a9e3aca437 100644
+index f2bde6f6d353..2cab78a4ff9e 100644
 --- a/packages/SystemUI/src/com/android/systemui/volume/dialog/VolumeDialog.kt
 +++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/VolumeDialog.kt
-@@ -55,6 +55,7 @@ constructor(
+@@ -55,6 +55,8 @@ constructor(
      private val visibilityInteractor: VolumeDialogVisibilityInteractor,
      @Assisted private val isVolumeDialogVertical: Boolean,
      @Assisted private val animation: VolumeDialogAnimation,
-+    private val ramsVolumeDialogHost: dagger.Lazy<com.android.systemui.rams.RamsVolumeDialogHost>,
++    private val ramsVolumeDialogHost: dagger.Lazy<com.android.systemui.rams.RamsVolumeDialogHost> =
++        dagger.Lazy { error("ramsVolumeDialogHost not provided") },
  ) : ComponentDialog(context, R.style.Theme_SystemUI_Dialog_Volume) {
  
      init {
-@@ -67,20 +68,29 @@ constructor(
+@@ -67,20 +69,29 @@ constructor(
              )
              addPrivateFlags(WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY)
              setType(WindowManager.LayoutParams.TYPE_VOLUME_OVERLAY)
@@ -2013,7 +2019,7 @@ index f2bde6f6d353..81a9e3aca437 100644
              }
          }
          setCancelable(false)
-@@ -89,6 +99,10 @@ constructor(
+@@ -89,6 +100,10 @@ constructor(
  
      override fun onCreate(savedInstanceState: Bundle?) {
          super.onCreate(savedInstanceState)

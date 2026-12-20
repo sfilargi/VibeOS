@@ -10,20 +10,20 @@ VibeOS v5 keyguard lock screen inside `RamsSystemUILib` (`vendor/vibeos/ui/syste
   - Line at `top = 212.dp`: renders `weather` when supplied (mockup capture), or real formatted date + CE-gated `nextEvent` in live OS builds (no fake weather).
   - Row at `top = 252.dp`: count-only Ledger badges (`PhoneMissed` + `Message`, zero sender/message PII, Direct-Boot safe via `LedgerCountProvider`).
 - **Unlock & Ultrasonic UDFPS (`UdfpsLockState`):**
-  - When `UdfpsLockState.Armed(sensor)`: renders the `96 dp` dashed cream `VibeFingerprintRing` (`dashedCircleOutline`, 48 dp icon, zero touch interception) centred on HAL-reported `UdfpsSensorPixels` (`(212 dp, 696.33 dp)` on `macan`). Set `useMockupFingerprintPosition = true` only for offline `Fingerprint.dc.html` (`top = 494.dp`) scoring.
+  - When `UdfpsLockState.Armed(sensor)`: renders the `96 dp` dashed cream `VibeFingerprintRing` (`dashedCircleOutline`, 48 dp icon, zero touch interception) centred on HAL-reported `UdfpsSensorPixels`. Set `useMockupFingerprintPosition = true` only for offline `Fingerprint.dc.html` (`top = 494.dp`) scoring.
   - When `UdfpsLockState.NotArmed` (and not dozing): renders the `92 × 300 dp` vertical `SwipeTrack(SwipeDirection.Up)` unlock groove centred at `top = 392.dp` wired to `onUnlock` (plus optional full-screen upward swipe gesture).
-- **Bottom Shortcuts:** `174 × 60 dp` left Torch (`SwipeDirection.Left`, wired to `FlashlightInteractor` / `CameraManager` with Oplus strength & thermal lockout) and right secure-Camera (`SwipeDirection.Right`, v5.1 `completionDelayMillis = 260` and `keyboardEnabled = true`, wired to `CameraGestureHelper.launchCamera` / `INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE` in `Scenes.Occluded`), hidden during AOD/doze (`isDozing = true`).
+- **Bottom Shortcuts:** `174 × 60 dp` left Torch (`SwipeDirection.Left`, wired to `FlashlightInteractor` / `CameraManager` with Camera2 multi-level torch strength) and right secure-Camera (`SwipeDirection.Right`, v5.1 `completionDelayMillis = 260` and `keyboardEnabled = true`, wired to `CameraGestureHelper.launchCamera` / `INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE` in `Scenes.Occluded`), hidden during AOD/doze (`isDozing = true`).
 - **Direct Boot & Privacy Invariants Preserved:** `RamsLockscreenController.kt` remains Direct-Boot safe (zero CE access before unlock, `CalendarContract` gated on user unlock + lockscreen privacy settings + DPM + `READ_CALENDAR`, user-scoped `targetUserId` queries).
 
 ## Deviations from Mockups
 
-- `Main.dc.html` hardcodes `left: 160px` on a `412 px` frame; `RamsLockscreen` centres the unlock groove responsively (`Alignment.TopCenter` = `166 dp` on `424 dp` `macan`).
+- `Main.dc.html` hardcodes `left: 160px` on a `412 px` frame; `RamsLockscreen` centres the unlock groove responsively (`Alignment.TopCenter` = `166 dp` on a `424 dp` viewport).
 - Live builds show real date + CE-gated next calendar event instead of sample `"54° Partly cloudy"` weather, and place the UDFPS ring at the physical ultrasonic sensor `(212 dp, 696.33 dp)` rather than `494 dp`.
 
 ## Build & Test
 
 ```bash
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} \
   ./vos build RamsSystemUILib RamsLockscreenRoboTests
 vendor/vibeos/ui/systemui/keyguard-robotests/run.sh
 ```

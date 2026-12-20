@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 14:54:38 -0800
+Subject: [PATCH] NotificationManagerService: allow disabling toasts via
+ config_enableToasts
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Add com.android.internal.R.bool.config_enableToasts (default true in base AOSP,
+overlaid to false in VibeOSRamsFrameworkRes) and check it in
+NotificationManagerService.checkCanEnqueueToast() — the single gate every
+app and system toast passes through.
+
+When false, checkCanEnqueueToast() logs "Suppressing toast from package <pkg>:
+toasts disabled by config_enableToasts" via Slog.w and returns false.
+
+References:
+- AOSP NotificationManagerService.checkCanEnqueueToast()
+  (services/core/java/com/android/server/notification/NotificationManagerService.java)
+
+Change-Id: Ibc4c3e2e9c3ce44f333df5a6051a2d28ee46f5d0
+---
+ core/res/res/values/config.xml                             | 3 +++
+ core/res/res/values/symbols.xml                            | 3 +++
+ .../server/notification/NotificationManagerService.java    | 7 +++++++
+ 3 files changed, 13 insertions(+)
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index a98fef4d3057..33e150960f18 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -8637,5 +8637,8 @@
+ 
+     <!-- Whether the device enables the Wear Activity Prewarming Service -->
+     <bool name="config_enableWearActivityPrewarmingService">false</bool>
++
++    <!-- Whether to allow toasts (including system toasts) to be enqueued and shown. -->
++    <bool name="config_enableToasts">true</bool>
+ </resources>
+ 
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index 340d0b8a3526..ca44168eadc0 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -6930,5 +6930,8 @@
+ 
+   <!-- Whether the device enables the Wear Activity Prewarming Service -->
+   <java-symbol type="bool" name="config_enableWearActivityPrewarmingService" />
++
++  <!-- Whether to allow toasts (including system toasts) to be enqueued and shown. -->
++  <java-symbol type="bool" name="config_enableToasts" />
+ </resources>
+ 
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index 49534b435c42..4e489d046453 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -4685,6 +4685,13 @@ public class NotificationManagerService extends SystemService {
+ 
+         private boolean checkCanEnqueueToast(String pkg, int callingUid, int displayId,
+                 boolean isAppRenderedToast, boolean isSystemToast) {
++            if (!getContext().getResources().getBoolean(
++                    com.android.internal.R.bool.config_enableToasts)) {
++                Slog.i(TAG, "Suppressing toast from package " + pkg
++                        + " (toasts disabled by config).");
++                return false;
++            }
++
+             final boolean isPackageSuspended = isPackagePaused(pkg);
+             final boolean notificationsDisabledForPackage = !areNotificationsEnabledForPackage(pkg,
+                     callingUid);
+-- 
+2.47.3
+

@@ -507,10 +507,10 @@ private fun BoxScope.LockShortcutsRow(
  * VibeOS v5 dashed fingerprint ring (`96 dp`, `r = 47.25 dp`, `1.5 dp` stroke, round caps,
  * dashes `4 / 6.238 dp`, from `Fingerprint.dc.html:37`).
  *
- * In live keyguard mode, centres the ring on HAL-reported ultrasonic UDFPS bounds
- * (`macan` `[636, 2089, 98]` px) with zero touch interception (`UdfpsControllerOverlay` /
- * ultrasonic HAL owns touch handling). When [useMockupPosition] is true, places the ring at
- * `Alignment.TopCenter` + `top = 494.dp` matching `Fingerprint.dc.html`.
+ * In live keyguard mode, centres the ring on HAL-reported UDFPS sensor bounds from
+ * `FingerprintManager` / `UdfpsOverlayInteractor` with zero touch interception
+ * (`UdfpsControllerOverlay` / fingerprint HAL owns touch handling). When [useMockupPosition] is
+ * true, places the ring at `Alignment.TopCenter` + `top = 494.dp` matching `Fingerprint.dc.html`.
  */
 @Composable
 fun RamsLockscreenUdfpsOverlay(
@@ -627,8 +627,8 @@ fun LiveRamsLockscreen(
     } else {
         systemState.nextEvent
     }
-    // Torch is wired exclusively through SystemUI's FlashlightInteractor (preserving Oplus
-    // multi-level strength & thermal lockout). Never fall back to raw CameraManager.
+    // Torch is wired exclusively through SystemUI's FlashlightInteractor (preserving Camera2
+    // multi-level torch strength). Never fall back to raw CameraManager.
     val effectiveHasTorch = bridge.hasTorch == true && bridge.onToggleTorch != null
     val effectiveTorchOn = if (effectiveHasTorch) bridge.torchOn == true else false
     val effectiveCameraAvailable = bridge.cameraAvailable ?: systemState.cameraAvailable

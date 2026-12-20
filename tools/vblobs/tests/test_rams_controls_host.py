@@ -59,7 +59,8 @@ class RamsControlsHostTests(unittest.TestCase):
         self.assertIn("SCREEN_BRIGHTNESS_MODE", ctrl)
         self.assertIn("setAirplaneMode", ctrl)
         self.assertIn("turnOnTorchWithStrengthLevel", ctrl)
-        self.assertIn("SETTING_FLASHLIGHT_HIDE_ICON", ctrl)
+        self.assertIn("SETTING_FLASHLIGHT_STRENGTH_LEVEL", ctrl)
+        self.assertNotIn("SETTING_FLASHLIGHT_HIDE_ICON", ctrl)
         self.assertIn("expandSettingsPanel", ctrl)
 
     def test_robolectric_config_uses_sdk_36_and_native_graphics(self):

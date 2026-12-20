@@ -147,7 +147,7 @@ fun VibeNotificationsShadeHeader(
 
 /**
  * Bottom floating opaque haloed `"Manage"` and `"Clear all"` pills for the Dual Shade
- * Notifications overlay (`PanelShade.dc.html` + stock OxygenOS floating clear-all behaviour).
+ * Notifications overlay (`PanelShade.dc.html`).
  *
  * Mounted above `SharedNotificationContainer` so scrolling cards pass beneath the opaque pills
  * with zero bleed-through and clicks always land on the buttons.
@@ -434,7 +434,7 @@ private fun VibeGroupCard(item: VibeShadeNotificationItem.Group) {
                     if (item.fresh) AccentDot(size = 6.dp)
                 }
             }
-            // Group child count badge + expand/collapse chevron (matching OxygenOS group pill).
+            // Group child count badge + expand/collapse chevron (VibeOS v5 pill outline).
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))

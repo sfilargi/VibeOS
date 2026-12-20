@@ -107,8 +107,10 @@ class Fix14FwRegressionTest(unittest.TestCase):
         self.assertNotIn("app.grapheneos.setupwizard", ksp)
 
     def test_a10_b6_and_torch_heat_systemui_gating_and_macan_overlay(self) -> None:
+        # Generic Camera2 multi-level torch strength persistence & long-press for any device
+        # (FLASH_INFO_STRENGTH_MAXIMUM_LEVEL > 1); zero Oplus compat gate or flashlight_hide_icon.
         sysui_cfg = _read("frameworks/base/packages/SystemUI/res/values/config.xml")
-        self.assertIn('<bool name="config_flashlightOplusCompat">false</bool>', sysui_cfg)
+        self.assertNotIn("config_flashlightOplusCompat", sysui_cfg)
 
         repo = _read(
             "frameworks/base/packages/SystemUI/src/com/android/systemui/flashlight/data/repository/FlashlightRepository.kt"
@@ -119,22 +121,15 @@ class Fix14FwRegressionTest(unittest.TestCase):
         interactor = _read(
             "frameworks/base/packages/SystemUI/src/com/android/systemui/qs/tiles/impl/flashlight/domain/interactor/FlashlightTileUserActionInteractor.kt"
         )
-        self.assertIn("config_flashlightOplusCompat", repo)
-        self.assertIn("config_flashlightOplusCompat", mapper)
-        self.assertIn("config_flashlightOplusCompat", interactor)
-        self.assertIn("SETTING_FLASHLIGHT_HIDE_ICON", repo)
-        self.assertIn("UserHandle.USER_SYSTEM", repo)
-        self.assertIn("FlashlightModel.Unavailable.Temporarily.HighTemperature", repo)
+        self.assertNotIn("config_flashlightOplusCompat", repo)
+        self.assertNotIn("config_flashlightOplusCompat", mapper)
+        self.assertNotIn("config_flashlightOplusCompat", interactor)
+        self.assertNotIn("SETTING_FLASHLIGHT_HIDE_ICON", repo)
+        self.assertNotIn("HighTemperature", repo)
         self.assertIn("userSecureSettings.getIntForUser(", repo)
         self.assertIn("userSecureSettings.putIntForUser(", repo)
-
-        overlay_cfg = MACAN_DIR / "flashlight" / "overlay" / "systemui-res" / "res" / "values" / "config.xml"
-        root = ET.parse(overlay_cfg).getroot()
-        bools = {el.attrib["name"]: el.text for el in root.findall("bool")}
-        self.assertEqual(bools.get("config_flashlightOplusCompat"), "true")
-
-        device_mk = (MACAN_DIR / "device.mk").read_text(encoding="utf-8")
-        self.assertIn("vendor/vibeos/devices/macan/flashlight/flashlight.mk", device_mk)
+        self.assertIn("QSTileState.UserAction.LONG_CLICK", mapper)
+        self.assertIn("is QSTileUserAction.LongClick", interactor)
 
 
 if __name__ == "__main__":

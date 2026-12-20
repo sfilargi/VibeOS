@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: VibeOS <vibeos@users.noreply.github.com>
-Date: Wed, 16 Dec 2026 00:00:00 +0000
+Date: Sun, 20 Dec 2026 14:53:51 -0800
 Subject: [PATCH] SystemUI: wire RamsOS lockscreen and controls hosts to real
  interactors (W-09/W-10/W-37/W-57)
 
@@ -9,23 +9,22 @@ Subject: [PATCH] SystemUI: wire RamsOS lockscreen and controls hosts to real
   fail closed with Log.e on DPM/privacy errors, and keep UDFPS NotArmed
   until HAL sensor bounds or location arrive.
 - RamsControlsHost (W-10, W-37): wire AirplaneModeInteractor,
-  SystemSettings + UserTracker (auto-brightness), VolumeDialogStateInteractor
-  + VolumeDialogController (media volume), and compile-time
-  R.bool.config_flashlightOplusCompat into RamsControlsSystemBridge and
-  RamsControlsBridgeOverrides.
+  SystemSettings + UserTracker (auto-brightness), and
+  VolumeDialogStateInteractor + VolumeDialogController (media volume) into
+  RamsControlsSystemBridge and RamsControlsBridgeOverrides.
 - RamsUiConfig / RamsSystemUiStartable (W-37): remove the redundant
   ACTION_EXPAND_CONTROLS broadcast receiver registration now that all
   callers invoke StatusBarManager.expandSettingsPanel() directly.
 
 Change-Id: I5a1568f9d1c21d698cbf111a5a75da37daf7dbff
 ---
- .../android/systemui/rams/RamsControlsHost.kt | 168 +++++++++++++++++-
- .../systemui/rams/RamsLockscreenHost.kt       |  69 ++++++-
+ .../android/systemui/rams/RamsControlsHost.kt | 162 +++++++++++++++++-
+ .../systemui/rams/RamsLockscreenHost.kt       |  69 +++++++-
  .../com/android/systemui/rams/RamsUiConfig.kt |  13 +-
- 3 files changed, 226 insertions(+), 24 deletions(-)
+ 3 files changed, 220 insertions(+), 24 deletions(-)
 
 diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
-index 7381888d0f1a..ba7b50e6e31a 100644
+index 2dc00687092a..f60c80102b25 100644
 --- a/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
 +++ b/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
 @@ -5,13 +5,18 @@
@@ -47,7 +46,7 @@ index 7381888d0f1a..ba7b50e6e31a 100644
  import androidx.compose.runtime.setValue
  import androidx.compose.ui.Modifier
  import androidx.lifecycle.compose.collectAsStateWithLifecycle
-@@ -19,16 +24,29 @@ import com.android.systemui.brightness.domain.interactor.ScreenBrightnessInterac
+@@ -19,16 +24,28 @@ import com.android.systemui.brightness.domain.interactor.ScreenBrightnessInterac
  import com.android.systemui.brightness.domain.model.GammaBrightness
  import com.android.systemui.dagger.SysUISingleton
  import com.android.systemui.dagger.qualifiers.Application
@@ -57,7 +56,6 @@ index 7381888d0f1a..ba7b50e6e31a 100644
  import com.android.systemui.flashlight.shared.model.FlashlightModel
  import com.android.systemui.plugins.ActivityStarter
 +import com.android.systemui.plugins.VolumeDialogController
-+import com.android.systemui.res.R
 +import com.android.systemui.settings.UserTracker
  import com.android.systemui.shade.domain.interactor.ShadeInteractor
 +import com.android.systemui.statusbar.pipeline.airplane.domain.interactor.AirplaneModeInteractor
@@ -77,16 +75,16 @@ index 7381888d0f1a..ba7b50e6e31a 100644
  import org.vibeos.rams.systemui.controls.LiveRamsControlsSheet
  import org.vibeos.rams.systemui.controls.RamsControlsBridgeOverrides
  import org.vibeos.rams.systemui.controls.RamsControlsLogic
-@@ -36,22 +54,36 @@ import org.vibeos.rams.systemui.controls.RamsControlsSystemBridge
+@@ -36,19 +53,29 @@ import org.vibeos.rams.systemui.controls.RamsControlsSystemBridge
  import org.vibeos.rams.systemui.controls.TorchUnavailableReason
  
  /**
-- * Bridges SystemUI's brightness, flashlight (Oplus patches 0009/0019), zen mode, activity starter,
+- * Bridges SystemUI's brightness, flashlight (`FlashlightInteractor`), zen mode, activity starter,
 - * and shade interactors into [LiveRamsControlsSheet] when `R.bool.config_vibeosRamsUiEnabled` is
 - * true. Mounted across `QuickSettingsScene`, `ShadeScene`, `QuickSettingsShadeOverlay`, and
 - * `NotificationsShadeOverlay` so every pull-down or Controls button opens the single RamsOS sheet.
 + * Bridges SystemUI's brightness, auto-brightness (`SystemSettings` + `UserTracker`), media volume
-+ * (`VolumeDialogStateInteractor` + `VolumeDialogController`), flashlight (Oplus patches 0009/0019),
++ * (`VolumeDialogStateInteractor` + `VolumeDialogController`), flashlight (`FlashlightInteractor`),
 + * zen mode, flight mode (`AirplaneModeInteractor`), activity starter, and shade interactors into
 + * [LiveRamsControlsSheet] when `R.bool.config_vibeosRamsUiEnabled` is true. Mounted across
 + * `QuickSettingsScene`, `ShadeScene`, `QuickSettingsShadeOverlay`, and `NotificationsShadeOverlay`
@@ -111,14 +109,7 @@ index 7381888d0f1a..ba7b50e6e31a 100644
      private val activityStarter: ActivityStarter,
      private val shadeInteractor: Lazy<ShadeInteractor>,
  ) {
-+    private val oplusFlashlightCompat: Boolean by lazy {
-+        context.resources.getBoolean(R.bool.config_flashlightOplusCompat)
-+    }
-+
-     @Composable
-     fun Content(modifier: Modifier = Modifier) {
-         val gammaBrightness by
-@@ -63,6 +95,45 @@ constructor(
+@@ -63,6 +90,45 @@ constructor(
          val displayUnsupported by
              screenBrightnessInteractor.connectedDisplayUnsupported.collectAsStateWithLifecycle()
          val flashlightState by flashlightInteractor.state.collectAsStateWithLifecycle()
@@ -164,7 +155,7 @@ index 7381888d0f1a..ba7b50e6e31a 100644
  
          var zenMode by remember { mutableStateOf(zenModeController.zen) }
          DisposableEffect(zenModeController) {
-@@ -77,14 +148,28 @@ constructor(
+@@ -77,14 +143,28 @@ constructor(
              onDispose { zenModeController.removeCallback(callback) }
          }
  
@@ -193,7 +184,7 @@ index 7381888d0f1a..ba7b50e6e31a 100644
          ) {
              val (hasTorch, torchOn, unavailableReason) =
                  when (val fl = flashlightState) {
-@@ -106,16 +191,20 @@ constructor(
+@@ -104,16 +184,20 @@ constructor(
  
              overridesFlow.value =
                  RamsControlsBridgeOverrides(
@@ -212,11 +203,11 @@ index 7381888d0f1a..ba7b50e6e31a 100644
          }
  
 -        val bridge = remember {
-+        val bridge = remember(activeUserId, oplusFlashlightCompat) {
++        val bridge = remember(activeUserId) {
              RamsControlsSystemBridge(
                  onSetTemporaryBrightnessPercent = { percent ->
                      val gamma = GammaBrightness(RamsControlsLogic.percentToGamma(percent))
-@@ -129,6 +218,56 @@ constructor(
+@@ -127,6 +211,56 @@ constructor(
                          screenBrightnessInteractor.setBrightness(gamma)
                      }
                  },
@@ -273,7 +264,7 @@ index 7381888d0f1a..ba7b50e6e31a 100644
                  onSetSilence = { on ->
                      val mode =
                          if (on) {
-@@ -139,9 +278,22 @@ constructor(
+@@ -137,6 +271,18 @@ constructor(
                      zenModeController.setZen(mode, null, "RamsControls")
                  },
                  onSetTorch = { enabled -> flashlightInteractor.setEnabled(enabled) },
@@ -292,11 +283,7 @@ index 7381888d0f1a..ba7b50e6e31a 100644
                  onStartActivity = { intent ->
                      activityStarter.postStartActivityDismissingKeyguard(intent, 0)
                  },
-+                oplusFlashlightCompat = oplusFlashlightCompat,
-             )
-         }
- 
-@@ -154,4 +306,8 @@ constructor(
+@@ -152,4 +298,8 @@ constructor(
              overridesFlow = overridesFlow,
          )
      }

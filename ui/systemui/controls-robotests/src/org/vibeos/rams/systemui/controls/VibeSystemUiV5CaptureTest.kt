@@ -19,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.vibeos.rams.screenshot.DisplayProfile
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 import org.vibeos.rams.systemui.bouncer.BouncerActionButtonState
 import org.vibeos.rams.systemui.bouncer.RamsBouncerFrame
@@ -35,7 +36,7 @@ import org.vibeos.rams.systemui.keyguard.VibeLockWeather
 import org.vibeos.rams.systemui.statusbar.RamsStatusLineInputs
 
 /**
- * Captures all 9 VibeOS v5 SystemUI mockup screens at exact OnePlus 15R (`macan`) resolution
+ * Captures all 9 VibeOS v5 SystemUI mockup screens at the reference phone resolution
  * (`1272 x 2800 px` @ `480 dpi` / DPR 3) into `-Dvibe.pixelmatch.captureDir=...` for offline
  * pixelmatch scoring via `vendor/vibeos/tools/pixelmatch/score.sh`.
  *
@@ -146,7 +147,9 @@ class VibeSystemUiV5CaptureTest {
                         hasTorch = true,
                         torchOn = false,
                         cameraAvailable = true,
-                        udfpsState = UdfpsLockState.Armed(UdfpsSensorPixels.MACAN),
+                        udfpsState = UdfpsLockState.Armed(
+                            UdfpsSensorPixels(centerXPx = 636f, centerYPx = 2089f, radiusPx = 98f),
+                        ),
                         useMockupFingerprintPosition = true,
                     ),
                     onToggleTorch = {},
@@ -276,8 +279,8 @@ class VibeSystemUiV5CaptureTest {
             ) {
                 content()
             }
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(DisplayProfile.REFERENCE_PHONE.widthPx, bmp.width)
+            assertEquals(DisplayProfile.REFERENCE_PHONE.heightPx, bmp.height)
             bmp.recycle()
             captured++
         }

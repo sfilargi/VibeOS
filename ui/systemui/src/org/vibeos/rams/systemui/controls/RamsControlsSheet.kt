@@ -18,12 +18,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,9 +36,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.LevelSlider
@@ -55,9 +53,6 @@ import kotlinx.coroutines.flow.StateFlow
 import org.vibeos.rams.design.ComposeViewOwner
 import org.vibeos.rams.design.DrawerState
 import org.vibeos.rams.design.StatusLineState
-import org.vibeos.rams.systemui.notifications.ControlsSwipeTarget
-import org.vibeos.rams.systemui.notifications.RamsControlsPaging
-import org.vibeos.rams.systemui.notifications.ramsHorizontalPaging
 
 /** Dimmed scrim alpha behind the pull-down Controls sheet. */
 const val RAMS_CONTROLS_SCRIM_ALPHA: Float = 0.22f
@@ -126,7 +121,6 @@ internal fun buildVibePanelTiles(state: RamsControlsState): List<VibePanelTileSt
                     unavailableReason = state.torchUnavailableReason,
                 )
                 val detail = when (state.torchUnavailableReason) {
-                    TorchUnavailableReason.HighTemperature -> "Too warm"
                     TorchUnavailableReason.CameraInUse -> "Camera in use"
                     TorchUnavailableReason.None -> if (state.torchOn) "On" else "Off"
                 }
@@ -294,23 +288,15 @@ fun RamsControlsSheetFrame(
     onDismissScrim: () -> Unit = actions.onClose,
     onMeasuredHeightPx: (Float) -> Unit = {},
     sheetGestureModifier: Modifier = Modifier,
-    onPageToNotifications: (() -> Unit)? = null,
+    onCanPageToNotificationsChanged: ((Boolean) -> Unit)? = null,
 ) {
     val clampedProgress = progress.coerceIn(0f, 1f)
     if (clampedProgress <= 0f) return
 
     var page by remember(initialPage) { mutableStateOf(initialPage) }
-    var expandedPageIndex by remember { mutableIntStateOf(0) }
-    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    // Notifications | page 1 | page 2 (RamsControlsPaging).
-    val controlsSwipeTarget: (Float) -> ControlsSwipeTarget? = { sign ->
-        RamsControlsPaging.target(
-            pageIndex = expandedPageIndex,
-            pageCount = EXPANDED_PAGE_COUNT,
-            swipeSign = sign,
-            isRtl = isRtl,
-            canPageToNotifications = onPageToNotifications != null,
-        )
+    val expandedPagerState = rememberPagerState(initialPage = 0, pageCount = { EXPANDED_PAGE_COUNT })
+    LaunchedEffect(page) {
+        onCanPageToNotificationsChanged?.invoke(page == VibePanelPage.Expanded)
     }
     var localNow by remember { mutableStateOf(nowOverride ?: LocalDateTime.now()) }
 
@@ -345,18 +331,6 @@ fun RamsControlsSheetFrame(
                     translationY = -(1f - clampedProgress) * size.height
                 }
             }
-            .ramsHorizontalPaging(
-                enabled = page == VibePanelPage.Expanded,
-                canSwipe = { sign -> controlsSwipeTarget(sign) != null },
-                onSwipe = { sign ->
-                    when (controlsSwipeTarget(sign)) {
-                        ControlsSwipeTarget.Notifications -> onPageToNotifications?.invoke()
-                        ControlsSwipeTarget.PreviousPage -> expandedPageIndex -= 1
-                        ControlsSwipeTarget.NextPage -> expandedPageIndex += 1
-                        null -> Unit
-                    }
-                },
-            )
             .then(sheetGestureModifier),
     ) {
         when (page) {
@@ -395,8 +369,7 @@ fun RamsControlsSheetFrame(
                     onEditTiles = { page = VibePanelPage.Edit },
                     onOpenSettings = actions.onOpenSettings,
                     onOpenPower = actions.onOpenPowerMenu,
-                    pageIndex = expandedPageIndex,
-                    onSelectPage = { expandedPageIndex = it },
+                    pagerState = expandedPagerState,
                     secondaryPageContent = {
                         SectionLabel("Display & sound", top = 0.dp)
                         if (state.showAutoBrightness) {
@@ -488,7 +461,7 @@ fun LiveRamsControlsSheet(
     bridge: RamsControlsSystemBridge = RamsControlsSystemBridge(),
     overridesFlow: StateFlow<RamsControlsBridgeOverrides?> = remember { MutableStateFlow(null) },
     controller: RamsControlsController = rememberRamsControlsController(bridge),
-    onPageToNotifications: (() -> Unit)? = null,
+    onCanPageToNotificationsChanged: ((Boolean) -> Unit)? = null,
 ) {
     val controllerState by controller.state.collectAsState()
     val overrides by overridesFlow.collectAsState()
@@ -535,7 +508,7 @@ fun LiveRamsControlsSheet(
         wifiNetworks = wifiNetworks,
         bluetoothDevices = bluetoothDevices,
         onDismissScrim = onClose,
-        onPageToNotifications = onPageToNotifications,
+        onCanPageToNotificationsChanged = onCanPageToNotificationsChanged,
     )
 }
 

@@ -31,7 +31,7 @@ class RamsDialogsLogicTest {
         assertEquals("Media", RamsVolumeStream.fromAudioStream(99).label)
     }
 
-    // --- Stepless volume (macan patch 0007: STREAM_MUSIC 0..160) ---
+    // --- Fine-grained multi-step volume (e.g. STREAM_MUSIC 0..160) ---
 
     @Test
     fun steplessMediaVolumePreservesFull160StepRange() {
@@ -52,7 +52,7 @@ class RamsDialogsLogicTest {
 
     @Test
     fun nonZeroMinLevelStreamsMapCleanly() {
-        // Call stream on macan: min=1, max=7.
+        // Call stream: min=1, max=7.
         assertEquals(0, RamsVolumeLogic.indexToScale(1, minLevel = 1, maxLevel = 7))
         assertEquals(50, RamsVolumeLogic.indexToScale(4, minLevel = 1, maxLevel = 7))
         assertEquals(100, RamsVolumeLogic.indexToScale(7, minLevel = 1, maxLevel = 7))

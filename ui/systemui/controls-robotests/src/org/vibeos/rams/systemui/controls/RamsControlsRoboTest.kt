@@ -44,7 +44,7 @@ import org.vibeos.rams.screenshot.RamsScreenshotRule
 /**
  * Host Robolectric Compose and Native Graphics (RNG) verification for the VibeOS v5 Quick Settings
  * Panel (`PanelShade`, `PanelExpanded`, `PanelEdit`, `PanelInternet`, `PanelBluetooth`),
- * [RamsControlsController], and [RamsControlsViewFactory] at exact OnePlus 15R (`macan`) geometry.
+ * [RamsControlsController], and [RamsControlsViewFactory].
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -125,13 +125,13 @@ class RamsControlsRoboTest {
         assertTrue(state.flightMode)
         assertEquals(1, torchCalls)
 
-        // Thermal lockout blocks torch toggle.
-        state = state.copy(torchUnavailableReason = TorchUnavailableReason.HighTemperature)
+        // Camera-in-use state from HAL blocks torch toggle.
+        state = state.copy(torchUnavailableReason = TorchUnavailableReason.CameraInUse)
         rule.waitForIdle()
-        rule.onNodeWithText("Too warm").assertIsDisplayed()
+        rule.onNodeWithText("Camera in use").assertIsDisplayed()
         rule.onNodeWithTag("rams_controls_tile_torch").performClick()
         rule.waitForIdle()
-        assertEquals("Thermal lockout must block torch toggle", 1, torchCalls)
+        assertEquals("Camera-in-use state must block torch toggle", 1, torchCalls)
 
         // Tap Internet -> opens PanelInternet dialog -> Done returns.
         rule.onNodeWithTag("rams_controls_tile_wifi").performClick()
@@ -208,14 +208,13 @@ class RamsControlsRoboTest {
     }
 
     @Test
-    fun controllerReadsAndMutatesHardwareSettingsAndHandlesThermalLockout() {
+    fun controllerReadsAndMutatesHardwareSettings() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         var bridgedFlightMode: Boolean? = null
         var bridgedBrightness: Int? = null
         val controller = RamsControlsController(
             context = context,
             bridge = RamsControlsSystemBridge(
-                oplusFlashlightCompat = true,
                 linearBrightnessSlider = true,
                 onSetBrightnessPercent = { percent -> bridgedBrightness = percent },
                 onSetFlightMode = { enabled ->
@@ -290,15 +289,6 @@ class RamsControlsRoboTest {
             assertTrue(merged.autoBrightness)
             assertEquals(80, merged.mediaPercent)
             assertFalse(merged.flightMode)
-
-            Settings.System.putInt(context.contentResolver, RamsControlsLogic.SETTING_FLASHLIGHT_HIDE_ICON, 1)
-            controller.refreshTorchThermalLockout()
-            assertEquals(TorchUnavailableReason.HighTemperature, controller.state.value.torchUnavailableReason)
-            assertFalse(controller.state.value.torchOn)
-
-            Settings.System.putInt(context.contentResolver, RamsControlsLogic.SETTING_FLASHLIGHT_HIDE_ICON, 0)
-            controller.refreshTorchThermalLockout()
-            assertEquals(TorchUnavailableReason.None, controller.state.value.torchUnavailableReason)
 
             val internet = RamsControlsIntents.internetIntent(context)
             val bluetooth = RamsControlsIntents.bluetoothIntent(context)

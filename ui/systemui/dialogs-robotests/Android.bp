@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Host Robolectric Compose and Native Graphics (RNG) screenshot tests for
-// RamsVolumeDialog and RamsPowerMenu (OnePlus 15R macan: 424 x 933 dp,
+// RamsVolumeDialog and RamsPowerMenu (reference phone: 424 x 933 dp,
 // 1272 x 2800 px @ 480 dpi).
 
 package {

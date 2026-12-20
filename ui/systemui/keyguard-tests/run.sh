@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Pure-JVM host unit tests for RamsLockscreenLogic (Direct Boot / privacy gating,
-# Ledger count sentences, macan UDFPS geometry & non-overlap math, swipe-up unlock).
+# Ledger count sentences, UDFPS geometry & non-overlap math, swipe-up unlock).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

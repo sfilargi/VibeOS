@@ -1,0 +1,265 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 14:54:37 -0800
+Subject: [PATCH] SystemUI: restrict heads-up (PEEK) notifications to calls and
+ alarms
+
+Add PeekCallsAndAlarmsOnlySuppressor next to AOSP's AvalancheSuppressor in
+CommonVisualInterruptionSuppressors.kt and register it in
+VisualInterruptionDecisionProviderImpl.
+
+Gated by R.bool.config_headsUpCallsAndAlarmsOnly (false in base AOSP = stock
+behaviour; overlaid to true in VibeOSRamsSystemUIRes). When enabled, suppresses
+PEEK unless the notification matches AOSP's avalanche call/alarm exemptions
+(shared helpers reused by both AvalancheSuppressor and
+PeekCallsAndAlarmsOnlySuppressor):
+- CallStyle (Notification.isStyle(Notification.CallStyle::class.java))
+- Notification.CATEGORY_CALL
+- Notification.CATEGORY_ALARM
+- Full-screen intent (fullScreenIntent != null, e.g. incoming call / alarm)
+
+Leaves PULSE (doze) and BUBBLE untouched and keeps
+Settings.Global.HEADS_UP_NOTIFICATIONS_ENABLED enabled so
+FullScreenIntentDecisionProvider continues to allow incoming calls and alarms
+while the phone is unlocked.
+
+References:
+- AOSP AvalancheSuppressor
+  (packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/CommonVisualInterruptionSuppressors.kt)
+- AOSP VisualInterruptionDecisionProviderImpl.kt
+
+Change-Id: I4a2806400988831287c7cbbeb2e7f617787a73b4
+---
+ ...ualInterruptionDecisionProviderImplTest.kt | 91 +++++++++++++++++++
+ packages/SystemUI/res/values/config.xml       |  4 +
+ .../CommonVisualInterruptionSuppressors.kt    | 45 ++++++++-
+ .../VisualInterruptionDecisionProviderImpl.kt |  1 +
+ 4 files changed, 138 insertions(+), 3 deletions(-)
+
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImplTest.kt b/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImplTest.kt
+index 91e24e59963f..84905407c3f9 100644
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImplTest.kt
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImplTest.kt
+@@ -18,15 +18,18 @@ package com.android.systemui.statusbar.notification.interruption
+ 
+ import android.Manifest.permission
+ import android.app.Notification.CATEGORY_ALARM
++import android.app.Notification.CATEGORY_CALL
+ import android.app.Notification.CATEGORY_CAR_EMERGENCY
+ import android.app.Notification.CATEGORY_CAR_WARNING
+ import android.app.Notification.CATEGORY_EVENT
++import android.app.Notification.CATEGORY_MESSAGE
+ import android.app.Notification.CATEGORY_REMINDER
+ import android.app.NotificationManager
+ import android.content.pm.PackageManager.PERMISSION_DENIED
+ import android.content.pm.PackageManager.PERMISSION_GRANTED
+ import androidx.test.ext.junit.runners.AndroidJUnit4
+ import androidx.test.filters.SmallTest
++import com.android.systemui.res.R
+ import com.android.systemui.statusbar.notification.collection.NotificationEntry
+ import com.android.systemui.statusbar.notification.interruption.VisualInterruptionType.BUBBLE
+ import com.android.systemui.statusbar.notification.interruption.VisualInterruptionType.PEEK
+@@ -482,6 +485,94 @@ class VisualInterruptionDecisionProviderImplTest : VisualInterruptionDecisionPro
+         }
+     }
+ 
++    @Test
++    fun testPeekCallsAndAlarmsOnly_suppressesPlainMessagingAndHighImportance() {
++        context.orCreateTestableResources.addOverride(
++            R.bool.config_headsUpCallsAndAlarmsOnly,
++            true,
++        )
++        try {
++            ensurePeekState()
++            assertShouldNotHeadsUp(buildPeekEntry())
++            assertShouldNotHeadsUp(
++                buildEntry {
++                    importance = NotificationManager.IMPORTANCE_HIGH
++                    category = CATEGORY_MESSAGE
++                    isConversation = true
++                }
++            )
++            assertShouldNotHeadsUp(
++                buildEntry {
++                    importance = NotificationManager.IMPORTANCE_HIGH
++                    isImportantConversation = true
++                    category = CATEGORY_REMINDER
++                }
++            )
++            assertPulseNotSuppressed()
++            assertBubbleNotSuppressed()
++        } finally {
++            context.orCreateTestableResources.removeOverride(
++                R.bool.config_headsUpCallsAndAlarmsOnly
++            )
++        }
++    }
++
++    @Test
++    fun testPeekCallsAndAlarmsOnly_allowsCallStyleCategoryCallAlarmAndFsi() {
++        context.orCreateTestableResources.addOverride(
++            R.bool.config_headsUpCallsAndAlarmsOnly,
++            true,
++        )
++        try {
++            ensurePeekState()
++            assertShouldHeadsUp(
++                buildEntry {
++                    importance = NotificationManager.IMPORTANCE_HIGH
++                    isCall = true
++                }
++            )
++            assertShouldHeadsUp(
++                buildEntry {
++                    importance = NotificationManager.IMPORTANCE_HIGH
++                    category = CATEGORY_CALL
++                }
++            )
++            assertShouldHeadsUp(
++                buildEntry {
++                    importance = NotificationManager.IMPORTANCE_HIGH
++                    category = CATEGORY_ALARM
++                }
++            )
++            assertShouldHeadsUp(
++                buildEntry {
++                    importance = NotificationManager.IMPORTANCE_HIGH
++                    hasFsi = true
++                }
++            )
++            assertFsiNotSuppressed()
++        } finally {
++            context.orCreateTestableResources.removeOverride(
++                R.bool.config_headsUpCallsAndAlarmsOnly
++            )
++        }
++    }
++
++    @Test
++    fun testPeekCallsAndAlarmsOnly_disabledByDefaultAllowsPlainPeek() {
++        context.orCreateTestableResources.addOverride(
++            R.bool.config_headsUpCallsAndAlarmsOnly,
++            false,
++        )
++        try {
++            ensurePeekState()
++            assertShouldHeadsUp(buildPeekEntry())
++        } finally {
++            context.orCreateTestableResources.removeOverride(
++                R.bool.config_headsUpCallsAndAlarmsOnly
++            )
++        }
++    }
++
+     private fun assertPeekSuppressed() {
+         ensurePeekState()
+         assertShouldNotHeadsUp(buildPeekEntry())
+diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
+index e71b8fb8a47c..9cf5a7459f07 100644
+--- a/packages/SystemUI/res/values/config.xml
++++ b/packages/SystemUI/res/values/config.xml
+@@ -1344,4 +1344,8 @@
+ 
+     <!-- The widget feature flags declared by the people space widget. -->
+     <integer name="people_space_widget_features">1</integer> <!-- reconfigurable -->
++
++    <!-- When true, suppress heads-up (PEEK) notifications except calls, alarms, and
++         full-screen intents (incoming calls, ringing alarms). PULSE and BUBBLE are unchanged. -->
++    <bool name="config_headsUpCallsAndAlarmsOnly">false</bool>
+ </resources>
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/CommonVisualInterruptionSuppressors.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/CommonVisualInterruptionSuppressors.kt
+index 6615fea29c82..3d172f169b13 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/CommonVisualInterruptionSuppressors.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/CommonVisualInterruptionSuppressors.kt
+@@ -20,6 +20,7 @@ import android.Manifest.permission.RECEIVE_EMERGENCY_BROADCAST
+ import android.app.Notification
+ import android.app.Notification.BubbleMetadata
+ import android.app.Notification.CATEGORY_ALARM
++import android.app.Notification.CATEGORY_CALL
+ import android.app.Notification.CATEGORY_CAR_EMERGENCY
+ import android.app.Notification.CATEGORY_CAR_WARNING
+ import android.app.Notification.CATEGORY_EVENT
+@@ -460,7 +461,7 @@ class AvalancheSuppressor(
+             return State.ALLOW_HIGH_PRIORITY_CONVERSATION_ANY_TIME
+         }
+ 
+-        if (entry.sbn.notification.isStyle(Notification.CallStyle::class.java)) {
++        if (entry.isCallStyleNotification()) {
+             uiEventLogger.log(AvalancheEvent.AVALANCHE_SUPPRESSOR_HUN_ALLOWED_CALL_STYLE)
+             return State.ALLOW_CALLSTYLE
+         }
+@@ -470,7 +471,7 @@ class AvalancheSuppressor(
+             return State.ALLOW_CATEGORY_REMINDER
+         }
+ 
+-        if (entry.sbn.notification.category == CATEGORY_ALARM) {
++        if (entry.isAlarmCategory()) {
+             uiEventLogger.log(AvalancheEvent.AVALANCHE_SUPPRESSOR_HUN_ALLOWED_CATEGORY_ALARM)
+             return State.ALLOW_CATEGORY_ALARM
+         }
+@@ -492,7 +493,7 @@ class AvalancheSuppressor(
+             return State.ALLOW_CATEGORY_EVENT
+         }
+ 
+-        if (entry.sbn.notification.fullScreenIntent != null) {
++        if (entry.hasFullScreenIntent()) {
+             uiEventLogger.log(AvalancheEvent.AVALANCHE_SUPPRESSOR_HUN_ALLOWED_FSI_WITH_PERMISSION)
+             return State.ALLOW_FSI_WITH_PERMISSION_ON
+         }
+@@ -524,3 +525,41 @@ class AvalancheSuppressor(
+         return isEnabled
+     }
+ }
++
++internal fun NotificationEntry.isCallStyleNotification(): Boolean =
++    sbn.notification.isStyle(Notification.CallStyle::class.java)
++
++internal fun NotificationEntry.isAlarmCategory(): Boolean =
++    sbn.notification.category == CATEGORY_ALARM
++
++internal fun NotificationEntry.hasFullScreenIntent(): Boolean =
++    sbn.notification.fullScreenIntent != null
++
++/**
++ * When `R.bool.config_headsUpCallsAndAlarmsOnly` is true, suppresses heads-up (`PEEK`) popups for
++ * everything except calls (`CallStyle` / `CATEGORY_CALL`), alarms (`CATEGORY_ALARM`), and
++ * notifications carrying a `fullScreenIntent` (incoming calls, ringing alarms), reusing
++ * [AvalancheSuppressor]'s exemption predicates. Leaves `PULSE` (doze) and `BUBBLE` unchanged, and
++ * keeps `HEADS_UP_NOTIFICATIONS_ENABLED` intact so `FullScreenIntentDecisionProvider` still grants
++ * full-screen intents while the phone is unlocked.
++ */
++class PeekCallsAndAlarmsOnlySuppressor(private val context: Context) :
++    VisualInterruptionFilter(
++        types = setOf(PEEK),
++        reason = "heads-up restricted to calls and alarms",
++    ) {
++    override fun shouldSuppress(entry: NotificationEntry): Boolean {
++        if (
++            !context.resources.getBoolean(
++                com.android.systemui.res.R.bool.config_headsUpCallsAndAlarmsOnly
++            )
++        ) {
++            return false
++        }
++        if (entry.isCallStyleNotification()) return false
++        if (entry.sbn.notification.category == CATEGORY_CALL) return false
++        if (entry.isAlarmCategory()) return false
++        if (entry.hasFullScreenIntent()) return false
++        return true
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt
+index 181ab309ade0..07a420180c10 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt
+@@ -186,6 +186,7 @@ constructor(
+                 deviceProvisioningInteractor,
+             )
+         )
++        addFilter(PeekCallsAndAlarmsOnlySuppressor(context))
+         avalancheProvider.register()
+         started = true
+     }
+-- 
+2.47.3
+

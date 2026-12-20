@@ -1,72 +1,86 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: VibeOS <vibeos@users.noreply.github.com>
-Date: Fri, 18 Dec 2026 18:18:23 -0800
-Subject: [PATCH 82/82] SystemUI: horizontal shade paging between Notifications
- and Control center
+Date: Sun, 20 Dec 2026 14:53:54 -0800
+Subject: [PATCH] SystemUI: horizontal shade paging between Notifications and
+ Control center
 
-Port stock OxygenOS horizontal shade paging (OplusPanelViewPagerController.java:1506-1589,
-OplusAxisSwipeDetector.java:144-149,220-231, OplusAxisSwipeDetector$xScroll$1.java:14-35,
-OplusSwipeDetector.java:105,187-189,395-403, NotificationHotAreaHelper.java:63-116)
-onto AOSP Dual Shade (Overlays.NotificationsShade <-> Overlays.QuickSettingsShade).
+Wire AOSP SceneTransitionLayout finger-following horizontal overlay transitions
+between Overlays.NotificationsShade and Overlays.QuickSettingsShade (Control
+center):
 
 - Register FromNotificationsShadeToQuickSettingsShadeTransition in
-  SceneContainerTransitions (300 ms FastOutSlowIn slide via Edge.Start / Edge.End,
-  automatically reversed and RTL-mirrored) and tag VibeOS Control center with
+  SceneContainerTransitions (spring slide via Edge.Start / Edge.End,
+  automatically reversed and RTL-mirrored) and tag Control center with
   QuickSettingsShade.Elements.Panel.
-- Wire RamsShadePager on NotificationsShadeOverlay empty shade space / header and
-  RamsControlsHost (excluding notification cards, bottom floating pills, sliders,
-  and edit/sub-pages) to call SceneInteractor.replaceOverlay.
+- Declare Swipe.Start -> UserActionResult.ReplaceByOverlay(QuickSettingsShade)
+  in NotificationsShadeOverlay.userActions and Swipe.End ->
+  UserActionResult.ReplaceByOverlay(NotificationsShade) in
+  QuickSettingsShadeOverlay.userActions (gated by RamsControlsHost's
+  canPageToNotifications so page 2 of Control center's HorizontalPager and edit
+  mode handle horizontal drags first).
+- Use SceneTransitionLayout's disableSwipesWhenScrolling() on
+  QuickSettingsShadeOverlay so horizontal drags on sliders and inner pager
+  pages take priority before overlay paging.
 - Synchronize NotificationStackScrollLayout and RamsNotificationsShadeChrome
   translationX with the overlay transition progress so cards, header, and pills
   slide together in lockstep.
 
+References:
+- AOSP SceneTransitionLayout / UserActionResult.ReplaceByOverlay
+  (packages/SystemUI/compose/scene/src/com/android/compose/animation/scene/UserActionResult.kt)
+- AOSP disableSwipesWhenScrolling
+  (packages/SystemUI/compose/scene/src/com/android/compose/animation/scene/DraggableHandler.kt)
+
 Change-Id: I55ecb2d83e1a61731c6b98eb5f68cc4ce1816775
 ---
- .../composable/NotificationsShadeOverlay.kt   |  16 ++
- .../composable/QuickSettingsShadeOverlay.kt   |   5 +-
- .../composable/SceneContainerTransitions.kt   |  10 ++
- ...ionsShadeToQuickSettingsShadeTransition.kt |  30 ++++
- .../android/systemui/rams/RamsControlsHost.kt |  15 ++
- .../rams/RamsNotificationsShadeHost.kt        | 148 +++++++++++++++++-
- 6 files changed, 217 insertions(+), 7 deletions(-)
+ .../composable/NotificationsShadeOverlay.kt   | 12 ++-
+ .../composable/QuickSettingsShadeOverlay.kt   | 35 +++++++-
+ .../composable/SceneContainerTransitions.kt   | 10 +++
+ ...ionsShadeToQuickSettingsShadeTransition.kt | 33 ++++++++
+ .../android/systemui/rams/RamsControlsHost.kt | 13 +++
+ .../rams/RamsNotificationsShadeHost.kt        | 79 +++++++++++++++++--
+ 6 files changed, 173 insertions(+), 9 deletions(-)
  create mode 100644 packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromNotificationsShadeToQuickSettingsShadeTransition.kt
 
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt b/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt
-index 0ad5871ab540..132a6b623ffe 100644
+index c8ad8a5c175d..5ddef54ba6f0 100644
 --- a/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt
 +++ b/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt
-@@ -91,6 +91,8 @@ import com.android.systemui.statusbar.notification.stack.ui.view.NotificationScr
+@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.unit.dp
+ import com.android.compose.animation.scene.ContentScope
+ import com.android.compose.animation.scene.ElementKey
++import com.android.compose.animation.scene.Swipe
+ import com.android.compose.animation.scene.UserAction
+ import com.android.compose.animation.scene.UserActionResult
+ import com.android.compose.lifecycle.DisposableEffectWithLifecycle
+@@ -91,6 +92,7 @@ import com.android.systemui.statusbar.notification.stack.ui.view.NotificationScr
  import dagger.Lazy
  import javax.inject.Inject
  import kotlinx.coroutines.flow.Flow
-+import org.vibeos.rams.systemui.notifications.ShadePage
-+import org.vibeos.rams.systemui.notifications.ramsShadeHorizontalPager
++import kotlinx.coroutines.flow.map
  
  @SysUISingleton
  class NotificationsShadeOverlay
-@@ -183,6 +185,20 @@ constructor(
-                         .fillMaxSize()
-                         .element(NotificationsShade.Elements.Panel)
-                         .background(Color.Black)
-+                        .ramsShadeHorizontalPager(
-+                            currentPage = ShadePage.Notifications,
-+                            canStartAt = { downPos, size ->
-+                                ramsNotificationsShadeHost
-+                                    .get()
-+                                    .isInEmptyShadeSpace(
-+                                        xPx = downPos.x,
-+                                        yPx = downPos.y,
-+                                        widthPx = size.width.toFloat(),
-+                                        heightPx = size.height.toFloat(),
-+                                    )
-+                            },
-+                            onSwitchPage = { ramsNotificationsShadeHost.get().pageToControls() },
-+                        )
-                         .onPlaced { coordinates ->
-                             viewModel.onShadeOverlayBoundsChanged(coordinates.boundsInWindow())
-                         }
+@@ -118,7 +120,15 @@ constructor(
+         actionsViewModelFactory.create()
+     }
+ 
+-    override val userActions: Flow<Map<UserAction, UserActionResult>> = actionsViewModel.actions
++    override val userActions: Flow<Map<UserAction, UserActionResult>> =
++        actionsViewModel.actions.map { actions ->
++            if (ramsNotificationsShadeHost.get().isRamsUiEnabled) {
++                actions +
++                    (Swipe.Start to UserActionResult.ReplaceByOverlay(Overlays.QuickSettingsShade))
++            } else {
++                actions
++            }
++        }
+ 
+     override val alwaysCompose: Boolean = DualShadeFlag.isEnabled
+ 
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
-index 1a5d382a72d8..20f45b4fcb71 100644
+index 0f8539fd446f..6379cded037d 100644
 --- a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
 +++ b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
 @@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Column
@@ -77,12 +91,64 @@ index 1a5d382a72d8..20f45b4fcb71 100644
  import androidx.compose.foundation.layout.fillMaxWidth
  import androidx.compose.foundation.layout.height
  import androidx.compose.foundation.layout.padding
-@@ -174,7 +175,9 @@ constructor(
+@@ -83,6 +84,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import com.android.compose.PlatformSliderDefaults
+ import com.android.compose.animation.scene.ContentScope
+ import com.android.compose.animation.scene.ElementKey
++import com.android.compose.animation.scene.Swipe
+ import com.android.compose.animation.scene.UserAction
+ import com.android.compose.animation.scene.UserActionResult
+ import com.android.compose.animation.scene.content.state.TransitionState
+@@ -142,7 +144,11 @@ import com.android.systemui.volume.panel.component.volume.ui.composable.VolumeSl
+ import dagger.Lazy
+ import javax.inject.Inject
+ import kotlin.math.roundToInt
++import kotlinx.coroutines.ExperimentalCoroutinesApi
+ import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.flatMapLatest
++import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.flow.map
+ import kotlinx.coroutines.launch
+ 
+ @SysUISingleton
+@@ -164,7 +170,24 @@ constructor(
+         actionsViewModelFactory.create()
+     }
+ 
+-    override val userActions: Flow<Map<UserAction, UserActionResult>> = actionsViewModel.actions
++    @OptIn(ExperimentalCoroutinesApi::class)
++    override val userActions: Flow<Map<UserAction, UserActionResult>> =
++        actionsViewModel.actions.flatMapLatest { actions ->
++            val host = ramsControlsHost.get()
++            if (host.isRamsUiEnabled) {
++                host.canPageToNotifications.map { canPage ->
++                    if (canPage) {
++                        actions +
++                            (Swipe.End to
++                                UserActionResult.ReplaceByOverlay(Overlays.NotificationsShade))
++                    } else {
++                        actions
++                    }
++                }
++            } else {
++                flowOf(actions)
++            }
++        }
+ 
+     override val alwaysCompose: Boolean = DualShadeFlag.isEnabled
+ 
+@@ -175,7 +198,15 @@ constructor(
      @Composable
      override fun ContentScope.Content(modifier: Modifier) {
          if (com.android.systemui.rams.RamsUiConfig.isEnabled(LocalContext.current)) {
 -            ramsControlsHost.get().Content(modifier = modifier)
-+            Box(modifier = modifier.fillMaxSize().element(QuickSettingsShade.Elements.Panel)) {
++            Box(
++                modifier =
++                    modifier
++                        .fillMaxSize()
++                        .element(QuickSettingsShade.Elements.Panel)
++                        .disableSwipesWhenScrolling()
++            ) {
 +                ramsControlsHost.get().Content(modifier = Modifier.fillMaxSize())
 +            }
              return
@@ -118,10 +184,10 @@ index 5bd701c139f1..f1ce38352618 100644
                  to = Overlays.NotificationsShade,
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromNotificationsShadeToQuickSettingsShadeTransition.kt b/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromNotificationsShadeToQuickSettingsShadeTransition.kt
 new file mode 100644
-index 000000000000..3b754de23e08
+index 000000000000..7fd007f80638
 --- /dev/null
 +++ b/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromNotificationsShadeToQuickSettingsShadeTransition.kt
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,33 @@
 +/*
 + * Copyright (C) 2026 The VibeOS Project
 + * SPDX-License-Identifier: Apache-2.0
@@ -129,74 +195,82 @@ index 000000000000..3b754de23e08
 +
 +package com.android.systemui.scene.ui.composable.transitions
 +
-+import androidx.compose.animation.core.FastOutSlowInEasing
-+import androidx.compose.animation.core.tween
++import androidx.compose.animation.core.Spring
++import androidx.compose.animation.core.spring
 +import com.android.compose.animation.scene.Edge
 +import com.android.compose.animation.scene.TransitionBuilder
 +import com.android.systemui.notifications.ui.composable.NotificationsShade
 +import com.android.systemui.qs.ui.composable.QuickSettingsShade
 +
 +/**
-+ * Horizontal paging transition between [com.android.systemui.scene.shared.model.Overlays.NotificationsShade]
-+ * and [com.android.systemui.scene.shared.model.Overlays.QuickSettingsShade], reproducing stock
-+ * OxygenOS `OplusPanelViewPagerController` horizontal shade switching.
++ * Finger-following horizontal paging transition between
++ * [com.android.systemui.scene.shared.model.Overlays.NotificationsShade] and
++ * [com.android.systemui.scene.shared.model.Overlays.QuickSettingsShade].
 + *
-+ * `SceneTransitionLayout` automatically reverses this transition for QuickSettings -> Notifications
-+ * and mirrors `Edge.Start` / `Edge.End` in RTL layouts.
++ * `SceneTransitionLayout` drives progress 1:1 with horizontal drags (`Swipe.Start` / `Swipe.End`),
++ * settles with spring physics on release, automatically reverses for QuickSettings ->
++ * Notifications, and mirrors `Edge.Start` / `Edge.End` in RTL layouts.
 + */
 +fun TransitionBuilder.notificationsShadeToQuickSettingsShadeTransition() {
-+    spec = tween(durationMillis = DEFAULT_DURATION_MS, easing = FastOutSlowInEasing)
++    spec =
++        spring(
++            stiffness = Spring.StiffnessMediumLow,
++            dampingRatio = Spring.DampingRatioNoBouncy,
++        )
 +
 +    translate(NotificationsShade.Elements.Panel, Edge.Start)
 +    translate(QuickSettingsShade.Elements.Panel, Edge.End)
 +}
-+
-+private const val DEFAULT_DURATION_MS = 300
 diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
-index aa3a014fa0f8..8631a9402f6c 100644
+index 5c8fe6df943a..0373edcf73d5 100644
 --- a/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
 +++ b/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
-@@ -31,6 +31,8 @@ import com.android.systemui.flashlight.shared.model.FlashlightModel
- import com.android.systemui.plugins.ActivityStarter
- import com.android.systemui.plugins.VolumeDialogController
- import com.android.systemui.res.R
-+import com.android.systemui.scene.domain.interactor.SceneInteractor
-+import com.android.systemui.scene.shared.model.Overlays
- import com.android.systemui.settings.UserTracker
- import com.android.systemui.shade.domain.interactor.ShadeInteractor
- import com.android.systemui.statusbar.pipeline.airplane.domain.interactor.AirplaneModeInteractor
-@@ -79,6 +81,7 @@ constructor(
-     private val airplaneModeInteractor: AirplaneModeInteractor,
+@@ -43,6 +43,8 @@ import javax.inject.Inject
+ import kotlinx.coroutines.CoroutineDispatcher
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asStateFlow
+ import kotlinx.coroutines.flow.flowOn
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+@@ -79,6 +81,12 @@ constructor(
      private val activityStarter: ActivityStarter,
      private val shadeInteractor: Lazy<ShadeInteractor>,
-+    private val sceneInteractor: Lazy<SceneInteractor>,
  ) {
-     private val oplusFlashlightCompat: Boolean by lazy {
-         context.resources.getBoolean(R.bool.config_flashlightOplusCompat)
-@@ -304,6 +307,18 @@ constructor(
++    val isRamsUiEnabled: Boolean
++        get() = RamsUiConfig.isEnabled(context)
++
++    private val _canPageToNotifications = MutableStateFlow(true)
++    val canPageToNotifications: StateFlow<Boolean> = _canPageToNotifications.asStateFlow()
++
+     @Composable
+     fun Content(modifier: Modifier = Modifier) {
+         val gammaBrightness by
+@@ -289,6 +297,10 @@ constructor(
+             )
+         }
+ 
++        DisposableEffect(Unit) {
++            onDispose { _canPageToNotifications.value = true }
++        }
++
+         LiveRamsControlsSheet(
+             onClose = { shadeInteractor.get().collapseEitherShade("RamsControls close") },
+             modifier = modifier,
+@@ -296,6 +308,7 @@ constructor(
              fullScreen = false,
              bridge = bridge,
              overridesFlow = overridesFlow,
-+            onPageToNotifications = {
-+                val overlays = sceneInteractor.get().currentOverlaysAsState
-+                if (Overlays.QuickSettingsShade in overlays && Overlays.Bouncer !in overlays) {
-+                    sceneInteractor
-+                        .get()
-+                        .replaceOverlay(
-+                            from = Overlays.QuickSettingsShade,
-+                            to = Overlays.NotificationsShade,
-+                            loggingReason = "vibe shade horizontal page to notifications",
-+                        )
-+                }
-+            },
++            onCanPageToNotificationsChanged = { _canPageToNotifications.value = it },
          )
      }
  
 diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt
-index 93e523c01a4d..e9a0f9bc0e03 100644
+index c418ff123b42..25dcb1f34a9f 100644
 --- a/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt
 +++ b/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt
-@@ -23,12 +23,16 @@ import androidx.compose.runtime.mutableIntStateOf
+@@ -23,14 +23,19 @@ import androidx.compose.runtime.mutableIntStateOf
  import androidx.compose.runtime.mutableStateOf
  import androidx.compose.runtime.remember
  import androidx.compose.runtime.setValue
@@ -212,101 +286,35 @@ index 93e523c01a4d..e9a0f9bc0e03 100644
 +import com.android.compose.animation.scene.content.state.TransitionState
  import com.android.systemui.clock.domain.interactor.ClockInteractor
  import com.android.systemui.dagger.SysUISingleton
++import com.android.systemui.dagger.qualifiers.Application
  import com.android.systemui.plugins.ActivityStarter
-@@ -37,6 +41,7 @@ import com.android.systemui.scene.shared.model.Overlays
- import com.android.systemui.scene.ui.view.TouchLoggingViewWrapper
- import com.android.systemui.shade.domain.interactor.ShadeInteractor
- import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
-+import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
- import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout
- import com.android.systemui.statusbar.pipeline.wifi.domain.interactor.WifiInteractor
- import com.android.systemui.statusbar.pipeline.wifi.shared.model.WifiNetworkModel
-@@ -47,10 +52,13 @@ import javax.inject.Inject
- import kotlinx.coroutines.delay
- import org.vibeos.rams.systemui.controls.formatPanelDate
- import org.vibeos.rams.systemui.controls.formatPanelTime
-+import org.vibeos.rams.systemui.notifications.RamsShadePagerLogic
-+import org.vibeos.rams.systemui.notifications.ShadePage
- import org.vibeos.rams.systemui.notifications.VibeNotificationsEmptyShade
- import org.vibeos.rams.systemui.notifications.VibeNotificationsShadeFooter
- import org.vibeos.rams.systemui.notifications.VibeNotificationsShadeHeader
- import org.vibeos.rams.systemui.notifications.VibeNotificationsStyle
-+import org.vibeos.rams.systemui.notifications.ramsShadeHorizontalPager
+ import com.android.systemui.scene.domain.interactor.SceneInteractor
+ import com.android.systemui.scene.shared.model.Overlays
+@@ -72,12 +77,13 @@ interface RamsNotificationsShadeChromeProvider {
+  *
+  * Keeps all real AOSP notification behaviour (RemoteViews, groups, bundling, inline reply,
+  * actions, snooze, guts, swipe-to-dismiss, media) while matching VibeOS v5 visuals and
+- * VibeOS v5's floating Manage / Clear all strip over AOSP Dual Shade.
++ * AOSP Dual Shade.
+  */
+ @SysUISingleton
+ class RamsNotificationsShadeHost
+ @Inject
+ constructor(
++    @Application private val context: Context,
+     private val shadeInteractor: Lazy<ShadeInteractor>,
+     private val sceneInteractor: Lazy<SceneInteractor>,
+     private val activeNotificationsInteractor: ActiveNotificationsInteractor,
+@@ -87,6 +93,8 @@ constructor(
+     private val batteryController: BatteryController,
+     private val wifiInteractor: WifiInteractor,
+ ) {
++    val isRamsUiEnabled: Boolean
++        get() = RamsUiConfig.isEnabled(context)
  
- /**
-  * Implemented by [com.android.systemui.notifications.ui.composable.NotificationsShadeOverlay]
-@@ -99,6 +107,70 @@ constructor(
-         }
-     }
- 
-+    /**
-+     * Switches from `Overlays.NotificationsShade` to `Overlays.QuickSettingsShade` using AOSP's
-+     * overlay-replacement transition (`FromNotificationsShadeToQuickSettingsShadeTransition`).
-+     */
-+    fun pageToControls() {
-+        val overlays = sceneInteractor.get().currentOverlaysAsState
-+        if (Overlays.NotificationsShade in overlays && Overlays.Bouncer !in overlays) {
-+            sceneInteractor
-+                .get()
-+                .replaceOverlay(
-+                    from = Overlays.NotificationsShade,
-+                    to = Overlays.QuickSettingsShade,
-+                    loggingReason = "vibe shade horizontal page to controls",
-+                )
-+        }
-+    }
-+
-+    /**
-+     * Checks whether `(xPx, yPx)` falls inside empty shade space (eligible for horizontal paging
-+     * to Control center) rather than over a notification card or the bottom floating pill strip,
-+     * ported from stock `NotificationHotAreaHelper.java:63-116`.
-+     */
-+    fun isInEmptyShadeSpace(xPx: Float, yPx: Float, widthPx: Float, heightPx: Float): Boolean {
-+        val nssl = stackScrollLayout.get()
-+        val density = nssl.resources.displayMetrics.density
-+        val footerTopPx = heightPx - FOOTER_HIT_HEIGHT_DP * density
-+        val hasNotifs = activeNotificationsInteractor.areAnyNotificationsPresentValue
-+        if (!hasNotifs) {
-+            return RamsShadePagerLogic.isInNotificationsEmptySpace(
-+                xPx = xPx,
-+                yPx = yPx,
-+                widthPx = widthPx,
-+                heightPx = heightPx,
-+                hasNotifications = false,
-+                footerTopPx = footerTopPx,
-+            )
-+        }
-+        var cardTopPx = Float.MAX_VALUE
-+        var cardBottomPx = 0f
-+        for (i in 0 until nssl.childCount) {
-+            val child = nssl.getChildAt(i)
-+            if (child is ExpandableNotificationRow && child.visibility == View.VISIBLE) {
-+                val top = child.translationY
-+                val bottom = top + child.actualHeight
-+                if (top < cardTopPx) cardTopPx = top
-+                if (bottom > cardBottomPx) cardBottomPx = bottom
-+            }
-+        }
-+        if (cardTopPx == Float.MAX_VALUE) {
-+            cardTopPx = 0f
-+            cardBottomPx = 0f
-+        }
-+        return RamsShadePagerLogic.isInNotificationsEmptySpace(
-+            xPx = xPx,
-+            yPx = yPx,
-+            widthPx = widthPx,
-+            heightPx = heightPx,
-+            hasNotifications = true,
-+            cardAreaTopPx = cardTopPx,
-+            cardAreaBottomPx = cardBottomPx,
-+            footerTopPx = footerTopPx,
-+        )
-+    }
-+
-     /**
-      * Creates a pass-through overlay mounted immediately above `SharedNotificationContainer` and
-      * below `BouncerSceneContainer`. Touches inside the notification stack band return `false`
-@@ -112,8 +184,8 @@ constructor(
+     @Composable
+     fun EmptyShadeContent(modifier: Modifier = Modifier) {
+@@ -112,8 +120,8 @@ constructor(
          val density = context.resources.displayMetrics.density
          // Only the clock tap region in the top header and the bottom floating pill strip
          // should accept touches; everything else passes straight through to NSSL / SceneContainer.
@@ -317,7 +325,7 @@ index 93e523c01a4d..e9a0f9bc0e03 100644
  
          var chromeInteractive = false
          var activeExpansion = 0f
-@@ -128,10 +200,59 @@ constructor(
+@@ -128,10 +136,59 @@ constructor(
                  setContent {
                      val expansion by
                          shadeInteractor.get().shadeExpansionFlow.collectAsStateWithLifecycle()
@@ -379,7 +387,7 @@ index 93e523c01a4d..e9a0f9bc0e03 100644
                      activeExpansion = expansion
  
                      if (!visible) return@setContent
-@@ -180,7 +301,15 @@ constructor(
+@@ -180,7 +237,15 @@ constructor(
                      Box(
                          modifier =
                              Modifier.fillMaxSize().graphicsLayer {
@@ -396,21 +404,7 @@ index 93e523c01a4d..e9a0f9bc0e03 100644
                              }
                      ) {
                          VibeNotificationsShadeHeader(
-@@ -195,7 +324,12 @@ constructor(
-                                     .collapseNotificationsShade("vibe shade clock clicked")
-                                 clockInteractor.launchClockActivity()
-                             },
--                            modifier = Modifier.align(Alignment.TopStart),
-+                            modifier =
-+                                Modifier.align(Alignment.TopStart)
-+                                    .ramsShadeHorizontalPager(
-+                                        currentPage = ShadePage.Notifications,
-+                                        onSwitchPage = { pageToControls() },
-+                                    ),
-                         )
- 
-                         VibeNotificationsShadeFooter(
-@@ -263,5 +397,7 @@ constructor(
+@@ -263,5 +328,7 @@ constructor(
      companion object {
          val STACK_TOP_PADDING_DP = VibeNotificationsStyle.STACK_TOP_PADDING_DP.dp
          val STACK_BOTTOM_PADDING_DP = VibeNotificationsStyle.STACK_BOTTOM_PADDING_DP.dp

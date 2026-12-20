@@ -82,8 +82,7 @@ private fun streamIcon(stream: RamsVolumeStream): ImageVector = when (stream) {
  * VibeOS v5 hardware volume card: a `#000000` outlined card (`24 dp` corners, `1.5 dp` cream
  * [vibeOutline], zero Material deps) holding either:
  *  - the active stream's icon badge, label (`"Media"`, `"Ringing"`, `"Call"`, or `"Alarms"`),
- *    and v5 [LevelSlider] (mapping smoothly onto raw stream indices including `macan` stepless
- *    `0..160`), or
+ *    and v5 [LevelSlider] (mapping smoothly onto raw `[minLevel, maxLevel]` stream indices), or
  *  - the hearing-safety confirmation in one plain sentence with `Cancel` (outlined) and `Raise`
  *    (filled cream) [PillButton]s.
  *

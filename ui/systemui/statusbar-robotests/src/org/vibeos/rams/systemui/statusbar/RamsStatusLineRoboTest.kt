@@ -40,8 +40,7 @@ import org.vibeos.rams.screenshot.RamsScreenshotRule
 
 /**
  * Host Robolectric Compose and Native Graphics (RNG) verification for VibeOS v5
- * [RamsStatusLine] and [RamsStatusLineController] at exact OnePlus 15R (`macan`)
- * geometry (`424 x 933 dp`, `1272 x 2800 px @ 480 dpi`).
+ * [RamsStatusLine] and [RamsStatusLineController] on the reference display profile.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -50,7 +49,7 @@ class RamsStatusLineRoboTest {
     @get:Rule
     val screenshotRule = RamsScreenshotRule()
 
-    private val macanCutout = Rect(598, 0, 674, 141)
+    private val referenceCutout = Rect(598, 0, 674, 141)
 
     @Test
     fun v5StatusLineLowBatteryAndCallRenderCreamAndOrangeAndKeepCutoutClear() {
@@ -68,7 +67,7 @@ class RamsStatusLineRoboTest {
             Box(Modifier.fillMaxSize().background(VibePalette.Black)) {
                 RamsStatusLine(
                     inputs = low18Inputs,
-                    cutoutRectPx = macanCutout,
+                    cutoutRectPx = referenceCutout,
                     backgroundColor = VibePalette.Black,
                 )
             }
@@ -91,7 +90,7 @@ class RamsStatusLineRoboTest {
             Box(Modifier.fillMaxSize().background(VibePalette.Black)) {
                 RamsStatusLine(
                     inputs = critical7Inputs,
-                    cutoutRectPx = macanCutout,
+                    cutoutRectPx = referenceCutout,
                     backgroundColor = VibePalette.Black,
                 )
             }
@@ -110,7 +109,7 @@ class RamsStatusLineRoboTest {
             Box(Modifier.fillMaxSize().background(VibePalette.Black)) {
                 RamsStatusLine(
                     inputs = callInputs,
-                    cutoutRectPx = macanCutout,
+                    cutoutRectPx = referenceCutout,
                     backgroundColor = VibePalette.Black,
                 )
             }
@@ -126,7 +125,7 @@ class RamsStatusLineRoboTest {
             Box(Modifier.fillMaxSize().background(VibePalette.Black)) {
                 RamsStatusLine(
                     inputs = normalInputs,
-                    cutoutRectPx = macanCutout,
+                    cutoutRectPx = referenceCutout,
                     backgroundColor = VibePalette.Black,
                 )
             }
@@ -156,7 +155,7 @@ class RamsStatusLineRoboTest {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     RamsStatusLine(
                         inputs = offlineInputs,
-                        cutoutRectPx = macanCutout,
+                        cutoutRectPx = referenceCutout,
                     )
                 }
             }
@@ -185,7 +184,7 @@ class RamsStatusLineRoboTest {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     RamsStatusLine(
                         inputs = dateInputs,
-                        cutoutRectPx = macanCutout,
+                        cutoutRectPx = referenceCutout,
                     )
                 }
             }
@@ -223,7 +222,7 @@ class RamsStatusLineRoboTest {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 RamsStatusLine(
                     inputs = callInputs,
-                    cutoutRectPx = macanCutout,
+                    cutoutRectPx = referenceCutout,
                     onOpenControls = { controlsOpened++ },
                     onPullDownControls = { pulledDown++ },
                     onReturnToCall = { returnedToCall++ },
@@ -270,7 +269,7 @@ class RamsStatusLineRoboTest {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 RamsStatusLine(
                     inputs = inputs,
-                    cutoutRectPx = macanCutout,
+                    cutoutRectPx = referenceCutout,
                     onOpenNotifications = { notifTapped++ },
                     onPullDownNotifications = { notifPulled++ },
                     onOpenControls = { controlsTapped++ },

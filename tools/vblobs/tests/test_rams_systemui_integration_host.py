@@ -11,7 +11,8 @@ import xml.etree.ElementTree as ET
 
 VIBEOS_ROOT = pathlib.Path(__file__).resolve().parents[3]
 TREE_ROOT = VIBEOS_ROOT.parents[1]
-SYSUI_ROOT = TREE_ROOT / "frameworks/base/packages/SystemUI"
+FW_ROOT = TREE_ROOT / "frameworks/base"
+SYSUI_ROOT = FW_ROOT / "packages/SystemUI"
 RAMS_SYSUI_HOSTS = SYSUI_ROOT / "src/com/android/systemui/rams"
 SYSUI_RRO_CONFIG = VIBEOS_ROOT / "ui/overlays/systemui-res/res/values/config.xml"
 RAMS_MK = VIBEOS_ROOT / "ui/rams.mk"
@@ -122,7 +123,8 @@ class RamsSystemUiIntegrationHostTests(unittest.TestCase):
         self.assertIsNotNone(snooze)
         self.assertEqual((snooze.text or "").strip(), "true")
 
-        # Horizontal paging between Notifications and Control center via AOSP overlay transitions.
+        # Horizontal paging between Notifications and Control center via AOSP SceneTransitionLayout
+        # Swipe.Start / Swipe.End -> UserActionResult.ReplaceByOverlay + HorizontalPager nested scroll.
         transitions_kt = (
             SYSUI_ROOT
             / "compose/features/src/com/android/systemui/scene/ui/composable/SceneContainerTransitions.kt"
@@ -133,14 +135,73 @@ class RamsSystemUiIntegrationHostTests(unittest.TestCase):
             / "compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt"
         ).read_text(encoding="utf-8")
         self.assertIn("QuickSettingsShade.Elements.Panel", qs_overlay)
-        controls_host = (RAMS_SYSUI_HOSTS / "RamsControlsHost.kt").read_text(encoding="utf-8")
-        self.assertIn("replaceOverlay(", controls_host)
-        notif_host = (RAMS_SYSUI_HOSTS / "RamsNotificationsShadeHost.kt").read_text(encoding="utf-8")
-        self.assertIn("replaceOverlay(", notif_host)
+        self.assertIn("UserActionResult.ReplaceByOverlay(Overlays.NotificationsShade)", qs_overlay)
+        self.assertIn("disableSwipesWhenScrolling()", qs_overlay)
+        notif_overlay_src = (
+            SYSUI_ROOT
+            / "compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("UserActionResult.ReplaceByOverlay(Overlays.QuickSettingsShade)", notif_overlay_src)
+        self.assertNotIn("ramsShadeHorizontalPager", notif_overlay_src)
+        self.assertFalse(
+            (VIBEOS_ROOT / "ui/systemui/src/org/vibeos/rams/systemui/notifications/RamsShadePager.kt").exists()
+        )
+
+        # AOSP dark-mode notification inflation (no OxygenOS MaterialColorApplier port).
+        self.assertFalse((RAMS_SYSUI_HOSTS / "RamsNotificationColorApplier.kt").exists())
+        self.assertTrue((RAMS_SYSUI_HOSTS / "RamsNotificationDarkMode.kt").is_file())
+        binder_kt = (
+            SYSUI_ROOT
+            / "src/com/android/systemui/statusbar/notification/row/NotificationRowContentBinderImpl.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("RamsNotificationDarkMode.toNightContext(", binder_kt)
+
+        # Owner decisions (2026-12-20): PEEK only for calls & alarms, toasts off everywhere,
+        # notification dots off by default.
+        suppressors_kt = (
+            SYSUI_ROOT
+            / "src/com/android/systemui/statusbar/notification/interruption/CommonVisualInterruptionSuppressors.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("class PeekCallsAndAlarmsOnlySuppressor", suppressors_kt)
+        self.assertIn("config_headsUpCallsAndAlarmsOnly", suppressors_kt)
+        provider_kt = (
+            SYSUI_ROOT
+            / "src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("addFilter(PeekCallsAndAlarmsOnlySuppressor(context))", provider_kt)
+        sysui_base_cfg = ET.parse(SYSUI_ROOT / "res/values/config.xml").getroot()
+        sysui_base_bools = {
+            e.attrib.get("name"): (e.text or "").strip()
+            for e in sysui_base_cfg.findall("bool")
+        }
+        self.assertEqual(sysui_base_bools.get("config_headsUpCallsAndAlarmsOnly"), "false")
+        sysui_rro_bools = {
+            e.attrib.get("name"): (e.text or "").strip()
+            for e in ET.parse(SYSUI_RRO_CONFIG).getroot().findall("bool")
+        }
+        self.assertEqual(sysui_rro_bools.get("config_headsUpCallsAndAlarmsOnly"), "true")
+
+        nms_java = (
+            TREE_ROOT
+            / "frameworks/base/services/core/java/com/android/server/notification/NotificationManagerService.java"
+        ).read_text(encoding="utf-8")
+        self.assertIn("com.android.internal.R.bool.config_enableToasts", nms_java)
+        fw_base_cfg = ET.parse(TREE_ROOT / "frameworks/base/core/res/res/values/config.xml").getroot()
+        fw_base_bools = {
+            e.attrib.get("name"): (e.text or "").strip()
+            for e in fw_base_cfg.findall("bool")
+        }
+        self.assertEqual(fw_base_bools.get("config_enableToasts"), "true")
 
         fw_root = ET.parse(
             VIBEOS_ROOT / "ui/overlays/framework-res/res/values/config.xml"
         ).getroot()
+        fw_rro_bools = {
+            e.attrib.get("name"): (e.text or "").strip()
+            for e in fw_root.findall("bool")
+        }
+        self.assertEqual(fw_rro_bools.get("config_enableToasts"), "false")
+        self.assertEqual(fw_rro_bools.get("config_notificationBadging"), "false")
         self.assertIsNone(fw_root.find("./string[@name='config_defaultListenerAccessPackages']"))
 
         # RamsStatusBarHost routes left half to NotificationsShade and right half to QuickSettingsShade.
@@ -242,13 +303,13 @@ class RamsSystemUiIntegrationHostTests(unittest.TestCase):
         self.assertIn("deviceEntryInteractor.get().attemptDeviceEntry(", lockscreen)
         self.assertIn("enableInternalSwipeUp = false", lockscreen)
 
-        # W-10/W-37: RamsControlsHost wires real SystemUI interactors + compile-time Oplus flashlight flag.
+        # W-10/W-37: RamsControlsHost wires real SystemUI interactors without Oplus flashlight gate.
         controls = (RAMS_SYSUI_HOSTS / "RamsControlsHost.kt").read_text(encoding="utf-8")
         self.assertIn("airplaneModeInteractor", controls)
         self.assertIn("systemSettings", controls)
         self.assertIn("volumeDialogStateInteractor", controls)
         self.assertIn("volumeDialogController", controls)
-        self.assertIn("R.bool.config_flashlightOplusCompat", controls)
+        self.assertNotIn("config_flashlightOplusCompat", controls)
 
         # W-37: RamsUiConfig no longer registers redundant broadcast expand fallback.
         ui_config = (RAMS_SYSUI_HOSTS / "RamsUiConfig.kt").read_text(encoding="utf-8")
@@ -357,6 +418,55 @@ class RamsSystemUiIntegrationHostTests(unittest.TestCase):
                 code,
                 f"Host/test-only module {forbidden} must never appear in rams.mk",
             )
+
+    def test_owner_decisions_no_popups_no_toasts_no_dots(self) -> None:
+        # 1. Heads-up (PEEK) calls and alarms only filter + SystemUI overlay.
+        suppressors = (
+            SYSUI_ROOT
+            / "src/com/android/systemui/statusbar/notification/interruption/"
+            "CommonVisualInterruptionSuppressors.kt"
+        ).read_text(encoding="utf-8")
+        provider = (
+            SYSUI_ROOT
+            / "src/com/android/systemui/statusbar/notification/interruption/"
+            "VisualInterruptionDecisionProviderImpl.kt"
+        ).read_text(encoding="utf-8")
+        sysui_default_cfg = (SYSUI_ROOT / "res/values/config.xml").read_text(encoding="utf-8")
+        sysui_overlay_cfg = (
+            VIBEOS_ROOT / "ui/overlays/systemui-res/res/values/config.xml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("class PeekCallsAndAlarmsOnlySuppressor", suppressors)
+        self.assertIn("R.bool.config_headsUpCallsAndAlarmsOnly", suppressors)
+        self.assertIn("PeekCallsAndAlarmsOnlySuppressor(context)", provider)
+        self.assertIn(
+            '<bool name="config_headsUpCallsAndAlarmsOnly">false</bool>',
+            sysui_default_cfg,
+        )
+        self.assertIn(
+            '<bool name="config_headsUpCallsAndAlarmsOnly">true</bool>',
+            sysui_overlay_cfg,
+        )
+
+        # 2. Toasts gated at NotificationManagerService.checkCanEnqueueToast + framework overlay.
+        nms = (
+            FW_ROOT
+            / "services/core/java/com/android/server/notification/NotificationManagerService.java"
+        ).read_text(encoding="utf-8")
+        fw_default_cfg = (FW_ROOT / "core/res/res/values/config.xml").read_text(encoding="utf-8")
+        fw_symbols = (FW_ROOT / "core/res/res/values/symbols.xml").read_text(encoding="utf-8")
+        fw_overlay_cfg = (
+            VIBEOS_ROOT / "ui/overlays/framework-res/res/values/config.xml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("com.android.internal.R.bool.config_enableToasts", nms)
+        self.assertIn("Suppressing toast from package ", nms)
+        self.assertIn('<bool name="config_enableToasts">true</bool>', fw_default_cfg)
+        self.assertIn('<java-symbol type="bool" name="config_enableToasts" />', fw_symbols)
+        self.assertIn('<bool name="config_enableToasts">false</bool>', fw_overlay_cfg)
+
+        # 3. Notification dots off by default in framework-res overlay.
+        self.assertIn('<bool name="config_notificationBadging">false</bool>', fw_overlay_cfg)
 
 
 if __name__ == "__main__":

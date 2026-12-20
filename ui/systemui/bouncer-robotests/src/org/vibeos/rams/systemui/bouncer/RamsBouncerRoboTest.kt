@@ -7,13 +7,16 @@ package org.vibeos.rams.systemui.bouncer
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
@@ -41,7 +44,7 @@ import org.vibeos.rams.systemui.statusbar.RamsStatusLineInputs
 /**
  * Host Robolectric Compose, security-interactor, and Native Graphics (RNG) verification for
  * VibeOS v5 [RamsBouncer], [RamsPinBouncer] (mockup `Pin`), [RamsPasswordBouncer],
- * [RamsPatternBouncer], and [RamsSimBouncer] at exact OnePlus 15R (`macan`) geometry.
+ * [RamsPatternBouncer], and [RamsSimBouncer].
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -178,6 +181,58 @@ class RamsBouncerRoboTest {
                 // expected
             }
         }
+        assertCredentialZeroized(backend.lastCredential)
+    }
+
+    @Test
+    fun pinBouncerAcquiresFocusAndAcceptsHardwareKeysAndEnter() {
+        val backend = FakeLockCredentialBackend(expectedPin = "2580")
+        val unlocked = AtomicBoolean(false)
+        val controller = TestBouncerBridge(
+            lockBackend = backend,
+            userIdProvider = { 0 },
+            elapsedClockMs = { 10_000L },
+            backgroundDispatcher = Dispatchers.Unconfined,
+            onUnlocked = { unlocked.set(true) },
+        )
+
+        screenshotRule.composeRule.setContent {
+            RamsBouncer(
+                bridge = controller,
+                statusInputs = previewStatus,
+                idleTimeoutMs = 0L,
+            )
+        }
+
+        val rule = screenshotRule.composeRule
+        rule.waitForIdle()
+        // Root automatically requests focus so `adb shell input text` + ENTER and physical
+        // keyboards reach `onPreviewKeyEvent` without touching the screen first.
+        val root = rule.onNodeWithTag(RamsBouncerTags.ROOT)
+        root.assertIsFocused()
+
+        fun sendKey(keyCode: Int) {
+            root.performKeyPress(
+                androidx.compose.ui.input.key.KeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode)),
+            )
+            root.performKeyPress(
+                androidx.compose.ui.input.key.KeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode)),
+            )
+        }
+
+        sendKey(KeyEvent.KEYCODE_2)
+        sendKey(KeyEvent.KEYCODE_5)
+        sendKey(KeyEvent.KEYCODE_9)
+        sendKey(KeyEvent.KEYCODE_DEL)
+        sendKey(KeyEvent.KEYCODE_8)
+        sendKey(KeyEvent.KEYCODE_0)
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("4 digits entered").assertIsDisplayed()
+
+        sendKey(KeyEvent.KEYCODE_ENTER)
+        rule.waitForIdle()
+        assertTrue("Expected hardware digit keys + ENTER to unlock PIN bouncer", unlocked.get())
+        assertEquals(1, backend.checkCount.get())
         assertCredentialZeroized(backend.lastCredential)
     }
 

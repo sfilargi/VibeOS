@@ -74,8 +74,8 @@ class RamsControlsLogicTest {
     }
 
     @Test
-    fun brightnessLinearSliderMatchesPatch0002() {
-        // OnePlus 15R (macan) linear curve: 0..100 maps linearly across [min, max].
+    fun brightnessLinearSliderMapsLinearly() {
+        // Optional linear slider curve: 0..100 maps linearly across [min, max].
         val min = 0.002f
         val max = 1.0f
         assertEquals(min, RamsControlsLogic.brightnessPercentToLinear(0, min, max, useLinearSlider = true), 1e-6f)
@@ -117,12 +117,11 @@ class RamsControlsLogicTest {
     }
 
     @Test
-    fun mediaVolumePreservesMacanSteplessRangePatch0007() {
-        // Patch 0007 expands STREAM_MUSIC to 0..160 on macan.
+    fun mediaVolumePreservesArbitraryStreamRange() {
+        // Fine multi-step stream ranges (e.g. 0..160) preserve resolution without quantizing.
         assertEquals(0, RamsControlsLogic.percentToVolumeIndex(0, minIndex = 0, maxIndex = 160))
         assertEquals(80, RamsControlsLogic.percentToVolumeIndex(50, minIndex = 0, maxIndex = 160))
         assertEquals(160, RamsControlsLogic.percentToVolumeIndex(100, minIndex = 0, maxIndex = 160))
-        // Fine stepless resolution: adjacent percentages produce distinct indices (not quantized to 16 steps).
         val idx33 = RamsControlsLogic.percentToVolumeIndex(33, minIndex = 0, maxIndex = 160)
         val idx34 = RamsControlsLogic.percentToVolumeIndex(34, minIndex = 0, maxIndex = 160)
         assertEquals(53, idx33)
@@ -136,33 +135,28 @@ class RamsControlsLogicTest {
     }
 
     @Test
-    fun torchStrengthResolutionMatchesPatches0009And0019() {
+    fun torchStrengthResolutionWorksForAnyMultiLevelCamera2Hal() {
         // Binary flash -> null (use setTorchMode).
-        assertNull(RamsControlsLogic.resolveTorchStrengthLevel(savedLevel = 2, defaultLevel = 1, maxLevel = 1, oplusCompat = true))
-        assertNull(RamsControlsLogic.resolveTorchStrengthLevel(savedLevel = 2, defaultLevel = null, maxLevel = null, oplusCompat = true))
+        assertNull(RamsControlsLogic.resolveTorchStrengthLevel(savedLevel = 2, defaultLevel = 1, maxLevel = 1))
+        assertNull(RamsControlsLogic.resolveTorchStrengthLevel(savedLevel = 2, defaultLevel = null, maxLevel = null))
 
-        // macan levels 1..4, default 2, oplusCompat = true: restores valid saved level.
-        assertEquals(4, RamsControlsLogic.resolveTorchStrengthLevel(savedLevel = 4, defaultLevel = 2, maxLevel = 4, oplusCompat = true))
+        // Multi-level flash (1..4, default 2): restores valid saved level on any device.
+        assertEquals(4, RamsControlsLogic.resolveTorchStrengthLevel(savedLevel = 4, defaultLevel = 2, maxLevel = 4))
         // Out-of-range saved level falls back to HAL default.
-        assertEquals(2, RamsControlsLogic.resolveTorchStrengthLevel(savedLevel = 99, defaultLevel = 2, maxLevel = 4, oplusCompat = true))
-        assertEquals(2, RamsControlsLogic.resolveTorchStrengthLevel(savedLevel = 0, defaultLevel = 2, maxLevel = 4, oplusCompat = true))
-        // oplusCompat = false ignores saved level and uses HAL default.
-        assertEquals(2, RamsControlsLogic.resolveTorchStrengthLevel(savedLevel = 4, defaultLevel = 2, maxLevel = 4, oplusCompat = false))
+        assertEquals(2, RamsControlsLogic.resolveTorchStrengthLevel(savedLevel = 99, defaultLevel = 2, maxLevel = 4))
+        assertEquals(2, RamsControlsLogic.resolveTorchStrengthLevel(savedLevel = 0, defaultLevel = 2, maxLevel = 4))
+        // Works for larger Camera2 level ranges as well (e.g. 1..45).
+        assertEquals(30, RamsControlsLogic.resolveTorchStrengthLevel(savedLevel = 30, defaultLevel = 21, maxLevel = 45))
     }
 
     @Test
     fun torchAvailabilityAndRowWordingsAreHonest() {
         assertTrue(RamsControlsLogic.isTorchToggleEnabled(hasTorch = true, TorchUnavailableReason.None))
         assertFalse(RamsControlsLogic.isTorchToggleEnabled(hasTorch = false, TorchUnavailableReason.None))
-        assertFalse(RamsControlsLogic.isTorchToggleEnabled(hasTorch = true, TorchUnavailableReason.HighTemperature))
         assertFalse(RamsControlsLogic.isTorchToggleEnabled(hasTorch = true, TorchUnavailableReason.CameraInUse))
 
         assertEquals("Off", RamsControlsLogic.torchStateText(false, TorchUnavailableReason.None))
         assertEquals("On", RamsControlsLogic.torchStateText(true, TorchUnavailableReason.None))
-        assertEquals(
-            "Unavailable, phone is too warm",
-            RamsControlsLogic.torchStateText(false, TorchUnavailableReason.HighTemperature),
-        )
         assertEquals(
             "Unavailable, camera is in use",
             RamsControlsLogic.torchStateText(false, TorchUnavailableReason.CameraInUse),

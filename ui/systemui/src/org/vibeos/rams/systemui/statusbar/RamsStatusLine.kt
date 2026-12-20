@@ -60,9 +60,9 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import org.vibeos.rams.design.Device
 import org.vibeos.rams.design.Grid
 import org.vibeos.rams.design.RamsSpec
+import org.vibeos.rams.design.rememberStatusBarHeightDp
 import org.vibeos.rams.design.rememberTopDisplayCutoutRect
 
 /** Semantics test tags for [RamsStatusLine] instrumentation and host Robolectric tests. */
@@ -79,8 +79,8 @@ private val StatusTextStyle = vibeTextStyle(14.sp, FontWeight.Light, tabularNumb
  * VibeOS v5 SystemUI status line (`StatusBarRoot` replacement).
  *
  * Renders two clean Inter 4.1 cream text halves flanking `displayCutout.boundingRectTop`
- * (`8 dp` clearance each side, `24 dp` horizontal margins, `47 dp` cutout band) on a pure
- * `#000000` (or transparent over Lockscreen/Home) surface:
+ * (`8 dp` clearance each side, `24 dp` horizontal margins, height derived from live status bar /
+ * display cutout insets) on a pure `#000000` (or transparent over Lockscreen/Home) surface:
  *
  * - **Left half:** `14 sp` Inter Light tabular time (`20:10`) + muted cream date (`Sun 13 Dec`,
  *   auto-shortening to `13 Dec` -> `13` under `font_scale = 1.3`), replaced by `"Flight mode"`
@@ -90,7 +90,7 @@ private val StatusTextStyle = vibeTextStyle(14.sp, FontWeight.Light, tabularNumb
  *   an orange [AccentDot] when a call continues in the background (tapping invokes [onReturnToCall]).
  * - **Interaction:** pulling down or tapping the start (left) half opens the Notifications shade;
  *   pulling down or tapping the end (right) half opens Control center (`RamsControlsSheet`),
- *   mirroring stock OnePlus OxygenOS (`OplusPanelViewPagerController.java:1572-1583`).
+ *   matching AOSP 17 Dual Shade (`config_invocationGestureSplitRatio = 0.5f`).
  *   Tapping the active call notice returns to the ongoing call.
  */
 @Composable
@@ -98,7 +98,7 @@ fun RamsStatusLine(
     inputs: RamsStatusLineInputs,
     modifier: Modifier = Modifier,
     cutoutRectPx: Rect? = null,
-    bandHeight: Dp = Device.HoleCentre * 2,
+    bandHeight: Dp = Dp.Unspecified,
     horizontalMargin: Dp = Grid.Margin,
     backgroundColor: Color = Color.Unspecified,
     textColor: Color = Color.Unspecified,
@@ -134,6 +134,16 @@ fun RamsStatusLine(
         val hasCallTarget = right != null && right.isCall && onReturnToCall != null
 
         val resolvedCutout = cutoutRectPx ?: rememberTopDisplayCutoutRect()
+        val resolvedBandHeight = if (bandHeight == Dp.Unspecified) {
+            val statusBarDp = rememberStatusBarHeightDp()
+            if (resolvedCutout != null && !resolvedCutout.isEmpty) {
+                maxOf(statusBarDp, with(density) { resolvedCutout.height().toDp() })
+            } else {
+                statusBarDp
+            }
+        } else {
+            bandHeight
+        }
 
         val hasPullDown = onPullDownControls != null || onPullDownNotifications != null
         val pullDownModifier = if (hasPullDown) {
@@ -188,14 +198,14 @@ fun RamsStatusLine(
         val containerModifier = if (hasCallTarget || hasSplitTapTargets) {
             modifier
                 .fillMaxWidth()
-                .height(bandHeight)
+                .height(resolvedBandHeight)
                 .then(backgroundModifier)
                 .then(pullDownModifier)
                 .semantics { testTag = RamsStatusLineTags.ROOT }
         } else {
             modifier
                 .fillMaxWidth()
-                .height(bandHeight)
+                .height(resolvedBandHeight)
                 .then(backgroundModifier)
                 .then(pullDownModifier)
                 .then(openControlsClickable)
@@ -210,15 +220,14 @@ fun RamsStatusLine(
             contentAlignment = Alignment.CenterStart,
         ) {
             val marginPx = with(density) { horizontalMargin.roundToPx() }
-            val clearancePx = with(density) { Device.HoleClearance.roundToPx() }
-            val fallbackHolePx = with(density) { Device.Hole.roundToPx() }
+            val clearancePx = with(density) { Grid.CutoutClearance.roundToPx() }
             val split = RamsStatusLineLogic.computeCutoutSplitPx(
                 totalWidthPx = constraints.maxWidth,
                 marginPx = marginPx,
                 clearancePx = clearancePx,
                 cutoutLeftPx = if (resolvedCutout != null && !resolvedCutout.isEmpty) resolvedCutout.left else 0,
                 cutoutRightPx = if (resolvedCutout != null && !resolvedCutout.isEmpty) resolvedCutout.right else 0,
-                fallbackCutoutWidthPx = fallbackHolePx,
+                fallbackCutoutWidthPx = 0,
             )
 
             val leftWidthDp = with(density) { split.leftWidthPx.toDp() }
@@ -404,7 +413,7 @@ fun LiveRamsStatusLine(
     isLockscreenVisible: Boolean = false,
     ongoingCall: OngoingCallBridgeState? = null,
     cutoutRectPx: Rect? = null,
-    bandHeight: Dp = Device.HoleCentre * 2,
+    bandHeight: Dp = Dp.Unspecified,
     backgroundColor: Color = VibePalette.Black,
     textColor: Color = VibePalette.Cream,
     quietColor: Color = VibePalette.Cream.copy(alpha = VibeAlpha.Muted),

@@ -18,7 +18,7 @@ import org.vibeos.rams.design.RamsSpec
 /**
  * Pure-JVM host unit tests for [RamsStatusLineLogic] covering all 6 conditions in
  * `guidelines/components/StatusLine/README.md`, `1.3x` font-scale truncation rules,
- * Lockscreen visibility suppression, call-duration formatting, and macan cutout
+ * Lockscreen visibility suppression, call-duration formatting, and display cutout
  * exclusion math.
  */
 class RamsStatusLineLogicTest {
@@ -203,7 +203,7 @@ class RamsStatusLineLogicTest {
         // time "20:10" = 170 px, gap = 30 px -> time + gap = 200 px.
         // "Sun 13 Dec" = 340 px (needs 540), "13 Dec" = 204 px (needs 404), "13" = 68 px (needs 268).
 
-        val atMacan502 = RamsStatusLineLogic.resolveLeftSlot(
+        val atRef502 = RamsStatusLineLogic.resolveLeftSlot(
             showTime = true,
             timeText = "20:10",
             dateCandidates = candidates,
@@ -212,8 +212,8 @@ class RamsStatusLineLogicTest {
             spacingPx = 30,
             measureWidthPx = measure13x,
         )
-        assertEquals("20:10", atMacan502.timeText)
-        assertEquals("13 Dec", atMacan502.secondaryText)
+        assertEquals("20:10", atRef502.timeText)
+        assertEquals("13 Dec", atRef502.secondaryText)
 
         val narrower350 = RamsStatusLineLogic.resolveLeftSlot(
             showTime = true,
@@ -354,8 +354,8 @@ class RamsStatusLineLogicTest {
     // --- Cutout split geometry ---
 
     @Test
-    fun cutoutSplit_macanCentredCutoutLeaves8dpClearanceEachSide() {
-        // OnePlus 15R macan: 1272 px wide, 24 dp = 72 px margins, 8 dp = 24 px clearance,
+    fun cutoutSplit_centredCutoutLeaves8dpClearanceEachSide() {
+        // 1272 px wide, 24 dp = 72 px margins, 8 dp = 24 px clearance,
         // cutout boundingRectTop = [598..674] (76 px wide).
         val split = RamsStatusLineLogic.computeCutoutSplitPx(
             totalWidthPx = 1272,
@@ -363,7 +363,7 @@ class RamsStatusLineLogicTest {
             clearancePx = 24,
             cutoutLeftPx = 598,
             cutoutRightPx = 674,
-            fallbackCutoutWidthPx = 76,
+            fallbackCutoutWidthPx = 0,
         )
         assertEquals(502, split.leftWidthPx)
         assertEquals(124, split.gapWidthPx) // 76 + 2 * 24
@@ -372,18 +372,17 @@ class RamsStatusLineLogicTest {
     }
 
     @Test
-    fun cutoutSplit_missingCutoutUsesCentredFallbackAndAsymmetricCutoutPreservesClearance() {
-        val fallback = RamsStatusLineLogic.computeCutoutSplitPx(
+    fun cutoutSplit_noCutoutUsesZeroGapAndAsymmetricCutoutPreservesClearance() {
+        val noCutout = RamsStatusLineLogic.computeCutoutSplitPx(
             totalWidthPx = 1272,
             marginPx = 72,
             clearancePx = 24,
             cutoutLeftPx = 0,
             cutoutRightPx = 0,
-            fallbackCutoutWidthPx = 76,
         )
-        assertEquals(502, fallback.leftWidthPx)
-        assertEquals(124, fallback.gapWidthPx)
-        assertEquals(502, fallback.rightWidthPx)
+        assertEquals(564, noCutout.leftWidthPx)
+        assertEquals(0, noCutout.gapWidthPx)
+        assertEquals(564, noCutout.rightWidthPx)
 
         val asymmetric = RamsStatusLineLogic.computeCutoutSplitPx(
             totalWidthPx = 1272,
@@ -391,7 +390,6 @@ class RamsStatusLineLogicTest {
             clearancePx = 24,
             cutoutLeftPx = 400,
             cutoutRightPx = 480,
-            fallbackCutoutWidthPx = 76,
         )
         assertEquals(400 - 24 - 72, asymmetric.leftWidthPx)
         assertEquals(80 + 48, asymmetric.gapWidthPx)
@@ -414,8 +412,8 @@ class RamsStatusLineLogicTest {
     // --- Top-edge 50% left/right Dual Shade split (LTR and RTL) ---
 
     @Test
-    fun topEdgeSplit_matchesOxygenOsHalfWidthAndMirrorsInRtl() {
-        // OnePlus 15R macan width = 1272 px -> midpoint = 636 px.
+    fun topEdgeSplit_matchesDualShadeHalfWidthAndMirrorsInRtl() {
+        // Reference width = 1272 px -> midpoint = 636 px.
         assertEquals(
             TopEdgeShadeTarget.Notifications,
             RamsStatusLineLogic.resolveTopEdgeTarget(xPx = 0f, totalWidthPx = 1272, isRtl = false),

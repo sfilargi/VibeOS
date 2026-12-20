@@ -8,7 +8,6 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
-import org.vibeos.rams.design.DeviceSpec
 import org.vibeos.rams.design.GridSpec
 
 /**
@@ -39,21 +38,21 @@ data class UdfpsSensorPixels(
     val rightPx: Float get() = centerXPx + radiusPx
     val bottomPx: Float get() = centerYPx + radiusPx
 
-    fun centerXDp(density: Float = DeviceSpec.DENSITY): Float = centerXPx / density
-    fun centerYDp(density: Float = DeviceSpec.DENSITY): Float = centerYPx / density
-    fun radiusDp(density: Float = DeviceSpec.DENSITY): Float = radiusPx / density
+    fun centerXDp(density: Float): Float = centerXPx / density
+    fun centerYDp(density: Float): Float = centerYPx / density
+    fun radiusDp(density: Float): Float = radiusPx / density
 
-    fun topDp(density: Float = DeviceSpec.DENSITY): Float = topPx / density
-    fun bottomDp(density: Float = DeviceSpec.DENSITY): Float = bottomPx / density
-    fun leftDp(density: Float = DeviceSpec.DENSITY): Float = leftPx / density
-    fun rightDp(density: Float = DeviceSpec.DENSITY): Float = rightPx / density
+    fun topDp(density: Float): Float = topPx / density
+    fun bottomDp(density: Float): Float = bottomPx / density
+    fun leftDp(density: Float): Float = leftPx / density
+    fun rightDp(density: Float): Float = rightPx / density
 
     /**
-     * Top-left `(x, y)` in dp for the single 8 dp unlit ink ring (`Light(false)`) centred
-     * on this ultrasonic sensor per Owner DECISION-8 Option B.
+     * Top-left `(x, y)` in dp for a ring of [ringDiameterDp] centred on this sensor,
+     * converted using the live display [density].
      */
     fun ringTopLeftDp(
-        density: Float = DeviceSpec.DENSITY,
+        density: Float,
         ringDiameterDp: Float = GridSpec.LIGHT_DP,
     ): Pair<Float, Float> {
         val half = ringDiameterDp / 2f
@@ -62,25 +61,13 @@ data class UdfpsSensorPixels(
 
     /**
      * Returns true when the full sensor touch bounding box `[topDp..bottomDp]` sits strictly
-     * between [upperContentBottomDp] (Face + Ledger) and [lowerControlsTopDp] (PairRow).
+     * between [upperContentBottomDp] and [lowerControlsTopDp].
      */
     fun isClearOfContent(
         upperContentBottomDp: Float,
         lowerControlsTopDp: Float,
-        density: Float = DeviceSpec.DENSITY,
+        density: Float,
     ): Boolean = topDp(density) > upperContentBottomDp && bottomDp(density) < lowerControlsTopDp
-
-    companion object {
-        const val DEFAULT_CENTER_X_PX: Float = 636f
-        const val DEFAULT_CENTER_Y_PX: Float = 2089f
-        const val DEFAULT_RADIUS_PX: Float = 98f
-
-        val MACAN: UdfpsSensorPixels = UdfpsSensorPixels(
-            centerXPx = DEFAULT_CENTER_X_PX,
-            centerYPx = DEFAULT_CENTER_Y_PX,
-            radiusPx = DEFAULT_RADIUS_PX,
-        )
-    }
 }
 
 /**
@@ -134,16 +121,10 @@ object RamsLockscreenLogic {
     /** Minimum vertical upward drag distance (in dp) anywhere on the lock face to open Bouncer. */
     const val SWIPE_UNLOCK_THRESHOLD_DP: Float = 120f
 
-    /** Top offset above [Face] inside the content column, matching `HomeMockup` and `LockMockup`. */
+    /** Top offset above [Face] inside the content column. */
     const val FACE_TOP_SPACER_DP: Float = GridSpec.BAND_DP + 66f
 
-    /** Top edge of the bottom `PairRow` (`Torch` / `Camera`) on a 933 dp display (`851 - 8 - 48`). */
-    const val PAIR_ROW_TOP_DP: Float = GridSpec.FOOTER_TOP_DP - 8f - GridSpec.BAND_DP
-
-    /** Bottom edge of the bottom `PairRow` (`851 - 8 = 843 dp`). */
-    const val PAIR_ROW_BOTTOM_DP: Float = GridSpec.FOOTER_TOP_DP - 8f
-
-    /** Gap between the `Face` bottom hairline and the Ledger count sentence. */
+    /** Gap between the `Face` bottom hairline and the notification summary line. */
     const val LEDGER_TOP_GAP_DP: Float = 14f
 
     private val TIME_FORMATTER: DateTimeFormatter =
@@ -244,7 +225,7 @@ object RamsLockscreenLogic {
     fun shouldTriggerSwipeUpUnlock(
         deltaXRawPx: Float,
         upwardDeltaYPx: Float,
-        density: Float = DeviceSpec.DENSITY,
+        density: Float,
         thresholdDp: Float = SWIPE_UNLOCK_THRESHOLD_DP,
     ): Boolean {
         val thresholdPx = thresholdDp * density

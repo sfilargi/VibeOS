@@ -55,13 +55,13 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.DeviceSpec
+import org.vibeos.rams.screenshot.DisplayProfile
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 
 /**
  * Host Robolectric Compose, Direct Boot security, UDFPS geometry, and Native Graphics (RNG)
  * verification for VibeOS v5 [RamsLockscreen] (`Main` & `Fingerprint`) and
- * [RamsLockscreenController] at OnePlus 15R (`macan`) geometry (`424 x 933 dp`, `1272 x 2800 px`).
+ * [RamsLockscreenController] on the reference phone display profile.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -102,8 +102,8 @@ class RamsLockscreenRoboTest {
                 onUnlock = {},
             )
         }
-        assertEquals(DeviceSpec.WIDTH_PX, bmp.width)
-        assertEquals(DeviceSpec.HEIGHT_PX, bmp.height)
+        assertEquals(DisplayProfile.REFERENCE_PHONE.widthPx, bmp.width)
+        assertEquals(DisplayProfile.REFERENCE_PHONE.heightPx, bmp.height)
         assertEquals("v5 lockscreen background must be pure black", AndroidColor.BLACK, bmp.getPixel(50, 50))
         screenshotRule.composeRule.onNodeWithText("9:41").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithTag(RamsLockscreenTags.UNLOCK_BUTTON).assertIsDisplayed()
@@ -146,7 +146,8 @@ class RamsLockscreenRoboTest {
     }
 
     @Test
-    fun armedUdfpsDrawsV5DashedRingCenteredOnMacanSensorAndHidesShortcutsOnAod() {
+    fun armedUdfpsDrawsV5DashedRingCenteredOnHalSensorAndHidesShortcutsOnAod() {
+        val sensor = UdfpsSensorPixels(centerXPx = 636f, centerYPx = 2089f, radiusPx = 98f)
         val armedState = RamsLockscreenUiState(
             time = "9:41",
             date = "Fri, Dec 18",
@@ -158,7 +159,7 @@ class RamsLockscreenRoboTest {
             hasTorch = true,
             torchOn = false,
             cameraAvailable = true,
-            udfpsState = UdfpsLockState.Armed(UdfpsSensorPixels.MACAN),
+            udfpsState = UdfpsLockState.Armed(sensor),
         )
 
         val armedBitmap = screenshotRule.captureScreen("lockscreen-v5-udfps-armed") {
@@ -169,10 +170,10 @@ class RamsLockscreenRoboTest {
                 onUnlock = {},
             )
         }
-        assertEquals(DeviceSpec.WIDTH_PX, armedBitmap.width)
-        assertEquals(DeviceSpec.HEIGHT_PX, armedBitmap.height)
+        assertEquals(DisplayProfile.REFERENCE_PHONE.widthPx, armedBitmap.width)
+        assertEquals(DisplayProfile.REFERENCE_PHONE.heightPx, armedBitmap.height)
 
-        // Verify the 96 dp dashed ring is centred on macan HAL sensor (212.0 dp, 696.33 dp).
+        // Verify the 96 dp dashed ring is centred on HAL sensor (636 / 3 = 212.0 dp, 2089 / 3 = 696.33 dp).
         val ringBounds = screenshotRule.composeRule
             .onNodeWithTag(RamsLockscreenTags.UDFPS_RING)
             .getUnclippedBoundsInRoot()
@@ -180,8 +181,8 @@ class RamsLockscreenRoboTest {
         assertEquals(RamsLockscreenLogic.V5_FINGERPRINT_RING_DIAMETER_DP, (ringBounds.bottom - ringBounds.top).value, 0.5f)
         val centerXDp = (ringBounds.left.value + ringBounds.right.value) / 2f
         val centerYDp = (ringBounds.top.value + ringBounds.bottom.value) / 2f
-        assertEquals(DeviceSpec.UDFPS_CENTER_X_DP, centerXDp, 0.5f)
-        assertEquals(DeviceSpec.UDFPS_CENTER_Y_DP, centerYDp, 0.5f)
+        assertEquals(sensor.centerXDp(DisplayProfile.REFERENCE_PHONE.density), centerXDp, 0.5f)
+        assertEquals(sensor.centerYDp(DisplayProfile.REFERENCE_PHONE.density), centerYDp, 0.5f)
 
         // Cream ring pixels present around radius ~142 px (47.25 dp * 3) from (636, 2089).
         val creamRingPixels = countCreamPixelsInAnnulus(
@@ -192,7 +193,7 @@ class RamsLockscreenRoboTest {
             maxRadius = 148,
         )
         assertTrue(
-            "Expected v5 cream dashed ring pixels around macan UDFPS sensor, found $creamRingPixels",
+            "Expected v5 cream dashed ring pixels around HAL UDFPS sensor, found $creamRingPixels",
             creamRingPixels > 200,
         )
         // Centre of ring is pure black.

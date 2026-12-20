@@ -11,7 +11,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.vibeos.rams.design.DeviceSpec
 import org.vibeos.rams.design.GridSpec
 import org.vibeos.rams.design.RamsWallpaperContrastSpec
 
@@ -150,52 +149,56 @@ class RamsLockscreenLogicTest {
     }
 
     @Test
-    fun macanUdfpsSensorGeometryAndDecision8RingPlacementAreExactAndClearOfContent() {
-        val macan = UdfpsSensorPixels.MACAN
-        assertEquals(636f, macan.centerXPx, 0.01f)
-        assertEquals(2089f, macan.centerYPx, 0.01f)
-        assertEquals(98f, macan.radiusPx, 0.01f)
+    fun udfpsSensorGeometryAndRingPlacementScaleWithLiveDensity() {
+        val sensor = UdfpsSensorPixels(centerXPx = 636f, centerYPx = 2089f, radiusPx = 98f)
+        val density = 3.0f
+        assertEquals(636f, sensor.centerXPx, 0.01f)
+        assertEquals(2089f, sensor.centerYPx, 0.01f)
+        assertEquals(98f, sensor.radiusPx, 0.01f)
 
         // Exact dp coordinates at 480 dpi (3.0x): (212.0 dp, 696.33 dp), radius 32.67 dp.
-        assertEquals(DeviceSpec.UDFPS_CENTER_X_DP, macan.centerXDp(), 0.02f)
-        assertEquals(DeviceSpec.UDFPS_CENTER_Y_DP, macan.centerYDp(), 0.02f)
-        assertEquals(DeviceSpec.UDFPS_RADIUS_DP, macan.radiusDp(), 0.02f)
+        assertEquals(212.0f, sensor.centerXDp(density), 0.02f)
+        assertEquals(696.33f, sensor.centerYDp(density), 0.02f)
+        assertEquals(32.67f, sensor.radiusDp(density), 0.02f)
 
         // Vertical touch band: 663.67..729.00 dp.
-        assertEquals(663.67f, macan.topDp(), 0.02f)
-        assertEquals(729.00f, macan.bottomDp(), 0.02f)
+        assertEquals(663.67f, sensor.topDp(density), 0.02f)
+        assertEquals(729.00f, sensor.bottomDp(density), 0.02f)
 
-        // Single 8 dp unlit ring (Light(false)) centred on (212.0 dp, 696.33 dp):
+        // Different display density (e.g. 2.625x / 420 dpi) scales proportionally.
+        val otherDensity = 2.625f
+        assertEquals(636f / otherDensity, sensor.centerXDp(otherDensity), 0.02f)
+        assertEquals(2089f / otherDensity, sensor.centerYDp(otherDensity), 0.02f)
+
+        // Single 8 dp unlit ring centred on (212.0 dp, 696.33 dp):
         // top-left sits at (208.0 dp, 692.33 dp).
-        val (ringLeftDp, ringTopDp) = macan.ringTopLeftDp()
+        val (ringLeftDp, ringTopDp) = sensor.ringTopLeftDp(density = density)
         assertEquals(208.0f, ringLeftDp, 0.02f)
         assertEquals(692.33f, ringTopDp, 0.02f)
-        assertEquals(macan.centerXDp(), ringLeftDp + GridSpec.LIGHT_DP / 2f, 0.01f)
-        assertEquals(macan.centerYDp(), ringTopDp + GridSpec.LIGHT_DP / 2f, 0.01f)
+        assertEquals(sensor.centerXDp(density), ringLeftDp + GridSpec.LIGHT_DP / 2f, 0.01f)
+        assertEquals(sensor.centerYDp(density), ringTopDp + GridSpec.LIGHT_DP / 2f, 0.01f)
 
-        // PairRow sits at 795..843 dp; Face + Ledger ends well above 420 dp.
-        assertEquals(795f, RamsLockscreenLogic.PAIR_ROW_TOP_DP, 0.01f)
-        assertEquals(843f, RamsLockscreenLogic.PAIR_ROW_BOTTOM_DP, 0.01f)
         assertTrue(
-            "UDFPS band 663.67..729.00 dp must sit strictly between Face (< 420 dp) and PairRow (795 dp)",
-            macan.isClearOfContent(
+            "UDFPS band 663.67..729.00 dp must sit strictly between upper (< 420 dp) and lower (795 dp)",
+            sensor.isClearOfContent(
                 upperContentBottomDp = 420f,
-                lowerControlsTopDp = RamsLockscreenLogic.PAIR_ROW_TOP_DP,
+                lowerControlsTopDp = 795f,
+                density = density,
             ),
         )
         assertFalse(
-            "Overlap with Face must be rejected",
-            macan.isClearOfContent(upperContentBottomDp = 670f, lowerControlsTopDp = 795f),
+            "Overlap with upper content must be rejected",
+            sensor.isClearOfContent(upperContentBottomDp = 670f, lowerControlsTopDp = 795f, density = density),
         )
         assertFalse(
-            "Overlap with PairRow must be rejected",
-            macan.isClearOfContent(upperContentBottomDp = 390f, lowerControlsTopDp = 720f),
+            "Overlap with lower controls must be rejected",
+            sensor.isClearOfContent(upperContentBottomDp = 390f, lowerControlsTopDp = 720f, density = density),
         )
     }
 
     @Test
     fun swipeUpUnlockRequiresVerticalDragExceeding120Dp() {
-        val density = DeviceSpec.DENSITY // 3.0 -> 120 dp = 360 px
+        val density = 3.0f // 3.0x -> 120 dp = 360 px
         // Stationary touch (e.g. ultrasonic fingerprint press) must never trigger unlock.
         assertFalse(RamsLockscreenLogic.shouldTriggerSwipeUpUnlock(0f, 0f, density))
         // Short upward drag (100 dp = 300 px) must not trigger.

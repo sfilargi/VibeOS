@@ -11,7 +11,7 @@ Implements the VibeOS v5 **Power menu** (`RamsPowerMenu.kt`, mockup **`PanelPowe
   - Idle hint (`"Swipe a button all the way right to confirm"`) replaced on confirmation or `handleShowShutdownUi` by a spinner-free status sentence (`"Powering off…"`, `"Restarting…"`, `"Calling emergency services…"`) and `Cancel` pill when locally cancellable.
 - **Volume Sheet (`RamsVolumeDialog.kt`, non-mockup v5 surface):**
   - Floating `#000000` `24 dp` rounded `vibeOutline` card (`12 dp` outer + `12 dp` inner horizontal padding aligning with the `24 dp` grid).
-  - Active stream `IconBadge` + label (`"Media"`, `"Ringing"`, `"Call"`, `"Alarms"`, `"Accessibility"`, `"System"`) over a `LevelSlider` preserving `macan` stepless volume resolution (`0..160`, patch `0007`).
+  - Active stream `IconBadge` + label (`"Media"`, `"Ringing"`, `"Call"`, `"Alarms"`, `"Accessibility"`, `"System"`) over a `LevelSlider` preserving full native stream volume resolution.
   - Inline hearing-safety confirmation replaces the slider with one plain sentence and `Cancel` (outlined) / `Raise` (filled cream) `PillButton`s, pausing auto-dismiss (`3 000 ms`, `10 000 ms` with accessibility).
 
 ## Deviations from Mockups
@@ -22,7 +22,7 @@ Implements the VibeOS v5 **Power menu** (`RamsPowerMenu.kt`, mockup **`PanelPowe
 ## Build & Test
 
 ```bash
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} \
   ./vos build RamsSystemUILib RamsDialogsRoboTests
 vendor/vibeos/ui/systemui/dialogs-robotests/run.sh
 ```

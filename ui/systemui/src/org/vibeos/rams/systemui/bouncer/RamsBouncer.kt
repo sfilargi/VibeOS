@@ -8,6 +8,7 @@ import android.content.Context
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -38,6 +39,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -45,6 +49,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -220,13 +225,43 @@ fun RamsBouncerFrame(
     applyImePadding: Boolean = false,
     onReturnToCall: (() -> Unit)? = null,
     onHardwareKey: ((KeyEventType, Int) -> Boolean)? = null,
+    requestKeyFocus: Boolean = onHardwareKey != null && !applyImePadding,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val keyModifier = if (onHardwareKey != null) {
-        Modifier.onPreviewKeyEvent { event ->
-            onHardwareKey(event.type, event.nativeKeyEvent.keyCode)
+    // Request Compose focus on non-IME bouncers (PIN, SIM) so physical keyboards and
+    // `adb shell input text` / `input keyevent` deliver key events to `onPreviewKeyEvent`,
+    // matching AOSP's PinInputDisplay.kt:168-179 / PinBouncer.kt:136-140,660-668.
+    val keyFocusRequester = remember { FocusRequester() }
+    var hasKeyFocus by remember { mutableStateOf(false) }
+    val isWindowFocused = LocalWindowInfo.current.isWindowFocused
+
+    if (requestKeyFocus) {
+        LaunchedEffect(Unit) {
+            runCatching { keyFocusRequester.requestFocus() }
         }
+        LaunchedEffect(isWindowFocused, hasKeyFocus) {
+            if (isWindowFocused && !hasKeyFocus) {
+                runCatching { keyFocusRequester.requestFocus() }
+            }
+        }
+    }
+
+    val keyModifier = if (onHardwareKey != null) {
+        Modifier
+            .onPreviewKeyEvent { event ->
+                onHardwareKey(event.type, event.nativeKeyEvent.keyCode)
+            }
+            .then(
+                if (requestKeyFocus) {
+                    Modifier
+                        .focusRequester(keyFocusRequester)
+                        .onFocusChanged { hasKeyFocus = it.hasFocus }
+                        .focusable()
+                } else {
+                    Modifier
+                },
+            )
     } else {
         Modifier
     }

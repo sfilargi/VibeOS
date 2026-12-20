@@ -1,37 +1,35 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: VibeOS <vibeos@users.noreply.github.com>
-Date: Fri, 18 Dec 2026 17:06:42 -0800
+Date: Sun, 20 Dec 2026 14:53:53 -0800
 Subject: [PATCH] SystemUI: Dual Shade v5 notifications, stock NSSL styling,
  and real lockscreen counts
 
 Remove the RamsOS Ledger suppression in SceneWindowRootViewBinder so AOSP's real
 NotificationStackScrollLayout (RemoteViews, groups, bundling, inline reply,
 actions, snooze, guts, swipe-to-dismiss, heads-up, and media) runs natively in
-VibeOS v5's dark outlined style, matching stock OnePlus OxygenOS CPH2771
-17.0.1.200 separate shade behaviour:
+VibeOS v5's dark outlined style on AOSP Dual Shade:
 
 - Dual Shade split: RamsStatusBarHost routes left-half pull/tap to
   expandNotificationsShade and right-half to expandQuickSettingsShade
-  (RamsControlsHost stays Control center on the right half), matching
-  OplusPanelViewPagerController.java:1572-1583.
+  (RamsControlsHost stays Control center on the right half), matching AOSP
+  Dual Shade split semantics (config_invocationGestureSplitRatio).
 - Notifications shade: NotificationsShadeOverlay mounts AOSP's
   ScrollingNotificationPanel on a pure #000000 canvas, while
   RamsNotificationsShadeHost mounts floating opaque haloed top header and
   bottom Manage / Clear all pills above SharedNotificationContainer (suppressing
-  the duplicate scrolling FooterView in NotificationListViewBinder, matching
-  OplusNotificationFooterViewExImpl.java:199-203).
+  the duplicate scrolling FooterView in NotificationListViewBinder).
 - Card styling: ActivatableNotificationView and NotificationBackgroundView apply
   pure black #000000 fill, CSS-snapped 1.5 dp #F4ECDB cream outline, zero blur,
   and zero fake shadow when RamsUiConfig is enabled.
 - Lock screen: RamsLockscreenHost replaces Ledger counts with integer-only
   ActiveNotificationsInteractor counts, and LockscreenContent mounts AOSP's
-  real LockscreenElementKeys.Notifications.Stack strictly in the safe vertical
-  band between the lock glance and the macan ultrasonic UDFPS sensor.
+  real LockscreenElementKeys.Notifications.Stack in the vertical band between
+  the lock glance and the UDFPS ring.
 
 Change-Id: I190b63bdca7973c405a5acbf0403ce585525e67a
 ---
  .../ui/composable/LockscreenContent.kt        |  25 +-
- .../composable/NotificationsShadeOverlay.kt   |  98 ++++++-
+ .../composable/NotificationsShadeOverlay.kt   | 100 ++++++-
  .../android/systemui/rams/RamsControlsHost.kt |   6 +-
  .../systemui/rams/RamsLockscreenHost.kt       |  73 ++++-
  .../rams/RamsNotificationsShadeHost.kt        | 267 ++++++++++++++++++
@@ -39,8 +37,8 @@ Change-Id: I190b63bdca7973c405a5acbf0403ce585525e67a
  .../ui/view/SceneWindowRootViewBinder.kt      |  21 +-
  .../row/ActivatableNotificationView.java      |  16 +-
  .../row/NotificationBackgroundView.java       |  29 +-
- .../viewbinder/NotificationListViewBinder.kt  |  19 +-
- 10 files changed, 525 insertions(+), 39 deletions(-)
+ .../viewbinder/NotificationListViewBinder.kt  |  18 +-
+ 10 files changed, 526 insertions(+), 39 deletions(-)
  create mode 100644 packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt
 
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
@@ -96,7 +94,7 @@ index d6455866cd08..07535ca393cf 100644
              with(lockscreenElements) {
                  LockscreenElement(
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt b/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt
-index 8d5d74531345..0ad5871ab540 100644
+index 8d5d74531345..c8ad8a5c175d 100644
 --- a/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt
 +++ b/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt
 @@ -16,16 +16,22 @@
@@ -134,13 +132,15 @@ index 8d5d74531345..0ad5871ab540 100644
  import androidx.compose.ui.res.dimensionResource
  import androidx.compose.ui.res.stringResource
  import androidx.compose.ui.semantics.Role
-@@ -93,10 +103,15 @@ constructor(
+@@ -93,10 +103,17 @@ constructor(
      private val stackScrollView: Lazy<NotificationScrollView>,
      private val jankMonitor: InteractionJankMonitor,
      private val lockscreenElements: LockscreenElements,
 -    private val ramsControlsHost: Lazy<com.android.systemui.rams.RamsControlsHost>,
 -) : Overlay {
-+    private val ramsNotificationsShadeHost: Lazy<com.android.systemui.rams.RamsNotificationsShadeHost>,
++    private val ramsNotificationsShadeHost:
++        Lazy<com.android.systemui.rams.RamsNotificationsShadeHost> =
++        Lazy { error("ramsNotificationsShadeHost not provided") },
 +) : Overlay, com.android.systemui.rams.RamsNotificationsShadeChromeProvider {
      override val key = Overlays.NotificationsShade
  
@@ -152,7 +152,7 @@ index 8d5d74531345..0ad5871ab540 100644
      private val actionsViewModel: NotificationsShadeOverlayActionsViewModel by lazy {
          actionsViewModelFactory.create()
      }
-@@ -111,11 +126,7 @@ constructor(
+@@ -111,11 +128,7 @@ constructor(
  
      @Composable
      override fun ContentScope.Content(modifier: Modifier) {
@@ -165,7 +165,7 @@ index 8d5d74531345..0ad5871ab540 100644
          val isFullWidth = ShadeDimens.IsFullWidth
          val shadeDimensions =
              if (Flags.unifiedShadeDimensions()) ShadeDimens.Notifications else null
-@@ -154,6 +165,79 @@ constructor(
+@@ -154,6 +167,79 @@ constructor(
  
          LaunchedEffectWithLifecycle(Unit) { viewModel.detectIsShadeTouchable() }
  
@@ -246,12 +246,12 @@ index 8d5d74531345..0ad5871ab540 100644
              remember(layoutState) {
                  derivedStateOf { viewModel.calculateTargetBlurRadius(layoutState.transitionState) }
 diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
-index ba7b50e6e31a..aa3a014fa0f8 100644
+index f60c80102b25..5c8fe6df943a 100644
 --- a/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
 +++ b/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
-@@ -57,9 +57,9 @@ import org.vibeos.rams.systemui.controls.TorchUnavailableReason
+@@ -56,9 +56,9 @@ import org.vibeos.rams.systemui.controls.TorchUnavailableReason
   * Bridges SystemUI's brightness, auto-brightness (`SystemSettings` + `UserTracker`), media volume
-  * (`VolumeDialogStateInteractor` + `VolumeDialogController`), flashlight (Oplus patches 0009/0019),
+  * (`VolumeDialogStateInteractor` + `VolumeDialogController`), flashlight (`FlashlightInteractor`),
   * zen mode, flight mode (`AirplaneModeInteractor`), activity starter, and shade interactors into
 - * [LiveRamsControlsSheet] when `R.bool.config_vibeosRamsUiEnabled` is true. Mounted across
 - * `QuickSettingsScene`, `ShadeScene`, `QuickSettingsShadeOverlay`, and `NotificationsShadeOverlay`
@@ -391,7 +391,7 @@ index fe5d538e0f6d..7931a2d5f9e4 100644
  }
 diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt
 new file mode 100644
-index 000000000000..93e523c01a4d
+index 000000000000..c418ff123b42
 --- /dev/null
 +++ b/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt
 @@ -0,0 +1,267 @@
@@ -469,7 +469,7 @@ index 000000000000..93e523c01a4d
 + *
 + * Keeps all real AOSP notification behaviour (RemoteViews, groups, bundling, inline reply,
 + * actions, snooze, guts, swipe-to-dismiss, media) while matching VibeOS v5 visuals and
-+ * stock OxygenOS's floating clear-all / Dual Shade split.
++ * VibeOS v5's floating Manage / Clear all strip over AOSP Dual Shade.
 + */
 +@SysUISingleton
 +class RamsNotificationsShadeHost
@@ -814,10 +814,10 @@ index 442c3ad648cf..47004076184a 100644
          invalidate();
      }
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewbinder/NotificationListViewBinder.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewbinder/NotificationListViewBinder.kt
-index 2ae65734492f..8130600c4fc8 100644
+index 2ae65734492f..aee5e5e9a6ac 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewbinder/NotificationListViewBinder.kt
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewbinder/NotificationListViewBinder.kt
-@@ -254,12 +254,23 @@ constructor(
+@@ -254,12 +254,22 @@ constructor(
                  }
              }
              launch {
@@ -830,9 +830,8 @@ index 2ae65734492f..8130600c4fc8 100644
 -                    ) {
 +                    if (hideForVibeShade) {
 +                        // VibeOS v5 mounts floating opaque haloed "Manage" / "Clear all" pills
-+                        // above SharedNotificationContainer (matching stock OxygenOS
-+                        // OplusNotificationFooterViewExImpl.hideFooterView), so suppress AOSP's
-+                        // scrolling footer to avoid duplicate controls.
++                        // above SharedNotificationContainer, so suppress AOSP's scrolling footer
++                        // to avoid duplicate controls.
 +                        footerView.setVisible(/* visible = */ false, /* animate = */ false)
                          animatedVisibility.stopAnimating()
 +                    } else {

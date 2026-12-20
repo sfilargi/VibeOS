@@ -1,39 +1,52 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: VibeOS <vibeos@users.noreply.github.com>
-Date: Mon, 14 Dec 2026 00:00:00 +0000
+Date: Sun, 20 Dec 2026 14:53:45 -0800
 Subject: [PATCH] SystemUI: persist flashlight strength level and support tile
  long-press
 
-Match stock OxygenOS flashlight strength UX on devices whose camera HAL reports FLASH_INFO_STRENGTH_MAXIMUM_LEVEL > 1 (such as OnePlus 15R / macan, levels 1..4, default 2):
+Enhance AOSP's FlashlightRepository and QS Flashlight tile on any device whose
+camera HAL reports FLASH_INFO_STRENGTH_MAXIMUM_LEVEL > 1:
 
-- Support long-press on the QS Flashlight tile (in addition to AOSP dual-target click/toggle) to enable the torch and open the strength slider dialog.
-- Persist the user-selected flashlight strength level in Settings.Secure (flashlight_strength_level) and restore it on SystemUI startup / reboot, falling back to the HAL default if unset or out of range.
-- Fix FlashlightRepositoryImpl.setLevel() when the torch is currently off and the requested level equals the remembered level so sliding from 0 back to that level turns the torch on.
+- Support long-press on the QS Flashlight tile (in addition to AOSP dual-target
+  click/toggle) to enable the torch and open the strength slider dialog.
+- Persist each user's selected flashlight strength level in Settings.Secure
+  (flashlight_strength_level) via SecureSettings (per-user via UserRepository)
+  and restore it on SystemUI startup, reboot, and user switch, falling back to
+  the HAL default if unset or out of range.
+- Fix FlashlightRepositoryImpl.setLevel() when the torch is currently off and
+  the requested level equals the remembered level so sliding from 0 back to
+  that level turns the torch on.
+
+References:
+- AOSP FlashlightRepository.kt (CameraManager.turnOnTorchWithStrengthLevel,
+  CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL)
+- AOSP FlashlightTileUserActionInteractor.kt
 
 Change-Id: I44d4604874819667da9f5dbb1bbb377df47e7946
 ---
- .../repository/FlashlightRepositoryTest.kt    | 60 +++++++++++++++++++
- .../FlashlightTileUserActionInteractorTest.kt | 46 ++++++++++++++
+ .../repository/FlashlightRepositoryTest.kt    | 87 +++++++++++++++++++
+ .../FlashlightTileUserActionInteractorTest.kt | 46 ++++++++++
  .../ui/mapper/FlashlightTileMapperTest.kt     |  6 +-
- .../data/repository/FlashlightRepository.kt   | 10 +++-
+ .../data/repository/FlashlightRepository.kt   | 46 ++++++++--
  .../qs/tiles/FlashlightTileWithLevel.kt       |  2 +
- .../FlashlightTileUserActionInteractor.kt     | 11 +++-
+ .../FlashlightTileUserActionInteractor.kt     | 11 ++-
  .../ui/mapper/FlashlightTileMapper.kt         |  6 +-
- 7 files changed, 136 insertions(+), 5 deletions(-)
+ .../repository/FlashlightRepositoryKosmos.kt  |  2 +
+ 8 files changed, 195 insertions(+), 11 deletions(-)
 
 diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/flashlight/data/repository/FlashlightRepositoryTest.kt b/packages/SystemUI/multivalentTests/src/com/android/systemui/flashlight/data/repository/FlashlightRepositoryTest.kt
-index 2347e76d7898..bf71b907f510 100644
+index 2347e76d7898..167d8bb6276e 100644
 --- a/packages/SystemUI/multivalentTests/src/com/android/systemui/flashlight/data/repository/FlashlightRepositoryTest.kt
 +++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/flashlight/data/repository/FlashlightRepositoryTest.kt
-@@ -32,6 +32,7 @@ import com.android.systemui.kosmos.advanceTimeBy
- import com.android.systemui.kosmos.collectLastValue
- import com.android.systemui.kosmos.runCurrent
+@@ -34,6 +34,7 @@ import com.android.systemui.kosmos.runCurrent
  import com.android.systemui.kosmos.runTest
-+import com.android.systemui.shared.settings.data.repository.fakeSecureSettingsRepository
  import com.android.systemui.testKosmos
  import com.android.systemui.user.data.repository.fakeUserRepository
++import com.android.systemui.util.settings.fakeSettings
  import com.google.common.truth.Truth.assertThat
-@@ -704,8 +705,67 @@ class FlashlightRepositoryTest : SysuiTestCase() {
+ import java.util.concurrent.Executor
+ import kotlin.time.Duration.Companion.seconds
+@@ -704,8 +705,94 @@ class FlashlightRepositoryTest : SysuiTestCase() {
                  )
          }
  
@@ -41,7 +54,8 @@ index 2347e76d7898..bf71b907f510 100644
 +    fun setLevel_persistsToSecureSettings_andRestoresOnStart() =
 +        kosmos.runTest {
 +            val savedLevel = 4
-+            fakeSecureSettingsRepository.setInt(SETTING_FLASHLIGHT_STRENGTH_LEVEL, savedLevel)
++            val userId = fakeUserRepository.selectedUser.value.userInfo.id
++            fakeSettings.putIntForUser(SETTING_FLASHLIGHT_STRENGTH_LEVEL, savedLevel, userId)
 +            injectCameraCharacteristics(
 +                true,
 +                CameraCharacteristics.LENS_FACING_BACK,
@@ -55,14 +69,40 @@ index 2347e76d7898..bf71b907f510 100644
 +            assertThat(state).isEqualTo(FlashlightModel.Available.Level(false, savedLevel, 4))
 +
 +            underTest.setLevel(3)
-+            assertThat(fakeSecureSettingsRepository.getInt(SETTING_FLASHLIGHT_STRENGTH_LEVEL, 0))
++            assertThat(state).isEqualTo(FlashlightModel.Available.Level(true, 3, 4))
++            assertThat(fakeSettings.getIntForUser(SETTING_FLASHLIGHT_STRENGTH_LEVEL, 0, userId))
 +                .isEqualTo(3)
++        }
++
++    @Test
++    fun switchUser_restoresSecondaryUsersSavedLevel() =
++        kosmos.runTest {
++            fakeUserRepository.setUserInfos(USER_INFOS)
++            fakeUserRepository.setSelectedUserInfo(USER_INFOS[0])
++            fakeSettings.putIntForUser(SETTING_FLASHLIGHT_STRENGTH_LEVEL, 3, USER_INFOS[0].id)
++            fakeSettings.putIntForUser(SETTING_FLASHLIGHT_STRENGTH_LEVEL, 4, USER_INFOS[1].id)
++            injectCameraCharacteristics(
++                true,
++                CameraCharacteristics.LENS_FACING_BACK,
++                defaultLevel = 2,
++                maxLevel = 4,
++            )
++
++            startFlashlightRepository(true)
++
++            val state by collectLastValue(underTest.state)
++            assertThat(state).isEqualTo(FlashlightModel.Available.Level(false, 3, 4))
++
++            fakeUserRepository.setSelectedUserInfo(USER_INFOS[1])
++            underTest.setEnabled(true)
++            assertThat(state).isEqualTo(FlashlightModel.Available.Level(true, 4, 4))
 +        }
 +
 +    @Test
 +    fun savedLevelOutOfRange_fallsBackToHalDefault() =
 +        kosmos.runTest {
-+            fakeSecureSettingsRepository.setInt(SETTING_FLASHLIGHT_STRENGTH_LEVEL, 99)
++            val userId = fakeUserRepository.selectedUser.value.userInfo.id
++            fakeSettings.putIntForUser(SETTING_FLASHLIGHT_STRENGTH_LEVEL, 99, userId)
 +            injectCameraCharacteristics(
 +                true,
 +                CameraCharacteristics.LENS_FACING_BACK,
@@ -183,23 +223,72 @@ index d56fcc7104d3..757308c5f2a7 100644
              },
              contentDescription = contentDescription,
 diff --git a/packages/SystemUI/src/com/android/systemui/flashlight/data/repository/FlashlightRepository.kt b/packages/SystemUI/src/com/android/systemui/flashlight/data/repository/FlashlightRepository.kt
-index 191d3ebf68a8..8a4c16b69c60 100644
+index 191d3ebf68a8..11b6cb64c2e7 100644
 --- a/packages/SystemUI/src/com/android/systemui/flashlight/data/repository/FlashlightRepository.kt
 +++ b/packages/SystemUI/src/com/android/systemui/flashlight/data/repository/FlashlightRepository.kt
-@@ -208,7 +208,11 @@ constructor(
+@@ -34,6 +34,7 @@ import com.android.systemui.flashlight.shared.logger.FlashlightLogger
+ import com.android.systemui.flashlight.shared.model.FlashlightModel
+ import com.android.systemui.shared.settings.data.repository.SecureSettingsRepository
+ import com.android.systemui.user.data.repository.UserRepository
++import com.android.systemui.util.settings.SecureSettings
+ import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
+ import java.io.PrintWriter
+ import java.util.concurrent.ConcurrentHashMap
+@@ -86,6 +87,7 @@ constructor(
+     @Background private val bgScope: CoroutineScope,
+     @Background private val bgDispatcher: CoroutineDispatcher,
+     private val secureSettings: SecureSettingsRepository,
++    private val userSecureSettings: SecureSettings,
+     private val cameraManager: CameraManager,
+     private val dumpManager: DumpManager,
+     private val packageManager: PackageManager,
+@@ -208,7 +210,16 @@ constructor(
              if (backFlashlightAvailable) {
                  val default: Int? = cc.get(CameraCharacteristics.FLASH_INFO_STRENGTH_DEFAULT_LEVEL)
                  val max: Int? = cc.get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL)
 -                if (default != null) {
 +                if (default != null && max != null && max > BASE_TORCH_LEVEL) {
-+                    val saved = secureSettings.getInt(SETTING_FLASHLIGHT_STRENGTH_LEVEL, 0)
++                    val saved =
++                        userSecureSettings.getIntForUser(
++                            SETTING_FLASHLIGHT_STRENGTH_LEVEL,
++                            0,
++                            currentUserId,
++                        )
 +                    defaultEnabledLevelForUser[currentUserId] =
 +                        if (saved in BASE_TORCH_LEVEL..max) saved else default
 +                } else if (default != null) {
                      defaultEnabledLevelForUser[currentUserId] = default
                  }
                  flashlightInfo.emit(FlashlightInfo.Supported.LoadedSuccessfully(id, default, max))
-@@ -418,11 +422,12 @@ constructor(
+@@ -246,9 +257,10 @@ constructor(
+                                         if (enabled) {
+                                             cameraManager.getTorchStrengthLevel(camId)
+                                         } else {
+-                                            defaultEnabledLevelForUser.getOrPut(currentUserId) {
+-                                                initialDefaultLevel
+-                                            }
++                                            getDefaultEnabledLevelForUser(
++                                                currentUserId,
++                                                currentFlashlightInfo.maxLevel!!,
++                                            )
+                                         },
+                                         currentFlashlightInfo.maxLevel!!, // b/c hasAdjustableLevels
+                                     )
+@@ -380,9 +392,10 @@ constructor(
+                     if (currentFlashlightInfo.hasAdjustableLevels && enabled) {
+                         cameraManager.turnOnTorchWithStrengthLevel(
+                             currentFlashlightInfo.cameraId,
+-                            defaultEnabledLevelForUser.getOrPut(currentUserId) {
+-                                initialDefaultLevel
+-                            },
++                            getDefaultEnabledLevelForUser(
++                                currentUserId,
++                                currentFlashlightInfo.maxLevel!!,
++                            ),
+                         )
+                     } else {
+                         cameraManager.setTorchMode(currentFlashlightInfo.cameraId, enabled)
+@@ -418,11 +431,16 @@ constructor(
              if (currentInfo !is FlashlightInfo.Supported.LoadedSuccessfully) return@launch
  
              try {
@@ -209,11 +298,33 @@ index 191d3ebf68a8..8a4c16b69c60 100644
                  }
                  if (persist) {
                      defaultEnabledLevelForUser[currentUserId] = level
-+                    secureSettings.setInt(SETTING_FLASHLIGHT_STRENGTH_LEVEL, level)
++                    userSecureSettings.putIntForUser(
++                        SETTING_FLASHLIGHT_STRENGTH_LEVEL,
++                        level,
++                        currentUserId,
++                    )
                  }
              } catch (e: CameraAccessException) {
                  e.printStackTrace()
-@@ -455,6 +460,7 @@ constructor(
+@@ -445,6 +463,17 @@ constructor(
+         }
+     }
+ 
++    private fun getDefaultEnabledLevelForUser(userId: Int, maxLevel: Int): Int =
++        defaultEnabledLevelForUser.getOrPut(userId) {
++            val saved =
++                userSecureSettings.getIntForUser(
++                    SETTING_FLASHLIGHT_STRENGTH_LEVEL,
++                    0,
++                    userId,
++                )
++            if (saved in BASE_TORCH_LEVEL..maxLevel) saved else initialDefaultLevel
++        }
++
+     private val initialDefaultLevel: Int
+         get() =
+             (flashlightInfo.value as? FlashlightInfo.Supported.LoadedSuccessfully)?.defaultLevel
+@@ -455,6 +484,7 @@ constructor(
  
      private companion object {
          private const val BASE_TORCH_LEVEL = 1
@@ -273,6 +384,26 @@ index 46e1a771b028..78216b83c8ab 100644
              expandedAccessibilityClass = Button::class
          } else {
              supportedActions = setOf(QSTileState.UserAction.CLICK)
+diff --git a/packages/SystemUI/tests/utils/src/com/android/systemui/flashlight/data/repository/FlashlightRepositoryKosmos.kt b/packages/SystemUI/tests/utils/src/com/android/systemui/flashlight/data/repository/FlashlightRepositoryKosmos.kt
+index 16db0248b8b2..6906507f21b7 100644
+--- a/packages/SystemUI/tests/utils/src/com/android/systemui/flashlight/data/repository/FlashlightRepositoryKosmos.kt
++++ b/packages/SystemUI/tests/utils/src/com/android/systemui/flashlight/data/repository/FlashlightRepositoryKosmos.kt
+@@ -26,6 +26,7 @@ import com.android.systemui.kosmos.backgroundScope
+ import com.android.systemui.kosmos.testDispatcher
+ import com.android.systemui.shared.settings.data.repository.secureSettingsRepository
+ import com.android.systemui.user.data.repository.userRepository
++import com.android.systemui.util.settings.fakeSettings
+ import org.mockito.kotlin.eq
+ import org.mockito.kotlin.whenever
+ 
+@@ -35,6 +36,7 @@ val Kosmos.flashlightRepository: FlashlightRepositoryImpl by
+             backgroundScope,
+             testDispatcher,
+             secureSettingsRepository,
++            fakeSettings,
+             cameraManager,
+             dumpManager,
+             packageManager,
 -- 
 2.47.3
 

@@ -11,13 +11,13 @@ VibeOS v5 Flexiglass `Overlays.Bouncer` replacement inside `RamsSystemUILib` (`v
 
 ## Deviations from Mockup
 
-- `Pin.dc.html:30` hardcodes `left: 66px; width: 280px` on a `412 px` frame; `RamsPinBouncer` centres the `280 dp` keypad responsively (`Alignment.TopCenter` = `72 dp` on `424 dp` `macan`).
+- `Pin.dc.html:30` hardcodes `left: 66px; width: 280px` on a `412 px` frame; `RamsPinBouncer` centres the `280 dp` keypad responsively (`Alignment.TopCenter` = `72 dp` on a `424 dp` viewport).
 - Live builds add the filled `Unlock` pill when `>= minPinLength` digits are entered (when auto-confirm is off) and show real error/lockout/StrongAuth messages above the PIN dots.
 
 ## Build & Test
 
 ```bash
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} \
   ./vos build RamsSystemUILib RamsBouncerRoboTests
 vendor/vibeos/ui/systemui/bouncer-robotests/run.sh
 ```

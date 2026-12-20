@@ -8,7 +8,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import org.vibeos.rams.design.DeviceSpec
 import org.vibeos.rams.design.GridSpec
 import org.vibeos.rams.design.RamsSpec
 
@@ -80,10 +79,9 @@ data class CutoutSplitPx(
 )
 
 /**
- * Target shade overlay for a top-edge pull-down or status-line tap, matching stock
- * OnePlus OxygenOS (`OplusPanelViewPagerController.java:1572-1583`,
- * `OplusSeparateNotificationAndQSExImpl.java:147-154`): exact 50% horizontal split,
- * mirrored in RTL.
+ * Target shade overlay for a top-edge pull-down or status-line tap, matching AOSP 17 Dual Shade
+ * (`config_invocationGestureSplitRatio = 0.5f` in `frameworks/base/packages/SystemUI/res/values/dimens.xml`):
+ * 50% horizontal split, mirrored in RTL.
  */
 enum class TopEdgeShadeTarget {
     Notifications,
@@ -99,17 +97,13 @@ object RamsStatusLineLogic {
     const val BATTERY_CRITICAL_THRESHOLD: Int = 10
     const val TIME_DATE_GAP_DP: Float = 10f
     const val HORIZONTAL_MARGIN_DP: Float = GridSpec.MARGIN_DP
-    const val HOLE_CLEARANCE_DP: Float = DeviceSpec.HOLE_CLEARANCE_DP
-    const val STATUS_BAR_HEIGHT_DP: Float = DeviceSpec.HOLE_HEIGHT_DP
-    const val TOP_BAND_DP: Float = GridSpec.TOP_DP
+    const val HOLE_CLEARANCE_DP: Float = GridSpec.CUTOUT_CLEARANCE_DP
     const val SPLIT_RATIO: Float = 0.5f
 
     /**
      * Resolves whether a touch at [xPx] across [totalWidthPx] targets the Notifications shade
-     * (start/left half in LTR) or Control center (end/right half in LTR).
-     *
-     * Matches OxygenOS `OplusPanelViewPagerController.isRightArea(x)` (`x >= width * 0.5f`) and
-     * `OplusSeparateNotificationAndQSExImpl.isInputOnQsArea(x)` (RTL mirrors QS to the left half).
+     * (start/left half in LTR) or Control center (end/right half in LTR), matching AOSP 17
+     * Dual Shade (`config_invocationGestureSplitRatio = 0.5f`, mirrored in RTL).
      */
     fun resolveTopEdgeTarget(
         xPx: Float,
@@ -289,8 +283,9 @@ object RamsStatusLineLogic {
      * the horizontal content bounds `[marginPx, totalWidthPx - marginPx]`.
      *
      * Guarantees nothing is drawn inside `[cutoutLeftPx - clearancePx, cutoutRightPx + clearancePx]`.
-     * When no cutout bounds are reported (`cutoutRightPx <= cutoutLeftPx`), centres
-     * [fallbackCutoutWidthPx] with [clearancePx] on both sides (matching macan geometry).
+     * When no cutout bounds are reported (`cutoutRightPx <= cutoutLeftPx`) and
+     * [fallbackCutoutWidthPx] is `0` (default), no synthetic gap is fabricated and the width
+     * splits evenly between left and right halves.
      */
     fun computeCutoutSplitPx(
         totalWidthPx: Int,
@@ -298,7 +293,7 @@ object RamsStatusLineLogic {
         clearancePx: Int,
         cutoutLeftPx: Int,
         cutoutRightPx: Int,
-        fallbackCutoutWidthPx: Int,
+        fallbackCutoutWidthPx: Int = 0,
     ): CutoutSplitPx {
         val contentWidth = (totalWidthPx - 2 * marginPx).coerceAtLeast(0)
         if (contentWidth == 0) return CutoutSplitPx(0, 0, 0)
@@ -319,7 +314,11 @@ object RamsStatusLineLogic {
             )
         }
 
-        val gapWidth = (fallbackCutoutWidthPx + 2 * clearancePx).coerceIn(0, contentWidth)
+        val gapWidth = if (fallbackCutoutWidthPx > 0) {
+            (fallbackCutoutWidthPx + 2 * clearancePx).coerceIn(0, contentWidth)
+        } else {
+            0
+        }
         val leftWidth = (contentWidth - gapWidth) / 2
         val rightWidth = (contentWidth - gapWidth - leftWidth).coerceAtLeast(0)
         return CutoutSplitPx(

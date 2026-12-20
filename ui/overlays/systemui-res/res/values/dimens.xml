@@ -1,14 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
-    <!-- Stock OnePlus SystemUI (ScrimState.java:170,180; ScrimController.java:132) uses 0.0
-         behind-scrim alpha on KEYGUARD so the lock screen shows the wallpaper undimmed.
+    <!-- Keep behind-scrim alpha at 0.0 on KEYGUARD so the lock screen shows the wallpaper undimmed.
          LockscreenBehindScrimViewModel.kt:70-75 still composites aodDimInteractor.wallpaperDimAmount
          over this for AOD dimming. -->
     <item name="lockscreen_behind_scrim_alpha" format="float" type="dimen">0.0</item>
 
-    <!-- Exact 50% top-edge split matching stock OnePlus OxygenOS
-         (OplusPanelViewPagerController.java:1580-1583: x >= displayWidth * 0.5f). -->
+    <!-- Exact 50% top-edge split between Notifications (start half) and Control center (end half)
+         via AOSP Dual Shade config_invocationGestureSplitRatio. -->
     <item name="config_invocationGestureSplitRatio" format="float" type="dimen">0.5</item>
 
     <!-- VibeOS v5 notification card geometry (PanelShade.dc.html):

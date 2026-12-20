@@ -25,9 +25,13 @@
          keyguard_surface_behind_animation_enabled_config flag (vendor/vibeos/release). -->
     <bool name="config_keyguardSurfaceBehindAnimationEnabled">false</bool>
 
-    <!-- Dual Shade (matching OnePlus OxygenOS CPH2771 17.0.1.200 separate shade): top-left half
-         opens Notifications, top-right half opens Control center (RamsControlsSheet). -->
+    <!-- Dual Shade: top-left half opens Notifications, top-right half opens Control center. -->
     <bool name="config_dualShadeEnabledByDefault">true</bool>
     <bool name="config_isFullWidthShade">true</bool>
     <bool name="config_disableDualShadeEducationalTooltips">true</bool>
+
+    <!-- Owner decision (2026-12-20): suppress heads-up (PEEK) popups except for calls,
+         alarms, and full-screen intents (incoming calls, ringing alarms). PULSE and BUBBLE
+         remain unchanged. -->
+    <bool name="config_headsUpCallsAndAlarmsOnly">true</bool>
 </resources>

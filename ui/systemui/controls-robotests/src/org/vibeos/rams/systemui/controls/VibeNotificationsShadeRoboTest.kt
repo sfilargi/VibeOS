@@ -18,6 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.vibeos.rams.screenshot.DisplayProfile
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 import org.vibeos.rams.systemui.notifications.VibeConversationMessage
 import org.vibeos.rams.systemui.notifications.VibeGroupedChild
@@ -113,8 +114,8 @@ class VibeNotificationsShadeRoboTest {
             )
         }
         try {
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(DisplayProfile.REFERENCE_PHONE.widthPx, bmp.width)
+            assertEquals(DisplayProfile.REFERENCE_PHONE.heightPx, bmp.height)
             assertEquals("Shade canvas must be pure black", AndroidColor.BLACK, bmp.getPixel(16, 16))
 
             // Verify key sections are displayed: Media, Conversation, Group, Standard, Floating pills.

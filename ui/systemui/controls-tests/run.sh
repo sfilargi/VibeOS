@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Pure-JVM host unit tests for RamsControlsLogic (DeviceFacts, linear/HLG brightness
-# curve matching patch 0002, stepless volume patch 0007, Oplus torch patches 0009/0019,
+# brightness curve, stream volume scaling, Camera2 torch strength,
 # auto-brightness / silence / flight mode wording).
 set -euo pipefail
 

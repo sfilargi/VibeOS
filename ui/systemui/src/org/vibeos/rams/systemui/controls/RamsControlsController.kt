@@ -148,9 +148,9 @@ object RamsControlsTrigger {
  *
  * Allows `RamsControlsHost` to bind `RamsControlsSheet` directly to SystemUI's Dagger singletons
  * (`ScreenBrightnessInteractor`, `SystemSettings` + `UserTracker`, `VolumeDialogController`,
- * `FlashlightInteractor` with Oplus patches 0009/0019, `ZenModeController`,
- * `AirplaneModeInteractor`, `ActivityStarter.postStartActivityDismissingKeyguard`) without
- * introducing a circular Soong dependency from `RamsSystemUILib` back onto `SystemUI-core`.
+ * `FlashlightInteractor`, `ZenModeController`, `AirplaneModeInteractor`,
+ * `ActivityStarter.postStartActivityDismissingKeyguard`) without introducing a circular Soong
+ * dependency from `RamsSystemUILib` back onto `SystemUI-core`.
  */
 @Immutable
 data class RamsControlsSystemBridge(
@@ -162,7 +162,6 @@ data class RamsControlsSystemBridge(
     val onSetTorch: ((Boolean) -> Unit)? = null,
     val onSetFlightMode: ((Boolean) -> Unit)? = null,
     val onStartActivity: ((Intent) -> Unit)? = null,
-    val oplusFlashlightCompat: Boolean? = null,
     val linearBrightnessSlider: Boolean? = null,
 )
 
@@ -188,16 +187,15 @@ data class RamsControlsBridgeOverrides(
  *
  * Reads and mutates real hardware state (logging all platform errors and never faking state
  * that the OS did not confirm):
- * - **Brightness (patch 0002):** `DisplayManager` `BrightnessInfo` + `setBrightness()` using
- *   `ro.vibeos.display.brightness_slider_linear`.
+ * - **Brightness:** `DisplayManager` `BrightnessInfo` + `setBrightness()` (matching
+ *   `BrightnessUtils`, including optional linear slider curve via `ro.vibeos.display.brightness_slider_linear`).
  * - **Auto-brightness (owner requirement):** `Settings.System.SCREEN_BRIGHTNESS_MODE`
  *   (`AUTOMATIC` / `MANUAL`), never forcibly cleared when nudging the brightness slider.
- * - **Media volume (patch 0007):** `AudioManager.STREAM_MUSIC` across native `[min, max]`
- *   (`0..160` stepless on `macan`, `0..15`/`0..25` on other devices).
+ * - **Media volume:** `AudioManager.STREAM_MUSIC` across its native `[min, max]` range.
  * - **Silence (Zen mode):** `NotificationManager.setZenMode` (`ZEN_MODE_IMPORTANT_INTERRUPTIONS`).
- * - **Torch (patches 0009 & 0019):** `CameraManager` back flash with persisted strength level
- *   (`Settings.Secure.flashlight_strength_level`) via `turnOnTorchWithStrengthLevel` and thermal
- *   lockout monitoring (`Settings.System.flashlight_hide_icon` on user 0).
+ * - **Torch:** `CameraManager` back flash with persisted Camera2 strength level
+ *   (`Settings.Secure.flashlight_strength_level`) via `turnOnTorchWithStrengthLevel` when
+ *   `FLASH_INFO_STRENGTH_MAXIMUM_LEVEL > 1`.
  * - **Flight mode:** Privileged `ConnectivityManager.setAirplaneMode(enabled)`.
  * - **Internet & Bluetooth:** Launches `RamsSettings` sub-pages (or AOSP Settings fallback) and
  *   dismisses Controls.
@@ -246,8 +244,6 @@ class RamsControlsController(
                 Log.w(TAG, "Failed to read ${RamsControlsLogic.PROP_LINEAR_BRIGHTNESS}", err)
             }.getOrDefault(false)
 
-    private val oplusFlashlightCompat: Boolean = bridge.oplusFlashlightCompat ?: false
-
     private val _state = MutableStateFlow(RamsControlsState())
     val state: StateFlow<RamsControlsState> = _state.asStateFlow()
 
@@ -262,7 +258,6 @@ class RamsControlsController(
     private var torchDefaultLevel: Int? = null
     private var torchMaxLevel: Int? = null
     private var torchCameraInUse: Boolean = false
-    private var torchThermalLocked: Boolean = false
 
     private val broadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
@@ -292,7 +287,6 @@ class RamsControlsController(
             refreshAutoBrightness()
             refreshFlightMode()
             refreshSilence()
-            refreshTorchThermalLockout()
             refreshAutoRotate()
             refreshNightLight()
         }
@@ -344,7 +338,6 @@ class RamsControlsController(
         refreshSilence()
         refreshFlightMode()
         refreshConnectivity()
-        refreshTorchThermalLockout()
         refreshAutoRotate()
         refreshBatterySaver()
         refreshLocation()
@@ -522,7 +515,7 @@ class RamsControlsController(
         }
     }
 
-    /** Sets Media volume (`AudioManager.STREAM_MUSIC`) preserving stepless patch `0007`. */
+    /** Sets Media volume (`AudioManager.STREAM_MUSIC`) across its native stream range. */
     fun setMediaVolumePercent(percent: Int) {
         val clamped = percent.coerceIn(0, 100)
         bridge.onSetMediaVolumePercent?.let { callback ->
@@ -574,8 +567,8 @@ class RamsControlsController(
     }
 
     /**
-     * Toggles the rear torch, respecting Oplus thermal lockout (`flashlight_hide_icon`) and
-     * persisted multi-level strength (`flashlight_strength_level`) from patches `0009` and `0019`.
+     * Toggles the rear torch using standard Camera2 APIs, restoring persisted multi-level
+     * strength (`flashlight_strength_level`) whenever `FLASH_INFO_STRENGTH_MAXIMUM_LEVEL > 1`.
      */
     fun setTorch(enabled: Boolean) {
         val snapshot = _state.value
@@ -602,7 +595,6 @@ class RamsControlsController(
                     savedLevel = saved,
                     defaultLevel = torchDefaultLevel,
                     maxLevel = torchMaxLevel,
-                    oplusCompat = oplusFlashlightCompat,
                 )
                 if (level != null) {
                     cm.turnOnTorchWithStrengthLevel(camId, level)
@@ -1005,7 +997,7 @@ class RamsControlsController(
         _state.update { it.copy(autoBrightness = automatic) }
     }
 
-    /** Re-reads `AudioManager.STREAM_MUSIC` index across its native range (`0..160` on macan). */
+    /** Re-reads `AudioManager.STREAM_MUSIC` index across its native range. */
     fun refreshMediaVolume() {
         val am = audioManager ?: return
         val pct = runCatching {
@@ -1069,27 +1061,6 @@ class RamsControlsController(
         applyNetworkCapabilities(caps)
     }
 
-    /** Re-reads user 0 `flashlight_hide_icon` thermal lockout flag (patch 0019). */
-    fun refreshTorchThermalLockout() {
-        if (!oplusFlashlightCompat) {
-            torchThermalLocked = false
-            updateTorchAvailability()
-            return
-        }
-        val hidden = runCatching {
-            Settings.System.getIntForUser(
-                appContext.contentResolver,
-                RamsControlsLogic.SETTING_FLASHLIGHT_HIDE_ICON,
-                0,
-                UserHandle.USER_SYSTEM,
-            ) == 1
-        }.onFailure { err ->
-            Log.w(TAG, "Failed to read user-0 ${RamsControlsLogic.SETTING_FLASHLIGHT_HIDE_ICON}", err)
-        }.getOrDefault(false)
-        torchThermalLocked = hidden
-        updateTorchAvailability()
-    }
-
     private fun applyNetworkCapabilities(caps: NetworkCapabilities?) {
         val online = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         val connection = when {
@@ -1134,10 +1105,10 @@ class RamsControlsController(
     }
 
     private fun updateTorchAvailability() {
-        val reason = when {
-            torchThermalLocked -> TorchUnavailableReason.HighTemperature
-            torchCameraInUse -> TorchUnavailableReason.CameraInUse
-            else -> TorchUnavailableReason.None
+        val reason = if (torchCameraInUse) {
+            TorchUnavailableReason.CameraInUse
+        } else {
+            TorchUnavailableReason.None
         }
         _state.update { current ->
             current.copy(
@@ -1156,7 +1127,6 @@ class RamsControlsController(
             Settings.System.getUriFor(Settings.System.ACCELEROMETER_ROTATION),
             Settings.Global.getUriFor(Settings.Global.AIRPLANE_MODE_ON),
             Settings.Global.getUriFor(Settings.Global.ZEN_MODE),
-            Settings.System.getUriFor(RamsControlsLogic.SETTING_FLASHLIGHT_HIDE_ICON),
             Settings.Secure.getUriFor("night_display_activated"),
         )
         for (uri in uris) {

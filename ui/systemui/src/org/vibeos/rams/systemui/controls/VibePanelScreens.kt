@@ -4,11 +4,6 @@
  */
 package org.vibeos.rams.systemui.controls
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +20,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -32,6 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -46,10 +46,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import com.vibeos.ui.components.AccentDot
 import com.vibeos.ui.components.BottomFloating
 import com.vibeos.ui.components.CircleIconButton
@@ -80,9 +80,6 @@ import java.util.Locale
 
 /** CSS opacity 0.85 of the panel's status line and notification text (`PanelParts.kt:50`). */
 internal const val PanelTextAlpha = 0.85f
-
-/** Control center page slide, as the Notifications <-> Control center switch (300 ms). */
-private const val PANEL_PAGE_SLIDE_MS = 300
 
 private val PanelTimeFormat = DateTimeFormatter.ofPattern("h:mm", Locale.US)
 private val PanelDateFormat = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
@@ -320,8 +317,8 @@ internal fun VibeShadeCard(notice: VibePanelNotice, onClick: () -> Unit) {
  * Page 0 matches `PanelExpanded.dc.html` 1:1 (clock/status, Brightness [LevelSlider], 12 wide
  * pill tiles in 2 columns, optional Now Playing media card, and bottom Edit / page dots /
  * Settings / Power buttons). Page 1 provides owner-requested extra controls (Auto-brightness
- * switch and Media volume [LevelSlider]). The pages are swiped sideways (RamsControlsPaging in
- * the sheet) or picked with the bottom page dots.
+ * switch and Media volume [LevelSlider]). Pages are paged horizontally with Compose
+ * [HorizontalPager] (matching `WorkspaceHomeScreen.kt`) or picked with the bottom page dots.
  */
 @Composable
 fun VibePanelExpandedScreen(
@@ -345,71 +342,37 @@ fun VibePanelExpandedScreen(
     onSelectPage: ((Int) -> Unit)? = null,
     secondaryPageContent: (@Composable ColumnScope.() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    pagerState: PagerState? = null,
 ) {
     val margin = VibeTheme.dimens.pageMargin
     val snapped = snappedOutlineInset()
+    val scope = rememberCoroutineScope()
+    val pageCount = if (secondaryPageContent != null) 2 else 1
+    val effectivePagerState = pagerState ?: rememberPagerState(
+        initialPage = pageIndex.coerceIn(0, pageCount - 1),
+        pageCount = { pageCount },
+    )
+    if (pagerState == null) {
+        LaunchedEffect(pageIndex, pageCount) {
+            val target = pageIndex.coerceIn(0, pageCount - 1)
+            if (effectivePagerState.currentPage != target && !effectivePagerState.isScrollInProgress) {
+                effectivePagerState.animateScrollToPage(target)
+            }
+        }
+    }
+    val shownPageIndex = effectivePagerState.currentPage
 
     VibeTheme {
         VibeScreen(modifier = modifier) {
-            // Clock (34 sp) and date on one baseline, status at right; 40 from top.
-            Row(
+            // Standard Compose HorizontalPager (as in WorkspaceHomeScreen.kt): pages follow the
+            // finger 1:1, settle with the pager's fling, mirror automatically in RTL, and hand
+            // unconsumed start-edge horizontal drags up via nested scrolling (e.g. to
+            // SceneTransitionLayout's Swipe.End -> NotificationsShade).
+            HorizontalPager(
+                state = effectivePagerState,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 40.dp, start = margin, end = margin),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    VibeText(
-                        text = timeText,
-                        style = vibeTextStyle(34.sp, FontWeight.ExtraLight, tabularNumbers = true),
-                        modifier = Modifier.alignByBaseline(),
-                    )
-                    VibeText(
-                        text = dateText,
-                        style = vibeTextStyle(15.sp),
-                        alpha = VibeAlpha.Quiet,
-                        modifier = Modifier.alignByBaseline(),
-                    )
-                }
-                VibePanelStatus(batteryPercent = batteryPercent, wifiConnected = wifiConnected)
-            }
-
-            // Brightness slider: padding 16 top / 12 bottom, 84 from top.
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 84.dp, start = margin, end = margin)
-                    .padding(top = 16.dp, bottom = 12.dp)
-                    .alpha(if (brightnessEditable) 1f else VibeAlpha.Muted),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                VibeText("Brightness", VibeTheme.type.bodySmall)
-                LevelSlider(
-                    value = brightnessPercent,
-                    onValueChange = { if (brightnessEditable) onBrightnessChange(it) },
-                    contentDescription = "Brightness",
-                    modifier = Modifier.semantics { testTag = "rams_controls_brightness" },
-                )
-            }
-
-            // The pages slide like the Notifications <-> Control center switch (300 ms
-            // FastOutSlowIn, FromNotificationsShadeToQuickSettingsShadeTransition), toward the
-            // start for the next page; slideIntoContainer mirrors it in RTL.
-            AnimatedContent(
-                targetState = pageIndex,
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.TopStart,
-                transitionSpec = {
-                    val towards = if (targetState > initialState) {
-                        AnimatedContentTransitionScope.SlideDirection.Start
-                    } else {
-                        AnimatedContentTransitionScope.SlideDirection.End
-                    }
-                    val spec = tween<IntOffset>(PANEL_PAGE_SLIDE_MS, easing = FastOutSlowInEasing)
-                    slideIntoContainer(towards, spec) togetherWith slideOutOfContainer(towards, spec)
-                },
-                label = "PanelExpandedPage",
+                    .fillMaxSize()
+                    .semantics { testTag = "rams_controls_pager" },
             ) { shownPage ->
                 Box(Modifier.fillMaxSize()) {
                     if (shownPage == 0 || secondaryPageContent == null) {
@@ -492,6 +455,49 @@ fun VibePanelExpandedScreen(
                 }
             }
 
+            // Clock (34 sp) and date on one baseline, status at right; 40 from top.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 40.dp, start = margin, end = margin),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    VibeText(
+                        text = timeText,
+                        style = vibeTextStyle(34.sp, FontWeight.ExtraLight, tabularNumbers = true),
+                        modifier = Modifier.alignByBaseline(),
+                    )
+                    VibeText(
+                        text = dateText,
+                        style = vibeTextStyle(15.sp),
+                        alpha = VibeAlpha.Quiet,
+                        modifier = Modifier.alignByBaseline(),
+                    )
+                }
+                VibePanelStatus(batteryPercent = batteryPercent, wifiConnected = wifiConnected)
+            }
+
+            // Brightness slider: padding 16 top / 12 bottom, 84 from top.
+            // Placed above HorizontalPager so LevelSlider claims horizontal drags first.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 84.dp, start = margin, end = margin)
+                    .padding(top = 16.dp, bottom = 12.dp)
+                    .alpha(if (brightnessEditable) 1f else VibeAlpha.Muted),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                VibeText("Brightness", VibeTheme.type.bodySmall)
+                LevelSlider(
+                    value = brightnessPercent,
+                    onValueChange = { if (brightnessEditable) onBrightnessChange(it) },
+                    contentDescription = "Brightness",
+                    modifier = Modifier.semantics { testTag = "rams_controls_brightness" },
+                )
+            }
+
             // Bottom action row: Edit, page dots, Settings, Power; 48 above bottom.
             Row(
                 modifier = Modifier
@@ -504,9 +510,13 @@ fun VibePanelExpandedScreen(
                 CircleIconButton(VibeIcons.Pen, "Edit tiles", onClick = onEditTiles)
                 Row(
                     modifier = Modifier.then(
-                        if (onSelectPage != null) {
+                        if (pageCount > 1) {
                             Modifier.vibeClickable(
-                                onClick = { onSelectPage(if (pageIndex == 0) 1 else 0) },
+                                onClick = {
+                                    val target = if (shownPageIndex == 0) 1 else 0
+                                    scope.launch { effectivePagerState.animateScrollToPage(target) }
+                                    onSelectPage?.invoke(target)
+                                },
                                 label = "Switch quick settings page",
                             )
                         } else {
@@ -519,7 +529,7 @@ fun VibePanelExpandedScreen(
                         Modifier
                             .size(8.dp)
                             .then(
-                                if (pageIndex == 0) Modifier.background(VibeTheme.colors.content, CircleShape)
+                                if (shownPageIndex == 0) Modifier.background(VibeTheme.colors.content, CircleShape)
                                 else Modifier.vibeOutline(CircleShape),
                             ),
                     )
@@ -527,7 +537,7 @@ fun VibePanelExpandedScreen(
                         Modifier
                             .size(8.dp)
                             .then(
-                                if (pageIndex == 1) Modifier.background(VibeTheme.colors.content, CircleShape)
+                                if (shownPageIndex == 1) Modifier.background(VibeTheme.colors.content, CircleShape)
                                 else Modifier.vibeOutline(CircleShape),
                             ),
                     )

@@ -32,12 +32,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.vibeos.rams.screenshot.DisplayProfile
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 
 /**
  * Host Robolectric Compose and Native Graphics (RNG) verification for VibeOS v5
  * [RamsVolumeDialogOverlay], [RamsVolumeSheet], and [RamsPowerMenu] (mockup `PanelPower`)
- * at exact OnePlus 15R (`macan`) geometry (`424 x 933 dp`, `1272 x 2800 px @ 480 dpi`).
+ * on the reference phone display profile.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -52,7 +53,7 @@ class RamsDialogsRoboTest {
         var reportedRawIndex = -1
         val state = RamsVolumeState(
             stream = RamsVolumeStream.MEDIA,
-            level = 100, // 100/160 stepless macan media volume -> scale 63
+            level = 100, // 100/160 multi-step media volume -> scale 63
             minLevel = 0,
             maxLevel = 160,
         )
@@ -73,8 +74,8 @@ class RamsDialogsRoboTest {
             }
         }
 
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)
+        assertEquals(DisplayProfile.REFERENCE_PHONE.widthPx, bitmap.width)
+        assertEquals(DisplayProfile.REFERENCE_PHONE.heightPx, bitmap.height)
 
         screenshotRule.composeRule.onNodeWithTag(RamsVolumeTags.CARD).assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("Media").assertIsDisplayed()
@@ -127,7 +128,7 @@ class RamsDialogsRoboTest {
             }
         }
 
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
+        assertEquals(DisplayProfile.REFERENCE_PHONE.widthPx, bitmap.width)
         screenshotRule.composeRule.onNodeWithText(RamsVolumeLogic.SAFETY_WARNING_MESSAGE)
             .assertIsDisplayed()
 
@@ -201,8 +202,8 @@ class RamsDialogsRoboTest {
             )
         }
 
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)
+        assertEquals(DisplayProfile.REFERENCE_PHONE.widthPx, bitmap.width)
+        assertEquals(DisplayProfile.REFERENCE_PHONE.heightPx, bitmap.height)
         assertEquals("Power menu canvas must be pure black", AndroidColor.BLACK, bitmap.getPixel(50, 2750))
 
         val rule = screenshotRule.composeRule
@@ -244,7 +245,7 @@ class RamsDialogsRoboTest {
                 onClose = {},
             )
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, shutdownBitmap.width)
+        assertEquals(DisplayProfile.REFERENCE_PHONE.widthPx, shutdownBitmap.width)
         screenshotRule.composeRule.onNodeWithText("Powering off…").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithContentDescription("Close").assertDoesNotExist()
         screenshotRule.composeRule.onNodeWithTag(RamsPowerMenuTags.LOCK_NOW).assertDoesNotExist()

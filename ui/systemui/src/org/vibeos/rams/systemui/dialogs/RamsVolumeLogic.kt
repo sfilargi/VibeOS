@@ -47,9 +47,8 @@ enum class RamsVolumeStream(
  * Immutable state rendered by the RamsOS Volume sheet.
  *
  * [level], [minLevel], and [maxLevel] carry raw Android `AudioManager` stream indices
- * directly (e.g. `0..160` on OnePlus 15R `macan` with stepless volume patch `0007`,
- * `1..7` for voice calls, `0..16` for ringing, `1..16` for alarms) so stepless resolution
- * is preserved end-to-end.
+ * directly (e.g. `0..15` or any device-configured step count for media, `1..7` for voice calls,
+ * `0..16` for ringing, `1..16` for alarms) so stream resolution is preserved end-to-end.
  */
 data class RamsVolumeState(
     val stream: RamsVolumeStream = RamsVolumeStream.MEDIA,
@@ -93,7 +92,7 @@ object RamsVolumeLogic {
 
     /**
      * Maps a raw `AudioManager` stream index `[minLevel, maxLevel]` onto the `0..100`
-     * `CalibratedSlider` scale without losing stepless (`0..160`) resolution.
+     * `LevelSlider` scale across any stream step range.
      */
     fun indexToScale(
         level: Int,
@@ -108,8 +107,8 @@ object RamsVolumeLogic {
     }
 
     /**
-     * Maps a `0..100` `CalibratedSlider` position back to a raw `AudioManager` stream index
-     * within `[minLevel, maxLevel]`, preserving stepless `0..160` granularity on `macan`.
+     * Maps a `0..100` `LevelSlider` position back to a raw `AudioManager` stream index
+     * within `[minLevel, maxLevel]`.
      */
     fun scaleToIndex(
         scaleValue: Int,

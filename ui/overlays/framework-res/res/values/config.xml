@@ -23,4 +23,12 @@
     <string-array name="config_defaultGenericFamilies" translatable="false">
         <item>inter</item>
     </string-array>
+
+    <!-- Owner decision (2026-12-20): disable toasts everywhere, system toasts included. -->
+    <bool name="config_enableToasts">false</bool>
+
+    <!-- Owner decision (2026-12-20): notification dots off by default (user can still enable
+         in Settings; SettingsProvider reads this when Settings.Secure.NOTIFICATION_BADGING
+         is unset). -->
+    <bool name="config_notificationBadging">false</bool>
 </resources>

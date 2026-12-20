@@ -28,10 +28,9 @@ enum class ControlsConnection {
     }
 }
 
-/** Reason why the rear torch is temporarily unavailable (including macan Oplus thermal lockout). */
+/** Reason why the rear torch is temporarily unavailable. */
 enum class TorchUnavailableReason {
     None,
-    HighTemperature,
     CameraInUse,
 }
 
@@ -82,17 +81,14 @@ object RamsControlsLogic {
     const val GAMMA_SPACE_MIN: Int = 0
     const val GAMMA_SPACE_MAX: Int = 65535
 
-    /** Base Oplus/Android torch level (`FlashlightRepository.BASE_TORCH_LEVEL`). */
+    /** Base Android Camera2 torch strength level (`FlashlightRepository.BASE_TORCH_LEVEL`). */
     const val BASE_TORCH_LEVEL: Int = 1
 
-    /** System property enabling the linear brightness slider curve (patch 0002). */
+    /** Optional system property selecting a linear brightness slider curve (`BrightnessUtils`). */
     const val PROP_LINEAR_BRIGHTNESS: String = "ro.vibeos.display.brightness_slider_linear"
 
-    /** Settings.Secure key persisting the user's preferred torch strength level (patches 0009/0019). */
+    /** Settings.Secure key persisting the user's preferred torch strength level (`FlashlightRepository`). */
     const val SETTING_FLASHLIGHT_STRENGTH_LEVEL: String = "flashlight_strength_level"
-
-    /** Settings.System key set to 1 on user 0 during Oplus thermal torch lockout (patch 0019). */
-    const val SETTING_FLASHLIGHT_HIDE_ICON: String = "flashlight_hide_icon"
 
     // Hybrid Log Gamma constants matching com.android.settingslib.display.BrightnessUtils.
     private const val HLG_R = 0.5f
@@ -132,17 +128,16 @@ object RamsControlsLogic {
     fun silenceStateText(silenced: Boolean): String =
         if (silenced) "Only people and alarms may interrupt" else "Everything may interrupt"
 
-    /** Honest state line under the `Torch` switch (preserving Oplus thermal lockout honesty). */
+    /** Honest state line under the `Torch` switch. */
     fun torchStateText(
         torchOn: Boolean,
         unavailableReason: TorchUnavailableReason,
     ): String = when (unavailableReason) {
-        TorchUnavailableReason.HighTemperature -> "Unavailable, phone is too warm"
         TorchUnavailableReason.CameraInUse -> "Unavailable, camera is in use"
         TorchUnavailableReason.None -> if (torchOn) "On" else "Off"
     }
 
-    /** True only when the device has a rear torch and neither thermal lockout nor camera blocks it. */
+    /** True only when the device has a rear torch and the camera HAL reports it available. */
     fun isTorchToggleEnabled(
         hasTorch: Boolean,
         unavailableReason: TorchUnavailableReason,
@@ -158,12 +153,10 @@ object RamsControlsLogic {
 
     /**
      * Converts a hardware linear brightness float in `[minLinear, maxLinear]` to a `0..100`
-     * `CalibratedSlider` percentage.
-     *
-     * Matches patch `0002-Brightness-optional-linear-slider-curve.patch`:
-     * - When [useLinearSlider] is `true` (macan), maps linearly in the brightness float so
-     *   Controls, Settings, and `DisplayManagerService` agree 1:1.
-     * - When `false`, applies AOSP's HLG curve matching `BrightnessUtils.convertLinearToGammaFloat`.
+     * `LevelSlider` percentage, matching `BrightnessUtils.convertLinearToGammaFloat`:
+     * - When [useLinearSlider] is `true`, maps linearly in the brightness float so panels whose
+     *   composer already applies perceptual mapping agree 1:1 with `DisplayManagerService`.
+     * - When `false`, applies AOSP's HLG curve.
      */
     fun brightnessLinearToPercent(
         linearValue: Float,
@@ -188,8 +181,8 @@ object RamsControlsLogic {
     }
 
     /**
-     * Converts a `0..100` `CalibratedSlider` percentage to a hardware linear brightness float in
-     * `[minLinear, maxLinear]`, matching patch `0002-Brightness-optional-linear-slider-curve.patch`.
+     * Converts a `0..100` `LevelSlider` percentage to a hardware linear brightness float in
+     * `[minLinear, maxLinear]`, matching `BrightnessUtils.convertGammaToLinearFloat`.
      */
     fun brightnessPercentToLinear(
         percent: Int,
@@ -239,8 +232,8 @@ object RamsControlsLogic {
     }
 
     /**
-     * Converts a native `AudioManager.STREAM_MUSIC` index (`0..160` on macan stepless patch 0007,
-     * or `0..15` / `0..25` on stock devices) to a `0..100` `CalibratedSlider` percentage.
+     * Converts a native `AudioManager.STREAM_MUSIC` index across any device `[minIndex, maxIndex]`
+     * range to a `0..100` `LevelSlider` percentage.
      */
     fun volumeIndexToPercent(index: Int, minIndex: Int, maxIndex: Int): Int {
         if (maxIndex <= minIndex) return 0
@@ -249,8 +242,8 @@ object RamsControlsLogic {
     }
 
     /**
-     * Converts a `0..100` `CalibratedSlider` percentage to a native `AudioManager.STREAM_MUSIC`
-     * index without quantizing macan's `0..160` stepless range.
+     * Converts a `0..100` `LevelSlider` percentage to a native `AudioManager.STREAM_MUSIC`
+     * index across `[minIndex, maxIndex]`.
      */
     fun percentToVolumeIndex(percent: Int, minIndex: Int, maxIndex: Int): Int {
         if (maxIndex <= minIndex) return minIndex
@@ -261,22 +254,19 @@ object RamsControlsLogic {
     }
 
     /**
-     * Resolves the torch strength level to apply when enabling a multi-level flash, matching
-     * patches `0009` and `0019` (`FlashlightRepository.kt`):
+     * Resolves the Camera2 torch strength level to apply when enabling a multi-level flash
+     * (`FLASH_INFO_STRENGTH_MAXIMUM_LEVEL > 1`), matching `FlashlightRepository`:
      * - Returns `null` when the camera HAL is binary (`maxLevel <= 1`).
-     * - When [oplusCompat] is `true`, restores [savedLevel] if within `1..maxLevel`, otherwise
-     *   falls back to [defaultLevel] (clamped to `1..maxLevel`).
-     * - When [oplusCompat] is `false`, uses [defaultLevel] (clamped to `1..maxLevel`).
+     * - Otherwise restores [savedLevel] if within `1..maxLevel`, or falls back to [defaultLevel]
+     *   clamped to `1..maxLevel`.
      */
     fun resolveTorchStrengthLevel(
         savedLevel: Int,
         defaultLevel: Int?,
         maxLevel: Int?,
-        oplusCompat: Boolean,
     ): Int? {
         if (maxLevel == null || maxLevel <= BASE_TORCH_LEVEL) return null
         val fallback = (defaultLevel ?: BASE_TORCH_LEVEL).coerceIn(BASE_TORCH_LEVEL, maxLevel)
-        if (!oplusCompat) return fallback
         return if (savedLevel in BASE_TORCH_LEVEL..maxLevel) savedLevel else fallback
     }
 }

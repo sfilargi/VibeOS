@@ -63,7 +63,7 @@ data class RamsLockscreenSystemState(
  * Bridge snapshot supplied by `SystemUI-core` (`RamsLockscreenHost`).
  *
  * Keeps `RamsSystemUILib` decoupled from `SystemUI-core` while letting SystemUI inject:
- *  - `FlashlightInteractor` state & toggle (preserving `macan` Oplus flashlight patches 0009/0019);
+ *  - `FlashlightInteractor` state & toggle (AOSP Camera2 multi-level torch strength);
  *  - `UdfpsOverlayInteractor` + `DeviceEntryUdfpsInteractor` armed state & sensor coordinates
  *    (Owner DECISION-8 Option B: 8 dp unlit ink ring while armed);
  *  - `NotificationLockscreenUserManager` authoritative lockscreen notification privacy flags;
@@ -103,7 +103,7 @@ data class RamsLockscreenBridgeState(
  *
  * All DPM and privacy checks fail closed on error and log failures explicitly.
  * Torch state/control is delegated exclusively to SystemUI's `FlashlightInteractor` via
- * [RamsLockscreenBridgeState] so Oplus multi-level strength and thermal lockout stay intact.
+ * [RamsLockscreenBridgeState] so Camera2 multi-level torch strength stays consistent.
  */
 class RamsLockscreenController(
     context: Context,
@@ -586,8 +586,7 @@ class RamsLockscreenController(
         /**
          * Builds the standard AOSP secure camera intent matching
          * `CameraIntents.DEFAULT_SECURE_CAMERA_INTENT_ACTION` so `KeyguardOcclusionInteractor`
-         * opens `com.oplus.camera/org.vibeos.camera.SecureCameraActivity` in `Scenes.Occluded`
-         * without unlocking the device.
+         * opens the device's secure camera activity in `Scenes.Occluded` without unlocking.
          */
         fun buildSecureCameraIntent(): Intent =
             Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE).apply {
