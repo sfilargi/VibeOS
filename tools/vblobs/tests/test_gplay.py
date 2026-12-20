@@ -12,28 +12,28 @@ from apks import __main__ as apks  # noqa: E402
 
 class TestSandboxedGooglePlay(unittest.TestCase):
     def test_apks_txt_pins_gmscore_and_playstore_without_gsf(self):
-        rows = apks.parse(VDIR / "prebuilts" / "apks.txt")
+        rows = apks.parse((VDIR / "prebuilts" / "apks.txt").read_text())
         by_mod = {}
         for row in rows:
-            by_mod.setdefault(row.module, []).append(row)
+            by_mod.setdefault(row["module"], []).append(row)
 
         self.assertIn("GmsCore", by_mod)
         self.assertIn("PlayStore", by_mod)
         # GSF is restricted to android < 35; Android 17 (SDK 37) must not ship it.
-        pkgs = {r.package for r in rows}
+        pkgs = {r["package"] for r in rows}
         self.assertNotIn("com.google.android.gsf", pkgs)
 
         gms = by_mod["GmsCore"]
         self.assertEqual(len(gms), 12)
-        self.assertTrue(all(r.package == "com.google.android.gms" for r in gms))
-        self.assertTrue(all(r.source == "grapheneos" for r in gms))
-        self.assertTrue(any(r.filename.endswith("base.apk") for r in gms))
+        self.assertTrue(all(r["package"] == "com.google.android.gms" for r in gms))
+        self.assertTrue(all(r["source"] == "grapheneos" for r in gms))
+        self.assertTrue(any(r["file"].endswith("base.apk") for r in gms))
 
         play = by_mod["PlayStore"]
         self.assertEqual(len(play), 7)
-        self.assertTrue(all(r.package == "com.android.vending" for r in play))
-        self.assertTrue(all(r.source == "grapheneos" for r in play))
-        self.assertTrue(any(r.filename.endswith("base.apk") for r in play))
+        self.assertTrue(all(r["package"] == "com.android.vending" for r in play))
+        self.assertTrue(all(r["source"] == "grapheneos" for r in play))
+        self.assertTrue(any(r["file"].endswith("base.apk") for r in play))
 
     def test_gmscompat_vendored_sources_and_license(self):
         base = VDIR / "third_party" / "grapheneos" / "GmsCompat"
