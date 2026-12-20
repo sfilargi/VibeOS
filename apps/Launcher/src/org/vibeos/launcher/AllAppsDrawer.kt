@@ -314,7 +314,6 @@ fun AllAppsDrawerBody(
             )
         },
         modifier = modifier,
-        pinnedTop = VibeTheme.dimens.headerHeight + 8.dp,
         pinnedBottomGap = 20.dp,
         headerModifier = headerDragModifier,
         pinnedModifier = headerDragModifier,

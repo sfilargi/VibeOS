@@ -32,6 +32,7 @@ import com.vibeos.ui.components.FloatingSearchField
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.InitialBadge
+import com.vibeos.ui.components.LocalFloatingOverlay
 import com.vibeos.ui.components.PillButton
 import com.vibeos.ui.components.PinnedHeaderScaffold
 import com.vibeos.ui.components.RowSubtitle
@@ -95,10 +96,10 @@ fun WidgetPickerScreen(
                 FloatingSearchField(
                     state = queryState,
                     placeholder = "Search widgets",
+                    floating = LocalFloatingOverlay.current,
                     onClear = { queryState.clearText() },
                 )
             },
-            pinnedTop = VibeTheme.dimens.headerHeight + 8.dp,
             pinnedBottomGap = 16.dp,
         ) { topPadding ->
             LazyColumn(

@@ -6,7 +6,11 @@ package org.vibeos.appstore
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -17,6 +21,7 @@ import org.robolectric.annotation.Config
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlin.math.abs
 
 /**
  * Robolectric Native Graphics (RNG) VibeOS v5 screenshot tests capturing all 12 AppStore screens
@@ -298,4 +303,110 @@ class AppStoreScreenshotTest {
             nonBlack > 150,
         )
     }
+
+    @Test
+    fun appStoreSearchPillStaysPinnedAndUndimmedOnScroll() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        val manyInstalled = sampleInstalledApps() + (1..10).map { i ->
+            InstalledAppRecord("org.example.extra$i", "Extra App $i", "1.$i", i.toLong(), 12_000_000L)
+        }
+        screenshotRule.composeRule.mainClock.autoAdvance = false
+
+        val bmpTop = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                AppStoreInstalledContent(
+                    installedApps = manyInstalled,
+                    deletedApps = sampleDeletedApps(),
+                    listState = LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0),
+                )
+            }
+        }
+        val pillBefore = screenshotRule.composeRule
+            .onNodeWithContentDescription("Search the store")
+            .fetchSemanticsNode().boundsInRoot
+        val headerBottom = screenshotRule.composeRule
+            .onNodeWithContentDescription("Home")
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val firstSectionBefore = screenshotRule.composeRule
+            .onNodeWithText("Installed by you")
+            .fetchSemanticsNode().boundsInRoot
+        try {
+            // 16 dp gap below title row at 3x DPR (48 px); pill top at headerHeight = 104 dp = 312 px.
+            assertEquals("Search pill must sit 16 dp below title row", 48f, pillBefore.top - headerBottom, 1.5f)
+            assertEquals("Search pill top must match headerHeight (104 dp)", 312f, pillBefore.top, 1.5f)
+
+            val cx = ((pillBefore.left + pillBefore.right) / 2f).toInt()
+            val topSum = brightestRgbSum(bmpTop, cx, pillBefore.top.toInt(), pillBefore.top.toInt() + 8)
+            val botSum = brightestRgbSum(bmpTop, cx, pillBefore.bottom.toInt() - 8, pillBefore.bottom.toInt())
+            assertTrue("Search pill top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("Search pill top ($topSum) vs bottom ($botSum) outline mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            bmpTop.recycle()
+        }
+
+        val bmpScrolled = screenshotRule.captureScreen(name = "AppStoreInstalledScrolled") {
+            VibeTheme {
+                AppStoreInstalledContent(
+                    installedApps = manyInstalled,
+                    deletedApps = sampleDeletedApps(),
+                    listState = LazyListState(firstVisibleItemIndex = 3, firstVisibleItemScrollOffset = 120),
+                )
+            }
+        }
+        try {
+            val pillAfter = screenshotRule.composeRule
+                .onNodeWithContentDescription("Search the store")
+                .fetchSemanticsNode().boundsInRoot
+            val bankAfter = screenshotRule.composeRule
+                .onNodeWithText("Fitness")
+                .fetchSemanticsNode().boundsInRoot
+            assertEquals(pillBefore.top, pillAfter.top, 0.5f)
+            assertEquals(pillBefore.bottom, pillAfter.bottom, 0.5f)
+            assertTrue("Installed list must scroll upward", bankAfter.top < firstSectionBefore.top + 400f)
+
+            val interiorX = 960
+            val interiorY = ((pillAfter.top + pillAfter.bottom) / 2f).toInt()
+            assertEquals(
+                "Pinned AppStore search pill interior must be opaque black",
+                Color.BLACK,
+                bmpScrolled.getPixel(interiorX, interiorY),
+            )
+        } finally {
+            bmpScrolled.recycle()
+        }
+
+        // Updates tab also pins the search pill at headerHeight (104 dp) with undimmed outline.
+        val bmpUpdates = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                AppStoreUpdatesContent(
+                    updates = listOf(sampleBankUpdate(), sampleTransitUpdate()),
+                    automaticUpdates = false,
+                    lastCheckedMillis = millis(13, 20, 10),
+                    nowMillis = now2010,
+                    zone = zone,
+                    listState = LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0),
+                )
+            }
+        }
+        try {
+            val updatesPill = screenshotRule.composeRule
+                .onNodeWithContentDescription("Search the store")
+                .fetchSemanticsNode().boundsInRoot
+            assertEquals(312f, updatesPill.top, 1.5f)
+            val cx = ((updatesPill.left + updatesPill.right) / 2f).toInt()
+            val topSum = brightestRgbSum(bmpUpdates, cx, updatesPill.top.toInt(), updatesPill.top.toInt() + 8)
+            val botSum = brightestRgbSum(bmpUpdates, cx, updatesPill.bottom.toInt() - 8, updatesPill.bottom.toInt())
+            assertTrue("Updates search pill top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("Updates search pill top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            bmpUpdates.recycle()
+        }
+    }
+
+    private fun brightestRgbSum(bmp: Bitmap, x: Int, y0: Int, y1: Int): Int =
+        (y0 until y1).maxOf { y ->
+            val px = bmp.getPixel(x, y)
+            Color.red(px) + Color.green(px) + Color.blue(px)
+        }
 }

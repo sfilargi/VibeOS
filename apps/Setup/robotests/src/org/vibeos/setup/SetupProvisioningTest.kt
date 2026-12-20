@@ -8,7 +8,9 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.provider.Settings
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -22,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -35,6 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -376,4 +380,74 @@ class SetupProvisioningTest {
         val sample = bitmap.getPixel(bitmap.width / 2, (bitmap.height * 0.72f).toInt())
         assertEquals("Expected pure VibeOS v5 black background", 0xFF000000.toInt(), sample)
     }
+
+    @Test
+    fun timeZoneSearchPillStaysPinnedAndUndimmedOnScroll() {
+        val manyZones = (1..20).map { i ->
+            TimeZoneOption("Etc/Zone_$i", "Zone City $i", "Region · UTC+0$i:00")
+        }
+        val state = SetupUiState(
+            step = SetupStep.TIME_ZONE_PICKER,
+            timeZoneId = "Etc/Zone_1",
+            timeZones = manyZones,
+        )
+        screenshotRule.composeRule.mainClock.autoAdvance = false
+
+        val bmpTop = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                SetupScreenContent(
+                    state = state,
+                    timeZoneListState = LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0),
+                )
+            }
+        }
+        val fieldBefore = screenshotRule.composeRule
+            .onNodeWithContentDescription("Search time zones")
+            .fetchSemanticsNode().boundsInRoot
+        val firstZoneBefore = screenshotRule.composeRule
+            .onNodeWithText("Zone City 1")
+            .fetchSemanticsNode().boundsInRoot
+        try {
+            // Outer 52 dp pill sits at headerHeight = 104 dp = 312 px .. 468 px (at 3x DPR).
+            val topSum = brightestRgbSum(bmpTop, 636, 312, 320)
+            val botSum = brightestRgbSum(bmpTop, 636, 460, 468)
+            assertTrue("Setup time-zone search pill top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("Setup search pill top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            bmpTop.recycle()
+        }
+
+        val bmpScrolled = screenshotRule.captureScreen(name = "SetupTimeZoneScrolled") {
+            VibeTheme {
+                SetupScreenContent(
+                    state = state,
+                    timeZoneListState = LazyListState(firstVisibleItemIndex = 4, firstVisibleItemScrollOffset = 100),
+                )
+            }
+        }
+        try {
+            val fieldAfter = screenshotRule.composeRule
+                .onNodeWithContentDescription("Search time zones")
+                .fetchSemanticsNode().boundsInRoot
+            val zoneAfter = screenshotRule.composeRule
+                .onNodeWithText("Zone City 6")
+                .fetchSemanticsNode().boundsInRoot
+            assertEquals(fieldBefore.top, fieldAfter.top, 0.5f)
+            assertEquals(fieldBefore.bottom, fieldAfter.bottom, 0.5f)
+            assertTrue("Time zone list must scroll upward", zoneAfter.top < firstZoneBefore.top + 400f)
+            assertEquals(
+                "Pinned Setup time-zone search pill interior must be opaque black",
+                Color.BLACK,
+                bmpScrolled.getPixel(920, 390),
+            )
+        } finally {
+            bmpScrolled.recycle()
+        }
+    }
+
+    private fun brightestRgbSum(bmp: Bitmap, x: Int, y0: Int, y1: Int): Int =
+        (y0 until y1).maxOf { y ->
+            val px = bmp.getPixel(x, y)
+            Color.red(px) + Color.green(px) + Color.blue(px)
+        }
 }

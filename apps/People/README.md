@@ -59,6 +59,11 @@ adb shell dumpsys package org.vibeos.people | grep -E "INTERNET|CONTACTS|NOTIFIC
 # - Import/Export/Share .vcf flows with DocumentsUI, Open-with from Files/Mail/Messages, and
 #   Share sheet (<Name>.vcf).
 # - Verify ACTION_PICK from a third-party app returns the selected contact/phone/email URI.
+# - Pinned "Search people" bar (PhoneContactsScreen, owner 2026-12-19): moved PeopleSearchBar into
+#   shared PinnedListScreen (FloatingSearchPill, 16 dp below title row when search or pick mode is
+#   active; PhoneContacts mockup at rest unchanged at 99.55%). Tap Search in People and confirm the
+#   search bar sits right under the title, is fully bright, stays put while contacts scroll, and
+#   rows fade cleanly under the block.
 ```
 
 ## How It Is Built

@@ -5,11 +5,13 @@
 package org.vibeos.launcher
 
 import android.content.ComponentName
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Process
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.test.onNodeWithContentDescription
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,7 +20,10 @@ import org.robolectric.annotation.Config
 import org.vibeos.launcher.recents.RecentTaskEntry
 import org.vibeos.launcher.recents.RecentsOverlay
 import org.vibeos.launcher.recents.TaskProfileKind
+import org.vibeos.launcher.search.HomeSearchScreen
+import org.vibeos.launcher.widgets.WidgetPickerScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
+import kotlin.math.abs
 
 /**
  * Captures VibeOS v5.1 Launcher non-mockup surfaces (`AllAppsDrawer`, `AllAppsDrawerScrolled`,
@@ -59,7 +64,16 @@ class LauncherV5ScreenshotTest {
         val searchBoundsBefore = screenshotRule.composeRule
             .onNodeWithContentDescription("Search apps")
             .fetchSemanticsNode().boundsInRoot
-        drawerBmp.recycle()
+        try {
+            assertEquals("AllApps search pill must start at headerHeight (104 dp)", 312f, searchBoundsBefore.top, 1.5f)
+            val cx = ((searchBoundsBefore.left + searchBoundsBefore.right) / 2f).toInt()
+            val topSum = brightestRgbSum(drawerBmp, cx, searchBoundsBefore.top.toInt(), searchBoundsBefore.top.toInt() + 8)
+            val botSum = brightestRgbSum(drawerBmp, cx, searchBoundsBefore.bottom.toInt() - 8, searchBoundsBefore.bottom.toInt())
+            assertTrue("AllApps search pill top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("AllApps search pill top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            drawerBmp.recycle()
+        }
 
         val scrolledDrawerBmp = screenshotRule.captureV5Screen(name = "AllAppsDrawerScrolled", outputDir = outDir) {
             AllAppsDrawerBody(
@@ -107,7 +121,53 @@ class LauncherV5ScreenshotTest {
         assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, recentsBmp.width)
         assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, recentsBmp.height)
         recentsBmp.recycle()
+
+        // HomeSearchScreen and WidgetPickerScreen also pin their search pills at headerHeight (104 dp) undimmed.
+        val homeSearchBmp = screenshotRule.captureV5Screen(name = "HomeSearch", outputDir = outDir) {
+            HomeSearchScreen(
+                apps = sampleApps,
+                contacts = emptyList(),
+                settingsPages = emptyList(),
+                onLaunchApp = { _, _ -> },
+                onCallContact = {},
+                onMessageContact = {},
+                onOpenContact = {},
+                onOpenSetting = {},
+                onClose = {},
+                initialKeyboardVisible = false,
+            )
+        }
+        try {
+            val topSum = brightestRgbSum(homeSearchBmp, 636, 312, 320)
+            val botSum = brightestRgbSum(homeSearchBmp, 636, 448, 456)
+            assertTrue("HomeSearch pill top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("HomeSearch pill top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            homeSearchBmp.recycle()
+        }
+
+        val widgetPickerBmp = screenshotRule.captureV5Screen(name = "WidgetPicker", outputDir = outDir) {
+            WidgetPickerScreen(
+                providers = emptyList(),
+                onSelectWidget = {},
+                onClose = {},
+            )
+        }
+        try {
+            val topSum = brightestRgbSum(widgetPickerBmp, 636, 312, 320)
+            val botSum = brightestRgbSum(widgetPickerBmp, 636, 448, 456)
+            assertTrue("WidgetPicker pill top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("WidgetPicker pill top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            widgetPickerBmp.recycle()
+        }
     }
+
+    private fun brightestRgbSum(bmp: Bitmap, x: Int, y0: Int, y1: Int): Int =
+        (y0 until y1).maxOf { y ->
+            val px = bmp.getPixel(x, y)
+            Color.red(px) + Color.green(px) + Color.blue(px)
+        }
 
     private fun sampleDrawerApps(): List<InstalledApp> {
         val user = Process.myUserHandle()

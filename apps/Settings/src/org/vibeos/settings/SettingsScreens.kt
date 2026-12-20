@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.vibeos.ui.components.AccentDot
 import com.vibeos.ui.components.BottomFloating
 import com.vibeos.ui.components.Chip
+import com.vibeos.ui.components.FloatingSearchField
 import com.vibeos.ui.components.FloatingSearchPill
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
@@ -57,7 +58,6 @@ import com.vibeos.ui.components.PillButton
 import com.vibeos.ui.components.PinnedListScreen
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.SectionLabel
-import com.vibeos.ui.components.UnderlineTextField
 import com.vibeos.ui.components.VibeIcon
 import com.vibeos.ui.components.VibeScreen
 import com.vibeos.ui.components.VibeText
@@ -1015,6 +1015,7 @@ fun SettingsSearchScreen(
     showHardware: Boolean,
     onBack: () -> Unit = {},
     onOpenRoute: (SettingsRoute) -> Unit = {},
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     val queryState = rememberTextFieldState()
     val allTargets = remember(showHardware) {
@@ -1063,17 +1064,26 @@ fun SettingsSearchScreen(
         allTargets.filter { (t, s, _) -> t.lowercase().contains(q) || s.lowercase().contains(q) }
     }
 
-    ListScreen(
-        header = {
-            ScreenHeader(title = "Search settings", nav = HeaderNav.back(onBack), titleStyle = VibeTheme.type.titleMedium)
+    PinnedListScreen(
+        header = { halo ->
+            ScreenHeader(
+                title = "Search settings",
+                nav = HeaderNav.back(onBack),
+                titleStyle = VibeTheme.type.titleMedium,
+                halo = halo,
+            )
         },
+        pinned = {
+            FloatingSearchField(
+                state = queryState,
+                placeholder = "Search settings",
+                floating = LocalFloatingOverlay.current,
+                contentDescription = "Search settings",
+            )
+        },
+        pinnedBottomGap = 12.dp,
+        scrollState = scrollState,
     ) {
-        UnderlineTextField(
-            state = queryState,
-            placeholder = "Search settings",
-            height = 48.dp,
-            modifier = Modifier.padding(bottom = 12.dp),
-        )
         if (filtered.isEmpty()) {
             SettingsFootnote("No matching settings.")
         } else {

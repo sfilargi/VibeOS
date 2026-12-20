@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
@@ -52,12 +54,15 @@ import com.vibeos.ui.components.AccentDot
 import com.vibeos.ui.components.BottomBar
 import com.vibeos.ui.components.BottomFloating
 import com.vibeos.ui.components.CircleIconButton
+import com.vibeos.ui.components.FloatingSearchPill
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.InitialBadge
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
+import com.vibeos.ui.components.LocalFloatingOverlay
 import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.PinnedHeaderScaffold
 import com.vibeos.ui.components.RowSubtitle
 import com.vibeos.ui.components.RowTitle
 import com.vibeos.ui.components.RowValue
@@ -103,7 +108,6 @@ private val FootnoteStyle = vibeTextStyle(13.sp, FontWeight.Light, 1.45.em, tabu
 private val EmptyMessageStyle = vibeTextStyle(16.sp, FontWeight.Light, 1.45.em)
 private val TabularBodyStyle = vibeTextStyle(19.sp, FontWeight.Light, 24.sp, tabularNumbers = true)
 private val TabularSupportingStyle = vibeTextStyle(14.sp, FontWeight.Light, 18.sp, tabularNumbers = true)
-private val SearchPillShape = RoundedCornerShape(26.dp)
 private val SearchFieldShape = RoundedCornerShape(24.dp)
 private val PillHaloShape = RoundedCornerShape(24.dp)
 private val ProgressBarShape = RoundedCornerShape(8.dp)
@@ -122,63 +126,75 @@ fun AppStoreInstalledContent(
     onOpenApp: (String) -> Unit = {},
     onOpenDeleted: () -> Unit = {},
     onClose: () -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
 ) {
-    AppStoreLazyScreen(
-        header = {
-            ScreenHeader(
-                title = "App store",
-                nav = HeaderNav.home(onClose),
-            )
-        },
-        bottomPadding = 140.dp,
-        overlay = {
-            AppStoreBottomTabs(selectedIndex = 0, onSelectTab = onSelectTab)
-        },
-    ) {
-        item(key = "search-entry") {
-            SearchEntryPill(placeholder = "Search the store", onClick = onSearchTap)
-        }
-
-        if (installedApps.isEmpty() && deletedApps.isEmpty()) {
-            item(key = "installed-completely-empty") {
-                EmptyStateNote("No apps installed by you.")
-            }
-            return@AppStoreLazyScreen
-        }
-
-        if (installedApps.isNotEmpty()) {
-            item(key = "installed-section") {
-                SectionLabel("Installed by you", top = 8.dp)
-            }
-            items(installedApps, key = { it.packageName }) { app ->
-                StoreAppRow(
-                    name = app.name,
-                    subtitle = AppStoreFormatting.formatInstalledRowSubtitle(app),
-                    size = AppStoreFormatting.formatSizeMb(app.totalSizeBytes),
-                    hasIndicator = app.update != null,
-                    indicatorLabel = "Update available",
-                    onClick = { onOpenApp(app.packageName) },
+    val d = VibeTheme.dimens
+    VibeScreen {
+        PinnedHeaderScaffold(
+            header = { halo ->
+                ScreenHeader(
+                    title = "App store",
+                    nav = HeaderNav.home(onClose),
+                    halo = halo,
                 )
-            }
-            item(key = "installed-summary") {
-                val totalBytes = installedApps.sumOf { it.totalSizeBytes }
-                StoreFootnote(AppStoreFormatting.formatAppCountAndSize(installedApps.size, totalBytes))
-            }
-        } else {
-            item(key = "installed-empty") {
-                EmptyStateNote("No apps installed by you.")
-            }
-        }
+            },
+            pinned = {
+                SearchEntryPill(placeholder = "Search the store", onClick = onSearchTap)
+            },
+            pinnedBottomGap = 12.dp,
+            overlay = {
+                AppStoreBottomTabs(selectedIndex = 0, onSelectTab = onSelectTab)
+            },
+        ) { topPadding ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = d.pageMargin),
+                contentPadding = PaddingValues(top = topPadding, bottom = 140.dp),
+            ) {
+                if (installedApps.isEmpty() && deletedApps.isEmpty()) {
+                    item(key = "installed-completely-empty") {
+                        EmptyStateNote("No apps installed by you.")
+                    }
+                    return@LazyColumn
+                }
 
-        if (deletedApps.isNotEmpty()) {
-            item(key = "deleted-section") {
-                SectionLabel("Deleted", top = 28.dp)
-                ListRow(
-                    title = "Deleted",
-                    subtitle = AppStoreFormatting.formatDeletedPageRowState(deletedApps),
-                    leading = { IconBadge(VibeIcons.Trash) },
-                    onClick = onOpenDeleted,
-                )
+                if (installedApps.isNotEmpty()) {
+                    item(key = "installed-section") {
+                        SectionLabel("Installed by you", top = 8.dp)
+                    }
+                    items(installedApps, key = { it.packageName }) { app ->
+                        StoreAppRow(
+                            name = app.name,
+                            subtitle = AppStoreFormatting.formatInstalledRowSubtitle(app),
+                            size = AppStoreFormatting.formatSizeMb(app.totalSizeBytes),
+                            hasIndicator = app.update != null,
+                            indicatorLabel = "Update available",
+                            onClick = { onOpenApp(app.packageName) },
+                        )
+                    }
+                    item(key = "installed-summary") {
+                        val totalBytes = installedApps.sumOf { it.totalSizeBytes }
+                        StoreFootnote(AppStoreFormatting.formatAppCountAndSize(installedApps.size, totalBytes))
+                    }
+                } else {
+                    item(key = "installed-empty") {
+                        EmptyStateNote("No apps installed by you.")
+                    }
+                }
+
+                if (deletedApps.isNotEmpty()) {
+                    item(key = "deleted-section") {
+                        SectionLabel("Deleted", top = 28.dp)
+                        ListRow(
+                            title = "Deleted",
+                            subtitle = AppStoreFormatting.formatDeletedPageRowState(deletedApps),
+                            leading = { IconBadge(VibeIcons.Trash) },
+                            onClick = onOpenDeleted,
+                        )
+                    }
+                }
             }
         }
     }
@@ -186,8 +202,9 @@ fun AppStoreInstalledContent(
 
 /**
  * Updates tab (`AppStoreUpdates` and `AppStoreUpdatesNone`).
- * Follows `SetMain` (header + search pill), `SetNotifications` / `SettingsBParts` (wrapping switch row
- * and footnote), `MailRead` (inline primary action pill), and `PhoneTabsParts` (bottom `SegmentedTabs`).
+ * Follows `SetMain` (header + pinned search pill), `SetNotifications` / `SettingsBParts` (wrapping
+ * switch row and footnote), `MailRead` (inline primary action pill), and `PhoneTabsParts` (bottom
+ * `SegmentedTabs`).
  */
 @Composable
 fun AppStoreUpdatesContent(
@@ -204,93 +221,105 @@ fun AppStoreUpdatesContent(
     onOpenApp: (String) -> Unit = {},
     onUpdateAll: () -> Unit = {},
     onClose: () -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
 ) {
-    AppStoreLazyScreen(
-        header = {
-            ScreenHeader(
-                title = "App store",
-                nav = HeaderNav.home(onClose),
-            )
-        },
-        bottomPadding = 140.dp,
-        overlay = {
-            AppStoreBottomTabs(selectedIndex = 1, onSelectTab = onSelectTab)
-        },
-    ) {
-        item(key = "search-entry") {
-            SearchEntryPill(placeholder = "Search the store", onClick = onSearchTap)
-        }
-
-        item(key = "automatic-updates") {
-            WrappingSwitchRow(
-                title = "Automatic updates",
-                subtitle = if (automaticUpdates) {
-                    "Installed at night, on Wi-Fi. More reach waits."
-                } else {
-                    "Updates wait here until you install them."
-                },
-                checked = automaticUpdates,
-                onCheckedChange = onToggleAutomaticUpdates,
-                leading = { IconBadge(VibeIcons.Refresh) },
-            )
-        }
-
-        if (updates.isNotEmpty()) {
-            if (!indexError.isNullOrBlank()) {
-                item(key = "updates-error") {
-                    StoreErrorNotice(indexError)
-                }
-            }
-            item(key = "updates-ready-section") {
-                SectionLabel("Ready", top = 24.dp)
-            }
-            items(updates, key = { it.packageName }) { upd ->
-                StoreAppRow(
-                    name = upd.name,
-                    subtitle = AppStoreFormatting.formatUpdateRowSubtitle(upd),
-                    size = AppStoreFormatting.formatSizeMb(upd.downloadSizeBytes),
-                    hasIndicator = upd.newReach.isNotEmpty(),
-                    indicatorLabel = "Asks for new reach",
-                    onClick = { onOpenApp(upd.packageName) },
+    val d = VibeTheme.dimens
+    VibeScreen {
+        PinnedHeaderScaffold(
+            header = { halo ->
+                ScreenHeader(
+                    title = "App store",
+                    nav = HeaderNav.home(onClose),
+                    halo = halo,
                 )
-            }
-            item(key = "updates-actions") {
-                val totalBytes = updates.sumOf { it.downloadSizeBytes }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 20.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VibeText(
-                        text = AppStoreFormatting.formatUpdateCountAndSize(updates.size, totalBytes),
-                        style = TabularSupportingStyle,
-                        alpha = VibeAlpha.Muted,
-                    )
-                    PillButton(
-                        text = "Update all",
-                        onClick = onUpdateAll,
-                        filled = true,
-                        icon = VibeIcons.Download,
-                    )
-                }
-            }
-            item(key = "updates-system-note") {
-                SystemUpdatesFootnote()
-            }
-        } else {
-            item(key = "updates-empty") {
-                when {
-                    !indexError.isNullOrBlank() -> StoreErrorNotice(indexError)
-                    isRefreshing -> EmptyStateNote("Checking for updates\u2026")
-                    else -> EmptyStateNote(
-                        AppStoreFormatting.formatNoUpdatesLine(lastCheckedMillis, nowMillis, zone),
+            },
+            pinned = {
+                SearchEntryPill(placeholder = "Search the store", onClick = onSearchTap)
+            },
+            pinnedBottomGap = 12.dp,
+            overlay = {
+                AppStoreBottomTabs(selectedIndex = 1, onSelectTab = onSelectTab)
+            },
+        ) { topPadding ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = d.pageMargin),
+                contentPadding = PaddingValues(top = topPadding, bottom = 140.dp),
+            ) {
+                item(key = "automatic-updates") {
+                    WrappingSwitchRow(
+                        title = "Automatic updates",
+                        subtitle = if (automaticUpdates) {
+                            "Installed at night, on Wi-Fi. More reach waits."
+                        } else {
+                            "Updates wait here until you install them."
+                        },
+                        checked = automaticUpdates,
+                        onCheckedChange = onToggleAutomaticUpdates,
+                        leading = { IconBadge(VibeIcons.Refresh) },
                     )
                 }
-            }
-            item(key = "updates-system-note") {
-                SystemUpdatesFootnote()
+
+                if (updates.isNotEmpty()) {
+                    if (!indexError.isNullOrBlank()) {
+                        item(key = "updates-error") {
+                            StoreErrorNotice(indexError)
+                        }
+                    }
+                    item(key = "updates-ready-section") {
+                        SectionLabel("Ready", top = 24.dp)
+                    }
+                    items(updates, key = { it.packageName }) { upd ->
+                        StoreAppRow(
+                            name = upd.name,
+                            subtitle = AppStoreFormatting.formatUpdateRowSubtitle(upd),
+                            size = AppStoreFormatting.formatSizeMb(upd.downloadSizeBytes),
+                            hasIndicator = upd.newReach.isNotEmpty(),
+                            indicatorLabel = "Asks for new reach",
+                            onClick = { onOpenApp(upd.packageName) },
+                        )
+                    }
+                    item(key = "updates-actions") {
+                        val totalBytes = updates.sumOf { it.downloadSizeBytes }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 20.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VibeText(
+                                text = AppStoreFormatting.formatUpdateCountAndSize(updates.size, totalBytes),
+                                style = TabularSupportingStyle,
+                                alpha = VibeAlpha.Muted,
+                            )
+                            PillButton(
+                                text = "Update all",
+                                onClick = onUpdateAll,
+                                filled = true,
+                                icon = VibeIcons.Download,
+                            )
+                        }
+                    }
+                    item(key = "updates-system-note") {
+                        SystemUpdatesFootnote()
+                    }
+                } else {
+                    item(key = "updates-empty") {
+                        when {
+                            !indexError.isNullOrBlank() -> StoreErrorNotice(indexError)
+                            isRefreshing -> EmptyStateNote("Checking for updates\u2026")
+                            else -> EmptyStateNote(
+                                AppStoreFormatting.formatNoUpdatesLine(lastCheckedMillis, nowMillis, zone),
+                            )
+                        }
+                    }
+                    item(key = "updates-system-note") {
+                        SystemUpdatesFootnote()
+                    }
+                }
             }
         }
     }
@@ -730,21 +759,17 @@ private fun BoxScope.AppStoreBottomTabs(
 }
 
 /**
- * 52 dp tall outlined search entry pill matching `SetMainScreen.kt:83-101` (`SetMain.dc.html`).
+ * 52 dp tall outlined search entry pill pinned beneath the App store header via [PinnedHeaderScaffold].
  */
 @Composable
 private fun SearchEntryPill(placeholder: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .padding(bottom = 12.dp)
-            .fillMaxWidth()
-            .height(52.dp)
-            .clip(SearchPillShape)
-            .vibeOutline(SearchPillShape)
-            .vibeClickable(onClick = onClick, role = Role.Button, label = placeholder)
-            .padding(horizontal = 20.dp + cssBorderInset()),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    FloatingSearchPill(
+        height = 52.dp,
+        floating = LocalFloatingOverlay.current,
+        onClick = onClick,
+        role = Role.Button,
+        contentDescription = placeholder,
+        horizontalPadding = 20.dp,
     ) {
         VibeIcon(VibeIcons.Search, 18.dp)
         VibeTextLine(placeholder, VibeTheme.type.label, alpha = VibeAlpha.Muted)

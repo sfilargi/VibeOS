@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -41,11 +43,14 @@ import androidx.compose.ui.unit.sp
 import com.vibeos.ui.components.AccentDot
 import com.vibeos.ui.components.BottomFloating
 import com.vibeos.ui.components.CircleIconButton
+import com.vibeos.ui.components.FloatingSearchPill
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
+import com.vibeos.ui.components.LocalFloatingOverlay
 import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.PinnedHeaderScaffold
 import com.vibeos.ui.components.RowSubtitle
 import com.vibeos.ui.components.RowTitle
 import com.vibeos.ui.components.RowValue
@@ -57,7 +62,6 @@ import com.vibeos.ui.components.VibeScreen
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextField
 import com.vibeos.ui.components.VibeTextLine
-import com.vibeos.ui.components.blackHalo
 import com.vibeos.ui.components.cssBorderInset
 import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
@@ -108,6 +112,7 @@ fun SetupScreenContent(
     onNext: () -> Unit = {},
     onSkip: () -> Unit = {},
     onFinish: () -> Unit = {},
+    timeZoneListState: LazyListState = rememberLazyListState(),
 ) {
     when (state.step) {
         SetupStep.LANGUAGE -> LanguageStepScreen(
@@ -138,6 +143,7 @@ fun SetupScreenContent(
             onBack = onBack,
             onQueryChange = onTimeZoneQueryChange,
             onSelectTimeZone = onSelectTimeZone,
+            listState = timeZoneListState,
         )
         SetupStep.LOCK -> LockStepScreen(
             state = state,
@@ -340,6 +346,7 @@ private fun TimeZonePickerScreen(
     onBack: () -> Unit,
     onQueryChange: (String) -> Unit,
     onSelectTimeZone: (TimeZoneOption) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val d = VibeTheme.dimens
     val filtered = state.filteredTimeZones()
@@ -360,78 +367,73 @@ private fun TimeZonePickerScreen(
     }
 
     VibeScreen {
-        if (filtered.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = d.pageMargin)
-                    .padding(top = 180.dp, bottom = d.listBottom),
-            ) {
-                ErrorNotice(state.errorMessage)
-                VibeText(
-                    text = "No time zone matches \u201c${state.timeZoneQuery.trim()}\u201d.",
-                    style = EmptySearchStyle,
-                    alpha = VibeAlpha.Muted,
-                    modifier = Modifier.padding(top = 16.dp),
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = d.pageMargin),
-                contentPadding = PaddingValues(top = 176.dp, bottom = d.listBottom),
-            ) {
-                if (!state.errorMessage.isNullOrBlank()) {
-                    item(key = "__error__") {
-                        ErrorNotice(state.errorMessage)
+        PinnedHeaderScaffold(
+            header = { halo ->
+                ScreenHeader(
+                    title = state.step.title,
+                    nav = HeaderNav.back(onBack, label = "Back to ${state.step.backTitle}"),
+                    titleStyle = VibeTheme.type.titleMedium,
+                    halo = halo,
+                ) {
+                    if (filtered.isNotEmpty()) {
+                        RowValue(countLabel)
                     }
                 }
-                items(filtered, key = { it.id }) { option ->
-                    val current = option.id == state.timeZoneId
-                    ListRow(
-                        height = 72.dp,
-                        onClick = { onSelectTimeZone(option) },
-                        trailing = if (current) {
-                            { AccentDot(size = 8.dp) }
-                        } else {
-                            null
-                        },
-                    ) {
-                        RowTitle(option.displayName)
-                        VibeTextLine(
-                            text = option.offsetLabel,
-                            style = TabularSubtitleStyle,
-                            alpha = VibeAlpha.Muted,
-                        )
+            },
+            pinned = {
+                TimeZoneSearchPill(state = queryState)
+            },
+            pinnedBottomGap = 12.dp,
+        ) { topPadding ->
+            if (filtered.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = d.pageMargin)
+                        .padding(top = topPadding, bottom = d.listBottom),
+                ) {
+                    ErrorNotice(state.errorMessage)
+                    VibeText(
+                        text = "No time zone matches \u201c${state.timeZoneQuery.trim()}\u201d.",
+                        style = EmptySearchStyle,
+                        alpha = VibeAlpha.Muted,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = d.pageMargin),
+                    contentPadding = PaddingValues(top = topPadding, bottom = d.listBottom),
+                ) {
+                    if (!state.errorMessage.isNullOrBlank()) {
+                        item(key = "__error__") {
+                            ErrorNotice(state.errorMessage)
+                        }
+                    }
+                    items(filtered, key = { it.id }) { option ->
+                        val current = option.id == state.timeZoneId
+                        ListRow(
+                            height = 72.dp,
+                            onClick = { onSelectTimeZone(option) },
+                            trailing = if (current) {
+                                { AccentDot(size = 8.dp) }
+                            } else {
+                                null
+                            },
+                        ) {
+                            RowTitle(option.displayName)
+                            VibeTextLine(
+                                text = option.offsetLabel,
+                                style = TabularSubtitleStyle,
+                                alpha = VibeAlpha.Muted,
+                            )
+                        }
                     }
                 }
             }
-        }
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                .blackHalo()
-                .background(VibeTheme.colors.background),
-        ) {
-            ScreenHeader(
-                title = state.step.title,
-                nav = HeaderNav.back(onBack, label = "Back to ${state.step.backTitle}"),
-                titleStyle = VibeTheme.type.titleMedium,
-                halo = false,
-            ) {
-                if (filtered.isNotEmpty()) {
-                    RowValue(countLabel)
-                }
-            }
-            TimeZoneSearchPill(
-                state = queryState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = d.pageMargin, end = d.pageMargin, top = 4.dp, bottom = 12.dp),
-            )
         }
     }
 }
@@ -568,26 +570,17 @@ private fun RadioMark(selected: Boolean) {
     }
 }
 
-/** Outlined 52 dp search pill (SetMain + ClockAddCity pattern) with inline clear control. */
+/** Outlined 52 dp search pill pinned beneath the Time zone header via [PinnedHeaderScaffold]. */
 @Composable
 private fun TimeZoneSearchPill(
     state: androidx.compose.foundation.text.input.TextFieldState,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(26.dp)
-    val borderInset = cssBorderInset()
-    Row(
-        modifier = modifier
-            .height(52.dp)
-            .vibeOutline(shape)
-            .padding(
-                start = 18.dp + borderInset,
-                end = 6.dp + borderInset,
-                top = borderInset,
-                bottom = borderInset,
-            ),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    FloatingSearchPill(
+        modifier = modifier,
+        height = 52.dp,
+        floating = LocalFloatingOverlay.current,
+        horizontalPadding = 16.dp,
     ) {
         VibeIcon(VibeIcons.Search, 18.dp)
         VibeTextField(

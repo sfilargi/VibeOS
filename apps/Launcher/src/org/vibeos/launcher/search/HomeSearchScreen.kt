@@ -45,6 +45,7 @@ import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.InitialBadge
 import com.vibeos.ui.components.ListRow
+import com.vibeos.ui.components.LocalFloatingOverlay
 import com.vibeos.ui.components.PinnedHeaderScaffold
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.SectionLabel
@@ -173,7 +174,6 @@ fun HomeSearchScreen(
                     )
                 },
                 modifier = Modifier.weight(1f),
-                pinnedTop = VibeTheme.dimens.headerHeight + 8.dp,
                 pinnedBottomGap = 16.dp,
             ) { topPadding ->
                 LazyColumn(
@@ -319,6 +319,7 @@ private fun HomeSearchInputPill(
     val description = if (query.isEmpty()) "Search apps, contacts, settings" else "Search, $query"
     FloatingSearchPill(
         modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = description },
+        floating = LocalFloatingOverlay.current,
         onClick = onClick,
         role = Role.Button,
         contentDescription = description,

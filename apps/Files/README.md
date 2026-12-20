@@ -102,3 +102,7 @@ adb shell am start -a android.intent.action.OPEN_DOCUMENT -t "*/*"
    2-step permanent `Erase`.
 5. Third-party SAF `ACTION_OPEN_DOCUMENT` / `OPEN_DOCUMENT_TREE` picker still opens headless
    `DocumentsUI` styled with dark `VibeOSRamsDocumentsUIRes`.
+6. **Pinned `"Search files"` bar (`FilesSearchScreen`, owner 2026-12-19):** Moved the search pill
+   from the scrolling `ListScreen` into shared `PinnedListScreen` (`FloatingSearchPill`, `16 dp`
+   below the `"Search"` title row). Verify the search bar sits right under the title, is fully
+   bright, stays put while search results scroll, and rows fade cleanly under the block.

@@ -4,9 +4,15 @@
  */
 package org.vibeos.people
 
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,6 +22,7 @@ import org.vibeos.rams.screenshot.RamsScreenshotRule
 import java.io.File
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlin.math.abs
 
 /**
  * Robolectric Native Graphics (1272 x 2800 px @ 480 dpi) VibeOS v5 screenshot tests capturing all
@@ -276,4 +283,93 @@ class PeopleScreenshotTest {
             bmp.recycle()
         }
     }
+
+    @Test
+    fun peopleSearchBarStaysPinnedAndUndimmedOnScroll() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        val manyPeople = (1..16).map { i ->
+            Person(
+                id = 200L + i,
+                rawContactId = 300L + i,
+                name = "Anna Person $i",
+                phones = listOf(LabeledValue(id = 400L + i, value = "+1 555 01${i.toString().padStart(2, '0')}", kind = "Mobile", isPrimary = true)),
+            )
+        }
+        val groups = PeopleFormatting.groupAlphabetically(manyPeople)
+        screenshotRule.composeRule.mainClock.autoAdvance = false
+
+        val bmpTop = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                PhoneContactsScreen(
+                    groups = groups,
+                    totalPeopleCount = manyPeople.size,
+                    deletedCount = 0,
+                    searchQuery = "Anna",
+                    onSearchChange = {},
+                    onOpenPerson = {},
+                    onNewPerson = {},
+                    onOpenDeleted = {},
+                    onClose = {},
+                    scrollState = ScrollState(initial = 0),
+                )
+            }
+        }
+        val fieldBefore = screenshotRule.composeRule
+            .onNodeWithContentDescription("Search people")
+            .fetchSemanticsNode().boundsInRoot
+        val firstPersonBefore = screenshotRule.composeRule
+            .onNodeWithText("Anna Person 1")
+            .fetchSemanticsNode().boundsInRoot
+        try {
+            // Outer 48 dp pill sits at headerHeight = 104 dp = 312 px .. 456 px (at 3x DPR).
+            val topSum = brightestRgbSum(bmpTop, 636, 312, 320)
+            val botSum = brightestRgbSum(bmpTop, 636, 448, 456)
+            assertTrue("People search pill top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("People search pill top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            bmpTop.recycle()
+        }
+
+        val bmpScrolled = screenshotRule.captureScreen(name = "PeopleSearchScrolled") {
+            VibeTheme {
+                PhoneContactsScreen(
+                    groups = groups,
+                    totalPeopleCount = manyPeople.size,
+                    deletedCount = 0,
+                    searchQuery = "Anna",
+                    onSearchChange = {},
+                    onOpenPerson = {},
+                    onNewPerson = {},
+                    onOpenDeleted = {},
+                    onClose = {},
+                    scrollState = ScrollState(initial = 480),
+                )
+            }
+        }
+        try {
+            val fieldAfter = screenshotRule.composeRule
+                .onNodeWithContentDescription("Search people")
+                .fetchSemanticsNode().boundsInRoot
+            val firstPersonAfter = screenshotRule.composeRule
+                .onNodeWithText("Anna Person 1")
+                .fetchSemanticsNode().boundsInRoot
+            assertEquals(fieldBefore.top, fieldAfter.top, 0.5f)
+            assertEquals(fieldBefore.bottom, fieldAfter.bottom, 0.5f)
+            assertTrue("People list must scroll upward under search pill", firstPersonAfter.top < firstPersonBefore.top - 400f)
+            assertEquals(
+                "Pinned People search pill interior must be opaque black",
+                Color.BLACK,
+                bmpScrolled.getPixel(920, 384),
+            )
+        } finally {
+            bmpScrolled.recycle()
+        }
+    }
+
+    private fun brightestRgbSum(bmp: Bitmap, x: Int, y0: Int, y1: Int): Int =
+        (y0 until y1).maxOf { y ->
+            val px = bmp.getPixel(x, y)
+            Color.red(px) + Color.green(px) + Color.blue(px)
+        }
 }

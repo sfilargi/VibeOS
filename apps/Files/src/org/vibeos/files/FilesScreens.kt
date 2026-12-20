@@ -4,6 +4,7 @@
  */
 package org.vibeos.files
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
@@ -32,12 +34,14 @@ import com.vibeos.ui.components.ActionRow
 import com.vibeos.ui.components.BottomFloating
 import com.vibeos.ui.components.Chip
 import com.vibeos.ui.components.CircleIconButton
+import com.vibeos.ui.components.FloatingSearchPill
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
 import com.vibeos.ui.components.LocalFloatingOverlay
 import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.PinnedListScreen
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.SectionLabel
 import com.vibeos.ui.components.UnderlineTextField
@@ -316,50 +320,47 @@ fun FilesSearchScreen(
     zoneId: ZoneId = ZoneId.systemDefault(),
     onBack: () -> Unit,
     onOpenEntry: (FileEntry) -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     val query = queryState.text.toString().trim()
-    val pillShape = RoundedCornerShape(24.dp)
-    ListScreen(
-        header = {
+    PinnedListScreen(
+        header = { halo ->
             ScreenHeader(
                 title = "Search",
                 nav = HeaderNav.back(onBack, "Back to Files"),
                 titleStyle = VibeTheme.type.titleMedium,
+                halo = halo,
             )
         },
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .clip(pillShape)
-                .vibeOutline(pillShape)
-                .padding(horizontal = 16.dp + cssBorderInset()),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VibeIcon(VibeIcons.Search, 18.dp, tint = VibeTheme.colors.content.copy(alpha = VibeAlpha.Muted))
-            VibeTextField(
-                state = queryState,
-                placeholder = "Search files",
-                modifier = Modifier.weight(1f),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                contentDescription = "Search files",
-            )
-            if (query.isNotEmpty()) {
-                CircleIconButton(
-                    icon = VibeIcons.Close,
-                    contentDescription = "Clear search",
-                    onClick = { queryState.clearText() },
-                    size = 32.dp,
-                    iconSize = 14.dp,
-                    outlined = false,
+        pinned = {
+            FloatingSearchPill(
+                height = 48.dp,
+                floating = LocalFloatingOverlay.current,
+                horizontalPadding = 16.dp,
+            ) {
+                VibeIcon(VibeIcons.Search, 18.dp, tint = VibeTheme.colors.content.copy(alpha = VibeAlpha.Muted))
+                VibeTextField(
+                    state = queryState,
+                    placeholder = "Search files",
+                    modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    contentDescription = "Search files",
                 )
+                if (query.isNotEmpty()) {
+                    CircleIconButton(
+                        icon = VibeIcons.Close,
+                        contentDescription = "Clear search",
+                        onClick = { queryState.clearText() },
+                        size = 32.dp,
+                        iconSize = 14.dp,
+                        outlined = false,
+                    )
+                }
             }
-        }
-
-        Spacer(Modifier.height(16.dp))
-
+        },
+        pinnedBottomGap = 16.dp,
+        scrollState = scrollState,
+    ) {
         when {
             query.isEmpty() -> {
                 VibeText(

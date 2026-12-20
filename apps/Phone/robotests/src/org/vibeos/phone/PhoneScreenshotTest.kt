@@ -4,6 +4,7 @@
  */
 package org.vibeos.phone
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
@@ -24,6 +25,7 @@ import org.vibeos.phone.incall.PhoneInCallScreen
 import org.vibeos.phone.incall.PhoneIncomingScreen
 import org.vibeos.phone.incall.PhoneVideoCallScreen
 import org.vibeos.rams.screenshot.RamsScreenshotRule
+import kotlin.math.abs
 
 /**
  * Captures all 17 VibeOS v5 Phone mockup screens through the production `RamsPhoneLib`
@@ -482,7 +484,16 @@ class PhoneScreenshotTest {
         val allBefore = screenshotRule.composeRule.onNodeWithText("All").fetchSemanticsNode().boundsInRoot
         val missedBefore = screenshotRule.composeRule.onNodeWithText("Missed").fetchSemanticsNode().boundsInRoot
         val todayBefore = screenshotRule.composeRule.onNodeWithText("Today").fetchSemanticsNode().boundsInRoot
-        bmpTop.recycle()
+        try {
+            assertEquals("Pinned filter pills must start at headerHeight (104 dp)", 312f, missedBefore.top, 1.5f)
+            val mx = ((missedBefore.left + missedBefore.right) / 2f).toInt()
+            val topSum = brightestRgbSum(bmpTop, mx, missedBefore.top.toInt(), missedBefore.top.toInt() + 8)
+            val botSum = brightestRgbSum(bmpTop, mx, missedBefore.bottom.toInt() - 8, missedBefore.bottom.toInt())
+            assertTrue("Missed pill top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("Missed pill top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            bmpTop.recycle()
+        }
 
         // Scroll call history directly behind the pinned "All" / "Missed" filter pills.
         val bmpScrolled = screenshotRule.captureScreen(name = "PhoneRecentsScrolled") {
@@ -525,4 +536,10 @@ class PhoneScreenshotTest {
             bmpScrolled.recycle()
         }
     }
+
+    private fun brightestRgbSum(bmp: Bitmap, x: Int, y0: Int, y1: Int): Int =
+        (y0 until y1).maxOf { y ->
+            val px = bmp.getPixel(x, y)
+            Color.red(px) + Color.green(px) + Color.blue(px)
+        }
 }

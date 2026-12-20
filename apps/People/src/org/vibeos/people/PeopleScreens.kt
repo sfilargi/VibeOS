@@ -6,6 +6,7 @@ package org.vibeos.people
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -56,6 +57,7 @@ import com.vibeos.ui.components.Chip
 import com.vibeos.ui.components.CircleButton
 import com.vibeos.ui.components.CircleIconButton
 import com.vibeos.ui.components.FloatingCircleButton
+import com.vibeos.ui.components.FloatingSearchPill
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.InitialBadge
@@ -63,6 +65,7 @@ import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
 import com.vibeos.ui.components.LocalFloatingOverlay
 import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.PinnedListScreen
 import com.vibeos.ui.components.RowSubtitle
 import com.vibeos.ui.components.RowTitle
 import com.vibeos.ui.components.ScreenHeader
@@ -120,16 +123,18 @@ fun PhoneContactsScreen(
     transferBanner: String? = null,
     canCancelTransfer: Boolean = false,
     onCancelTransfer: () -> Unit = {},
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     val d = VibeTheme.dimens
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     val showSearchField = !showPhoneChrome && (pickMode || searchOpen || searchQuery.isNotEmpty())
 
-    ListScreen(
-        header = {
+    PinnedListScreen(
+        header = { halo ->
             ScreenHeader(
                 title = if (showPhoneChrome) "Phone" else title,
                 nav = HeaderNav.home(onClose),
+                halo = halo,
             ) {
                 CircleIconButton(
                     icon = VibeIcons.Search,
@@ -152,7 +157,19 @@ fun PhoneContactsScreen(
                 }
             }
         },
+        pinned = if (showSearchField) {
+            {
+                PeopleSearchBar(
+                    query = searchQuery,
+                    onQueryChange = onSearchChange,
+                )
+            }
+        } else {
+            null
+        },
+        pinnedBottomGap = 12.dp,
         bottomPadding = if (showPhoneChrome) 210.dp else d.listBottom,
+        scrollState = scrollState,
         overlay = {
             if (showPhoneChrome) {
                 BottomFloating {
@@ -193,14 +210,6 @@ fun PhoneContactsScreen(
                     Chip(text = "Cancel", onClick = onCancelTransfer)
                 }
             }
-        }
-
-        if (showSearchField) {
-            PeopleSearchBar(
-                query = searchQuery,
-                onQueryChange = onSearchChange,
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
         }
 
         if (!pickMode && searchQuery.isEmpty()) {
@@ -303,16 +312,11 @@ private fun PeopleSearchBar(
             if (current != query) onQueryChange(current)
         }
     }
-    val shape = RoundedCornerShape(24.dp)
-    val borderInset = cssBorderInset()
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .vibeOutline(shape)
-            .padding(horizontal = 16.dp + borderInset),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    FloatingSearchPill(
+        modifier = modifier,
+        height = 48.dp,
+        floating = LocalFloatingOverlay.current,
+        horizontalPadding = 16.dp,
     ) {
         VibeIcon(VibeIcons.Search, 18.dp, tint = VibeTheme.colors.content.copy(alpha = VibeAlpha.Muted))
         VibeTextField(

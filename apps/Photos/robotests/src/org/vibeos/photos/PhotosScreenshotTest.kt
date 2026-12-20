@@ -4,11 +4,17 @@
  */
 package org.vibeos.photos
 
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,6 +24,7 @@ import org.vibeos.rams.screenshot.RamsScreenshotRule
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlin.math.abs
 
 /**
  * Robolectric Native Graphics (`1272 x 2800 px` @ `480 dpi` / DPR 3) VibeOS v5 screenshot tests
@@ -287,4 +294,97 @@ class PhotosScreenshotTest {
             bmp.recycle()
         }
     }
+
+    @Test
+    fun photosSearchBarStaysPinnedAndUndimmedOnScroll() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        val manyPhotos = (1..24).map { i ->
+            toneItem(1000L + i, 0.25f)
+        }
+        screenshotRule.composeRule.mainClock.autoAdvance = false
+
+        val bmpTop = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                PhotosSearchScreen(
+                    query = "",
+                    onQueryChange = {},
+                    results = manyPhotos,
+                    mediaSlot = toneMediaSlot,
+                    scrollState = ScrollState(initial = 0),
+                )
+            }
+        }
+        val fieldBefore = screenshotRule.composeRule
+            .onNodeWithContentDescription("Search photos, albums, dates")
+            .fetchSemanticsNode().boundsInRoot
+        val sectionBefore = screenshotRule.composeRule
+            .onNodeWithText("Recent (24)")
+            .fetchSemanticsNode().boundsInRoot
+        try {
+            // Outer 48 dp pill sits at headerHeight = 104 dp = 312 px .. 456 px (at 3x DPR).
+            val topSum = brightestRgbSum(bmpTop, 636, 312, 320)
+            val botSum = brightestRgbSum(bmpTop, 636, 448, 456)
+            assertTrue("Photos search pill top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("Photos search pill top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            bmpTop.recycle()
+        }
+
+        val bmpScrolled = screenshotRule.captureScreen(name = "PhotosSearchScrolled") {
+            VibeTheme {
+                PhotosSearchScreen(
+                    query = "",
+                    onQueryChange = {},
+                    results = manyPhotos,
+                    mediaSlot = toneMediaSlot,
+                    scrollState = ScrollState(initial = 480),
+                )
+            }
+        }
+        try {
+            val fieldAfter = screenshotRule.composeRule
+                .onNodeWithContentDescription("Search photos, albums, dates")
+                .fetchSemanticsNode().boundsInRoot
+            val sectionAfter = screenshotRule.composeRule
+                .onNodeWithText("Recent (24)")
+                .fetchSemanticsNode().boundsInRoot
+            assertEquals(fieldBefore.top, fieldAfter.top, 0.5f)
+            assertEquals(fieldBefore.bottom, fieldAfter.bottom, 0.5f)
+            assertTrue("Photos search grid must scroll upward", sectionAfter.top < sectionBefore.top - 400f)
+            assertEquals(
+                "Pinned Photos search pill interior must be opaque black",
+                Color.BLACK,
+                bmpScrolled.getPixel(920, 384),
+            )
+        } finally {
+            bmpScrolled.recycle()
+        }
+
+        // VideoLibrary with search toggled open also pins at headerHeight (104 dp) and is undimmed.
+        val bmpVid = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                VideoLibraryScreen(
+                    videos = mockupVideos,
+                    mediaSlot = toneMediaSlot,
+                    initialSearchOpen = true,
+                    scrollState = ScrollState(initial = 0),
+                )
+            }
+        }
+        try {
+            val topSum = brightestRgbSum(bmpVid, 636, 312, 320)
+            val botSum = brightestRgbSum(bmpVid, 636, 448, 456)
+            assertTrue("VideoLibrary search pill top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("VideoLibrary search pill top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            bmpVid.recycle()
+        }
+    }
+
+    private fun brightestRgbSum(bmp: Bitmap, x: Int, y0: Int, y1: Int): Int =
+        (y0 until y1).maxOf { y ->
+            val px = bmp.getPixel(x, y)
+            Color.red(px) + Color.green(px) + Color.blue(px)
+        }
 }

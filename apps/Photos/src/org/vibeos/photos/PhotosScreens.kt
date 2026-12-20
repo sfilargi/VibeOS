@@ -6,9 +6,11 @@ package org.vibeos.photos
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +53,7 @@ import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
 import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.PinnedListScreen
 import com.vibeos.ui.components.RowValue
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.SectionLabel
@@ -524,8 +527,10 @@ fun VideoLibraryScreen(
     onOpenVideo: (MediaItem) -> Unit = {},
     onBack: () -> Unit = {},
     mediaSlot: MediaSlot = { item, isThumb, mod -> MediaStoreImage(item, isThumb, mod) },
+    initialSearchOpen: Boolean = false,
+    scrollState: ScrollState = rememberScrollState(),
 ) {
-    var searchOpen by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(initialSearchOpen) }
     var searchQuery by remember { mutableStateOf("") }
 
     val filteredVideos = remember(videos, searchQuery) {
@@ -539,9 +544,9 @@ fun VideoLibraryScreen(
         }
     }
 
-    ListScreen(
-        header = {
-            ScreenHeader(title = "Videos", nav = HeaderNav.home(onBack)) {
+    PinnedListScreen(
+        header = { halo ->
+            ScreenHeader(title = "Videos", nav = HeaderNav.home(onBack), halo = halo) {
                 CircleIconButton(
                     icon = if (searchOpen) VibeIcons.Close else VibeIcons.Search,
                     contentDescription = if (searchOpen) "Close search" else "Search videos",
@@ -552,16 +557,20 @@ fun VideoLibraryScreen(
                 )
             }
         },
+        pinned = if (searchOpen) {
+            {
+                PhotosSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "Search videos",
+                )
+            }
+        } else {
+            null
+        },
+        pinnedBottomGap = 12.dp,
+        scrollState = scrollState,
     ) {
-        if (searchOpen) {
-            PhotosSearchBar(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                placeholder = "Search videos",
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
-        }
-
         if (continueWatching != null && searchQuery.isBlank()) {
             SectionLabel("Continue watching", top = 8.dp)
             Column(
@@ -853,14 +862,24 @@ fun PhotosSearchScreen(
     onSelectTab: (PhotosSectionTab) -> Unit = {},
     onClose: () -> Unit = {},
     mediaSlot: MediaSlot = { item, isThumb, mod -> MediaStoreImage(item, isThumb, mod) },
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     val tileShape = RoundedCornerShape(6.dp)
 
-    ListScreen(
-        header = {
-            ScreenHeader(title = "Search", nav = HeaderNav.home(onClose))
+    PinnedListScreen(
+        header = { halo ->
+            ScreenHeader(title = "Search", nav = HeaderNav.home(onClose), halo = halo)
         },
+        pinned = {
+            PhotosSearchBar(
+                query = query,
+                onQueryChange = onQueryChange,
+                placeholder = "Search photos, albums, dates",
+            )
+        },
+        pinnedBottomGap = 16.dp,
         bottomPadding = 140.dp,
+        scrollState = scrollState,
         overlay = {
             PhotosBottomTabs(
                 selectedTab = PhotosSectionTab.Search,
@@ -868,13 +887,6 @@ fun PhotosSearchScreen(
             )
         },
     ) {
-        PhotosSearchBar(
-            query = query,
-            onQueryChange = onQueryChange,
-            placeholder = "Search photos, albums, dates",
-            modifier = Modifier.padding(bottom = 16.dp),
-        )
-
         val sectionText = if (query.isBlank()) {
             "Recent (${results.size})"
         } else {

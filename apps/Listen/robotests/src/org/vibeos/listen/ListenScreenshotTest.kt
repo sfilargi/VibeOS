@@ -4,6 +4,7 @@
  */
 package org.vibeos.listen
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -20,6 +21,7 @@ import org.robolectric.annotation.Config
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlin.math.abs
 
 /**
  * Robolectric Native Graphics (1272 x 2800 px @ 480 dpi) VibeOS v5 screenshot tests capturing all
@@ -367,7 +369,16 @@ class ListenScreenshotTest {
         val playlistsBefore = screenshotRule.composeRule.onNodeWithText("Playlists").fetchSemanticsNode().boundsInRoot
         val albumsBefore = screenshotRule.composeRule.onNodeWithText("Albums").fetchSemanticsNode().boundsInRoot
         val firstCardBefore = screenshotRule.composeRule.onNodeWithText("Field Recordings").fetchSemanticsNode().boundsInRoot
-        bmpTop.recycle()
+        try {
+            assertEquals("Pinned filter chips must start at headerHeight (104 dp)", 312f, albumsBefore.top, 1.5f)
+            val ax = ((albumsBefore.left + albumsBefore.right) / 2f).toInt()
+            val topSum = brightestRgbSum(bmpTop, ax, albumsBefore.top.toInt(), albumsBefore.top.toInt() + 8)
+            val botSum = brightestRgbSum(bmpTop, ax, albumsBefore.bottom.toInt() - 8, albumsBefore.bottom.toInt())
+            assertTrue("Albums chip top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("Albums chip top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            bmpTop.recycle()
+        }
 
         // Scroll so tinted album cover tiles sit directly behind the pinned filter chips.
         val bmpScrolled = screenshotRule.captureScreen(name = "MusicLibraryScrolled") {
@@ -486,7 +497,15 @@ class ListenScreenshotTest {
             .onNodeWithText("Search podcasts")
             .fetchSemanticsNode().boundsInRoot
         val epBefore = screenshotRule.composeRule.onNodeWithText("Making things slowly").fetchSemanticsNode().boundsInRoot
-        bmpTop.recycle()
+        try {
+            // Outer 48 dp pill sits at headerHeight = 104 dp = 312 px .. 456 px (at 3x DPR).
+            val topSum = brightestRgbSum(bmpTop, 636, 312, 320)
+            val botSum = brightestRgbSum(bmpTop, 636, 448, 456)
+            assertTrue("Podcasts search pill top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("Podcasts search pill top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            bmpTop.recycle()
+        }
 
         // Scroll subscriptions & episodes behind the pinned "Search podcasts" pill.
         val bmpScrolled = screenshotRule.captureScreen(name = "PodHomeScrolled") {
@@ -520,4 +539,10 @@ class ListenScreenshotTest {
             bmpScrolled.recycle()
         }
     }
+
+    private fun brightestRgbSum(bmp: Bitmap, x: Int, y0: Int, y1: Int): Int =
+        (y0 until y1).maxOf { y ->
+            val px = bmp.getPixel(x, y)
+            Color.red(px) + Color.green(px) + Color.blue(px)
+        }
 }

@@ -54,6 +54,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.vibeos.ui.components.BottomBar
 import com.vibeos.ui.components.BottomFloating
 import com.vibeos.ui.components.CircleIconButton
+import com.vibeos.ui.components.FloatingSearchPill
+import com.vibeos.ui.components.LocalFloatingOverlay
 import com.vibeos.ui.components.ScaleSlider
 import com.vibeos.ui.components.SegmentedTabs
 import com.vibeos.ui.components.cssBorderInset
@@ -216,17 +218,11 @@ internal fun PhotosSearchBar(
             state.setTextAndPlaceCursorAtEnd(query)
         }
     }
-    val shape = RoundedCornerShape(24.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .clip(shape)
-            .vibeOutline(shape)
-            .padding(cssBorderInset())
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    FloatingSearchPill(
+        modifier = modifier,
+        height = 48.dp,
+        floating = LocalFloatingOverlay.current,
+        horizontalPadding = 16.dp,
     ) {
         VibeIcon(VibeIcons.Search, 18.dp)
         VibeTextField(

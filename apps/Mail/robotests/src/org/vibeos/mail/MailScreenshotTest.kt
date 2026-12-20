@@ -4,9 +4,11 @@
  */
 package org.vibeos.mail
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
@@ -19,6 +21,7 @@ import org.robolectric.annotation.Config
 import org.vibeos.rams.screenshot.RamsScreenshotRule
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlin.math.abs
 
 /**
  * Robolectric Native Graphics (`1272 x 2800 px` @ `480 dpi` / DPR 3) VibeOS v5 screenshot tests
@@ -279,7 +282,16 @@ class MailScreenshotTest {
         val inboxBefore = screenshotRule.composeRule.onNodeWithText("Inbox").fetchSemanticsNode().boundsInRoot
         val starredBefore = screenshotRule.composeRule.onNodeWithText("Starred").fetchSemanticsNode().boundsInRoot
         val priyaBefore = screenshotRule.composeRule.onNodeWithText("Lunch photos").fetchSemanticsNode().boundsInRoot
-        bmpTop.recycle()
+        try {
+            assertEquals("Pinned folder chips must start at headerHeight (104 dp)", 312f, starredBefore.top, 1.5f)
+            val sx = ((starredBefore.left + starredBefore.right) / 2f).toInt()
+            val topSum = brightestRgbSum(bmpTop, sx, starredBefore.top.toInt(), starredBefore.top.toInt() + 8)
+            val botSum = brightestRgbSum(bmpTop, sx, starredBefore.bottom.toInt() - 8, starredBefore.bottom.toInt())
+            assertTrue("Starred chip top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("Starred chip top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            bmpTop.recycle()
+        }
 
         // Scroll email rows directly behind the pinned folder chips.
         val bmpScrolled = screenshotRule.captureScreen(name = "MailInboxScrolled") {
@@ -318,4 +330,78 @@ class MailScreenshotTest {
             bmpScrolled.recycle()
         }
     }
+
+    @Test
+    fun mailSearchBarStaysPinnedAndUndimmedOnScroll() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        val base = mockupInboxMessages()
+        val manyResults = base + base.mapIndexed { idx, msg ->
+            msg.copy(id = 200L + idx, subject = "${msg.subject} #$idx")
+        }
+        screenshotRule.composeRule.mainClock.autoAdvance = false
+
+        val bmpTop = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                MailSearchContent(
+                    query = "review",
+                    results = manyResults,
+                    nowMillis = nowDec17,
+                    zoneId = zone,
+                    scrollState = ScrollState(initial = 0),
+                )
+            }
+        }
+        val fieldBefore = screenshotRule.composeRule
+            .onNodeWithContentDescription("Search mail")
+            .fetchSemanticsNode().boundsInRoot
+        val firstResultBefore = screenshotRule.composeRule
+            .onNodeWithText("Lunch photos")
+            .fetchSemanticsNode().boundsInRoot
+        try {
+            // Outer 52 dp pill sits at headerHeight = 104 dp = 312 px .. 468 px (at 3x DPR).
+            val topSum = brightestRgbSum(bmpTop, 636, 312, 320)
+            val botSum = brightestRgbSum(bmpTop, 636, 460, 468)
+            assertTrue("Mail search pill top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("Mail search pill top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            bmpTop.recycle()
+        }
+
+        val bmpScrolled = screenshotRule.captureScreen(name = "MailSearchScrolled") {
+            VibeTheme {
+                MailSearchContent(
+                    query = "review",
+                    results = manyResults,
+                    nowMillis = nowDec17,
+                    zoneId = zone,
+                    scrollState = ScrollState(initial = 480),
+                )
+            }
+        }
+        try {
+            val fieldAfter = screenshotRule.composeRule
+                .onNodeWithContentDescription("Search mail")
+                .fetchSemanticsNode().boundsInRoot
+            val firstResultAfter = screenshotRule.composeRule
+                .onNodeWithText("Lunch photos")
+                .fetchSemanticsNode().boundsInRoot
+            assertEquals(fieldBefore.top, fieldAfter.top, 0.5f)
+            assertEquals(fieldBefore.bottom, fieldAfter.bottom, 0.5f)
+            assertTrue("Mail search results must scroll upward", firstResultAfter.top < firstResultBefore.top - 400f)
+            assertEquals(
+                "Pinned Mail search pill interior must be opaque black",
+                Color.BLACK,
+                bmpScrolled.getPixel(920, 390),
+            )
+        } finally {
+            bmpScrolled.recycle()
+        }
+    }
+
+    private fun brightestRgbSum(bmp: Bitmap, x: Int, y0: Int, y1: Int): Int =
+        (y0 until y1).maxOf { y ->
+            val px = bmp.getPixel(x, y)
+            Color.red(px) + Color.green(px) + Color.blue(px)
+        }
 }

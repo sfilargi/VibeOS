@@ -4,6 +4,7 @@
  */
 package org.vibeos.messages
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -21,6 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.vibeos.rams.screenshot.RamsScreenshotRule
+import kotlin.math.abs
 
 /**
  * Captures all 10 VibeOS v5 Messages mockup screens through production `RamsMessagesLib`
@@ -255,7 +257,16 @@ class MessagesScreenshotTest {
         val firstRowBefore = screenshotRule.composeRule
             .onNodeWithText("Sunday message match #1 — see you at noon")
             .fetchSemanticsNode().boundsInRoot
-        bmpTop.recycle()
+        try {
+            assertEquals("Pinned filter chips must start at headerHeight (104 dp)", 312f, starredBefore.top, 1.5f)
+            val sx = ((starredBefore.left + starredBefore.right) / 2f).toInt()
+            val topSum = brightestRgbSum(bmpTop, sx, starredBefore.top.toInt(), starredBefore.top.toInt() + 8)
+            val botSum = brightestRgbSum(bmpTop, sx, starredBefore.bottom.toInt() - 8, starredBefore.bottom.toInt())
+            assertTrue("Starred chip top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("Starred chip top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            bmpTop.recycle()
+        }
 
         // Scroll search results directly behind the pinned filter chip row.
         val bmpScrolled = screenshotRule.captureScreen(name = "MsgSearchScrolled") {
@@ -296,4 +307,10 @@ class MessagesScreenshotTest {
             bmpScrolled.recycle()
         }
     }
+
+    private fun brightestRgbSum(bmp: Bitmap, x: Int, y0: Int, y1: Int): Int =
+        (y0 until y1).maxOf { y ->
+            val px = bmp.getPixel(x, y)
+            Color.red(px) + Color.green(px) + Color.blue(px)
+        }
 }

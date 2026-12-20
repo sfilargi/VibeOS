@@ -56,11 +56,13 @@ import com.vibeos.ui.components.AccentDot
 import com.vibeos.ui.components.Chip
 import com.vibeos.ui.components.CircleIconButton
 import com.vibeos.ui.components.FloatingPillButton
+import com.vibeos.ui.components.FloatingSearchPill
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.InitialBadge
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
+import com.vibeos.ui.components.LocalFloatingOverlay
 import com.vibeos.ui.components.PillButton
 import com.vibeos.ui.components.PinnedListScreen
 import com.vibeos.ui.components.RowValue
@@ -679,6 +681,7 @@ fun MailSearchContent(
     onQueryChange: (String) -> Unit = {},
     onOpenMessage: (MailMessage) -> Unit = {},
     onBack: () -> Unit = {},
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     val searchState = rememberTextFieldState(query)
     LaunchedEffect(searchState) {
@@ -687,48 +690,41 @@ fun MailSearchContent(
             .collect { onQueryChange(it) }
     }
 
-    val shape = RoundedCornerShape(26.dp)
-    val borderInset = cssBorderInset()
-
-    ListScreen(
-        header = {
-            ScreenHeader(title = "Search", nav = HeaderNav.back(onBack))
+    PinnedListScreen(
+        header = { halo ->
+            ScreenHeader(title = "Search", nav = HeaderNav.back(onBack), halo = halo)
         },
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .clip(shape)
-                .vibeOutline(shape)
-                .padding(horizontal = 16.dp + borderInset),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VibeIcon(VibeIcons.Search, 18.dp, tint = VibeTheme.colors.content.copy(alpha = VibeAlpha.Muted))
-            VibeTextField(
-                state = searchState,
-                placeholder = "Search mail",
-                modifier = Modifier
-                    .weight(1f)
-                    .height(40.dp),
-                style = vibeTextStyle(16.sp),
-                contentDescription = "Search mail",
-            )
-            if (searchState.text.isNotEmpty()) {
-                CircleIconButton(
-                    icon = VibeIcons.Close,
-                    contentDescription = "Clear search",
-                    onClick = { searchState.setTextAndPlaceCursorAtEnd("") },
-                    size = 32.dp,
-                    iconSize = 16.dp,
-                    outlined = false,
+        pinned = {
+            FloatingSearchPill(
+                height = 52.dp,
+                floating = LocalFloatingOverlay.current,
+                horizontalPadding = 16.dp,
+            ) {
+                VibeIcon(VibeIcons.Search, 18.dp, tint = VibeTheme.colors.content.copy(alpha = VibeAlpha.Muted))
+                VibeTextField(
+                    state = searchState,
+                    placeholder = "Search mail",
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp),
+                    style = vibeTextStyle(16.sp),
+                    contentDescription = "Search mail",
                 )
+                if (searchState.text.isNotEmpty()) {
+                    CircleIconButton(
+                        icon = VibeIcons.Close,
+                        contentDescription = "Clear search",
+                        onClick = { searchState.setTextAndPlaceCursorAtEnd("") },
+                        size = 32.dp,
+                        iconSize = 16.dp,
+                        outlined = false,
+                    )
+                }
             }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
+        },
+        pinnedBottomGap = 12.dp,
+        scrollState = scrollState,
+    ) {
         when {
             query.isBlank() -> {
                 VibeText(

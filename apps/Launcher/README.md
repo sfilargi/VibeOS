@@ -95,6 +95,11 @@ adb shell dumpsys package org.vibeos.launcher | grep -E "BIND_APPWIDGET|READ_SEA
 # - Tap the bottom floating "Search" bar: type queries matching installed apps, real contacts (verify Call,
 #   Message, and open contact), and Settings pages (verify VibeOS and AOSP Settings deep links open cleanly),
 #   and confirm zero network traffic / web results.
+# - Pinned search bars (AllAppsDrawer, HomeSearchScreen, WidgetPickerScreen, owner 2026-12-19):
+#   removed per-screen +8 dp pinnedTop overrides so all three inherit PinnedHeaderScaffold's headerHeight
+#   default (16 dp below the title row, single opaque block with one halo below). Verify on All apps,
+#   Home search, and Widgets that the search bar sits right under the title at full brightness, stays put
+#   while the list scrolls, and rows fade cleanly under the block.
 # - Notification dots:
 #   - Post a notification (e.g. SMS / Mail / 3rd-party app): verify an orange (#F26B1F) dot appears at the
 #     top-right of the icon circle on Home, in the dock, on any folder containing the app, inside the open

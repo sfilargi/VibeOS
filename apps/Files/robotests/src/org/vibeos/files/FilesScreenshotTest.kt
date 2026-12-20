@@ -4,10 +4,16 @@
  */
 package org.vibeos.files
 
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,6 +24,7 @@ import java.io.File
 import java.nio.file.Files
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlin.math.abs
 
 /**
  * Robolectric Native Graphics (`1272 x 2800 px` @ `480 dpi` / DPR 3) VibeOS v5 screenshot tests
@@ -379,4 +386,81 @@ class FilesScreenshotTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun filesSearchBarStaysPinnedAndUndimmedOnScroll() {
+        if (RamsScreenshotRule.requestedV5Screens() != null) return
+
+        val manyResults = (1..16).map { i ->
+            FileEntry("Downloads/Document_$i.pdf", "Document_$i.pdf", false, 240_000L, nowMs, "Downloads")
+        }
+        screenshotRule.composeRule.mainClock.autoAdvance = false
+
+        val bmpTop = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                FilesSearchScreen(
+                    queryState = rememberTextFieldState("pdf"),
+                    results = manyResults,
+                    nowMs = nowMs,
+                    zoneId = zone,
+                    onBack = {},
+                    onOpenEntry = {},
+                    scrollState = ScrollState(initial = 0),
+                )
+            }
+        }
+        val fieldBefore = screenshotRule.composeRule
+            .onNodeWithContentDescription("Search files")
+            .fetchSemanticsNode().boundsInRoot
+        val firstRowBefore = screenshotRule.composeRule
+            .onNodeWithText("Document_1.pdf")
+            .fetchSemanticsNode().boundsInRoot
+        try {
+            // Outer 48 dp pill sits at headerHeight = 104 dp = 312 px .. 456 px (at 3x DPR).
+            val topSum = brightestRgbSum(bmpTop, 636, 312, 320)
+            val botSum = brightestRgbSum(bmpTop, 636, 448, 456)
+            assertTrue("Files search pill top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("Files search pill top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            bmpTop.recycle()
+        }
+
+        val bmpScrolled = screenshotRule.captureScreen(name = "FilesSearchScrolled") {
+            VibeTheme {
+                FilesSearchScreen(
+                    queryState = rememberTextFieldState("pdf"),
+                    results = manyResults,
+                    nowMs = nowMs,
+                    zoneId = zone,
+                    onBack = {},
+                    onOpenEntry = {},
+                    scrollState = ScrollState(initial = 480),
+                )
+            }
+        }
+        try {
+            val fieldAfter = screenshotRule.composeRule
+                .onNodeWithContentDescription("Search files")
+                .fetchSemanticsNode().boundsInRoot
+            val firstRowAfter = screenshotRule.composeRule
+                .onNodeWithText("Document_1.pdf")
+                .fetchSemanticsNode().boundsInRoot
+            assertEquals(fieldBefore.top, fieldAfter.top, 0.5f)
+            assertEquals(fieldBefore.bottom, fieldAfter.bottom, 0.5f)
+            assertTrue("Files search results must scroll upward", firstRowAfter.top < firstRowBefore.top - 400f)
+            assertEquals(
+                "Pinned Files search pill interior must be opaque black",
+                Color.BLACK,
+                bmpScrolled.getPixel(920, 384),
+            )
+        } finally {
+            bmpScrolled.recycle()
+        }
+    }
+
+    private fun brightestRgbSum(bmp: Bitmap, x: Int, y0: Int, y1: Int): Int =
+        (y0 until y1).maxOf { y ->
+            val px = bmp.getPixel(x, y)
+            Color.red(px) + Color.green(px) + Color.blue(px)
+        }
 }

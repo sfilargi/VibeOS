@@ -4,9 +4,11 @@
  */
 package org.vibeos.settings
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
@@ -18,6 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.vibeos.rams.screenshot.RamsScreenshotRule
+import kotlin.math.abs
 
 /**
  * Captures all 28 VibeOS v5 Settings mockup screens through the production `RamsSettingsLib`
@@ -478,7 +481,17 @@ class VibeSettingsV5ScreenshotTest {
         }
         val pillBefore = screenshotRule.composeRule.onNodeWithText("Search settings").fetchSemanticsNode().boundsInRoot
         val accountBefore = screenshotRule.composeRule.onNodeWithText("Your account").fetchSemanticsNode().boundsInRoot
-        bmpTop.recycle()
+        try {
+            // Pill sits at headerHeight (104 dp = 312 px, 16 dp below title row) with undimmed outline.
+            assertEquals("Search settings pill top must match headerHeight (104 dp)", 312f, pillBefore.top, 1.5f)
+            val cx = ((pillBefore.left + pillBefore.right) / 2f).toInt()
+            val topSum = brightestRgbSum(bmpTop, cx, pillBefore.top.toInt(), pillBefore.top.toInt() + 8)
+            val botSum = brightestRgbSum(bmpTop, cx, pillBefore.bottom.toInt() - 8, pillBefore.bottom.toInt())
+            assertTrue("Search settings pill top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("Search settings pill top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            bmpTop.recycle()
+        }
 
         // Scroll so list rows pass directly behind the pinned "Search settings" pill.
         val bmpScrolled = screenshotRule.captureScreen(name = "SetMainScrolled") {
@@ -493,7 +506,7 @@ class VibeSettingsV5ScreenshotTest {
             assertEquals(pillBefore.bottom, pillAfter.bottom, 0.5f)
             assertTrue("Settings list must scroll upward under search pill", accountAfter.top < accountBefore.top - 400f)
 
-            // Sample right-hand interior of the 52 dp pill (y = 120..172 dp = 360..516 px; centerY = 438 px).
+            // Sample right-hand interior of the 52 dp pill (y = 104..156 dp = 312..468 px; centerY = 390 px).
             val interiorX = 960
             val interiorY = ((pillAfter.top + pillAfter.bottom) / 2f).toInt()
             assertEquals(
@@ -504,7 +517,57 @@ class VibeSettingsV5ScreenshotTest {
         } finally {
             bmpScrolled.recycle()
         }
+
+        // SettingsSearchScreen also pins its search bar at headerHeight (104 dp) with undimmed outline.
+        val bmpSearchTop = screenshotRule.captureScreen(name = null) {
+            VibeTheme {
+                SettingsSearchScreen(showHardware = true, scrollState = ScrollState(initial = 0))
+            }
+        }
+        val searchFieldBefore = screenshotRule.composeRule
+            .onNodeWithContentDescription("Search settings")
+            .fetchSemanticsNode().boundsInRoot
+        val firstRowBefore = screenshotRule.composeRule
+            .onNodeWithText("Network and internet")
+            .fetchSemanticsNode().boundsInRoot
+        try {
+            val topSum = brightestRgbSum(bmpSearchTop, 636, 312, 320)
+            val botSum = brightestRgbSum(bmpSearchTop, 636, 448, 456)
+            assertTrue("SettingsSearch pill top outline dimmed ($topSum)", topSum >= 690)
+            assertTrue("SettingsSearch pill top ($topSum) vs bottom ($botSum) mismatch", abs(topSum - botSum) <= 12)
+        } finally {
+            bmpSearchTop.recycle()
+        }
+
+        val bmpSearchScrolled = screenshotRule.captureScreen(name = "SettingsSearchScrolled") {
+            VibeTheme {
+                SettingsSearchScreen(showHardware = true, scrollState = ScrollState(initial = 480))
+            }
+        }
+        try {
+            val searchFieldAfter = screenshotRule.composeRule
+                .onNodeWithContentDescription("Search settings")
+                .fetchSemanticsNode().boundsInRoot
+            val firstRowAfter = screenshotRule.composeRule
+                .onNodeWithText("Network and internet")
+                .fetchSemanticsNode().boundsInRoot
+            assertEquals(searchFieldBefore.top, searchFieldAfter.top, 0.5f)
+            assertTrue("SettingsSearch list must scroll upward", firstRowAfter.top < firstRowBefore.top - 400f)
+            assertEquals(
+                "Pinned SettingsSearch pill interior must be opaque black",
+                Color.BLACK,
+                bmpSearchScrolled.getPixel(920, 384),
+            )
+        } finally {
+            bmpSearchScrolled.recycle()
+        }
     }
+
+    private fun brightestRgbSum(bmp: Bitmap, x: Int, y0: Int, y1: Int): Int =
+        (y0 until y1).maxOf { y ->
+            val px = bmp.getPixel(x, y)
+            Color.red(px) + Color.green(px) + Color.blue(px)
+        }
 
     @Test
     fun captureAllNotificationSubpagesV5() {

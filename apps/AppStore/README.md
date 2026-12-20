@@ -132,6 +132,12 @@ bash vendor/vibeos/apps/AppStore/tests/run.sh
   logs the real exception and renders `"Unknown."` instead of `"It cannot connect."`).
 - Delete an installed app, confirm it vanishes from `Installed` and appears under `Deleted`, tap
   `Put back` to verify data & reach toggles survive, then delete and complete 2-step `Erase`.
+- **Pinned `"Search the store"` bar (`AppStoreInstalled` & `AppStoreUpdates`, owner 2026-12-19):**
+  Moved `SearchEntryPill` out of the scrolling `LazyColumn` into shared `PinnedHeaderScaffold`
+  (`FloatingSearchPill`, `16 dp` below the `"App store"` title row, single opaque block with one
+  halo below). Verify on both `Installed` and `Updates` tabs that the search pill sits right under
+  the title at full brightness (no header halo on its top outline), stays put while the list
+  scrolls, and rows fade cleanly beneath the block.
 
 ## What Is Not Done Yet
 
