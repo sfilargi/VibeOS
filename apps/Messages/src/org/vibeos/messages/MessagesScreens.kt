@@ -193,6 +193,9 @@ fun MsgListScreen(
                 icon = VibeIcons.Message,
                 text = "Start chat",
                 onClick = onStartChat,
+                // Outlined, not cream-filled (owner 2026-12-19: "there is no reason for start chat to be
+                // filled white. Same in StavMail for writing an email").
+                filled = false,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = d.pageMargin, bottom = d.floatingBottom),

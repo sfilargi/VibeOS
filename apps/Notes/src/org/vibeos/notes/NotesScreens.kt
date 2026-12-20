@@ -395,6 +395,9 @@ fun NotesListContent(
                 icon = VibeIcons.Pen,
                 text = "New note",
                 onClick = onNewNote,
+                // Outlined, not cream-filled (owner 2026-12-19: "there is no reason for start chat to be
+                // filled white. Same in StavMail for writing an email").
+                filled = false,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 24.dp, bottom = 48.dp),
