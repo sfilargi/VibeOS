@@ -37,7 +37,7 @@ Change-Id: I791fb7cbbfbc9f903c022625eb5ab055fb0e1b93
  create mode 100644 services/core/java/com/android/server/policy/ActionKeyGesture.java
 
 diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
-index 907529011c1c..3e0993d581ca 100644
+index 55d2561ee2a5..a98fef4d3057 100644
 --- a/core/res/res/values/config.xml
 +++ b/core/res/res/values/config.xml
 @@ -6684,6 +6684,24 @@
@@ -66,7 +66,7 @@ index 907529011c1c..3e0993d581ca 100644
           on the default display, for device touch tuning (such as edge mistouch and touch scene
           updates). When non-empty, InputMethodManagerService posts asynchronously on its IO
 diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
-index 25d03e1b6803..b515c6b5e27f 100644
+index 6f3474621f3a..340d0b8a3526 100644
 --- a/core/res/res/values/symbols.xml
 +++ b/core/res/res/values/symbols.xml
 @@ -3747,6 +3747,11 @@
@@ -184,10 +184,10 @@ index 000000000000..c7f638212a87
 +    }
 +}
 diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index 62fe666bc990..fbd9358539f0 100644
+index cccd6dc66432..371e245d05a8 100644
 --- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
-@@ -717,6 +717,20 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -713,6 +713,20 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      private String mScreenOffGestureInputDevice;
      private String mScreenOffGestureHandlerPackage;
      private PowerManager.WakeLock mScreenOffGestureWakeLock;
@@ -208,7 +208,7 @@ index 62fe666bc990..fbd9358539f0 100644
      // Palm-to-sleep key filter (config_palmSleepInputDevice): swallow KEYCODE_SLEEP from
      // that touch input device unless the focused window is in the allow-list.
      private String mPalmSleepInputDevice;
-@@ -2371,6 +2385,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2311,6 +2325,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  res.getString(com.android.internal.R.string.config_screenOffGestureInputDevice);
          mScreenOffGestureHandlerPackage = res.getString(
                  com.android.internal.R.string.config_screenOffGestureHandlerPackage);
@@ -224,17 +224,17 @@ index 62fe666bc990..fbd9358539f0 100644
          mPalmSleepInputDevice =
                  res.getString(com.android.internal.R.string.config_palmSleepInputDevice);
          mPalmSleepAllowedPackages = new HashSet<>(Arrays.asList(res.getStringArray(
-@@ -2455,6 +2478,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2391,6 +2414,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  "PhoneWindowManager.mPowerKeyWakeLock");
          mScreenOffGestureWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
                  "PhoneWindowManager.mScreenOffGestureWakeLock");
 +        mActionKeyWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
 +                "actionButtonWakeLock");
 +        mActionKeyWakeLock.setReferenceCounted(false);
-         mVolumeKeyCameraWakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
-                 "PhoneWindowManager.mVolumeKeyCameraWakeLock");
-         mVolumeKeyCameraWakeLock.setReferenceCounted(false);
-@@ -4603,6 +4629,99 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         mLidKeyboardAccessibility = mContext.getResources().getInteger(
+                 com.android.internal.R.integer.config_lidKeyboardAccessibility);
+         mLidNavigationAccessibility = mContext.getResources().getInteger(
+@@ -4530,6 +4556,99 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          mHandler.post(() -> mContext.sendBroadcastAsUser(intent, UserHandle.SYSTEM));
      }
  
@@ -331,10 +331,10 @@ index 62fe666bc990..fbd9358539f0 100644
 +        mHandler.post(() -> mContext.sendBroadcastAsUser(intent, UserHandle.SYSTEM));
 +    }
 +
-     private boolean isAllowedVolumeCameraDevice(KeyEvent event) {
-         final InputDevice device = mInputManager.getInputDevice(event.getDeviceId());
-         if (device == null || device.isExternal()) {
-@@ -4822,6 +4941,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     // TODO(b/117479243): handle it in InputPolicy
+     /** {@inheritDoc} */
+     @Override
+@@ -4593,6 +4712,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
  
          final boolean interactive =
                  (policyFlags & WindowManagerPolicyConstants.FLAG_INTERACTIVE) != 0;
@@ -350,7 +350,7 @@ index 62fe666bc990..fbd9358539f0 100644
          if (isScreenOffGestureKey(event)) {
              if (down && !interactive && event.getRepeatCount() == 0) {
                  sendScreenOffGesture(event);
-@@ -5899,6 +6027,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -5667,6 +5795,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          }
  
          setPendingWakingUpGroup(Display.INVALID_DISPLAY_GROUP);

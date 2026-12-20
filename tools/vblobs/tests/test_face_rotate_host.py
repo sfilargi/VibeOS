@@ -91,11 +91,29 @@ class FaceRotateContractTests(unittest.TestCase):
         self.assertNotIn("STRENGTH_STRONG", fs_txt)
         self.assertNotIn("STRENGTH_WEAK", fs_txt)
 
-    @unittest.skipUnless(
-        os.path.exists(JAVAC) and os.path.exists(RUN),
-        "needs the source tree's JDK",
-    )
-    def test_orientation_solution_junit(self):
-        r = subprocess.run(["bash", RUN], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("OK (", r.stdout)
+    def test_orientation_solution_removed_and_face_callback_hardened(self):
+        # OplusOrientationSolution (patch 0026 + 0034 hunk) removed; standard AOSP OrientationEventListener used.
+        self.assertFalse(
+            os.path.exists(
+                os.path.join(TOP, "frameworks/base/core/java/android/view/OplusOrientationSolution.java")
+            )
+        )
+        oel_path = os.path.join(
+            TOP, "frameworks/base/core/java/android/view/OrientationEventListener.java"
+        )
+        with open(oel_path, encoding="utf-8") as f:
+            self.assertNotIn("OplusOrientationSolution", f.read())
+
+        # Hardware IFace AidlResponseHandler callback fix from trimmed 0034 remains intact.
+        handler_path = os.path.join(
+            TOP,
+            "frameworks/base/services/core/java/com/android/server/biometrics/"
+            "sensors/face/aidl/AidlResponseHandler.java",
+        )
+        with open(handler_path, encoding="utf-8") as f:
+            src = f.read()
+        tx_block = src[src.index("public boolean onTransact("):]
+        self.assertLess(
+            tx_block.index("data.enforceInterface(ISessionCallback.DESCRIPTOR);"),
+            tx_block.index("return super.onTransact(code, data, reply, flags);"),
+        )

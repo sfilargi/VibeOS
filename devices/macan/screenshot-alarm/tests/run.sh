@@ -1,8 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Host JUnit tests for screenshot-alarm:
-# - PowerOffAlarmPolicy & ScreenshotSettingsDefaults (../core)
-# - OplusThreeFingerGestureDetector & OplusScreenRecordPrivacyPolicy (frameworks/base WMS)
+# Host JUnit tests for screenshot-alarm device core (PowerOffAlarmPolicy &
+# ScreenshotSettingsDefaults). OxygenOS WMS/SystemUI 3-finger/Longshot/privacy
+# framework classes were removed in v37-aosp-policies in favour of unmodified AOSP.
 # Run in the build container or directly on host:
 #   bash vendor/vibeos/devices/macan/screenshot-alarm/tests/run.sh
 # `./vos test` runs it via tools/vblobs/tests/test_screenshot_alarm_host.py.
@@ -15,15 +15,9 @@ jdk=$top/prebuilts/jdk/jdk21/linux-x86/bin
 cp=$top/prebuilts/metalava/junit/junit/4.13.2/junit-4.13.2.jar
 cp=$cp:$top/prebuilts/metalava/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar
 
-wm_dir="$top/frameworks/base/services/core/java/com/android/server/wm"
-scroll_dir="$top/frameworks/base/packages/SystemUI/src/com/android/systemui/screenshot/scroll"
 "$jdk/javac" -Xlint:-options -d "$out/classes" -cp "$cp" \
-    $(find "$here/../core" "$here/src" -name '*.java' | sort) \
-    "$wm_dir/OplusThreeFingerGestureDetector.java" \
-    "$wm_dir/OplusScreenRecordPrivacyPolicy.java" \
-    "$scroll_dir/OplusLongshotPolicy.java" \
-    "$scroll_dir/OplusLongshotStitcher.java"
+    $(find "$here/../core" "$here/src/org" -name '*.java' | sort)
 
-tests=$(cd "$here/src" && find . -name '*Test.java' | sed 's|^\./||; s|\.java$||; s|/|.|g' | sort)
+tests=$(cd "$here/src" && find org -name '*Test.java' | sed 's|\.java$||; s|/|.|g' | sort)
 "$jdk/java" -Dvibeos.top="$top" -cp "$out/classes:$cp" \
     org.junit.runner.JUnitCore $tests

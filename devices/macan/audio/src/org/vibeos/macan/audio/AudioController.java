@@ -465,6 +465,9 @@ final class AudioController {
         f.addAction(Intent.ACTION_SCREEN_OFF);
         f.addAction(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_USER_SWITCHED);
+        // Forward AOSP ringer-mode changes to libopluspal.so via AudioManager.setParameters
+        // (AudioService.java:7703 broadcasts INTERNAL_RINGER_MODE_CHANGED_ACTION on every change).
+        f.addAction(AudioManager.INTERNAL_RINGER_MODE_CHANGED_ACTION);
         mContext.registerReceiverAsUser(
                 new BroadcastReceiver() {
                     @Override
@@ -472,6 +475,8 @@ final class AudioController {
                         String action = intent.getAction();
                         if (Intent.ACTION_USER_SWITCHED.equals(action)) {
                             mHandler.post(AudioController.this::syncSettingsParameters);
+                        } else if (AudioManager.INTERNAL_RINGER_MODE_CHANGED_ACTION.equals(action)) {
+                            mHandler.post(AudioController.this::syncRingerModeParameter);
                         } else if (Intent.ACTION_SCREEN_OFF.equals(action)
                                 || Intent.ACTION_SCREEN_ON.equals(action)) {
                             mHandler.post(AudioController.this::updateCamcorderOrientationState);
@@ -482,6 +487,10 @@ final class AudioController {
                 f,
                 null,
                 mHandler);
+    }
+
+    private void syncRingerModeParameter() {
+        sendParam(AudioParamsPolicy.ringerModeParam(mAudioManager.getRingerModeInternal()));
     }
 
     private void registerCamcorderOrientationTracker() {

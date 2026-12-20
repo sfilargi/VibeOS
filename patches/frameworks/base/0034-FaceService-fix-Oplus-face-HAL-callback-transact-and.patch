@@ -1,0 +1,141 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] FaceService: fix Oplus face HAL callback transact and
+ eye-open observer scoping
+
+Address Release 15 review findings for the macan UFF IFace HAL compat
+bridge (patch 0025):
+- Intercept custom Oplus binder callback transaction 1001 in
+  AidlResponseHandler before super.onTransact() and call enforceInterface()
+  once so the generated AIDL stub does not double-consume the interface token.
+- Deduplicate and scope FaceProvider require-eyes-open ContentObserver updates
+  to the changed userId.
+
+Change-Id: If4209401648180d23dfb70d6674f3823f163c76a
+---
+ .../face/aidl/AidlResponseHandler.java        | 12 ++---
+ .../sensors/face/aidl/FaceProvider.java       | 44 ++++++++++++++++---
+ 2 files changed, 41 insertions(+), 15 deletions(-)
+
+diff --git a/services/core/java/com/android/server/biometrics/sensors/face/aidl/AidlResponseHandler.java b/services/core/java/com/android/server/biometrics/sensors/face/aidl/AidlResponseHandler.java
+index fb5203984861..3142514a765a 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/face/aidl/AidlResponseHandler.java
++++ b/services/core/java/com/android/server/biometrics/sensors/face/aidl/AidlResponseHandler.java
+@@ -355,13 +355,9 @@ public class AidlResponseHandler extends ISessionCallback.Stub {
+     @Override
+     public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
+             throws RemoteException {
+-        if (super.onTransact(code, data, reply, flags)) {
+-            return true;
+-        }
+-        if (!SystemProperties.getBoolean(PROP_OPLUS_HAL_COMPAT, false)) {
+-            return false;
+-        }
+-        if (code == OPLUS_TX_ON_FACE_CMD) {
++        if (code == OPLUS_TX_ON_FACE_CMD
++                && SystemProperties.getBoolean(PROP_OPLUS_HAL_COMPAT, false)) {
++            data.enforceInterface(ISessionCallback.DESCRIPTOR);
+             try {
+                 final int cmdId = data.readInt();
+                 final int resultLen = data.readInt();
+@@ -377,7 +373,7 @@ public class AidlResponseHandler extends ISessionCallback.Stub {
+             }
+             return true;
+         }
+-        return false;
++        return super.onTransact(code, data, reply, flags);
+     }
+ 
+     @Override
+diff --git a/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceProvider.java b/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceProvider.java
+index 1c3b11e5e58f..9992fd8647ba 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceProvider.java
++++ b/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceProvider.java
+@@ -97,6 +97,7 @@ import org.json.JSONObject;
+ import java.io.FileDescriptor;
+ import java.io.PrintWriter;
+ import java.util.ArrayList;
++import java.util.Collection;
+ import java.util.List;
+ import java.util.concurrent.atomic.AtomicLong;
+ import java.util.function.Function;
+@@ -956,6 +957,9 @@ public class FaceProvider implements IBinder.DeathRecipient, ServiceProvider {
+                 resolver, Settings.Secure.FACE_UNLOCK_ATTENTION_REQUIRED, 1, userId) != 0;
+     }
+ 
++    private int mLastOplusEyesOpenUser = UserHandle.USER_NULL;
++    private Boolean mLastOplusEyesOpenValue;
++
+     private void initOplusHalCompatIfEnabled() {
+         if (!isOplusHalCompatEnabled() || mTestHalEnabled) {
+             return;
+@@ -978,19 +982,31 @@ public class FaceProvider implements IBinder.DeathRecipient, ServiceProvider {
+         if (resolver != null) {
+             final ContentObserver eyesObserver = new ContentObserver(mHandler) {
+                 @Override
+-                public void onChange(boolean selfChange, @Nullable Uri uri) {
+-                    final int userId = ActivityManager.getCurrentUser();
+-                    final String changedKey = uri != null ? uri.getLastPathSegment() : null;
++                public void onChange(boolean selfChange, @NonNull Collection<Uri> uris,
++                        int flags, int userId) {
++                    final int targetUserId = userId >= 0
++                            ? userId : ActivityManager.getCurrentUser();
++                    String changedKey = null;
++                    for (Uri uri : uris) {
++                        if (uri != null) {
++                            changedKey = uri.getLastPathSegment();
++                            if (changedKey != null) {
++                                break;
++                            }
++                        }
++                    }
+                     final boolean enabled;
+                     if (Settings.Secure.FACE_UNLOCK_ATTENTION_REQUIRED.equals(changedKey)) {
+                         enabled = Settings.Secure.getIntForUser(
+                                 resolver, Settings.Secure.FACE_UNLOCK_ATTENTION_REQUIRED,
+-                                1, userId) != 0;
++                                1, targetUserId) != 0;
+                     } else {
+-                        enabled = isOplusEyesOpenRequired(mContext, userId);
++                        enabled = isOplusEyesOpenRequired(mContext, targetUserId);
++                    }
++                    syncOplusEyesOpenSettings(targetUserId, enabled);
++                    if (targetUserId == ActivityManager.getCurrentUser()) {
++                        pushOplusEyesOpenIfChanged(targetUserId, enabled);
+                     }
+-                    syncOplusEyesOpenSettings(userId, enabled);
+-                    sendOplusSettingSwitchStatus(OPLUS_SWITCH_CLOSE_EYE_DETECT, enabled);
+                 }
+             };
+             resolver.registerContentObserver(
+@@ -1013,12 +1029,26 @@ public class FaceProvider implements IBinder.DeathRecipient, ServiceProvider {
+             }
+             final boolean eyesOpen = isOplusEyesOpenRequired(mContext, userId);
+             syncOplusEyesOpenSettings(userId, eyesOpen);
++            mLastOplusEyesOpenUser = userId;
++            mLastOplusEyesOpenValue = eyesOpen;
+             sendOplusSettingSwitchStatus(OPLUS_SWITCH_CLOSE_EYE_DETECT, eyesOpen);
+         });
+     }
+ 
+     private void persistAndPushOplusEyesOpen(int userId, boolean enabled) {
+         syncOplusEyesOpenSettings(userId, enabled);
++        if (userId == ActivityManager.getCurrentUser()) {
++            pushOplusEyesOpenIfChanged(userId, enabled);
++        }
++    }
++
++    private void pushOplusEyesOpenIfChanged(int userId, boolean enabled) {
++        if (mLastOplusEyesOpenUser == userId
++                && Boolean.valueOf(enabled).equals(mLastOplusEyesOpenValue)) {
++            return;
++        }
++        mLastOplusEyesOpenUser = userId;
++        mLastOplusEyesOpenValue = enabled;
+         sendOplusSettingSwitchStatus(OPLUS_SWITCH_CLOSE_EYE_DETECT, enabled);
+     }
+ 
+-- 
+2.47.3
+

@@ -88,43 +88,27 @@ class FaceFillLightContractTests(unittest.TestCase):
         self.assertIn('SETTING_KEY = "oplus_customize_face_unlock_screen_fill_light"', ctrl_txt)
         self.assertIn('PROP_FACE_FILL_LIGHT = "ro.vibeos.face.fill_light"', ctrl_txt)
 
-    def test_systemui_resources_and_rams_non_collision(self):
-        res_xml = os.path.join(SYSUI_DIR, "res/values/vibeos_face_fill_light.xml")
-        root = ET.parse(res_xml).getroot()
-        strings = {el.attrib["name"]: el.text for el in root.findall("string")}
-        dimens = {el.attrib["name"]: el.text for el in root.findall("dimen")}
-        self.assertEqual(strings["vibeos_face_fill_light_title"], "Brightness Compensation")
-        self.assertEqual(
-            strings["vibeos_face_fill_light_content"],
-            r"Brightening the screen for face recognition\u2026",
-        )
-        self.assertEqual(strings["vibeos_face_fill_light_button"], "Cancel")
-        self.assertEqual(dimens["vibeos_face_fill_light_title_font_size"], "30dp")
-        self.assertEqual(dimens["vibeos_face_fill_light_button_margin_top"], "520dp")
-        self.assertEqual(dimens["vibeos_face_fill_light_button_udfps_offset"], "150dp")
+    def test_systemui_fill_light_removed(self):
+        # Face fill light (patches 0031/0043/0060 and 0034 hunks) removed from SystemUI.
+        for rel in (
+            "res/values/vibeos_face_fill_light.xml",
+            "res/layout/vibeos_face_fill_light_view.xml",
+            "res/drawable/vibeos_face_fill_light_icon.xml",
+            "src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightController.java",
+            "src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightPolicy.java",
+            "src/com/android/systemui/deviceentry/ui/filllight/FaceFillLightView.java",
+        ):
+            self.assertFalse(os.path.exists(os.path.join(SYSUI_DIR, rel)), rel)
 
-        # Verify RamsOS SystemUI overlay does not collide with any vibeos_face_fill_light resource
-        for dirpath, _, filenames in os.walk(RAMS_SYSUI_RES):
-            for fn in filenames:
-                if fn.endswith(".xml"):
-                    with open(os.path.join(dirpath, fn), encoding="utf-8") as f:
-                        self.assertNotIn("vibeos_face_fill_light", f.read())
-
-    def test_hal_compat_ambient_lux_bridge(self):
+    def test_hal_compat_ambient_lux_bridge_removed_and_face_hal_kept(self):
         with open(FACE_SERVICE, encoding="utf-8") as f:
             fs_txt = f.read()
         with open(FACE_PROVIDER, encoding="utf-8") as f:
             fp_txt = f.read()
-        self.assertIn("OPLUS_TX_SEND_FACE_CMD = 1002", fs_txt)
-        self.assertIn("FaceProvider.isOplusHalCompatEnabled()", fs_txt)
-        self.assertIn("OPLUS_CMD_AMBIENT_LUX = 0", fp_txt)
-        self.assertIn("scheduleOplusAmbientLux", fp_txt)
-
-    @unittest.skipUnless(
-        os.path.exists(JAVAC) and os.path.exists(RUN),
-        "needs the source tree's JDK",
-    )
-    def test_face_fill_light_policy_junit(self):
-        r = subprocess.run(["bash", RUN], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("OK (", r.stdout)
+        self.assertNotIn("OPLUS_TX_SEND_FACE_CMD", fs_txt)
+        self.assertNotIn("scheduleOplusAmbientLux", fs_txt)
+        self.assertNotIn("OPLUS_CMD_AMBIENT_LUX", fp_txt)
+        self.assertNotIn("scheduleOplusAmbientLux", fp_txt)
+        # Hardware IFace HAL compat (0025 + trimmed 0034) remains intact.
+        self.assertIn('PROP_OPLUS_HAL_COMPAT = "ro.vibeos.face.oplus_hal_compat"', fp_txt)
+        self.assertIn("pushOplusEyesOpenIfChanged", fp_txt)

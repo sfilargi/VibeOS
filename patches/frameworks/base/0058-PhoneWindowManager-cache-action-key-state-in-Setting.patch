@@ -16,10 +16,10 @@ Change-Id: Ib2716317d644d91dc9d1e6b47fd50b20506a42b1
  1 file changed, 21 insertions(+), 9 deletions(-)
 
 diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index fbd9358539f0..8170d99d5122 100644
+index 371e245d05a8..e2c2515f7654 100644
 --- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
-@@ -731,6 +731,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -727,6 +727,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      private long mActionKeyLastPoke;
      /** A long press began while not interactive: tell the handler when the device has woken. */
      private volatile boolean mActionKeyWakePending;
@@ -28,10 +28,10 @@ index fbd9358539f0..8170d99d5122 100644
      // Palm-to-sleep key filter (config_palmSleepInputDevice): swallow KEYCODE_SLEEP from
      // that touch input device unless the focused window is in the allow-list.
      private String mPalmSleepInputDevice;
-@@ -1011,6 +1013,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
-                         SETTING_VOLUME_KEY_QUICK_LAUNCH), false, this,
-                         UserHandle.USER_ALL);
-             }
+@@ -951,6 +953,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             resolver.registerContentObserver(Settings.Secure.getUriFor(
+                     Settings.Secure.NAV_BAR_KIDS_MODE), false, this,
+                     UserHandle.USER_ALL);
 +            if (mActionKeyCode != 0 && mActionKeyStateSetting != null
 +                    && !mActionKeyStateSetting.isEmpty()) {
 +                resolver.registerContentObserver(Settings.System.getUriFor(
@@ -41,9 +41,9 @@ index fbd9358539f0..8170d99d5122 100644
              updateSettings();
          }
  
-@@ -3067,6 +3075,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
-             } else {
-                 mVolumeKeyQuickLaunchSetting = false;
+@@ -2994,6 +3002,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                     .getBoolean(com.android.internal.R.bool.config_volumeHushGestureEnabled)) {
+                 mRingerToggleChord = VOLUME_HUSH_OFF;
              }
 +            if (mActionKeyCode != 0) {
 +                if (mActionKeyStateSetting == null || mActionKeyStateSetting.isEmpty()) {
@@ -60,7 +60,7 @@ index fbd9358539f0..8170d99d5122 100644
  
              // Configure wake gesture.
              boolean wakeGestureEnabledSetting = Settings.Secure.getIntForUser(resolver,
-@@ -4643,15 +4663,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -4570,15 +4590,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
  
      /** Whether a press of the action key does anything now (no wakelock or broadcast if not). */
      private boolean isActionKeyActive() {

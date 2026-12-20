@@ -16,35 +16,21 @@ ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 
 
 class ThermalW211Test(unittest.TestCase):
-    def test_framework_extension_contract_and_gating(self) -> None:
+    def test_framework_oplus_thermal_extension_removed(self) -> None:
+        # Row 74 / DECISION-2: IOplusThermalService extension (patch 0020) removed;
+        # ThermalManagerService uses standard AOSP IThermal while horae runs in userspace
+        # solely for vendor charger/touch/display HALs.
         src = (
             TREE_ROOT
             / "frameworks/base/services/core/java/com/android/server/power/thermal/"
               "ThermalManagerService.java"
         ).read_text(encoding="utf-8")
 
-        # Gated off by default on non-macan devices.
-        self.assertIn(
-            'SystemProperties.getBoolean(PROP_OPLUS_THERMAL_EXTENSION, false)', src
-        )
-        self.assertIn('"ro.vibeos.thermal.oplus_extension"', src)
-        self.assertIn("mService.setExtension(mOplusThermalExt)", src)
-
-        # Exact stock binder descriptor, sensor name, and transaction codes.
-        self.assertIn('"android.os.IOplusThermalService"', src)
-        self.assertIn('"shell_skin"', src)
-        self.assertIn("OPLUS_TX_UPDATE_SKIN_STATUS = IBinder.FIRST_CALL_TRANSACTION", src)
-        self.assertIn("OPLUS_TX_UPDATE_SKIN_STATUS_NATIVE = 10001", src)
-
-        # Caller UID enforcement (horae runs as system / uid 1000).
-        self.assertIn("Binder.getCallingUid() != Process.SYSTEM_UID", src)
-
-        # Clamping horae's status=-1 (< gear 4) to THROTTLING_NONE and guarding > SHUTDOWN.
-        self.assertIn("status > Temperature.THROTTLING_SHUTDOWN", src)
-        self.assertIn("Math.max(status, Temperature.THROTTLING_NONE)", src)
-
-        # Multi-skin-sensor precedence so sys-therm-0 never clobbers shell_skin.
-        self.assertIn("getHighestStatusSkinTemperatureLocked()", src)
+        self.assertNotIn("PROP_OPLUS_THERMAL_EXTENSION", src)
+        self.assertNotIn("ro.vibeos.thermal.oplus_extension", src)
+        self.assertNotIn("OplusThermalServiceExt", src)
+        self.assertNotIn("android.os.IOplusThermalService", src)
+        self.assertNotIn("getHighestStatusSkinTemperatureLocked", src)
 
     def test_thermal_permissions_manifest(self) -> None:
         manifest = THERMAL_DIR / "permissions" / "AndroidManifest.xml"

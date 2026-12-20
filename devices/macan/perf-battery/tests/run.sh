@@ -1,12 +1,10 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Host tests for perf-battery framework policies, RAM Expansion UI logic,
-# and per-SKU ZRAM configuration:
-#   - OplusAlarmAlignmentPolicy (W7.12)
-#   - OplusScreenOffPowerPolicy (W7.18)
-#   - OplusBatterySaverPolicy (W7.18 stock Battery Saver profile)
+# Host tests for perf-battery RAM Expansion UI logic and per-SKU ZRAM configuration:
 #   - vibeos_ramexpand_core (W7.9 RAM Expansion Settings logic, Rust)
 #   - zram_config.h (W7.9 per-SKU ZRAM & RAM Expansion -> mmd mapping)
+# (OxygenOS framework alarm/wakelock/battery-saver/low-power-brightness policies
+#  were removed in v37-aosp-policies in favour of unmodified AOSP.)
 # Run in the build container:
 #   ./vos shell vendor/vibeos/devices/macan/perf-battery/tests/run.sh
 # `./vos test` runs it too (tools/vblobs/tests/test_perf_battery_host.py).
@@ -15,23 +13,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../../../../../.." && pwd)
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-jdk=$top/prebuilts/jdk/jdk21/linux-x86/bin
-cp=$top/prebuilts/metalava/junit/junit/4.13.2/junit-4.13.2.jar
-cp=$cp:$top/prebuilts/metalava/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar
-
-alarm_policy="$top/frameworks/base/apex/jobscheduler/service/java/com/android/server/alarm/OplusAlarmAlignmentPolicy.java"
-power_policy="$top/frameworks/base/services/core/java/com/android/server/power/OplusScreenOffPowerPolicy.java"
-bs_policy="$top/frameworks/base/services/core/java/com/android/server/power/batterysaver/OplusBatterySaverPolicy.java"
-lpm_brightness="$top/frameworks/base/services/core/java/com/android/server/display/brightness/clamper/OplusLowPowerBrightnessConfig.java"
-
-"$jdk/javac" -Xlint:-options -d "$out/classes" -cp "$cp" \
-    "$alarm_policy" \
-    "$power_policy" \
-    "$bs_policy" \
-    "$lpm_brightness" \
-    $(find "$here/src" -name '*.java' | sort)
-tests=$(cd "$here/src" && find . -name '*Test.java' | sed 's|^\./||; s|\.java$||; s|/|.|g' | sort)
-"$jdk/java" -Dvibeos.top="$top" -cp "$out/classes:$cp" org.junit.runner.JUnitCore $tests
 
 rustc=""
 for cand in "$top"/prebuilts/rust-toolchain/linux-x86/1.96.0/bin/rustc \

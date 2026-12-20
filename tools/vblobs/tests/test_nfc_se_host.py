@@ -72,20 +72,18 @@ class NfcSeHostTests(unittest.TestCase):
         self.assertIn("mOmapiExecutor.shutdownNow()", act)
         self.assertIn("mBgExecutor.shutdownNow()", act)
 
-    def test_secure_element_oplus_compat_pruned_and_narrow_catches(self):
+    def test_secure_element_oplus_compat_removed(self):
+        # Row 96: SecureElement patches 0001..0003 removed in favour of unmodified AOSP SecureElement.
         compat_path = os.path.join(
             TOP, "packages/apps/SecureElement/src/com/android/se/OplusSeCompat.java"
         )
-        if not os.path.isfile(compat_path):
-            self.skipTest("packages/apps/SecureElement not present")
-        with open(compat_path, encoding="utf-8") as f:
-            compat = f.read()
-        self.assertNotIn("com.oplus.euicc", compat)
-        self.assertNotIn("com.finshell.wallet", compat)
-        self.assertNotIn("com.google.android.gms", compat)
-        self.assertNotIn("catch (Throwable", compat)
-        for kept in ("com.android.nfc", "com.android.se", "android.omapi.cts", "org.vibeos.macan.nfcse"):
-            self.assertIn(f'"{kept}"', compat)
+        self.assertFalse(os.path.exists(compat_path))
+        for rel in (
+            "packages/apps/SecureElement/src/com/android/se/SecureElementService.java",
+            "packages/apps/SecureElement/src/com/android/se/Terminal.java",
+        ):
+            with open(os.path.join(TOP, rel), encoding="utf-8") as f:
+                self.assertNotIn("OplusSeCompat", f.read(), rel)
 
     def test_oplus_nfc_hal_no_hardcoded_sn220t_fallback(self):
         with open(os.path.join(NFC_SE, "src/org/vibeos/macan/nfcse/OplusNfcHal.java")) as f:

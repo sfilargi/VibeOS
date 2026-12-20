@@ -37,3 +37,9 @@ class AudioJavaTests(unittest.TestCase):
             horae_src = f.read()
         self.assertIn("if (!b.transact(TX_REGISTER", horae_src)
         self.assertNotIn("reply.readException()", horae_src)
+
+    def test_controller_forwards_ringer_mode_via_aosp_broadcast(self):
+        with open(os.path.join(AUDIO, "src/org/vibeos/macan/audio/AudioController.java")) as f:
+            ctrl_src = f.read()
+        self.assertIn("AudioManager.INTERNAL_RINGER_MODE_CHANGED_ACTION", ctrl_src)
+        self.assertIn("AudioParamsPolicy.ringerModeParam(mAudioManager.getRingerModeInternal())", ctrl_src)

@@ -76,20 +76,20 @@ class NrDualSimTests(unittest.TestCase):
         with open(DEVICE_MK) as f:
             self.assertIn("devices/macan/nr-dualsim/nr-dualsim.mk", f.read())
 
-    def test_display_info_controller_patch_is_gated_off_by_default(self):
-        with open(PATCH) as f:
-            patch = f.read()
-        self.assertIn('PROP_OPLUS_NR_ICON = "ro.vibeos.telephony.oplus_nr_icon"', patch)
-        self.assertIn("SystemProperties.getBoolean(PROP_OPLUS_NR_ICON, false)", patch)
-        self.assertIn("VALID_DISPLAY_INFO_SET.contains", patch)
-        # W-23: transient MODIFY_PHONE_STATE-gated IPC with Binder death link; no Settings.Global tunnel.
-        diff_body = patch.split("\ndiff --git ", 1)[1]
-        self.assertNotIn("Settings.Global", diff_body)
-        self.assertNotIn("vibeos_nr_icon_override_slot", diff_body)
-        self.assertIn("Manifest.permission.MODIFY_PHONE_STATE", diff_body)
-        self.assertIn("linkToDeath", diff_body)
-        self.assertIn('"org.vibeos.telephony.action.NR_ICON_OVERRIDE"', diff_body)
-        self.assertIn('"org.vibeos.telephony.action.REQUEST_NR_ICON_OVERRIDE"', diff_body)
+    def test_display_info_controller_oplus_nr_icon_patch_removed(self):
+        # Row 93: Oplus NR icon override patch removed in favour of unmodified AOSP
+        # DisplayInfoController + CarrierConfig KEY_5G_ICON_CONFIGURATION_STRING.
+        self.assertFalse(os.path.exists(PATCH), "opt/telephony/0001 patch must be removed")
+        dic_path = os.path.join(
+            TOP,
+            "frameworks/opt/telephony/src/java/com/android/internal/telephony/"
+            "DisplayInfoController.java",
+        )
+        with open(dic_path, encoding="utf-8") as f:
+            dic = f.read()
+        self.assertNotIn("ro.vibeos.telephony.oplus_nr_icon", dic)
+        self.assertNotIn("NR_ICON_OVERRIDE", dic)
+        self.assertNotIn("OplusNrIcon", dic)
 
     def test_dsda_forwarding_ipc_contract_matches_rfexposure(self):
         root = ET.parse(os.path.join(NR_DUALSIM, "AndroidManifest.xml")).getroot()
@@ -140,7 +140,8 @@ class NrDualSimTests(unittest.TestCase):
             self.assertIn(token, nr_src)
 
     def test_release16_hardening_invariants(self):
-        # W-23: transient IPC drops the Settings.Global tunnel and makes reboot-cleanup patch 0002 unnecessary.
+        # W-23 / v37-aosp-policies: DisplayInfoController Oplus NR icon patches removed.
+        self.assertFalse(os.path.exists(PATCH))
         patch2 = os.path.join(
             VIBEOS,
             "patches/frameworks/opt/telephony/"
@@ -148,26 +149,14 @@ class NrDualSimTests(unittest.TestCase):
         )
         self.assertFalse(
             os.path.exists(patch2),
-            "Patch 0002 should be removed once transient IPC replaces Settings.Global",
+            "Patch 0002 should remain absent",
         )
 
-        # Ensure IPC string constants stay in lockstep between DisplayInfoController and NrDualSimContract.
-        with open(PATCH) as f:
-            patch1 = f.read()
         with open(os.path.join(
             NR_DUALSIM,
             "core/org/vibeos/macan/nrdualsim/NrDualSimContract.java",
         )) as f:
             nr_contract = f.read()
-        for token in (
-            '"org.vibeos.telephony.action.NR_ICON_OVERRIDE"',
-            '"org.vibeos.telephony.action.REQUEST_NR_ICON_OVERRIDE"',
-            '"slot"',
-            '"nr_icon_override"',
-            '"client_token"',
-        ):
-            self.assertIn(token, patch1)
-            self.assertIn(token, nr_contract)
         self.assertNotIn("vibeos_nr_icon_override_slot", nr_contract)
 
         src_dir = os.path.join(NR_DUALSIM, "src/org/vibeos/macan/nrdualsim")

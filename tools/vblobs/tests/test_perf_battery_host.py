@@ -13,12 +13,10 @@ JAVAC = os.path.join(TOP, "prebuilts/jdk/jdk21/linux-x86/bin/javac")
 
 
 class PerfBatteryHostTests(unittest.TestCase):
-    @unittest.skipUnless(os.path.exists(JAVAC) and os.path.exists(RUN),
-                         "needs the source tree's JDK")
+    @unittest.skipUnless(os.path.exists(RUN), "perf-battery test runner not present")
     def test_junit_and_zram_config(self):
         r = subprocess.run(["bash", RUN], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("OK (", r.stdout)
         self.assertIn("test result: ok.", r.stdout)
         self.assertIn("0 failed", r.stdout)
 
@@ -48,52 +46,26 @@ class PerfBatteryHostTests(unittest.TestCase):
         ]:
             self.assertIn(expected, mk)
 
-    def test_framework_lock_safety_and_regression_invariants(self):
-        ams_path = os.path.join(
-            TOP,
-            "frameworks/base/apex/jobscheduler/service/java/com/android/server/alarm/"
-            "AlarmManagerService.java",
-        )
-        with open(ams_path, "r", encoding="utf-8") as f:
-            ams = f.read()
-        # B-1: never call DeviceIdleController.isAppOnWhitelist while holding AlarmManagerService.mLock.
-        self.assertIn("mAppStateTracker.isUidPowerSaveExempt(", ams)
-        # B-16: never call deprecated isSystemPackage() in isSystemAppForAlignment().
-        self.assertNotIn("mPackageManagerInternal.isSystemPackage(", ams)
-        # B-18: ACME uses non-wakeup ELAPSED_REALTIME alarm, not uptimeMillis sendEmptyMessageDelayed.
-        self.assertIn("mOplusAcmeCheckTrigger", ams)
-        self.assertNotIn("sendEmptyMessageDelayed(AlarmHandler.OPLUS_ACME_CHECK", ams)
-        # W-05: alarm alignment parses stock XML dynamically and drops hardcoded allowlists.
-        self.assertIn("OplusAlarmAlignmentPolicy.loadConfig(", ams)
-        alarm_policy_path = os.path.join(
-            TOP,
-            "frameworks/base/apex/jobscheduler/service/java/com/android/server/alarm/"
-            "OplusAlarmAlignmentPolicy.java",
-        )
-        with open(alarm_policy_path, "r", encoding="utf-8") as f:
-            alarm_policy = f.read()
-        self.assertNotIn("NORMAL_EXEMPT_PACKAGES", alarm_policy)
-        self.assertNotIn("com.whatsapp", alarm_policy)
-        self.assertIn("/system_ext/etc/oplus/sys_alarm_filterpackages_list.xml", alarm_policy)
+    def test_framework_oplus_perf_policies_removed(self):
+        # Alarm alignment (0023/0038/0067/0074), screen-off wakelock policing
+        # (0024/0039/0047/0069), and battery-saver / low-power brightness policies
+        # (0030/0061) removed in favour of unmodified AOSP.
+        for deleted in (
+            "frameworks/base/apex/jobscheduler/service/java/com/android/server/alarm/OplusAlarmAlignmentPolicy.java",
+            "frameworks/base/services/core/java/com/android/server/power/OplusScreenOffPowerPolicy.java",
+            "frameworks/base/services/core/java/com/android/server/power/batterysaver/OplusBatterySaverPolicy.java",
+            "frameworks/base/services/core/java/com/android/server/display/brightness/clamper/OplusLowPowerBrightnessConfig.java",
+        ):
+            self.assertFalse(os.path.exists(os.path.join(TOP, deleted)), deleted)
 
-        pms_path = os.path.join(
-            TOP,
-            "frameworks/base/services/core/java/com/android/server/power/"
-            "PowerManagerService.java",
-        )
-        with open(pms_path, "r", encoding="utf-8") as f:
-            pms = f.read()
-        # B-20: releaseWakeLockInternal must pass release flags 0, never acquire wl.mFlags.
-        self.assertNotIn("releaseWakeLockInternal(wl.mLock, wl.mFlags)", pms)
-        self.assertIn("releaseWakeLockInternal(wl.mLock, 0)", pms)
-        # B-21: WorkChain attribution + policed UID wakeup in updateUidProcStateInternal.
-        self.assertIn("collectWorkSourceUids(", pms)
-        self.assertIn("mOplusScreenOffPolicy.isUidPoliced(uid)", pms)
-        # B-33: ACTION_USER_PRESENT must observe UserHandle.ALL.
-        self.assertIn("registerReceiverAsUser(", pms)
-        # W-18: no silent catch (RuntimeException ignored) on exemption queries; skip cycle on error.
-        self.assertNotIn("catch (RuntimeException ignored)", pms)
-        self.assertIn("exemptionCheckFailed", pms)
+        for rel, token in (
+            ("frameworks/base/apex/jobscheduler/service/java/com/android/server/alarm/AlarmManagerService.java", "OplusAlarmAlignment"),
+            ("frameworks/base/services/core/java/com/android/server/power/PowerManagerService.java", "OplusScreenOff"),
+            ("frameworks/base/services/core/java/com/android/server/power/batterysaver/BatterySaverPolicy.java", "OplusBatterySaver"),
+            ("frameworks/base/services/core/java/com/android/server/display/brightness/clamper/BrightnessLowPowerModeModifier.java", "OplusLowPowerBrightnessConfig"),
+        ):
+            with open(os.path.join(TOP, rel), "r", encoding="utf-8") as f:
+                self.assertNotIn(token, f.read(), rel)
 
     def test_ramexpand_sepolicy_and_manifest_invariants(self):
         pc_path = os.path.join(

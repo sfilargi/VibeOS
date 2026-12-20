@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 12:49:12 -0800
+Subject: [PATCH] gmscompat: KnownSystemPackages.setupWizard is
+ org.vibeos.setup
+
+VibeOS ships RamsSetup (org.vibeos.setup, overriding AOSP Provision via
+vendor/vibeos/ui/rams.mk and apps/Setup/AndroidManifest.xml) rather than
+app.grapheneos.setupwizard. Update KnownSystemPackages.setupWizard to
+match the shipped privileged system_ext package so any future caller of
+KnownSystemPackages.getById(SETUP_WIZARD) or GosPackageStatePermission
+resolves a real system package on userdebug builds.
+
+References:
+- vendor/vibeos/apps/Setup/AndroidManifest.xml:7
+- vendor/vibeos/apps/Setup/Android.bp:39
+- vendor/vibeos/ui/rams.mk:65
+- frameworks/base/services/core/java/com/android/server/pm/GosPackageStatePermission.java
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: I03c0d3f0680eed4d86e55b00ad8884d1d95ffb0b
+---
+ core/java/android/ext/KnownSystemPackages.java | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/core/java/android/ext/KnownSystemPackages.java b/core/java/android/ext/KnownSystemPackages.java
+index 0b520535d4a7..acc6b35d7365 100644
+--- a/core/java/android/ext/KnownSystemPackages.java
++++ b/core/java/android/ext/KnownSystemPackages.java
+@@ -39,7 +39,7 @@ public final class KnownSystemPackages {
+         nfc = "com.android.nfc";
+         permissionController = "com.android.permissioncontroller";
+         settings = "com.android.settings";
+-        setupWizard = "app.grapheneos.setupwizard";
++        setupWizard = "org.vibeos.setup";
+         shell = "com.android.shell";
+         systemUi = res.getString(R.string.config_systemUi);
+     }
+-- 
+2.47.3
+
