@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:18:44 -0800
+Subject: [PATCH] gmscompat: linker: Add support for opening zip files by fd
+ paths
+
+In some cases, it can be useful to load libraries from zip files that
+are only available by fd reference. For example, file descriptors of
+APKs containing native libraries may be sent via Binder IPC for clients
+to use.
+
+Unfortunately, while this linker does support loading libraries from
+file descriptors using android_dlopen_ext, using that API is not an
+option because our dlopen calls originate from JNI loadLibrary requests
+in ART.
+
+This is necessary for compatibility with Google Play Services' dynamic
+module system (Dynamite) without weakening the SELinux sandbox to allow
+other apps to open module APKs from
+/data/user_de/0/com.google.android.gms/app_chimera/m.
+
+Squashed with 7b3fc50d822aaffadb6429a87bfd358ecb7ae58e
+
+Change-Id: If44d5c3faf4f50e4704688b520b197ff151ae05a
+
+Ported from GrapheneOS/platform_bionic (branch 17-qpr2, commit b0b3a1589533bf4b9abdbf8bf2ff62c0c3754588).
+
+Change-Id: I14c87ccd586ad812772f5b053fc8d7520a201ba6
+---
+ linker/linker.cpp | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/linker/linker.cpp b/linker/linker.cpp
+index 3690cab34..71acb572f 100644
+--- a/linker/linker.cpp
++++ b/linker/linker.cpp
+@@ -828,14 +828,14 @@ class ZipArchiveCache {
+   ZipArchiveCache() {}
+   ~ZipArchiveCache();
+ 
+-  bool get_or_open(const char* zip_path, ZipArchiveHandle* handle);
++  bool get_or_open(const char* zip_path, int zip_fd, ZipArchiveHandle* handle);
+  private:
+   DISALLOW_COPY_AND_ASSIGN(ZipArchiveCache);
+ 
+   std::unordered_map<std::string, ZipArchiveHandle> cache_;
+ };
+ 
+-bool ZipArchiveCache::get_or_open(const char* zip_path, ZipArchiveHandle* handle) {
++bool ZipArchiveCache::get_or_open(const char* zip_path, int zip_fd, ZipArchiveHandle* handle) {
+   std::string key(zip_path);
+ 
+   auto it = cache_.find(key);
+@@ -844,7 +844,7 @@ bool ZipArchiveCache::get_or_open(const char* zip_path, ZipArchiveHandle* handle
+     return true;
+   }
+ 
+-  int fd = TEMP_FAILURE_RETRY(open(zip_path, O_RDONLY | O_CLOEXEC));
++  int fd = zip_fd != -1 ? fcntl(zip_fd, F_DUPFD_CLOEXEC, 0) : TEMP_FAILURE_RETRY(open(zip_path, O_RDONLY | O_CLOEXEC));
+   if (fd == -1) {
+     return false;
+   }
+@@ -895,13 +895,19 @@ static int open_library_in_zipfile(ZipArchiveCache* zip_archive_cache,
+ 
+   const char* zip_path = buf;
+   const char* file_path = &buf[separator - path + 2];
+-  int fd = TEMP_FAILURE_RETRY(open(zip_path, O_RDONLY | O_CLOEXEC));
++  int fd;
++  if (!strncmp("/gmscompat_fd_", zip_path, strlen("/gmscompat_fd_")) &&
++        sscanf(zip_path, "/gmscompat_fd_%d", &fd) == 1) {
++    fd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
++  } else {
++    fd = TEMP_FAILURE_RETRY(open(zip_path, O_RDONLY | O_CLOEXEC));
++  }
+   if (fd == -1) {
+     return -1;
+   }
+ 
+   ZipArchiveHandle handle;
+-  if (!zip_archive_cache->get_or_open(zip_path, &handle)) {
++  if (!zip_archive_cache->get_or_open(zip_path, fd, &handle)) {
+     // invalid zip-file (?)
+     close(fd);
+     return -1;
+-- 
+2.47.3
+

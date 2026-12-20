@@ -1,0 +1,372 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:18:44 -0800
+Subject: [PATCH 5/9] fix multiple cases of buggy userId-related checks in SMS
+ handling code
+
+SMSDispatcher#getSmsTracker(), SMSDispatcher#sendRawPdu() and
+SMSDispatcher.SmsTracker#isFromDefaultSmsApplication() used a wrong userId in some cases when called
+from a secondary user.
+
+getSmsTracker() and sendRawPdu() were doing it due to incorrect usage of Binder.getCallingUid()
+after Binder.clearCallingIdentity().
+
+isFromDefaultSmsApplication() was fetching userId from a wrong place.
+
+Ported from GrapheneOS/platform_frameworks_opt_telephony (branch 17-qpr2, commit 297468f9f53c8aaf33af625cc939800d8f04b924).
+
+Change-Id: I6357cb9406e33a9e1d462363993ebe4ee2bc4b84
+---
+ .../telephony/IccSmsInterfaceManager.java     |  8 +++++--
+ .../internal/telephony/SMSDispatcher.java     | 16 ++++++--------
+ .../internal/telephony/SmsController.java     | 22 +++++++++----------
+ .../telephony/SmsDispatchersController.java   |  2 +-
+ .../internal/telephony/SmsPermissions.java    | 16 ++++++--------
+ .../telephony/IccSmsInterfaceManagerTest.java |  4 ++--
+ .../internal/telephony/SmsControllerTest.java |  2 +-
+ .../SmsDispatchersControllerTest.java         | 11 +++++-----
+ .../telephony/SmsPermissionsTest.java         | 15 +++++++------
+ 9 files changed, 49 insertions(+), 47 deletions(-)
+
+diff --git a/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java b/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java
+index e0e9d05c12..2904bde4ac 100644
+--- a/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java
++++ b/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java
+@@ -938,7 +938,7 @@ public class IccSmsInterfaceManager {
+      *
+      * @return the SMSC address string, null if failed.
+      */
+-    public String getSmscAddressFromIccEf(String callingPackage) {
++    public String getSmscAddressFromIccEf(CallingPackage callingPackage) {
+         if (!mSmsPermissions.checkCallingOrSelfCanGetSmscAddress(
+                 callingPackage, "getSmscAddressFromIccEf")) {
+             loge("Caller do not have permission to call GetSmscAddress");
+@@ -960,7 +960,7 @@ public class IccSmsInterfaceManager {
+      * @param smsc the SMSC address string.
+      * @return true for success, false otherwise.
+      */
+-    public boolean setSmscAddressOnIccEf(String callingPackage, String smsc) {
++    public boolean setSmscAddressOnIccEf(CallingPackage callingPackage, String smsc) {
+         if (!mSmsPermissions.checkCallingOrSelfCanSetSmscAddress(
+                 callingPackage, "setSmscAddressOnIccEf")) {
+             loge("Caller do not have permission to call SetSmscAddress");
+@@ -1618,4 +1618,8 @@ public class IccSmsInterfaceManager {
+         mDispatchersController.dump(fd, pw, args);
+         pw.flush();
+     }
++
++    private CallingPackage getCallingPackage(String unverifiedPackageName) {
++        return CallingPackage.get(mContext, unverifiedPackageName);
++    }
+ }
+diff --git a/src/java/com/android/internal/telephony/SMSDispatcher.java b/src/java/com/android/internal/telephony/SMSDispatcher.java
+index 43a877ece0..d9894a61a7 100644
+--- a/src/java/com/android/internal/telephony/SMSDispatcher.java
++++ b/src/java/com/android/internal/telephony/SMSDispatcher.java
+@@ -2841,16 +2841,14 @@ public abstract class SMSDispatcher extends Handler {
+         /** Return if the SMS was originated from the default SMS application. */
+         public boolean isFromDefaultSmsApplication(Context context) {
+             if (mIsFromDefaultSmsApplication == null) {
+-                UserHandle userHandle;
+-                final long identity = Binder.clearCallingIdentity();
+-                try {
+-                    userHandle = TelephonyUtils.getSubscriptionUserHandle(context, mSubId);
+-                } finally {
+-                    Binder.restoreCallingIdentity(identity);
+-                }
+                 // Perform a lazy initialization, due to the cost of the operation.
+-                mIsFromDefaultSmsApplication = SmsApplication.isDefaultSmsApplicationAsUser(context,
+-                                    getAppPackageName(), userHandle);
++                ApplicationInfo appInfo = getAppInfo();
++                boolean res = false;
++                if (appInfo != null) {
++                    res = SmsApplication.isDefaultSmsApplicationAsUser(context,
++                                    appInfo.packageName, UserHandle.getUserHandleForUid(appInfo.uid));
++                }
++                mIsFromDefaultSmsApplication = Boolean.valueOf(res);
+             }
+             return mIsFromDefaultSmsApplication;
+         }
+diff --git a/src/java/com/android/internal/telephony/SmsController.java b/src/java/com/android/internal/telephony/SmsController.java
+index 8d7c67cf7c..e678521639 100644
+--- a/src/java/com/android/internal/telephony/SmsController.java
++++ b/src/java/com/android/internal/telephony/SmsController.java
+@@ -1163,12 +1163,10 @@ public class SmsController extends ISmsImplBase {
+     }
+ 
+     @Override
+-    public String getSmscAddressFromIccEfForSubscriber(int subId, String callingPackage) {
+-        if (callingPackage == null) {
+-            callingPackage = getCallingPackage();
+-        }
++    public String getSmscAddressFromIccEfForSubscriber(int subId, String unverifiedCallingPackage) {
++        var callingPackage = getCallingPackage2(unverifiedCallingPackage);
+ 
+-        enforceTelephonyFeatureWithException(callingPackage,
++        enforceTelephonyFeatureWithException(callingPackage.packageName(),
+                 "getSmscAddressFromIccEfForSubscriber");
+ 
+         IccSmsInterfaceManager iccSmsIntMgr = getIccSmsInterfaceManager(subId);
+@@ -1181,14 +1179,16 @@ public class SmsController extends ISmsImplBase {
+         }
+     }
+ 
++    private CallingPackage getCallingPackage2(@Nullable String unverifiedCallingPackageName) {
++        return CallingPackage.get(mContext, unverifiedCallingPackageName);
++    }
++
+     @Override
+     public boolean setSmscAddressOnIccEfForSubscriber(
+-            String smsc, int subId, String callingPackage) {
+-        if (callingPackage == null) {
+-            callingPackage = getCallingPackage();
+-        }
++            String smsc, int subId, String unverifiedCallingPackageName) {
++        CallingPackage callingPackage = getCallingPackage2(unverifiedCallingPackageName);
+ 
+-        enforceTelephonyFeatureWithException(callingPackage,
++        enforceTelephonyFeatureWithException(callingPackage.packageName(),
+                 "setSmscAddressOnIccEfForSubscriber");
+ 
+         IccSmsInterfaceManager iccSmsIntMgr = getIccSmsInterfaceManager(subId);
+@@ -1339,7 +1339,7 @@ public class SmsController extends ISmsImplBase {
+         if (iccSmsIntMgr != null) {
+             long identity = Binder.clearCallingIdentity();
+             try {
+-                smscAddr =  iccSmsIntMgr.getSmscAddressFromIccEf(callingPackage);
++                smscAddr = iccSmsIntMgr.getSmscAddressFromIccEf(new CallingPackage(android.os.Process.myUid(), mContext.getPackageName()));
+             } finally {
+                 Binder.restoreCallingIdentity(identity);
+             }
+diff --git a/src/java/com/android/internal/telephony/SmsDispatchersController.java b/src/java/com/android/internal/telephony/SmsDispatchersController.java
+index bc2c3a1f22..9548d11cfb 100644
+--- a/src/java/com/android/internal/telephony/SmsDispatchersController.java
++++ b/src/java/com/android/internal/telephony/SmsDispatchersController.java
+@@ -603,7 +603,7 @@ public class SmsDispatchersController extends Handler {
+         try {
+             IccSmsInterfaceManager iccSmsIntMgr = mPhone.getIccSmsInterfaceManager();
+             if (iccSmsIntMgr != null) {
+-                return iccSmsIntMgr.getSmscAddressFromIccEf(callingPkg);
++                return iccSmsIntMgr.getSmscAddressFromIccEf(new CallingPackage(android.os.Process.myUid(), mContext.getPackageName()));
+             } else {
+                 Rlog.d(TAG, "getSmscAddressFromIccEf iccSmsIntMgr is null");
+             }
+diff --git a/src/java/com/android/internal/telephony/SmsPermissions.java b/src/java/com/android/internal/telephony/SmsPermissions.java
+index c0129979cd..4d4ffaca28 100644
+--- a/src/java/com/android/internal/telephony/SmsPermissions.java
++++ b/src/java/com/android/internal/telephony/SmsPermissions.java
+@@ -132,13 +132,12 @@ public class SmsPermissions {
+      * @return true if the caller is default SMS app or has the required permission and privileges.
+      *              Otherwise, false;
+      */
+-    public boolean checkCallingOrSelfCanGetSmscAddress(String callingPackage, String message) {
++    public boolean checkCallingOrSelfCanGetSmscAddress(CallingPackage caller, String message) {
+         // Allow it to the default SMS app always.
+         boolean isDefaultSmsPackage;
+-        int callerUid = Binder.getCallingUid();
+         final long identity = Binder.clearCallingIdentity();
+         try {
+-            isDefaultSmsPackage = isCallerDefaultSmsPackage(callingPackage, callerUid);
++            isDefaultSmsPackage = isCallerDefaultSmsPackage(caller);
+         } finally {
+             Binder.restoreCallingIdentity(identity);
+         }
+@@ -160,13 +159,12 @@ public class SmsPermissions {
+      * @return true if the caller is default SMS app or has the required permission and privileges.
+      *              Otherwise, false.
+      */
+-    public boolean checkCallingOrSelfCanSetSmscAddress(String callingPackage, String message) {
++    public boolean checkCallingOrSelfCanSetSmscAddress(CallingPackage caller, String message) {
+         // Allow it to the default SMS app always.
+         boolean isDefaultSmsPackage;
+-        int callerUid = Binder.getCallingUid();
+         final long identity = Binder.clearCallingIdentity();
+         try {
+-            isDefaultSmsPackage = isCallerDefaultSmsPackage(callingPackage, callerUid);
++            isDefaultSmsPackage = isCallerDefaultSmsPackage(caller);
+         } finally {
+             Binder.restoreCallingIdentity(identity);
+         }
+@@ -181,8 +179,8 @@ public class SmsPermissions {
+ 
+     /** Check if a package is default SMS app. */
+     @VisibleForTesting
+-    public boolean isCallerDefaultSmsPackage(String packageName, int callerUid) {
+-        if (packageNameMatchesCallingUid(packageName, callerUid)) {
++    public boolean isCallerDefaultSmsPackage(CallingPackage caller) {
++        if (packageNameMatchesCallingUid(caller.packageName(), caller.uid())) {
+             final long identity = Binder.clearCallingIdentity();
+             UserHandle userHandle;
+             try {
+@@ -191,7 +189,7 @@ public class SmsPermissions {
+             } finally {
+                 Binder.restoreCallingIdentity(identity);
+             }
+-            return SmsApplication.isDefaultSmsApplicationAsUser(mContext, packageName, userHandle);
++            return SmsApplication.isDefaultSmsApplicationAsUser(mContext, caller.packageName(), caller.userHandle());
+         }
+         return false;
+     }
+diff --git a/tests/telephonytests/src/com/android/internal/telephony/IccSmsInterfaceManagerTest.java b/tests/telephonytests/src/com/android/internal/telephony/IccSmsInterfaceManagerTest.java
+index ba57622ed6..3a8689efa3 100644
+--- a/tests/telephonytests/src/com/android/internal/telephony/IccSmsInterfaceManagerTest.java
++++ b/tests/telephonytests/src/com/android/internal/telephony/IccSmsInterfaceManagerTest.java
+@@ -103,7 +103,7 @@ public class IccSmsInterfaceManagerTest extends TelephonyTest {
+     public void testSynchronization() throws Exception {
+         mContextFixture.addCallingOrSelfPermission(android.Manifest.permission
+                 .RECEIVE_EMERGENCY_BROADCAST);
+-        when(mMockSmsPermissions.checkCallingOrSelfCanGetSmscAddress(anyString(), anyString()))
++        when(mMockSmsPermissions.checkCallingOrSelfCanGetSmscAddress(any(), anyString()))
+                 .thenReturn(true);
+         mSimulatedCommands.mSendSetGsmBroadcastConfigResponse = false;
+         mSimulatedCommands.mSendGetSmscAddressResponse = false;
+@@ -124,7 +124,7 @@ public class IccSmsInterfaceManagerTest extends TelephonyTest {
+         Thread getSmscThread = new Thread(new Runnable() {
+             @Override
+             public void run() {
+-                mIccSmsInterfaceManager.getSmscAddressFromIccEf("calling package");
++                mIccSmsInterfaceManager.getSmscAddressFromIccEf(new CallingPackage(0, "calling package"));
+                 getSmscLatch.countDown();
+             }
+         });
+diff --git a/tests/telephonytests/src/com/android/internal/telephony/SmsControllerTest.java b/tests/telephonytests/src/com/android/internal/telephony/SmsControllerTest.java
+index dd95ce4618..25d290c193 100644
+--- a/tests/telephonytests/src/com/android/internal/telephony/SmsControllerTest.java
++++ b/tests/telephonytests/src/com/android/internal/telephony/SmsControllerTest.java
+@@ -103,7 +103,7 @@ public class SmsControllerTest extends TelephonyTest {
+         doReturn(true).when(mUiccCardApplication3gpp).getIccFdnEnabled();
+         doReturn(false).when(mTelephonyManager).isEmergencyNumber(anyString());
+         doReturn("us").when(mTelephonyManager).getSimCountryIso();
+-        doReturn(smscAddrStr).when(mIccSmsInterfaceManager).getSmscAddressFromIccEf(anyString());
++        doReturn(smscAddrStr).when(mIccSmsInterfaceManager).getSmscAddressFromIccEf(any());
+     }
+ 
+     private void fdnCheckCleanup() {
+diff --git a/tests/telephonytests/src/com/android/internal/telephony/SmsDispatchersControllerTest.java b/tests/telephonytests/src/com/android/internal/telephony/SmsDispatchersControllerTest.java
+index 76f387f6d8..4229e726b5 100644
+--- a/tests/telephonytests/src/com/android/internal/telephony/SmsDispatchersControllerTest.java
++++ b/tests/telephonytests/src/com/android/internal/telephony/SmsDispatchersControllerTest.java
+@@ -527,7 +527,8 @@ public class SmsDispatchersControllerTest extends TelephonyTest {
+     public void testSendImsGmsTestWithSmsc() {
+         IccSmsInterfaceManager iccSmsInterfaceManager = Mockito.mock(IccSmsInterfaceManager.class);
+         when(mPhone.getIccSmsInterfaceManager()).thenReturn(iccSmsInterfaceManager);
+-        when(iccSmsInterfaceManager.getSmscAddressFromIccEf("com.android.messaging"))
++        CallingPackage pkg = new CallingPackage(android.os.Process.myUid(), "com.android.messaging");
++        when(iccSmsInterfaceManager.getSmscAddressFromIccEf(pkg))
+                 .thenReturn("222");
+         switchImsSmsFormat(PhoneConstants.PHONE_TYPE_GSM);
+ 
+@@ -1381,7 +1382,7 @@ public class SmsDispatchersControllerTest extends TelephonyTest {
+         setUpSpySmsDispatchers();
+         IccSmsInterfaceManager iccSmsIntMgr = Mockito.mock(IccSmsInterfaceManager.class);
+         doReturn(iccSmsIntMgr).when(mPhone).getIccSmsInterfaceManager();
+-        when(iccSmsIntMgr.getSmscAddressFromIccEf(anyString())).thenReturn("123456");
++        when(iccSmsIntMgr.getSmscAddressFromIccEf(any(CallingPackage.class))).thenReturn("123456");
+ 
+         byte[] pdu = IccUtils.hexStringToBytes("010203");
+         mGsmSmsDispatcher.sendRawPdu("com.example.app", mCallingUserId, "5551234", "123456", pdu,
+@@ -1409,7 +1410,7 @@ public class SmsDispatchersControllerTest extends TelephonyTest {
+         setUpSpySmsDispatchers();
+         IccSmsInterfaceManager iccSmsIntMgr = Mockito.mock(IccSmsInterfaceManager.class);
+         doReturn(iccSmsIntMgr).when(mPhone).getIccSmsInterfaceManager();
+-        when(iccSmsIntMgr.getSmscAddressFromIccEf(anyString())).thenReturn(null);
++        when(iccSmsIntMgr.getSmscAddressFromIccEf(any(CallingPackage.class))).thenReturn(null);
+ 
+         byte[] pdu = IccUtils.hexStringToBytes("010203");
+         mGsmSmsDispatcher.sendRawPdu("com.example.app", mCallingUserId, "5551234", null, pdu,
+@@ -1434,7 +1435,7 @@ public class SmsDispatchersControllerTest extends TelephonyTest {
+ 
+         IccSmsInterfaceManager iccSmsIntMgr = Mockito.mock(IccSmsInterfaceManager.class);
+         doReturn(iccSmsIntMgr).when(mPhone).getIccSmsInterfaceManager();
+-        when(iccSmsIntMgr.getSmscAddressFromIccEf(anyString())).thenReturn("123456");
++        when(iccSmsIntMgr.getSmscAddressFromIccEf(any(CallingPackage.class))).thenReturn("123456");
+ 
+         // Case 1: scAddr is null
+         when(mImsSmsDispatcher.isAvailable()).thenReturn(true);
+@@ -1457,7 +1458,7 @@ public class SmsDispatchersControllerTest extends TelephonyTest {
+         setUpSpySmsDispatchers();
+         IccSmsInterfaceManager iccSmsIntMgr = Mockito.mock(IccSmsInterfaceManager.class);
+         doReturn(iccSmsIntMgr).when(mPhone).getIccSmsInterfaceManager();
+-        when(iccSmsIntMgr.getSmscAddressFromIccEf(anyString())).thenReturn("123456");
++        when(iccSmsIntMgr.getSmscAddressFromIccEf(any(CallingPackage.class))).thenReturn("123456");
+ 
+         mGsmSmsDispatcher.sendRawPdu("com.example.app", mCallingUserId, "5551234", null, null,
+                 mSentIntent, null, Process.INVALID_UID);
+diff --git a/tests/telephonytests/src/com/android/internal/telephony/SmsPermissionsTest.java b/tests/telephonytests/src/com/android/internal/telephony/SmsPermissionsTest.java
+index 5057eea9e3..5d85a7704d 100644
+--- a/tests/telephonytests/src/com/android/internal/telephony/SmsPermissionsTest.java
++++ b/tests/telephonytests/src/com/android/internal/telephony/SmsPermissionsTest.java
+@@ -42,6 +42,7 @@ import java.util.concurrent.TimeUnit;
+ 
+ public class SmsPermissionsTest extends TelephonyTest {
+     private static final String PACKAGE = "com.example.package";
++    private static final CallingPackage CALLING_PACKAGE = new CallingPackage(0, PACKAGE);
+     private static final String ATTRIBUTION_TAG = null;
+     private static final String MESSAGE = "msg";
+ 
+@@ -78,7 +79,7 @@ public class SmsPermissionsTest extends TelephonyTest {
+                 }
+ 
+                 @Override
+-                public boolean isCallerDefaultSmsPackage(String packageName, int uid) {
++                public boolean isCallerDefaultSmsPackage(CallingPackage caller) {
+                     return mCallerIsDefaultSmsPackage;
+                 }
+             };
+@@ -197,7 +198,7 @@ public class SmsPermissionsTest extends TelephonyTest {
+         Mockito.when(mMockContext.checkCallingOrSelfPermission(
+                     Manifest.permission.READ_PRIVILEGED_PHONE_STATE))
+                 .thenReturn(PERMISSION_DENIED);
+-        assertTrue(mSmsPermissionsTest.checkCallingOrSelfCanGetSmscAddress(PACKAGE, MESSAGE));
++        assertTrue(mSmsPermissionsTest.checkCallingOrSelfCanGetSmscAddress(CALLING_PACKAGE, MESSAGE));
+     }
+ 
+     @Test
+@@ -205,7 +206,7 @@ public class SmsPermissionsTest extends TelephonyTest {
+         Mockito.when(mMockContext.checkCallingOrSelfPermission(
+                     Manifest.permission.READ_PRIVILEGED_PHONE_STATE))
+                 .thenReturn(PERMISSION_GRANTED);
+-        assertTrue(mSmsPermissionsTest.checkCallingOrSelfCanGetSmscAddress(PACKAGE, MESSAGE));
++        assertTrue(mSmsPermissionsTest.checkCallingOrSelfCanGetSmscAddress(CALLING_PACKAGE, MESSAGE));
+     }
+ 
+     @Test
+@@ -216,7 +217,7 @@ public class SmsPermissionsTest extends TelephonyTest {
+                     Manifest.permission.READ_PRIVILEGED_PHONE_STATE))
+                 .thenReturn(PERMISSION_DENIED);
+         try {
+-            mSmsPermissionsTest.checkCallingOrSelfCanGetSmscAddress(PACKAGE, MESSAGE);
++            mSmsPermissionsTest.checkCallingOrSelfCanGetSmscAddress(CALLING_PACKAGE, MESSAGE);
+             fail();
+         } catch (SecurityException e) {
+             // expected
+@@ -229,7 +230,7 @@ public class SmsPermissionsTest extends TelephonyTest {
+         Mockito.when(mMockContext.checkCallingOrSelfPermission(
+                     Manifest.permission.MODIFY_PHONE_STATE))
+                 .thenReturn(PERMISSION_DENIED);
+-        assertTrue(mSmsPermissionsTest.checkCallingOrSelfCanSetSmscAddress(PACKAGE, MESSAGE));
++        assertTrue(mSmsPermissionsTest.checkCallingOrSelfCanSetSmscAddress(CALLING_PACKAGE, MESSAGE));
+     }
+ 
+     @Test
+@@ -237,7 +238,7 @@ public class SmsPermissionsTest extends TelephonyTest {
+         Mockito.when(mMockContext.checkCallingOrSelfPermission(
+                     Manifest.permission.MODIFY_PHONE_STATE))
+                 .thenReturn(PERMISSION_GRANTED);
+-        assertTrue(mSmsPermissionsTest.checkCallingOrSelfCanSetSmscAddress(PACKAGE, MESSAGE));
++        assertTrue(mSmsPermissionsTest.checkCallingOrSelfCanSetSmscAddress(CALLING_PACKAGE, MESSAGE));
+     }
+ 
+     @Test
+@@ -247,7 +248,7 @@ public class SmsPermissionsTest extends TelephonyTest {
+         Mockito.when(mMockContext.checkCallingOrSelfPermission(
+                 Manifest.permission.MODIFY_PHONE_STATE)).thenReturn(PERMISSION_DENIED);
+         try {
+-            assertFalse(mSmsPermissionsTest.checkCallingOrSelfCanSetSmscAddress(PACKAGE, MESSAGE));
++            assertFalse(mSmsPermissionsTest.checkCallingOrSelfCanSetSmscAddress(CALLING_PACKAGE, MESSAGE));
+             fail();
+         } catch (SecurityException e) {
+             // expected
+-- 
+2.47.3
+

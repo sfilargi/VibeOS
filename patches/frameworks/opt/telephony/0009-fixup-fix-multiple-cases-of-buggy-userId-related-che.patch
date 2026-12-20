@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:18:45 -0800
+Subject: [PATCH 9/9] fixup! fix multiple cases of buggy userId-related checks
+ in SMS handling code
+
+Remove unused getSubscriptionUserHandle() lookup.
+
+Ported from GrapheneOS/platform_frameworks_opt_telephony (branch 17-qpr2, commit 3ca6e32e10e46014819e0dd60cb703accd69462c).
+---
+ .../android/internal/telephony/SmsPermissions.java | 14 ++------------
+ 1 file changed, 2 insertions(+), 12 deletions(-)
+
+diff --git a/src/java/com/android/internal/telephony/SmsPermissions.java b/src/java/com/android/internal/telephony/SmsPermissions.java
+index 4d4ffaca28..28db62def6 100644
+--- a/src/java/com/android/internal/telephony/SmsPermissions.java
++++ b/src/java/com/android/internal/telephony/SmsPermissions.java
+@@ -180,18 +180,8 @@ public class SmsPermissions {
+     /** Check if a package is default SMS app. */
+     @VisibleForTesting
+     public boolean isCallerDefaultSmsPackage(CallingPackage caller) {
+-        if (packageNameMatchesCallingUid(caller.packageName(), caller.uid())) {
+-            final long identity = Binder.clearCallingIdentity();
+-            UserHandle userHandle;
+-            try {
+-                userHandle = TelephonyUtils.getSubscriptionUserHandle(mContext,
+-                        mPhone.getSubId());
+-            } finally {
+-                Binder.restoreCallingIdentity(identity);
+-            }
+-            return SmsApplication.isDefaultSmsApplicationAsUser(mContext, caller.packageName(), caller.userHandle());
+-        }
+-        return false;
++        return SmsApplication.isDefaultSmsApplicationAsUser(mContext, caller.packageName(),
++                caller.userHandle());
+     }
+ 
+     @VisibleForTesting
+-- 
+2.47.3
+

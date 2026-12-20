@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:20:16 -0800
+Subject: [PATCH 097/162] add getter for PackageManagerService.mContext
+
+Ported from GrapheneOS/platform_frameworks_base (branch 17-qpr2, commit 203a37dd27f68c44f532bae4d4e0ee14abf99605).
+
+Change-Id: Ic24edf091dfd068fe9e982677b2a531efb9b6355
+---
+ .../java/com/android/server/pm/PackageManagerService.java    | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
+index c7fc018ed68f..9946bbb2315b 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerService.java
++++ b/services/core/java/com/android/server/pm/PackageManagerService.java
+@@ -9322,6 +9322,11 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+         return sRestrictedPermissions;
+     }
+ 
++    @NonNull
++    public Context getContext() {
++        return mContext;
++    }
++
+     @Nullable
+     String getDeveloperVerificationPolicyDelegatePackageName() {
+         return mDeveloperVerificationPolicyDelegatePackage;
+-- 
+2.47.3
+

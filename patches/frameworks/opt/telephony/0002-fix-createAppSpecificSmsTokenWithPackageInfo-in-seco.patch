@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:18:44 -0800
+Subject: [PATCH 2/9] fix createAppSpecificSmsTokenWithPackageInfo() in
+ secondary users
+
+Retrieval of the caller certificate always failed in secondary users unless the package was also
+installed in the system user.
+
+Ported from GrapheneOS/platform_frameworks_opt_telephony (branch 17-qpr2, commit 9fa705076ae93690dc17304acfd8448ace0bd84c).
+
+Change-Id: I04b3cae2fe0df3dcef5264f0de2961815fd70bfd
+---
+ .../com/android/internal/telephony/PackageBasedTokenUtil.java   | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/java/com/android/internal/telephony/PackageBasedTokenUtil.java b/src/java/com/android/internal/telephony/PackageBasedTokenUtil.java
+index 8ff6b37292..3901161df0 100644
+--- a/src/java/com/android/internal/telephony/PackageBasedTokenUtil.java
++++ b/src/java/com/android/internal/telephony/PackageBasedTokenUtil.java
+@@ -96,7 +96,7 @@ public class PackageBasedTokenUtil {
+         try {
+             // It is actually a certificate (public key), not a signature.
+             signatures = packageManager.getPackageInfo(
+-                    packageName, PackageManager.GET_SIGNATURES).signatures;
++                    packageName, PackageManager.GET_SIGNATURES | PackageManager.MATCH_ANY_USER).signatures;
+         } catch (NameNotFoundException e) {
+             Log.e(TAG, "Failed to find package with package name: " + packageName);
+             return null;
+-- 
+2.47.3
+

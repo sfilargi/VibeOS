@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:25:13 -0800
+Subject: [PATCH 144/162] gmscompat: fix
+ PackageInstaller.installPackageArchived() stub
+
+Play Store expects EXTRA_STATUS_MESSAGE to always be present.
+
+Ported from GrapheneOS/platform_frameworks_base (branch 17-qpr2, commit 3730920edfc6147fa84a47599eb08ff41b88ca25).
+
+Change-Id: I213cab673599c0ad321139074b2398a2dc8b4a9a
+---
+ core/java/android/content/pm/PackageInstaller.java | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/core/java/android/content/pm/PackageInstaller.java b/core/java/android/content/pm/PackageInstaller.java
+index bf56518673b4..4db8f3f3f957 100644
+--- a/core/java/android/content/pm/PackageInstaller.java
++++ b/core/java/android/content/pm/PackageInstaller.java
+@@ -1422,6 +1422,7 @@ public class PackageInstaller {
+             fillIn.putExtra(PackageInstaller.EXTRA_PACKAGE_NAME, archivedPackageInfo.getPackageName());
+             // there's no unprivileged alternative to this API
+             fillIn.putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
++            fillIn.putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, "installPackageArchived() is not allowed");
+             com.android.internal.os.BackgroundThread.getHandler().post(() -> {
+                 try {
+                     statusReceiver.sendIntent(GmsCompat.appContext(), 0, fillIn, null, null);
+-- 
+2.47.3
+

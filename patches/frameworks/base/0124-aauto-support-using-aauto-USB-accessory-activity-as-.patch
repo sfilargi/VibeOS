@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:22:46 -0800
+Subject: [PATCH 124/162] aauto: support using aauto USB accessory activity as
+ a default activity
+
+Ported from GrapheneOS/platform_frameworks_base (branch 17-qpr2, commit 4742720c67df42f21aea4b832fc31b036d175dd4).
+
+Change-Id: Iebfc03fa1117368291586c627082117b644c0bc9
+---
+ .../usb/UsbProfileGroupSettingsManager.java       | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/services/usb/java/com/android/server/usb/UsbProfileGroupSettingsManager.java b/services/usb/java/com/android/server/usb/UsbProfileGroupSettingsManager.java
+index 84e4ba2064bf..b879d2ec393d 100644
+--- a/services/usb/java/com/android/server/usb/UsbProfileGroupSettingsManager.java
++++ b/services/usb/java/com/android/server/usb/UsbProfileGroupSettingsManager.java
+@@ -67,6 +67,7 @@ import com.android.internal.util.XmlUtils;
+ import com.android.internal.util.dump.DualDumpOutputStream;
+ import com.android.modules.utils.TypedXmlPullParser;
+ import com.android.modules.utils.TypedXmlSerializer;
++import com.android.server.pm.ext.AndroidAutoHooks;
+ import com.android.server.usb.flags.Flags;
+ import com.android.server.utils.EventLogger;
+ 
+@@ -1185,10 +1186,18 @@ public class UsbProfileGroupSettingsManager {
+                 if (mDisablePermissionDialogs) {
+                     return activityInfo;
+                 }
++
++                ApplicationInfo ai = activityInfo.applicationInfo;
++                if (ai == null) {
++                    return null;
++                }
++
+                 // System apps are considered default unless there are other matches
+-                if (activityInfo.applicationInfo != null
+-                        && (activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM)
+-                                != 0) {
++                if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0) {
++                    return activityInfo;
++                }
++
++                if (AndroidAutoHooks.isAndroidAutoWithGrantedBasePrivPerms(ai.packageName, UserHandle.getUserId(ai.uid))) {
+                     return activityInfo;
+                 }
+             }
+-- 
+2.47.3
+

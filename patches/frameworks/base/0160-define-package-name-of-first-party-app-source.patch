@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 22:17:42 -0800
+Subject: [PATCH 160/162] define package name of first-party app source
+
+Set to org.vibeos.appstore for VibeOS.
+
+Ported from GrapheneOS/platform_frameworks_base (branch 17-qpr2, commit 2e0ab44201eef1396c4f39c69e183085e0d05170).
+
+Change-Id: Id66fb37a911786d2fe5b7cf22124fe208c16d09b
+---
+ core/java/android/util/PackageUtils.java | 4 ++++
+ core/res/res/values/config_ext.xml       | 2 ++
+ 2 files changed, 6 insertions(+)
+
+diff --git a/core/java/android/util/PackageUtils.java b/core/java/android/util/PackageUtils.java
+index 6303a3068557..342883d5514d 100644
+--- a/core/java/android/util/PackageUtils.java
++++ b/core/java/android/util/PackageUtils.java
+@@ -307,4 +307,8 @@ public final class PackageUtils {
+         }
+         return list;
+     }
++
++    public static String getFirstPartyAppSourcePackageName(Context ctx) {
++        return ctx.getString(com.android.internal.R.string.config_first_party_app_source_package_name);
++    }
+ }
+diff --git a/core/res/res/values/config_ext.xml b/core/res/res/values/config_ext.xml
+index 045e125f3d8d..08e1743550f0 100644
+--- a/core/res/res/values/config_ext.xml
++++ b/core/res/res/values/config_ext.xml
+@@ -1,3 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
++    <string name="config_first_party_app_source_package_name">org.vibeos.appstore</string>
++    <java-symbol type="string" name="config_first_party_app_source_package_name" />
+ </resources>
+-- 
+2.47.3
+

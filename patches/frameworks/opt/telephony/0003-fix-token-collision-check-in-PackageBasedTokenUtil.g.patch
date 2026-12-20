@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:18:44 -0800
+Subject: [PATCH 3/9] fix token collision check in
+ PackageBasedTokenUtil.generateToken()
+
+This method is used in implementation of createAppSpecificSmsTokenWithPackageInfo(). Active tokens
+are shared across all users.
+
+Ported from GrapheneOS/platform_frameworks_opt_telephony (branch 17-qpr2, commit fd8d057b62e78ef82722a31177e02bc70ff316a9).
+
+Change-Id: Ie39b3c390e65b85aa1d3a9f4dfbd19305da318a9
+---
+ .../com/android/internal/telephony/PackageBasedTokenUtil.java   | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/java/com/android/internal/telephony/PackageBasedTokenUtil.java b/src/java/com/android/internal/telephony/PackageBasedTokenUtil.java
+index 3901161df0..066b24f979 100644
+--- a/src/java/com/android/internal/telephony/PackageBasedTokenUtil.java
++++ b/src/java/com/android/internal/telephony/PackageBasedTokenUtil.java
+@@ -69,7 +69,7 @@ public class PackageBasedTokenUtil {
+ 
+         // Check for token confliction
+         List<PackageInfo> packages =
+-                packageManager.getInstalledPackages(PackageManager.GET_META_DATA);
++                packageManager.getInstalledPackages(PackageManager.GET_META_DATA | PackageManager.MATCH_ANY_USER);
+ 
+         for (PackageInfo packageInfo : packages) {
+             String otherPackageName = packageInfo.packageName;
+-- 
+2.47.3
+

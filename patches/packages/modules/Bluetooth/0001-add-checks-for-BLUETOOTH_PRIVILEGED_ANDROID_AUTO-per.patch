@@ -1,0 +1,203 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:18:45 -0800
+Subject: [PATCH 1/5] add checks for BLUETOOTH_PRIVILEGED_ANDROID_AUTO
+ permission
+
+Ported from GrapheneOS/platform_packages_modules_Bluetooth (branch 17-qpr2, commit cb34ed328d1fe2503376da60b6a3cebdefe940de).
+
+Change-Id: I2d3335d5312e57179e02e8a139c5f47cf0f2f289
+---
+ android/app/src/com/android/bluetooth/Util.kt | 11 +++++++
+ .../btservice/AdapterServiceBinder.java       | 31 ++++++++++++++++---
+ .../bluetooth/hfp/HeadsetServiceBinder.java   | 24 +++++++++-----
+ service/src/PermissionChecker.kt              | 24 ++++++++++++--
+ 4 files changed, 77 insertions(+), 13 deletions(-)
+
+diff --git a/android/app/src/com/android/bluetooth/Util.kt b/android/app/src/com/android/bluetooth/Util.kt
+index a2b01fe6e0..a7ce59a294 100644
+--- a/android/app/src/com/android/bluetooth/Util.kt
++++ b/android/app/src/com/android/bluetooth/Util.kt
+@@ -16,6 +16,7 @@
+ 
+ package com.android.bluetooth
+ 
++import android.annotation.SuppressLint
+ import android.app.BroadcastOptions
+ import android.bluetooth.BluetoothAdapter
+ import android.bluetooth.BluetoothClass
+@@ -103,6 +104,16 @@ object Util {
+         check(isInstrumentationTestMode) { "Not in BluetoothInstrumentationTest" }
+     }
+ 
++    @SuppressLint("AndroidFrameworkRequiresPermission")
++    @JvmStatic
++    fun enforceBluetoothPrivilegedAndroidAutoOrThrow(context: Context, e: SecurityException) {
++        val perm = android.Manifest.permission.BLUETOOTH_PRIVILEGED_ANDROID_AUTO
++        if (context.checkCallingPermission(perm) == PackageManager.PERMISSION_GRANTED) {
++            return
++        }
++        throw e
++    }
++
+     @JvmStatic
+     fun ProfileService?.checkProfileAvailable(tag: String): Boolean {
+         if (this == null) {
+diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterServiceBinder.java b/android/app/src/com/android/bluetooth/btservice/AdapterServiceBinder.java
+index 8a4656269c..f0af9296c1 100644
+--- a/android/app/src/com/android/bluetooth/btservice/AdapterServiceBinder.java
++++ b/android/app/src/com/android/bluetooth/btservice/AdapterServiceBinder.java
+@@ -646,7 +646,13 @@ class AdapterServiceBinder extends IBluetooth.Stub {
+             return Collections.emptyList();
+         }
+ 
+-        service.enforceCallingOrSelfPermission(BLUETOOTH_PRIVILEGED, null);
++        try {
++            service.enforceCallingOrSelfPermission(BLUETOOTH_PRIVILEGED, null);
++        } catch (SecurityException e) {
++            /* see android.bluetooth.BluetoothAdapter#getActiveDevices */
++            Util.enforceBluetoothPrivilegedAndroidAutoOrThrow(service, e);
++        }
++
+         return service.getActiveDevices(profile);
+     }
+ 
+@@ -977,7 +983,12 @@ class AdapterServiceBinder extends IBluetooth.Stub {
+                                 + (", app=" + source.getPackageName())
+                                 + (" uid=" + source.getUid() + " pid=" + source.getPid()));
+ 
+-        service.enforceCallingOrSelfPermission(BLUETOOTH_PRIVILEGED, null);
++        try {
++            service.enforceCallingOrSelfPermission(BLUETOOTH_PRIVILEGED, null);
++        } catch (SecurityException e) {
++            /* see android.bluetooth.BluetoothDevice#setPairingConfirmation */
++            Util.enforceBluetoothPrivilegedAndroidAutoOrThrow(service, e);
++        }
+ 
+         DeviceProperties deviceProp = service.getRemoteDevices().getDeviceProperties(device);
+         if (deviceProp == null || !deviceProp.isBonding()) {
+@@ -1419,7 +1430,13 @@ class AdapterServiceBinder extends IBluetooth.Stub {
+             return false;
+         }
+ 
+-        service.enforceCallingOrSelfPermission(BLUETOOTH_PRIVILEGED, null);
++        try {
++            service.enforceCallingOrSelfPermission(BLUETOOTH_PRIVILEGED, null);
++        } catch (SecurityException e) {
++            /* see android.bluetooth.BluetoothDevice#setMetadata */
++            Util.enforceBluetoothPrivilegedAndroidAutoOrThrow(service, e);
++        }
++
+         return service.setMetadata(device, key, value);
+     }
+ 
+@@ -1431,7 +1448,13 @@ class AdapterServiceBinder extends IBluetooth.Stub {
+             return null;
+         }
+ 
+-        service.enforceCallingOrSelfPermission(BLUETOOTH_PRIVILEGED, null);
++        try {
++            service.enforceCallingOrSelfPermission(BLUETOOTH_PRIVILEGED, null);
++        } catch (SecurityException e) {
++            /* see android.bluetooth.BluetoothDevice#getMetadata */
++            Util.enforceBluetoothPrivilegedAndroidAutoOrThrow(service, e);
++        }
++
+         return service.getMetadata(device, key);
+     }
+ 
+diff --git a/android/app/src/com/android/bluetooth/hfp/HeadsetServiceBinder.java b/android/app/src/com/android/bluetooth/hfp/HeadsetServiceBinder.java
+index 0afd45e454..e874ea477c 100644
+--- a/android/app/src/com/android/bluetooth/hfp/HeadsetServiceBinder.java
++++ b/android/app/src/com/android/bluetooth/hfp/HeadsetServiceBinder.java
+@@ -91,12 +91,17 @@ class HeadsetServiceBinder extends IBluetoothHeadset.Stub implements IProfileSer
+             return false;
+         }
+ 
+-        service.enforceCallingOrSelfPermission(MODIFY_PHONE_STATE, null);
+-        if (Flags.enforceBluetoothPrivilegedForHeadset()) {
+-            if (CompatChanges.isChangeEnabled(
+-                    ChangeIds.ENFORCE_BLUETOOTH_PRIVILEGED_FOR_HEADSET, source.getUid())) {
+-                service.enforceCallingOrSelfPermission(BLUETOOTH_PRIVILEGED, null);
++        try {
++            service.enforceCallingOrSelfPermission(MODIFY_PHONE_STATE, null);
++            if (Flags.enforceBluetoothPrivilegedForHeadset()) {
++                if (CompatChanges.isChangeEnabled(
++                        ChangeIds.ENFORCE_BLUETOOTH_PRIVILEGED_FOR_HEADSET, source.getUid())) {
++                    service.enforceCallingOrSelfPermission(BLUETOOTH_PRIVILEGED, null);
++                }
+             }
++        } catch (SecurityException e) {
++            /* see android.bluetooth.BluetoothHeadset#connect */
++            Util.enforceBluetoothPrivilegedAndroidAutoOrThrow(service, e);
+         }
+         service.associateDevice(device, source);
+         return service.connect(device);
+@@ -153,8 +158,13 @@ class HeadsetServiceBinder extends IBluetoothHeadset.Stub implements IProfileSer
+             return false;
+         }
+ 
+-        service.enforceCallingOrSelfPermission(MODIFY_PHONE_STATE, null);
+-        service.enforceCallingOrSelfPermission(BLUETOOTH_PRIVILEGED, null);
++        try {
++            service.enforceCallingOrSelfPermission(MODIFY_PHONE_STATE, null);
++            service.enforceCallingOrSelfPermission(BLUETOOTH_PRIVILEGED, null);
++        } catch (SecurityException e) {
++            /* see android.bluetooth.BluetoothHeadset#setConnectionPolicy */
++            Util.enforceBluetoothPrivilegedAndroidAutoOrThrow(service, e);
++        }
+         service.associateDevice(device, source);
+         return service.setConnectionPolicy(device, connectionPolicy);
+     }
+diff --git a/service/src/PermissionChecker.kt b/service/src/PermissionChecker.kt
+index 67ddb172f7..9406cb9121 100644
+--- a/service/src/PermissionChecker.kt
++++ b/service/src/PermissionChecker.kt
+@@ -74,6 +74,14 @@ internal class PermissionChecker(
+     class BluetoothPermissionException(message: String? = null, cause: Throwable? = null) :
+         Exception(message, cause)
+ 
++    fun enforceBluetoothPrivilegedAndroidAutoOrThrow(e: Exception) {
++        val perm = android.Manifest.permission.BLUETOOTH_PRIVILEGED_ANDROID_AUTO
++        if (context.checkCallingPermission(perm) == PackageManager.PERMISSION_GRANTED) {
++            return
++        }
++        throw e
++    }
++
+     @RequiresPermission(BLUETOOTH_CONNECT)
+     fun enableAllowed(source: AttributionSource, foregroundRequired: Boolean) =
+         userCanToggle(source, "enable", foregroundRequired)
+@@ -89,7 +97,15 @@ internal class PermissionChecker(
+     fun getAddressAllowed(source: AttributionSource) {
+         enforceConnect(source, "getAddress")
+         if (source.uid != SYSTEM_UID) enforceCallerIsForegroundUser(source.uid)
+-        enforceLocalMacAddress("getAddress", source.uid)
++        try {
++            enforceLocalMacAddress("getAddress", source.uid)
++        } catch (e: BluetoothPermissionException) {
++            // wired Android Auto doesn't ask for full LOCAL_MAC_ADDRESS permission but needs
++            // the Bluetooth adapter hardware address for pairing to hands-free audio car system
++            enforceBluetoothPrivilegedAndroidAutoOrThrow(e)
++        } catch (e: SecurityException) {
++            enforceBluetoothPrivilegedAndroidAutoOrThrow(e)
++        }
+     }
+ 
+     @RequiresPermission(BLUETOOTH_CONNECT)
+@@ -129,7 +145,11 @@ internal class PermissionChecker(
+ 
+         if (foregroundRequired) {
+             enforceCallerIsForegroundUser(source.uid)
+-            enforceCompatChange(source)
++            try {
++                enforceCompatChange(source)
++            } catch (e: BluetoothPermissionException) {
++                enforceBluetoothPrivilegedAndroidAutoOrThrow(e)
++            }
+         }
+ 
+         enforceConnect(source, apiName)
+-- 
+2.47.3
+

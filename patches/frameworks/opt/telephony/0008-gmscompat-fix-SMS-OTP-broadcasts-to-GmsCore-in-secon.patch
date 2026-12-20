@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:18:45 -0800
+Subject: [PATCH 8/9] gmscompat: fix SMS OTP broadcasts to GmsCore in secondary
+ users
+
+PackageManager#checkPermission checks the permission state in the user of its Context, which is
+always user 0 for InboundSmsHandler. GmsCore in a secondary user received SMS OTP broadcasts of its
+clients only if GmsCore in the Owner user had the SMS permission, so SMS Retriever API timed out
+when GmsCore was missing from the Owner user or lacked the SMS permission there.
+
+Check the permission against the UID of GmsCore in the user that the broadcast is being sent to.
+
+Test: With the SMS permission of GmsCore denied in the Owner user and granted in a secondary user,
+an SMS Retriever session in the secondary user receives the SMS.
+
+Ported from GrapheneOS/platform_frameworks_opt_telephony (branch 17-qpr2, commit a3ab6d24a0e0abe266cefe3b4ec8beb332258455).
+
+Change-Id: If1372901ab7092befe3262f9a1cc47794e7e7183
+---
+ .../android/internal/telephony/InboundSmsHandlerExt.java | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/src/java/com/android/internal/telephony/InboundSmsHandlerExt.java b/src/java/com/android/internal/telephony/InboundSmsHandlerExt.java
+index 436869ed58..e55d28d9a3 100644
+--- a/src/java/com/android/internal/telephony/InboundSmsHandlerExt.java
++++ b/src/java/com/android/internal/telephony/InboundSmsHandlerExt.java
+@@ -24,11 +24,12 @@ class InboundSmsHandlerExt {
+ 
+         if (appInfo.ext().hasFlag(AppInfoExtFlag.HAS_GMSCORE_CLIENT_LIBRARY)) {
+             try {
+-                if (pm.getApplicationInfoAsUser(PackageId.GMS_CORE_NAME, 0, user)
+-                        .ext().getPackageId() == PackageId.GMS_CORE) {
++                ApplicationInfo gmsCoreInfo =
++                        pm.getApplicationInfoAsUser(PackageId.GMS_CORE_NAME, 0, user);
++                if (gmsCoreInfo.ext().getPackageId() == PackageId.GMS_CORE) {
+ 
+-                    if (pm.checkPermission(android.Manifest.permission.RECEIVE_SMS,
+-                            PackageId.GMS_CORE_NAME) == PackageManager.PERMISSION_GRANTED) {
++                    if (ctx.checkPermission(android.Manifest.permission.RECEIVE_SMS,
++                            -1, gmsCoreInfo.uid) == PackageManager.PERMISSION_GRANTED) {
+                         // GmsCompat: allow GmsCore to read SMS OTP of its clients if GmsCore has
+                         // the SMS permission
+                         return List.of(pkgName, PackageId.GMS_CORE_NAME);
+-- 
+2.47.3
+

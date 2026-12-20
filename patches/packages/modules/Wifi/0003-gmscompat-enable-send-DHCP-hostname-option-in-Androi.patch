@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:18:47 -0800
+Subject: [PATCH 3/3] gmscompat: enable "send DHCP hostname" option in Android
+ Auto by default
+
+Ported from GrapheneOS/platform_packages_modules_Wifi (branch 17-qpr2, commit 17013b945527da7fffb4936c949243936a1013b8).
+
+Change-Id: Ia9276c6203f2b732c51de55574c47aef14da2feb
+---
+ framework/java/android/net/wifi/WifiConfiguration.java | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/framework/java/android/net/wifi/WifiConfiguration.java b/framework/java/android/net/wifi/WifiConfiguration.java
+index 8482ece8d4..0f82d2e10d 100644
+--- a/framework/java/android/net/wifi/WifiConfiguration.java
++++ b/framework/java/android/net/wifi/WifiConfiguration.java
+@@ -3402,6 +3402,7 @@ public class WifiConfiguration implements Parcelable {
+             // Per-connection MAC randomization doesn't work with some cars, see
+             // https://github.com/GrapheneOS/os-issue-tracker/issues/4139
+             macRandomizationSetting = RANDOMIZATION_PERSISTENT;
++            mIsSendDhcpHostnameEnabled = true;
+         }
+         mCreatorUserId = -2; // Same as UserHandle.USER_CURRENT
+         mIsManaged = false;
+-- 
+2.47.3
+

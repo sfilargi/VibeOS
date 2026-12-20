@@ -1,0 +1,450 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:18:46 -0800
+Subject: [PATCH 5/5] gmscompat: add shims and stubs
+
+See frameworks_base commit for tags that can be used to see the full commit history.
+
+Ported from GrapheneOS/platform_packages_modules_Bluetooth (branch 17-qpr2, commit 912859c0e0a6940a71697f32325fe4bd84fb8e35).
+
+Change-Id: I2cbf97a59927047515b230e0292965f9f9537e99
+---
+ .../android/bluetooth/BluetoothAdapter.java   | 46 +++++++++++++++++
+ .../android/bluetooth/BluetoothDevice.java    | 51 +++++++++++++++----
+ .../bluetooth/BluetoothGattServer.java        |  4 ++
+ .../bluetooth/BluetoothLeBroadcast.java       | 15 +++++-
+ .../BluetoothLeBroadcastAssistant.java        | 15 +++++-
+ .../le/AdvertisingSetParameters.java          |  9 ++++
+ .../bluetooth/le/BluetoothLeAdvertiser.java   | 10 +++-
+ .../bluetooth/le/BluetoothLeScanner.java      |  6 +++
+ .../android/bluetooth/le/ScanSettings.java    |  9 ++++
+ 9 files changed, 150 insertions(+), 15 deletions(-)
+
+diff --git a/framework/java/android/bluetooth/BluetoothAdapter.java b/framework/java/android/bluetooth/BluetoothAdapter.java
+index 0857d9b932..a822454c33 100644
+--- a/framework/java/android/bluetooth/BluetoothAdapter.java
++++ b/framework/java/android/bluetooth/BluetoothAdapter.java
+@@ -51,6 +51,8 @@ import android.annotation.SdkConstant.SdkConstantType;
+ import android.annotation.SuppressLint;
+ import android.annotation.SystemApi;
+ import android.app.PendingIntent;
++import android.app.compat.gms.GmsCompat;
++import android.app.compat.gms.GmsModuleHooks;
+ import android.bluetooth.BluetoothDevice.AddressType;
+ import android.bluetooth.BluetoothDevice.Transport;
+ import android.bluetooth.annotations.RequiresBluetoothAdvertisePermission;
+@@ -1309,6 +1311,13 @@ public final class BluetoothAdapter {
+     @RequiresBluetoothConnectPermission
+     @RequiresPermission(BLUETOOTH_CONNECT)
+     public boolean enableBLE() {
++        if (GmsCompat.isEnabled()) {
++            Boolean res = GmsModuleHooks.enableBluetoothAdapter();
++            if (res != null) {
++                return res.booleanValue();
++            }
++        }
++
+         try {
+             return mManagerService.enableBle(mAttributionSource, mToken);
+         } catch (RemoteException e) {
+@@ -1380,6 +1389,12 @@ public final class BluetoothAdapter {
+     @RequiresLegacyBluetoothPermission
+     @RequiresNoPermission
+     public @AdapterState int getState() {
++        if (GmsCompat.isEnabled()) {
++            if (!GmsCompat.hasPermission(android.Manifest.permission.BLUETOOTH_SCAN)) {
++                return BluetoothAdapter.STATE_OFF;
++            }
++        }
++
+         int state = sBluetoothGetSystemStateCache.query(null);
+ 
+         // Consider all internal states as OFF
+@@ -1413,6 +1428,12 @@ public final class BluetoothAdapter {
+                     "Use {@link #getState()} instead to determine "
+                             + "whether you can use BLE & BT classic.")
+     public @InternalAdapterState int getLeState() {
++        if (GmsCompat.isEnabled()) {
++            if (!GmsCompat.hasPermission(android.Manifest.permission.BLUETOOTH_SCAN)) {
++                return BluetoothAdapter.STATE_OFF;
++            }
++        }
++
+         int state = sBluetoothGetSystemStateCache.query(null);
+         return state;
+     }
+@@ -1470,6 +1491,14 @@ public final class BluetoothAdapter {
+             Log.d(TAG, "enable(): BT already enabled!");
+             return true;
+         }
++
++        if (GmsCompat.isEnabled()) {
++            Boolean res = GmsModuleHooks.enableBluetoothAdapter();
++            if (res != null) {
++                return res.booleanValue();
++            }
++        }
++
+         try {
+             return mManagerService.enable(mAttributionSource);
+         } catch (RemoteException e) {
+@@ -1732,6 +1761,19 @@ public final class BluetoothAdapter {
+                 && mode != SCAN_MODE_CONNECTABLE_DISCOVERABLE) {
+             throw new IllegalArgumentException("Invalid scan mode param value");
+         }
++
++        if (GmsCompat.isEnabled()) {
++            boolean proceed = GmsCompat.hasPermission(android.Manifest.permission.BLUETOOTH_SCAN)
++                    && GmsCompat.hasPermission(android.Manifest.permission.BLUETOOTH_PRIVILEGED);
++
++            if (!proceed) {
++                if (mode != SCAN_MODE_NONE) {
++                    GmsModuleHooks.makeBluetoothAdapterDiscoverable();
++                }
++                return BluetoothStatusCodes.SUCCESS;
++            }
++        }
++
+         return callServiceIfEnabled(
+                 s -> s.setScanMode(mode, mAttributionSource), BluetoothStatusCodes.ERROR_UNKNOWN);
+     }
+@@ -4267,6 +4309,8 @@ public final class BluetoothAdapter {
+         mServiceLock.readLock().lock();
+         try {
+             mBluetoothConnectionCallbackWrapper.registerCallback(mService, callback, executor);
++        } catch (SecurityException se) {
++            GmsCompat.catchOrRethrow(se);
+         } finally {
+             mServiceLock.readLock().unlock();
+         }
+@@ -4291,6 +4335,8 @@ public final class BluetoothAdapter {
+         mServiceLock.readLock().lock();
+         try {
+             mBluetoothConnectionCallbackWrapper.unregisterCallback(mService, callback);
++        } catch (SecurityException se) {
++            GmsCompat.catchOrRethrow(se);
+         } finally {
+             mServiceLock.readLock().unlock();
+         }
+diff --git a/framework/java/android/bluetooth/BluetoothDevice.java b/framework/java/android/bluetooth/BluetoothDevice.java
+index 3662f9e297..7d6d682f64 100644
+--- a/framework/java/android/bluetooth/BluetoothDevice.java
++++ b/framework/java/android/bluetooth/BluetoothDevice.java
+@@ -39,6 +39,7 @@ import android.annotation.SdkConstant.SdkConstantType;
+ import android.annotation.SuppressLint;
+ import android.annotation.SystemApi;
+ import android.app.compat.CompatChanges;
++import android.app.compat.gms.GmsCompat;
+ import android.bluetooth.annotations.RequiresBluetoothConnectPermission;
+ import android.bluetooth.annotations.RequiresBluetoothLocationPermission;
+ import android.bluetooth.annotations.RequiresBluetoothScanPermission;
+@@ -1819,7 +1820,12 @@ public final class BluetoothDevice implements Parcelable, Attributable {
+     @RequiresBluetoothConnectPermission
+     @RequiresPermission(allOf = {BLUETOOTH_CONNECT, BLUETOOTH_PRIVILEGED})
+     public @Nullable String getIdentityAddress() {
+-        return callServiceIfEnabled(s -> s.getIdentityAddress(mAddress, mAttributionSource), null);
++        try {
++            return callServiceIfEnabled(s -> s.getIdentityAddress(mAddress, mAttributionSource), null);
++        } catch (SecurityException se) {
++            GmsCompat.catchOrRethrow(se);
++            return null;
++        }
+     }
+ 
+     /**
+@@ -2230,8 +2236,13 @@ public final class BluetoothDevice implements Parcelable, Attributable {
+                 return sBluetoothBondCache.query(
+                         new Pair<>(service, new Pair<>(mAttributionSource, BluetoothDevice.this)));
+             } catch (RuntimeException e) {
+-                if (!(e.getCause() instanceof RemoteException)) {
+-                    throw e;
++                Throwable cause = e.getCause();
++                if (!(cause instanceof RemoteException)) {
++                    if (cause instanceof SecurityException se) {
++                        GmsCompat.catchOrRethrow(se);
++                    } else {
++                        throw e;
++                    }
+                 }
+                 Log.e(TAG, e.toString() + "\n" + Log.getStackTraceString(new Throwable()));
+             }
+@@ -2653,8 +2664,13 @@ public final class BluetoothDevice implements Parcelable, Attributable {
+     @RequiresPermission(allOf = {BLUETOOTH_CONNECT, BLUETOOTH_PRIVILEGED})
+     public boolean setPairingConfirmation(boolean confirm) {
+         if (DBG) log("setPairingConfirmation()");
+-        return callServiceIfEnabled(
+-                s -> s.setPairingConfirmation(this, confirm, mAttributionSource), false);
++        try {
++            return callServiceIfEnabled(
++                    s -> s.setPairingConfirmation(this, confirm, mAttributionSource), false);
++        } catch (SecurityException se) {
++            GmsCompat.catchOrRethrow(se);
++            return false;
++        }
+     }
+ 
+     boolean isBluetoothEnabled() {
+@@ -2703,8 +2719,13 @@ public final class BluetoothDevice implements Parcelable, Attributable {
+     @RequiresPermission(allOf = {BLUETOOTH_CONNECT, BLUETOOTH_PRIVILEGED})
+     public boolean setSilenceMode(boolean silence) {
+         if (DBG) log("setSilenceMode()");
+-        return callServiceIfEnabled(
+-                s -> s.setSilenceMode(this, silence, mAttributionSource), false);
++        try {
++            return callServiceIfEnabled(
++                    s -> s.setSilenceMode(this, silence, mAttributionSource), false);
++        } catch (SecurityException se) {
++            GmsCompat.catchOrRethrow(se);
++            return false;
++        }
+     }
+ 
+     /**
+@@ -3440,8 +3461,13 @@ public final class BluetoothDevice implements Parcelable, Attributable {
+             throw new IllegalArgumentException(
+                     "value length is " + value.length + ", should not over " + METADATA_MAX_LENGTH);
+         }
+-        return callServiceIfEnabled(
+-                s -> s.setMetadata(this, key, value, mAttributionSource), false);
++        try {
++            return callServiceIfEnabled(
++                    s -> s.setMetadata(this, key, value, mAttributionSource), false);
++        } catch (SecurityException se) {
++            GmsCompat.catchOrRethrow(se);
++            return false;
++        }
+     }
+ 
+     /**
+@@ -3454,7 +3480,12 @@ public final class BluetoothDevice implements Parcelable, Attributable {
+     @RequiresBluetoothConnectPermission
+     @RequiresPermission(allOf = {BLUETOOTH_CONNECT, BLUETOOTH_PRIVILEGED})
+     public @Nullable byte[] getMetadata(@MetadataKey int key) {
+-        return callServiceIfEnabled(s -> s.getMetadata(this, key, mAttributionSource), null);
++        try {
++            return callServiceIfEnabled(s -> s.getMetadata(this, key, mAttributionSource), null);
++        } catch (SecurityException se) {
++            GmsCompat.catchOrRethrow(se);
++            return null;
++        }
+     }
+ 
+     @Hide public static final int CARKIT_RDI_STRING_MAX_LENGTH = 256;
+diff --git a/framework/java/android/bluetooth/BluetoothGattServer.java b/framework/java/android/bluetooth/BluetoothGattServer.java
+index d827a6a39f..a5237cdd07 100644
+--- a/framework/java/android/bluetooth/BluetoothGattServer.java
++++ b/framework/java/android/bluetooth/BluetoothGattServer.java
+@@ -31,6 +31,7 @@ import android.annotation.Nullable;
+ import android.annotation.RequiresNoPermission;
+ import android.annotation.RequiresPermission;
+ import android.annotation.SystemApi;
++import android.app.compat.gms.GmsCompat;
+ import android.bluetooth.annotations.RequiresBluetoothConnectPermission;
+ import android.bluetooth.annotations.RequiresLegacyBluetoothPermission;
+ import android.content.AttributionSource;
+@@ -524,6 +525,9 @@ public final class BluetoothGattServer implements BluetoothProfile {
+                 Log.e(TAG, "", e);
+                 mCallback = null;
+                 return false;
++            } catch (SecurityException se) {
++                GmsCompat.catchOrRethrow(se);
++                return false;
+             }
+ 
+             try {
+diff --git a/framework/java/android/bluetooth/BluetoothLeBroadcast.java b/framework/java/android/bluetooth/BluetoothLeBroadcast.java
+index aeafb1e6d8..6b0890670b 100644
+--- a/framework/java/android/bluetooth/BluetoothLeBroadcast.java
++++ b/framework/java/android/bluetooth/BluetoothLeBroadcast.java
+@@ -30,6 +30,7 @@ import android.annotation.Nullable;
+ import android.annotation.RequiresNoPermission;
+ import android.annotation.RequiresPermission;
+ import android.annotation.SystemApi;
++import android.app.compat.gms.GmsCompat;
+ import android.bluetooth.annotations.RequiresBluetoothConnectPermission;
+ import android.content.AttributionSource;
+ import android.content.Context;
+@@ -311,7 +312,12 @@ public final class BluetoothLeBroadcast implements AutoCloseable, BluetoothProfi
+         requireNonNull(executor);
+         requireNonNull(callback);
+         Log.d(TAG, "registerCallback");
+-        enforcePermissionInFramework(mContext, BLUETOOTH_CONNECT, BLUETOOTH_PRIVILEGED);
++        try {
++            enforcePermissionInFramework(mContext, BLUETOOTH_CONNECT, BLUETOOTH_PRIVILEGED);
++        } catch (SecurityException se) {
++            GmsCompat.catchOrRethrow(se);
++            return;
++        }
+         mCallbackWrapper.registerCallback(getService(), callback, executor);
+     }
+ 
+@@ -333,7 +339,12 @@ public final class BluetoothLeBroadcast implements AutoCloseable, BluetoothProfi
+     public void unregisterCallback(@NonNull Callback callback) {
+         requireNonNull(callback);
+         Log.d(TAG, "unregisterCallback");
+-        enforcePermissionInFramework(mContext, BLUETOOTH_CONNECT, BLUETOOTH_PRIVILEGED);
++        try {
++            enforcePermissionInFramework(mContext, BLUETOOTH_CONNECT, BLUETOOTH_PRIVILEGED);
++        } catch (SecurityException se) {
++            GmsCompat.catchOrRethrow(se);
++            return;
++        }
+         mCallbackWrapper.unregisterCallback(getService(), callback);
+     }
+ 
+diff --git a/framework/java/android/bluetooth/BluetoothLeBroadcastAssistant.java b/framework/java/android/bluetooth/BluetoothLeBroadcastAssistant.java
+index 614dbf950b..a68c630d55 100644
+--- a/framework/java/android/bluetooth/BluetoothLeBroadcastAssistant.java
++++ b/framework/java/android/bluetooth/BluetoothLeBroadcastAssistant.java
+@@ -33,6 +33,7 @@ import android.annotation.RequiresNoPermission;
+ import android.annotation.RequiresPermission;
+ import android.annotation.SdkConstant;
+ import android.annotation.SystemApi;
++import android.app.compat.gms.GmsCompat;
+ import android.bluetooth.annotations.RequiresBluetoothConnectPermission;
+ import android.bluetooth.annotations.RequiresBluetoothLocationPermission;
+ import android.bluetooth.annotations.RequiresBluetoothScanPermission;
+@@ -702,7 +703,12 @@ public final class BluetoothLeBroadcastAssistant implements BluetoothProfile, Au
+         requireNonNull(callback);
+         log("registerCallback");
+ 
+-        enforcePermissionInFramework(mContext, BLUETOOTH_CONNECT, BLUETOOTH_PRIVILEGED);
++        try {
++            enforcePermissionInFramework(mContext, BLUETOOTH_CONNECT, BLUETOOTH_PRIVILEGED);
++        } catch (SecurityException se) {
++            GmsCompat.catchOrRethrow(se);
++            return;
++        }
+ 
+         synchronized (mCallbackExecutorMap) {
+             // If the callback map is empty, we register the service-to-app callback
+@@ -751,7 +757,12 @@ public final class BluetoothLeBroadcastAssistant implements BluetoothProfile, Au
+         requireNonNull(callback);
+         log("unregisterCallback");
+ 
+-        enforcePermissionInFramework(mContext, BLUETOOTH_CONNECT, BLUETOOTH_PRIVILEGED);
++        try {
++            enforcePermissionInFramework(mContext, BLUETOOTH_CONNECT, BLUETOOTH_PRIVILEGED);
++        } catch (SecurityException se) {
++            GmsCompat.catchOrRethrow(se);
++            return;
++        }
+ 
+         synchronized (mCallbackExecutorMap) {
+             if (mCallbackExecutorMap.remove(callback) == null) {
+diff --git a/framework/java/android/bluetooth/le/AdvertisingSetParameters.java b/framework/java/android/bluetooth/le/AdvertisingSetParameters.java
+index 292dca01c8..98facbcb7d 100644
+--- a/framework/java/android/bluetooth/le/AdvertisingSetParameters.java
++++ b/framework/java/android/bluetooth/le/AdvertisingSetParameters.java
+@@ -24,6 +24,7 @@ import android.annotation.NonNull;
+ import android.annotation.Nullable;
+ import android.annotation.RequiresNoPermission;
+ import android.annotation.SystemApi;
++import android.app.compat.gms.GmsCompat;
+ import android.bluetooth.BluetoothAdapter;
+ import android.bluetooth.BluetoothDevice;
+ import android.bluetooth.BluetoothDevice.AddressType;
+@@ -555,6 +556,14 @@ public final class AdvertisingSetParameters implements Parcelable {
+                             > AdvertisingSetParameters.ADDRESS_TYPE_RANDOM_NON_RESOLVABLE) {
+                 throw new IllegalArgumentException("unknown address type " + ownAddressType);
+             }
++
++            if (GmsCompat.isEnabled()) {
++                if (!GmsCompat.hasPermission(android.Manifest.permission.BLUETOOTH_PRIVILEGED)) {
++                    android.util.Log.d("GmsCompat", "skipped setOwnAddressType(" + ownAddressType + ")", new Throwable());
++                    return this;
++                }
++            }
++
+             mOwnAddressType = ownAddressType;
+             return this;
+         }
+diff --git a/framework/java/android/bluetooth/le/BluetoothLeAdvertiser.java b/framework/java/android/bluetooth/le/BluetoothLeAdvertiser.java
+index 65d87c5494..d75e64e829 100644
+--- a/framework/java/android/bluetooth/le/BluetoothLeAdvertiser.java
++++ b/framework/java/android/bluetooth/le/BluetoothLeAdvertiser.java
+@@ -30,6 +30,7 @@ import android.annotation.RequiresNoPermission;
+ import android.annotation.RequiresPermission;
+ import android.annotation.SuppressLint;
+ import android.annotation.SystemApi;
++import android.app.compat.gms.GmsCompat;
+ import android.bluetooth.BluetoothAdapter;
+ import android.bluetooth.BluetoothDevice;
+ import android.bluetooth.BluetoothGattServer;
+@@ -560,6 +561,13 @@ public final class BluetoothLeAdvertiser {
+             return;
+         }
+ 
++        if (GmsCompat.isEnabled()) {
++            if (gattServer != null && !GmsCompat.hasPermission(android.Manifest.permission.BLUETOOTH_PRIVILEGED)) {
++                Log.d("GmsCompat", "ignored BluetoothGattServer", new Throwable());
++                gattServer = null;
++            }
++        }
++
+         boolean isConnectable = parameters.isConnectable();
+         boolean isDiscoverable = parameters.isDiscoverable();
+         boolean hasFlags = isConnectable && isDiscoverable;
+@@ -651,7 +659,7 @@ public final class BluetoothLeAdvertiser {
+             return;
+         } catch (SecurityException e) {
+             mCallbackWrappers.remove(callback);
+-            throw e;
++            GmsCompat.catchOrRethrow(e);
+         }
+     }
+ 
+diff --git a/framework/java/android/bluetooth/le/BluetoothLeScanner.java b/framework/java/android/bluetooth/le/BluetoothLeScanner.java
+index 434491d3be..c0901e2adf 100644
+--- a/framework/java/android/bluetooth/le/BluetoothLeScanner.java
++++ b/framework/java/android/bluetooth/le/BluetoothLeScanner.java
+@@ -37,6 +37,7 @@ import android.annotation.RequiresNoPermission;
+ import android.annotation.RequiresPermission;
+ import android.annotation.SystemApi;
+ import android.app.PendingIntent;
++import android.app.compat.gms.GmsCompat;
+ import android.bluetooth.Attributable;
+ import android.bluetooth.BluetoothAdapter;
+ import android.bluetooth.BluetoothDevice;
+@@ -363,6 +364,11 @@ public final class BluetoothLeScanner {
+         if (Flags.enforceNonNullWorksource() && workSource == null) {
+             throw new IllegalArgumentException("WorkSource is null");
+         }
++        if (GmsCompat.isEnabled()
++                && !GmsCompat.hasPermission(android.Manifest.permission.UPDATE_DEVICE_STATS)) {
++            startScan(filters, settings, callback);
++            return;
++        }
+         IBluetoothScan scan = mAdapter.getBluetoothScan();
+         if (scan == null) {
+             Log.w(TAG, "startScanFromSource(): Scanner is not available");
+diff --git a/framework/java/android/bluetooth/le/ScanSettings.java b/framework/java/android/bluetooth/le/ScanSettings.java
+index 539663275f..64b0f31e22 100644
+--- a/framework/java/android/bluetooth/le/ScanSettings.java
++++ b/framework/java/android/bluetooth/le/ScanSettings.java
+@@ -22,6 +22,7 @@ import android.annotation.NonNull;
+ import android.annotation.RequiresNoPermission;
+ import android.annotation.SystemApi;
+ import android.app.compat.CompatChanges;
++import android.app.compat.gms.GmsCompat;
+ import android.bluetooth.BluetoothDevice;
+ import android.compat.annotation.ChangeId;
+ import android.compat.annotation.EnabledSince;
+@@ -397,6 +398,14 @@ public final class ScanSettings implements Parcelable {
+          */
+         @RequiresNoPermission
+         public Builder setScanMode(int scanMode) {
++            if (GmsCompat.isEnabled()) {
++                if (scanMode == SCAN_MODE_AMBIENT_DISCOVERY) {
++                    if (!GmsCompat.hasPermission(android.Manifest.permission.BLUETOOTH_PRIVILEGED)) {
++                        scanMode = SCAN_MODE_BALANCED;
++                    }
++                }
++            }
++
+             if (!List.of(
+                             SCAN_MODE_OPPORTUNISTIC,
+                             SCAN_MODE_LOW_POWER,
+-- 
+2.47.3
+

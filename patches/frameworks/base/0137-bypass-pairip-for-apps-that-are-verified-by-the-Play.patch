@@ -1,0 +1,144 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:24:42 -0800
+Subject: [PATCH 137/162] bypass pairip for apps that are verified by the Play
+ Store source stamp
+
+Ported from GrapheneOS/platform_frameworks_base (branch 17-qpr2, commit 8641ba009770be509795b3ca7da1c19fdb95444e).
+
+Change-Id: Ibb534e59cd11bdb82b8d213992932818703f1522
+---
+ core/java/android/app/Instrumentation.java    |  2 +
+ .../java/android/content/ContentProvider.java |  4 +-
+ .../com/android/internal/app/PairipHooks.java | 91 +++++++++++++++++++
+ 3 files changed, 96 insertions(+), 1 deletion(-)
+ create mode 100644 core/java/com/android/internal/app/PairipHooks.java
+
+diff --git a/core/java/android/app/Instrumentation.java b/core/java/android/app/Instrumentation.java
+index 638a1c7193c5..b9d315bde8a0 100644
+--- a/core/java/android/app/Instrumentation.java
++++ b/core/java/android/app/Instrumentation.java
+@@ -1381,6 +1381,8 @@ public class Instrumentation {
+             throws InstantiationException, IllegalAccessException, 
+             ClassNotFoundException {
+         GmsCompat.maybeEnable(context);
++        className = com.android.internal.app.PairipHooks.maybeReplaceApplicationClassName(
++                context, cl, className);
+         final Application app;
+         if (GmsCompat.isInGmsCompatProcess()) {
+             // GmsCompat process should never run app's code
+diff --git a/core/java/android/content/ContentProvider.java b/core/java/android/content/ContentProvider.java
+index 164419e338aa..5646e5d13975 100644
+--- a/core/java/android/content/ContentProvider.java
++++ b/core/java/android/content/ContentProvider.java
+@@ -2718,7 +2718,9 @@ public abstract class ContentProvider implements ContentInterface, ComponentCall
+                 setTransportLoggingEnabled(Log.isLoggable(getClass().getSimpleName(),
+                         Log.VERBOSE));
+             }
+-            ContentProvider.this.onCreate();
++            if (!com.android.internal.app.PairipHooks.shouldSkipOnCreate(ContentProvider.this)) {
++                ContentProvider.this.onCreate();
++            }
+         }
+     }
+ 
+diff --git a/core/java/com/android/internal/app/PairipHooks.java b/core/java/com/android/internal/app/PairipHooks.java
+new file mode 100644
+index 000000000000..31c52ccb3290
+--- /dev/null
++++ b/core/java/com/android/internal/app/PairipHooks.java
+@@ -0,0 +1,91 @@
++package com.android.internal.app;
++
++import android.app.AppGlobals;
++import android.content.ContentProvider;
++import android.content.Context;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.ext.PackageId;
++import android.os.RemoteException;
++import android.provider.Settings;
++import android.util.Log;
++
++import static java.util.Objects.requireNonNull;
++
++/**
++ * Hooks for bypassing the Play Store automatic protection system (pairip) for apps that have their
++ * integrity verified by the Play Store APK source stamp.
++ * For more info, see https://support.google.com/googleplay/android-developer/answer/10183279
++ */
++public class PairipHooks {
++    private static final String TAG = "PairipHooks";
++
++    public static boolean shouldSkipOnCreate(ContentProvider p) {
++        // startsWith() is used since the class name might be suffixed with a number in some cases
++        if (!p.getClass().getName().startsWith("com.pairip.licensecheck.LicenseContentProvider")) {
++            return false;
++        }
++        if (shouldBypass(p.requireContext())) {
++            Log.d(TAG, "skipping pairip LicenseContentProvider checks");
++            return true;
++        }
++        return false;
++    }
++
++    public static String maybeReplaceApplicationClassName(Context context, ClassLoader classLoader,
++                                                          String className) throws ClassNotFoundException {
++        if (!"com.pairip.application.Application".equals(className)) {
++            return className;
++        }
++        if (!shouldBypass(context)) {
++            return className;
++        }
++        Class cls = classLoader.loadClass(className);
++        String res = requireNonNull(cls.getSuperclass()).getName();
++        Log.d(TAG, "replaced pairip Application class with its parent " + res);
++        return res;
++    }
++
++    private static Boolean shouldBypassCached;
++
++    private static boolean shouldBypass(Context context) {
++        Boolean cache = shouldBypassCached;
++        if (cache != null) {
++            return cache.booleanValue();
++        }
++
++        boolean res = context.getApplicationInfo().hasPlayStoreSourceStamp();
++        if (res) {
++            boolean installedFromPlayStore = false;
++            String installerPkg;
++            try {
++                installerPkg = AppGlobals.getPackageManager().getInstallerPackageName(context.getPackageName());
++            } catch (RemoteException e) {
++                throw e.rethrowFromSystemServer();
++            }
++            if (PackageId.PLAY_STORE_NAME.equals(installerPkg)) {
++                PackageManager pm = context.getPackageManager();
++                try {
++                    ApplicationInfo ai = pm.getApplicationInfo(PackageId.PLAY_STORE_NAME, 0);
++                    installedFromPlayStore = ai.ext().getPackageId() == PackageId.PLAY_STORE;
++                } catch (PackageManager.NameNotFoundException e) {}
++            }
++            if (installedFromPlayStore) {
++                Log.d(TAG, "app is installed from Play Store, skipping bypass");
++                res = false;
++            }
++        }
++
++        if (res && android.os.Flags.isDevBuild()) {
++            if (Settings.Global.getInt(context.getContentResolver(), "skip_pairip_bypass", 0) == 1) {
++                Log.d(TAG, "skip_pairip_bypass is set, keeping pairip check", new Throwable());
++                shouldBypassCached = Boolean.FALSE;
++                return false;
++            }
++            Log.d(TAG, "bypassing pairip check", new Throwable());
++        }
++
++        shouldBypassCached = Boolean.valueOf(res);
++        return res;
++    }
++}
+-- 
+2.47.3
+

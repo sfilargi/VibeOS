@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:20:16 -0800
+Subject: [PATCH 095/162] add is_dev_build aconfig flag
+
+Ported from GrapheneOS/platform_frameworks_base (branch 17-qpr2, commit 8eb0c75a5f7cfbf2c3bd71f609a12cb17d1c389e).
+
+Change-Id: I30defb28598d59958a7d24cc8bee9aaf662879c8
+---
+ core/java/android/os/flags.aconfig | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/core/java/android/os/flags.aconfig b/core/java/android/os/flags.aconfig
+index d7dd81b72980..29f2418cb32a 100644
+--- a/core/java/android/os/flags.aconfig
++++ b/core/java/android/os/flags.aconfig
+@@ -2,6 +2,15 @@
+ package: "android.os"
+ container: "system"
+ 
++flag {
++    name: "is_dev_build"
++    is_exported: true
++    namespace: "system_performance"
++    description: "A flag that allows code optimizer to remove userdebug/eng-only code from production OS builds."
++    is_fixed_read_only: true
++    bug: "0" # required field
++}
++
+ # keep-sorted start block=yes newline_separated=yes
+ flag {
+     name: "admin_states_on_managed_devices"
+-- 
+2.47.3
+

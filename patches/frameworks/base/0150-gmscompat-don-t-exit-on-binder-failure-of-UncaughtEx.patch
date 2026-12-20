@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:26:04 -0800
+Subject: [PATCH 150/162] gmscompat: don't exit on binder failure of
+ UncaughtExceptionPreHandler
+
+Ported from GrapheneOS/platform_frameworks_base (branch 17-qpr2, commit 00678480098c2e57bc236a69dfb373bed298a912).
+
+Change-Id: Ibb9b89e8253385dbecfd889d4838134a16550e30
+---
+ core/java/com/android/internal/gmscompat/GmsCompatApp.java | 4 ++++
+ core/java/com/android/internal/gmscompat/GmsHooks.java     | 6 +++++-
+ 2 files changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/core/java/com/android/internal/gmscompat/GmsCompatApp.java b/core/java/com/android/internal/gmscompat/GmsCompatApp.java
+index 2807b81ca6d1..70950e9dad0d 100644
+--- a/core/java/com/android/internal/gmscompat/GmsCompatApp.java
++++ b/core/java/com/android/internal/gmscompat/GmsCompatApp.java
+@@ -84,6 +84,10 @@ public final class GmsCompatApp {
+         gms2GcaServiceBinding.voidCallOrExit(callFn);
+     }
+ 
++    public static SynchronousServiceBinding<IGms2Gca> gms2GcaBinding() {
++        return gms2GcaServiceBinding;
++    }
++
+     private static SynchronousServiceBinding<IClientOfGmsCore2Gca> clientOfGmsCore2GcaBinding;
+ 
+     public static SynchronousServiceBinding<IClientOfGmsCore2Gca> iClientOfGmsCore2Gca() {
+diff --git a/core/java/com/android/internal/gmscompat/GmsHooks.java b/core/java/com/android/internal/gmscompat/GmsHooks.java
+index 8c4be8b782c5..47bd8701806e 100644
+--- a/core/java/com/android/internal/gmscompat/GmsHooks.java
++++ b/core/java/com/android/internal/gmscompat/GmsHooks.java
+@@ -180,7 +180,11 @@ public final class GmsHooks {
+             // Send the report to GmsCompatApp before GMS receives the uncaughtException() callback.
+ 
+             if (!shouldSkipException(e)) {
+-                GmsCompatApp.voidCall(i -> i.onUncaughtException(aer));
++                try {
++                    GmsCompatApp.gms2GcaBinding().voidCall(i -> i.onUncaughtException(aer));
++                } catch (RemoteException re) {
++                    Log.e(TAG, "", re);
++                }
+             }
+ 
+             if (orig != null) {
+-- 
+2.47.3
+

@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 22:17:42 -0800
+Subject: [PATCH 161/162] ApplicationErrorReport: add applicationInfo field for
+ GmsHooks error reports
+
+Ported from GrapheneOS/platform_frameworks_base (branch 17-qpr2, commit 4fef50c6ba8b14b54599d5eac4496afe576bf047, ApplicationErrorReport.applicationInfo hunk).
+
+Change-Id: Ide04a92c492af9aba299e9f400d98c8b94919fee
+---
+ core/java/android/app/ApplicationErrorReport.java | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/core/java/android/app/ApplicationErrorReport.java b/core/java/android/app/ApplicationErrorReport.java
+index c627240d7551..3aca76b86611 100644
+--- a/core/java/android/app/ApplicationErrorReport.java
++++ b/core/java/android/app/ApplicationErrorReport.java
+@@ -99,6 +99,9 @@ public class ApplicationErrorReport implements Parcelable {
+      */
+     public String packageName;
+ 
++    @Hide
++    public ApplicationInfo applicationInfo;
++
+     /**
+      * Package name of the application which installed the application this
+      * report pertains to.
+@@ -234,6 +237,11 @@ public class ApplicationErrorReport implements Parcelable {
+     public void writeToParcel(Parcel dest, int flags) {
+         dest.writeInt(type);
+         dest.writeString(packageName);
++        ApplicationInfo appInfo = applicationInfo;
++        dest.writeBoolean(appInfo != null);
++        if (appInfo != null) {
++            appInfo.writeToParcel(dest, 0);
++        }
+         dest.writeString(installerPackageName);
+         dest.writeString(processName);
+         dest.writeLong(time);
+@@ -261,6 +269,9 @@ public class ApplicationErrorReport implements Parcelable {
+     public void readFromParcel(Parcel in) {
+         type = in.readInt();
+         packageName = in.readString();
++        if (in.readBoolean()) {
++            applicationInfo = ApplicationInfo.CREATOR.createFromParcel(in);
++        }
+         installerPackageName = in.readString();
+         processName = in.readString();
+         time = in.readLong();
+-- 
+2.47.3
+

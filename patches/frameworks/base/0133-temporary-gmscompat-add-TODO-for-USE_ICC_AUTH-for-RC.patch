@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:24:41 -0800
+Subject: [PATCH 133/162] [temporary] gmscompat: add TODO for USE_ICC_AUTH for
+ RCS in Android 17
+
+Ported from GrapheneOS/platform_frameworks_base (branch 17-qpr2, commit bafd61a84de064b44bc555512fad76084ac0d7b4).
+
+Change-Id: I212c740b65ed549f56c2a1c7af20812a98f02308
+---
+ core/java/android/app/ContextImpl.java | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/core/java/android/app/ContextImpl.java b/core/java/android/app/ContextImpl.java
+index 16c6dcea6d8d..d49b98134958 100644
+--- a/core/java/android/app/ContextImpl.java
++++ b/core/java/android/app/ContextImpl.java
+@@ -2805,6 +2805,11 @@ class ContextImpl extends Context {
+             throw new IllegalArgumentException("permission is null");
+         }
+ 
++        // TODO: In Android 17, READ_PRIVILEGED_PHONE_STATE will no longer be accepted for
++        //  TelephonyManager#getIccAuthentication. However, Manifest.permission.USE_ICC_AUTH was
++        //  introduced. getIccAuthentication can accept this new permission along with preexisting
++        //  Manifest.permission.USE_ICC_AUTH_WITH_DEVICE_IDENTIFIER. Need to pay attention to how
++        //  GmsCore uses USE_ICC_AUTH or USE_ICC_AUTH_WITH_DEVICE_IDENTIFIER.
+         if (GmsCompat.isGmsCore() &&
+                 android.Manifest.permission.READ_PRIVILEGED_PHONE_STATE.equals(permission)) {
+             if (Log.isLoggable(TAG_SPOOF, Log.VERBOSE)) {
+-- 
+2.47.3
+

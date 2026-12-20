@@ -1,0 +1,181 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:25:13 -0800
+Subject: [PATCH 142/162] extend the list of exported sendBroadcast() APIs
+
+Ported from GrapheneOS/platform_frameworks_base (branch 17-qpr2, commit 4eddf1e5f6e6b95327b5b87e31cac50e9c03e1df).
+
+Change-Id: Ie07d0fca7b8f140f6c8733f38fd16c37b1958d90
+---
+ core/api/system-current.txt                     |  4 ++++
+ core/java/android/app/AppOpsManager.java        |  1 +
+ core/java/android/app/ContextImpl.java          | 17 +++++++++++++++++
+ core/java/android/content/Context.java          | 15 +++++++++++----
+ core/java/android/content/ContextWrapper.java   | 10 ++++++++--
+ test-mock/api/system-current.txt                |  1 +
+ .../src/android/test/mock/MockContext.java      |  2 +-
+ 7 files changed, 43 insertions(+), 7 deletions(-)
+
+diff --git a/core/api/system-current.txt b/core/api/system-current.txt
+index e15cb2c72031..a9c2e36df646 100644
+--- a/core/api/system-current.txt
++++ b/core/api/system-current.txt
+@@ -944,6 +944,7 @@ package android.app {
+     field public static final int OP_FLAG_TRUSTED_PROXY = 2; // 0x2
+     field public static final int OP_FLAG_UNTRUSTED_PROXIED = 16; // 0x10
+     field public static final int OP_FLAG_UNTRUSTED_PROXY = 4; // 0x4
++    field public static final int OP_NONE = -1; // 0xffffffff
+     field public static final int UID_STATE_BACKGROUND = 600; // 0x258
+     field public static final int UID_STATE_CACHED = 700; // 0x2bc
+     field public static final int UID_STATE_FOREGROUND = 500; // 0x1f4
+@@ -5724,7 +5725,9 @@ package android.content {
+     method @Nullable @RequiresPermission(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL) public android.content.Intent registerReceiverForAllUsers(@Nullable android.content.BroadcastReceiver, @NonNull android.content.IntentFilter, @Nullable String, @Nullable android.os.Handler);
+     method @Nullable @RequiresPermission(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL) public android.content.Intent registerReceiverForAllUsers(@Nullable android.content.BroadcastReceiver, @NonNull android.content.IntentFilter, @Nullable String, @Nullable android.os.Handler, int);
+     method @RequiresPermission(android.Manifest.permission.INTERACT_ACROSS_USERS) public abstract void sendBroadcastAsUser(@RequiresPermission android.content.Intent, android.os.UserHandle, @Nullable String, @Nullable android.os.Bundle);
++    method public void sendBroadcastAsUserMultiplePermissions(@NonNull android.content.Intent, @NonNull android.os.UserHandle, @NonNull String[], @Nullable android.app.BroadcastOptions);
+     method public void sendBroadcastMultiplePermissions(@NonNull android.content.Intent, @NonNull String[], @Nullable android.app.BroadcastOptions);
++    method @RequiresPermission(android.Manifest.permission.INTERACT_ACROSS_USERS) public abstract void sendOrderedBroadcastAsUser(@NonNull android.content.Intent, @NonNull android.os.UserHandle, @Nullable String, int, @Nullable android.os.Bundle, @Nullable android.content.BroadcastReceiver, @Nullable android.os.Handler, int, @Nullable String, @Nullable android.os.Bundle);
+     method @FlaggedApi("android.os.ordered_broadcast_multiple_permissions") public void sendOrderedBroadcastMultiplePermissions(@NonNull android.content.Intent, @NonNull String[], @Nullable String, @Nullable android.content.BroadcastReceiver, @Nullable android.os.Handler, int, @Nullable String, @Nullable android.os.Bundle, @Nullable android.os.Bundle);
+     method @RequiresPermission(android.Manifest.permission.INTERACT_ACROSS_USERS) public void startActivityAsUser(@NonNull @RequiresPermission android.content.Intent, @Nullable android.os.Bundle, @NonNull android.os.UserHandle);
+     method @RequiresPermission(android.Manifest.permission.INTERACT_ACROSS_USERS) public void startActivityAsUser(@NonNull @RequiresPermission android.content.Intent, @NonNull android.os.UserHandle);
+@@ -5801,6 +5804,7 @@ package android.content {
+     method @Nullable public java.io.File getPreloadsFileCache();
+     method public boolean isCredentialProtectedStorage();
+     method public void sendBroadcastAsUser(android.content.Intent, android.os.UserHandle, @Nullable String, @Nullable android.os.Bundle);
++    method public void sendOrderedBroadcastAsUser(@NonNull android.content.Intent, @NonNull android.os.UserHandle, @Nullable String, int, @Nullable android.os.Bundle, @Nullable android.content.BroadcastReceiver, @Nullable android.os.Handler, int, @Nullable String, @Nullable android.os.Bundle);
+   }
+ 
+   public class Intent implements Cloneable android.os.Parcelable {
+diff --git a/core/java/android/app/AppOpsManager.java b/core/java/android/app/AppOpsManager.java
+index a135760c5ffc..85566a70756a 100644
+--- a/core/java/android/app/AppOpsManager.java
++++ b/core/java/android/app/AppOpsManager.java
+@@ -906,6 +906,7 @@ public class AppOpsManager {
+      */
+     @Hide
+     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
++    @SystemApi
+     public static final int OP_NONE = AppOpEnums.APP_OP_NONE;
+ 
+     /**
+diff --git a/core/java/android/app/ContextImpl.java b/core/java/android/app/ContextImpl.java
+index d49b98134958..af281166b1f3 100644
+--- a/core/java/android/app/ContextImpl.java
++++ b/core/java/android/app/ContextImpl.java
+@@ -1607,6 +1607,23 @@ class ContextImpl extends Context {
+         }
+     }
+ 
++    @Override
++    public void sendBroadcastAsUserMultiplePermissions(Intent intent, UserHandle user,
++            String[] receiverPermissions, BroadcastOptions options) {
++        String resolvedType = intent.resolveTypeIfNeeded(getContentResolver());
++        try {
++            intent.prepareToLeaveProcess(this);
++            ActivityManager.getService().broadcastIntentWithFeature(
++                    mMainThread.getApplicationThread(), getAttributionTag(), intent, resolvedType,
++                    null, Activity.RESULT_OK, null, null, receiverPermissions,
++                    null /*excludedPermissions=*/, null, AppOpsManager.OP_NONE,
++                    options != null ? options.toBundle() : null, false, false,
++                    user.getIdentifier());
++        } catch (RemoteException e) {
++            throw e.rethrowFromSystemServer();
++        }
++    }
++
+     @Override
+     public void sendBroadcastMultiplePermissions(Intent intent, String[] receiverPermissions,
+             String[] excludedPermissions, String[] excludedPackages, BroadcastOptions options) {
+diff --git a/core/java/android/content/Context.java b/core/java/android/content/Context.java
+index b809ad403fd1..c44c7afcf0ac 100644
+--- a/core/java/android/content/Context.java
++++ b/core/java/android/content/Context.java
+@@ -2838,6 +2838,13 @@ public abstract class Context {
+                 (options == null ? null : options.toBundle()));
+     }
+ 
++    @SystemApi
++    public void sendBroadcastAsUserMultiplePermissions(@NonNull Intent intent,
++            @NonNull UserHandle user,
++            @NonNull String[] receiverPermissions, @Nullable BroadcastOptions options) {
++        throw new RuntimeException("unimplemented");
++    }
++
+     /**
+      * Broadcast the given intent to all interested BroadcastReceivers, allowing
+      * an array of required permissions to be enforced.  This call is asynchronous; it returns
+@@ -3222,13 +3229,13 @@ public abstract class Context {
+      * @see #sendOrderedBroadcastAsUser(Intent, UserHandle, String,
+      *       BroadcastReceiver, Handler, int, String, Bundle)
+      */
+-    @Hide
+     @SuppressWarnings("HiddenAbstractMethod")
+     @RequiresPermission(android.Manifest.permission.INTERACT_ACROSS_USERS)
+     @UnsupportedAppUsage
+-    public abstract void sendOrderedBroadcastAsUser(Intent intent,
+-            @CanBeALL @CanBeCURRENT UserHandle user, @Nullable String receiverPermission, int appOp,
+-            @Nullable Bundle options, BroadcastReceiver resultReceiver, @Nullable Handler scheduler,
++    @SystemApi
++    public abstract void sendOrderedBroadcastAsUser(@NonNull Intent intent,
++            @NonNull @CanBeALL @CanBeCURRENT UserHandle user, @Nullable String receiverPermission, int appOp,
++            @Nullable Bundle options, @Nullable BroadcastReceiver resultReceiver, @Nullable Handler scheduler,
+             int initialCode, @Nullable String initialData, @Nullable  Bundle initialExtras);
+ 
+     /**
+diff --git a/core/java/android/content/ContextWrapper.java b/core/java/android/content/ContextWrapper.java
+index 6fef036a1c35..eebde2fc77bb 100644
+--- a/core/java/android/content/ContextWrapper.java
++++ b/core/java/android/content/ContextWrapper.java
+@@ -556,6 +556,12 @@ public class ContextWrapper extends Context {
+         mBase.sendBroadcastAsUserMultiplePermissions(intent, user, receiverPermissions);
+     }
+ 
++    @SystemApi
++    @Override
++    public void sendBroadcastAsUserMultiplePermissions(@NonNull Intent intent, @NonNull UserHandle user, @NonNull String[] receiverPermissions, @Nullable BroadcastOptions options) {
++        mBase.sendBroadcastAsUserMultiplePermissions(intent, user, receiverPermissions, options);
++    }
++
+     @Override
+     public void sendBroadcast(@NonNull Intent intent, @Nullable String receiverPermission,
+             @Nullable Bundle options) {
+@@ -657,9 +663,9 @@ public class ContextWrapper extends Context {
+                 scheduler, initialCode, initialData, initialExtras);
+     }
+ 
+-    @Hide
++    @SystemApi
+     @Override
+-    public void sendOrderedBroadcastAsUser(Intent intent, UserHandle user,
++    public void sendOrderedBroadcastAsUser(@NonNull Intent intent, @NonNull UserHandle user,
+             @Nullable String receiverPermission, int appOp, @Nullable Bundle options,
+             @Nullable BroadcastReceiver resultReceiver, @Nullable Handler scheduler,
+             int initialCode, @Nullable String initialData, @Nullable Bundle initialExtras) {
+diff --git a/test-mock/api/system-current.txt b/test-mock/api/system-current.txt
+index 573197aab7d7..2e145dcc470c 100644
+--- a/test-mock/api/system-current.txt
++++ b/test-mock/api/system-current.txt
+@@ -7,6 +7,7 @@ package android.test.mock {
+     method public java.io.File getPreloadsFileCache();
+     method public boolean isCredentialProtectedStorage();
+     method public void sendBroadcastAsUser(android.content.Intent, android.os.UserHandle, String, android.os.Bundle);
++    method public void sendOrderedBroadcastAsUser(android.content.Intent, android.os.UserHandle, String, int, android.os.Bundle, android.content.BroadcastReceiver, android.os.Handler, int, String, android.os.Bundle);
+   }
+ 
+   @Deprecated public class MockPackageManager extends android.content.pm.PackageManager {
+diff --git a/test-mock/src/android/test/mock/MockContext.java b/test-mock/src/android/test/mock/MockContext.java
+index d28eb4b82661..e609496499e5 100644
+--- a/test-mock/src/android/test/mock/MockContext.java
++++ b/test-mock/src/android/test/mock/MockContext.java
+@@ -470,7 +470,7 @@ public class MockContext extends Context {
+         throw new UnsupportedOperationException();
+     }
+ 
+-    @Hide
++    @SystemApi
+     @Override
+     public void sendOrderedBroadcastAsUser(Intent intent, UserHandle user,
+             String receiverPermission, int appOp, Bundle options, BroadcastReceiver resultReceiver,
+-- 
+2.47.3
+

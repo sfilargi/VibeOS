@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:18:47 -0800
+Subject: [PATCH] gmscompat: allow GmsCore to read OTP SMS of its clients
+
+Since 16 QPR2, unprivileged apps that have the SMS permission aren't allowed to read OTP SMS that
+aren't addressed to them.
+
+This commit allows GmsCore to read OTP SMS that are addressed to its clients. GmsCore is trusted by
+its clients and they run the GmsCore client library inside their own processes.
+
+Ported from GrapheneOS/platform_packages_providers_TelephonyProvider (branch 17-qpr2, commit b46b1cbc2948af359a195516efcb5204af56d8ba).
+
+Change-Id: If465f5a9feef08e01678ab731c424438a562dc09
+---
+ .../providers/telephony/ProviderUtil.java     | 11 ++++-
+ .../providers/telephony/SmsProviderExt.java   | 46 +++++++++++++++++++
+ 2 files changed, 56 insertions(+), 1 deletion(-)
+ create mode 100644 src/com/android/providers/telephony/SmsProviderExt.java
+
+diff --git a/src/com/android/providers/telephony/ProviderUtil.java b/src/com/android/providers/telephony/ProviderUtil.java
+index 0ed59fe8..c25c46a9 100644
+--- a/src/com/android/providers/telephony/ProviderUtil.java
++++ b/src/com/android/providers/telephony/ProviderUtil.java
+@@ -417,10 +417,19 @@ public class ProviderUtil {
+                 getOtpPendingSqlFilter(), Telephony.Sms.DATE, pendingOtpCutoff));
+         final String hash = PackageBasedTokenUtil.generatePackageBasedToken(
+                 context.getPackageManager(), callingPackage, userHandle);
++        var packageHashes = new ArrayList<String>();
+         if (hash != null) {
++            packageHashes.add(hash);
++        }
++
++        SmsProviderExt.maybeGetGmsCoreDependantPackageHashes(context,
++                        callingPackage, userHandle, packageHashes);
++
++        for (String packageHash : packageHashes) {
+             where.append(String.format(Locale.US, " OR (%s LIKE '%%%s%%')",
+-                    Telephony.Sms.BODY, hash));
++                    Telephony.Sms.BODY, packageHash));
+         }
++
+         // Note: For backwards compatibility, we allow packages with
+         // targetSdk < CINNAMON_BUN to read generic OTP messages.
+         if (android.view.flags.Flags.redactOtpAppCompatApi()
+diff --git a/src/com/android/providers/telephony/SmsProviderExt.java b/src/com/android/providers/telephony/SmsProviderExt.java
+new file mode 100644
+index 00000000..99aaf1e7
+--- /dev/null
++++ b/src/com/android/providers/telephony/SmsProviderExt.java
+@@ -0,0 +1,46 @@
++package com.android.providers.telephony;
++
++import android.content.Context;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.ext.AppInfoExtFlag;
++import android.ext.PackageId;
++import android.os.UserHandle;
++
++import com.android.internal.telephony.PackageBasedTokenUtil;
++
++import java.util.ArrayList;
++
++class SmsProviderExt {
++
++    static void maybeGetGmsCoreDependantPackageHashes(Context ctx, String callingPackage,
++                                                      UserHandle callerUser, ArrayList<String> dst) {
++        if (!PackageId.GMS_CORE_NAME.equals(callingPackage)) {
++            return;
++        }
++
++        ApplicationInfo callerAppInfo;
++        PackageManager pm = ctx.getPackageManager();
++        int callerUserId = callerUser.getIdentifier();
++        try {
++            callerAppInfo = pm.getApplicationInfoAsUser(PackageId.GMS_CORE_NAME, 0, callerUserId);
++        } catch (PackageManager.NameNotFoundException e) {
++            return;
++        }
++        if (callerAppInfo.ext().getPackageId() != PackageId.GMS_CORE) {
++            return;
++        }
++
++        for (ApplicationInfo app : pm.getInstalledApplicationsAsUser(0, callerUserId)) {
++            if (app.ext().hasFlag(AppInfoExtFlag.HAS_GMSCORE_CLIENT_LIBRARY)) {
++                // GmsCompat: allow GmsCore to read SMS OTP that are addressed to
++                // its clients if GmsCore has the SMS permission
++                String hash = PackageBasedTokenUtil.generatePackageBasedToken(
++                        pm, app.packageName, callerUser);
++                if (hash != null) {
++                    dst.add(hash);
++                }
++            }
++        }
++    }
++}
+-- 
+2.47.3
+

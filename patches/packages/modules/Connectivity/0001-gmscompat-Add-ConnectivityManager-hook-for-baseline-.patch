@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:18:46 -0800
+Subject: [PATCH 1/4] gmscompat: Add ConnectivityManager hook for baseline
+ compatibility
+
+This is part of GmsCompat's baseline compatibility for unprivileged
+Google Play Services.
+
+Change-Id: I3e87706f1f3b87c0af9d00f6ce92144469596f8c
+
+Ported from GrapheneOS/platform_packages_modules_Connectivity (branch 17-qpr2, commit 560a31a7b181bbb4c0f1cad94419043450955900).
+
+Change-Id: Icbc3db9778e4c8d7194745e9245d391ce7fdf08c
+---
+ framework/src/android/net/ConnectivityManager.java | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/framework/src/android/net/ConnectivityManager.java b/framework/src/android/net/ConnectivityManager.java
+index dae2ab555d..6a3612f5c6 100644
+--- a/framework/src/android/net/ConnectivityManager.java
++++ b/framework/src/android/net/ConnectivityManager.java
+@@ -45,6 +45,7 @@ import android.annotation.SystemApi;
+ import android.annotation.SystemService;
+ import android.app.PendingIntent;
+ import android.app.admin.DevicePolicyManager;
++import android.app.compat.gms.GmsCompat;
+ import android.compat.annotation.UnsupportedAppUsage;
+ import android.content.ComponentName;
+ import android.content.Context;
+@@ -3067,6 +3068,10 @@ public class ConnectivityManager {
+     @RequiresPermission(anyOf = {android.Manifest.permission.TETHER_PRIVILEGED,
+             android.Manifest.permission.WRITE_SETTINGS})
+     public boolean isTetheringSupported() {
++        if (GmsCompat.isEnabled()) {
++            return false;
++        }
++
+         return getTetheringManager().isTetheringSupported();
+     }
+ 
+-- 
+2.47.3
+

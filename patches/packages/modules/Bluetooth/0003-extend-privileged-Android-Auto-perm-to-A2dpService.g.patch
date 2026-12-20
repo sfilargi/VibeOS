@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:18:46 -0800
+Subject: [PATCH 3/5] extend privileged Android Auto perm to
+ A2dpService.getConnectionPolicy()
+
+In general, Android Auto seems to maintain a A2DP proxy in order to disable and potentially
+re-enable A2DP.
+
+For Android Auto's BluetoothProfile.ServiceListener for BluetoothProfile.A2DP, when
+onServiceConnected occurs, it now uses A2dpService.getConnectionPolicy() to store the previous
+connection policy before setting connection policy to CONNECTION_POLICY_FORBIDDEN. This previous
+policy is used to decide whether it needs to set it back to CONNECTION_POLICY_ALLOWED when closing
+the A2DP proxy. If it was already CONNECTION_POLICY_FORBIDDEN before the ServiceListener connected,
+then it won't set it to ALLOWED when closing the A2DP proxy.
+
+Ported from GrapheneOS/platform_packages_modules_Bluetooth (branch 17-qpr2, commit a328a99efad4e4c123acf3b86907846bb5eb1b72).
+
+Change-Id: Ic5ced7ecfe431fdc56b2f7277db19d2ea0ff94a6
+---
+ .../com/android/bluetooth/a2dp/A2dpServiceBinder.java    | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/android/app/src/com/android/bluetooth/a2dp/A2dpServiceBinder.java b/android/app/src/com/android/bluetooth/a2dp/A2dpServiceBinder.java
+index 41fbd58034..626823cfa7 100644
+--- a/android/app/src/com/android/bluetooth/a2dp/A2dpServiceBinder.java
++++ b/android/app/src/com/android/bluetooth/a2dp/A2dpServiceBinder.java
+@@ -181,7 +181,7 @@ class A2dpServiceBinder extends IBluetoothA2dp.Stub implements IProfileServiceBi
+         try {
+             service.enforceCallingOrSelfPermission(BLUETOOTH_PRIVILEGED, null);
+         } catch (SecurityException e) {
+-            Utils.enforceBluetoothPrivilegedAndroidAutoOrThrow(service, e);
++            Util.enforceBluetoothPrivilegedAndroidAutoOrThrow(service, e);
+         }
+ 
+         service.associateDevice(device, source);
+@@ -195,7 +195,12 @@ class A2dpServiceBinder extends IBluetoothA2dp.Stub implements IProfileServiceBi
+             return CONNECTION_POLICY_UNKNOWN;
+         }
+ 
+-        service.enforceCallingOrSelfPermission(BLUETOOTH_PRIVILEGED, null);
++        try {
++            service.enforceCallingOrSelfPermission(BLUETOOTH_PRIVILEGED, null);
++        } catch (SecurityException e) {
++            Util.enforceBluetoothPrivilegedAndroidAutoOrThrow(service, e);
++        }
++
+         return service.getConnectionPolicy(device);
+     }
+ 
+-- 
+2.47.3
+

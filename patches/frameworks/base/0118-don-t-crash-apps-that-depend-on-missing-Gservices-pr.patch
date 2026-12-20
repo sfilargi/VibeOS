@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:21:49 -0800
+Subject: [PATCH 118/162] don't crash apps that depend on missing Gservices
+ provider
+
+This allows apps that have minor dependency on GmsCore (such as Pixel Camera)
+to work without having GmsCore installed.
+
+Ported from GrapheneOS/platform_frameworks_base (branch 17-qpr2, commit 7a02ff09184a8b7b3459893f758f5dfb67c19f03).
+
+Change-Id: Idbcc879e1ba6cefd341cd7beee93655843204dd8
+---
+ core/java/android/content/ContentResolver.java | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/core/java/android/content/ContentResolver.java b/core/java/android/content/ContentResolver.java
+index 468ace0e423a..ccaf3242f286 100644
+--- a/core/java/android/content/ContentResolver.java
++++ b/core/java/android/content/ContentResolver.java
+@@ -2842,6 +2842,11 @@ public abstract class ContentResolver implements ContentInterface {
+                     observer.getContentObserver(), userHandle, mTargetSdkVersion);
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
++        } catch (SecurityException se) {
++            if ("com.google.android.gsf.gservices".equals(uri.getAuthority())) {
++                return;
++            }
++            throw se;
+         }
+     }
+ 
+-- 
+2.47.3
+

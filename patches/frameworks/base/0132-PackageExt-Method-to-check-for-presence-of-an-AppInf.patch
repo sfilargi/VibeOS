@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:24:40 -0800
+Subject: [PATCH 132/162] PackageExt: Method to check for presence of an
+ AppInfoExt flag
+
+Ported from GrapheneOS/platform_frameworks_base (branch 17-qpr2, commit ec25f247072bf9a5bc1aa5dbbebaecccca9f58c6).
+
+Change-Id: Id8964e82b8b41b4e54d69e868cd35feba7474719
+---
+ services/core/java/com/android/server/pm/ext/PackageExt.java | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/services/core/java/com/android/server/pm/ext/PackageExt.java b/services/core/java/com/android/server/pm/ext/PackageExt.java
+index c885238d8d57..ff057984c904 100644
+--- a/services/core/java/com/android/server/pm/ext/PackageExt.java
++++ b/services/core/java/com/android/server/pm/ext/PackageExt.java
+@@ -38,6 +38,10 @@ public class PackageExt implements PackageExtIface {
+         this.hooks = PackageHooksRegistry.getHooks(packageId);
+     }
+ 
++    public boolean hasFlag(@android.ext.AppInfoExtFlag.Enum int flag) {
++        return (this.flags & (1 << flag)) != 0;
++    }
++
+     public int getPackageId() {
+         return packageId;
+     }
+-- 
+2.47.3
+

@@ -1,0 +1,151 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:18:46 -0800
+Subject: [PATCH] gmscompat: Stub out methods that fetch for
+ IStatsManagerService
+
+Recent versions of GmsCore with certain flags enabled call StatsManager
+directly using Context#getSystemService without null checks.
+
+Ported from GrapheneOS/platform_packages_modules_StatsD (branch 17-qpr2, commit f0f5008cd9d9f49a90b4b1e7f983ce74b48d041e).
+
+Change-Id: I02e310e756d7961d66f2984ed105aa089bdd5e1f
+---
+ framework/java/android/app/StatsManager.java | 37 ++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+
+diff --git a/framework/java/android/app/StatsManager.java b/framework/java/android/app/StatsManager.java
+index c341a5d31..5370faaa7 100644
+--- a/framework/java/android/app/StatsManager.java
++++ b/framework/java/android/app/StatsManager.java
+@@ -26,6 +26,7 @@ import android.annotation.NonNull;
+ import android.annotation.Nullable;
+ import android.annotation.RequiresPermission;
+ import android.annotation.SystemApi;
++import android.app.compat.gms.GmsCompat;
+ import android.content.Context;
+ import android.os.Binder;
+ import android.os.Build;
+@@ -162,6 +163,9 @@ public final class StatsManager {
+      */
+     @RequiresPermission(allOf = { DUMP, PACKAGE_USAGE_STATS })
+     public void addConfig(long configKey, byte[] config) throws StatsUnavailableException {
++        if (GmsCompat.isEnabled()) {
++            return;
++        }
+         synchronized (sLock) {
+             try {
+                 IStatsManagerService service = getIStatsManagerServiceLocked();
+@@ -208,6 +212,9 @@ public final class StatsManager {
+      */
+     @RequiresPermission(allOf = { DUMP, PACKAGE_USAGE_STATS })
+     public void removeConfig(long configKey) throws StatsUnavailableException {
++        if (GmsCompat.isEnabled()) {
++            return;
++        }
+         synchronized (sLock) {
+             try {
+                 IStatsManagerService service = getIStatsManagerServiceLocked();
+@@ -277,6 +284,9 @@ public final class StatsManager {
+     public void setBroadcastSubscriber(
+             PendingIntent pendingIntent, long configKey, long subscriberId)
+             throws StatsUnavailableException {
++        if (GmsCompat.isEnabled()) {
++            return;
++        }
+         synchronized (sLock) {
+             try {
+                 IStatsManagerService service = getIStatsManagerServiceLocked();
+@@ -331,6 +341,9 @@ public final class StatsManager {
+     @RequiresPermission(allOf = { DUMP, PACKAGE_USAGE_STATS })
+     public void setFetchReportsOperation(PendingIntent pendingIntent, long configKey)
+             throws StatsUnavailableException {
++        if (GmsCompat.isEnabled()) {
++            return;
++        }
+         synchronized (sLock) {
+             try {
+                 IStatsManagerService service = getIStatsManagerServiceLocked();
+@@ -368,6 +381,9 @@ public final class StatsManager {
+     @RequiresPermission(allOf = { DUMP, PACKAGE_USAGE_STATS })
+     public @NonNull long[] setActiveConfigsChangedOperation(@Nullable PendingIntent pendingIntent)
+             throws StatsUnavailableException {
++        if (GmsCompat.isEnabled()) {
++            return new long[0];
++        }
+         synchronized (sLock) {
+             try {
+                 IStatsManagerService service = getIStatsManagerServiceLocked();
+@@ -416,6 +432,9 @@ public final class StatsManager {
+             @NonNull String configPackage,
+             @Nullable PendingIntent pendingIntent)
+             throws StatsUnavailableException {
++        if (GmsCompat.isEnabled()) {
++            return new long[0];
++        }
+         synchronized (sLock) {
+             try {
+                 IStatsManagerService service = getIStatsManagerServiceLocked();
+@@ -476,6 +495,9 @@ public final class StatsManager {
+             @NonNull @CallbackExecutor Executor executor,
+             @NonNull OutcomeReceiver<StatsCursor, StatsQueryException> outcomeReceiver)
+             throws StatsUnavailableException {
++        if (GmsCompat.isEnabled()) {
++            return;
++        }
+         if(query.getSqlDialect() != StatsQuery.DIALECT_SQLITE) {
+             executor.execute(() -> {
+                 outcomeReceiver.onError(new StatsQueryException("Unsupported Sql Dialect"));
+@@ -524,6 +546,9 @@ public final class StatsManager {
+      */
+     @RequiresPermission(allOf = { DUMP, PACKAGE_USAGE_STATS })
+     public byte[] getReports(long configKey) throws StatsUnavailableException {
++        if (GmsCompat.isEnabled()) {
++            return new byte[0];
++        }
+         synchronized (sLock) {
+             try {
+                 IStatsManagerService service = getIStatsManagerServiceLocked();
+@@ -569,6 +594,9 @@ public final class StatsManager {
+      */
+     @RequiresPermission(allOf = { DUMP, PACKAGE_USAGE_STATS })
+     public byte[] getStatsMetadata() throws StatsUnavailableException {
++        if (GmsCompat.isEnabled()) {
++            return new byte[0];
++        }
+         synchronized (sLock) {
+             try {
+                 IStatsManagerService service = getIStatsManagerServiceLocked();
+@@ -609,6 +637,9 @@ public final class StatsManager {
+     @RequiresPermission(allOf = {DUMP, PACKAGE_USAGE_STATS})
+     public long[] getRegisteredExperimentIds()
+             throws StatsUnavailableException {
++        if (GmsCompat.isEnabled()) {
++            return new long[0];
++        }
+         synchronized (sLock) {
+             try {
+                 IStatsManagerService service = getIStatsManagerServiceLocked();
+@@ -645,6 +676,9 @@ public final class StatsManager {
+     public void setPullAtomCallback(int atomTag, @Nullable PullAtomMetadata metadata,
+             @NonNull @CallbackExecutor Executor executor,
+             @NonNull StatsPullAtomCallback callback) {
++        if (GmsCompat.isEnabled()) {
++            return;
++        }
+         long coolDownMillis =
+                 metadata == null ? DEFAULT_COOL_DOWN_MILLIS : metadata.mCoolDownMillis;
+         long timeoutMillis = metadata == null ? DEFAULT_TIMEOUT_MILLIS : metadata.mTimeoutMillis;
+@@ -675,6 +709,9 @@ public final class StatsManager {
+      */
+     @RequiresPermission(android.Manifest.permission.REGISTER_STATS_PULL_ATOM)
+     public void clearPullAtomCallback(int atomTag) {
++        if (GmsCompat.isEnabled()) {
++            return;
++        }
+         synchronized (sLock) {
+             try {
+                 IStatsManagerService service = getIStatsManagerServiceLocked();
+-- 
+2.47.3
+

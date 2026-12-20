@@ -1,0 +1,246 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:21:49 -0800
+Subject: [PATCH 116/162] infrastructure for spoofing self permission checks
+
+Ported from GrapheneOS/platform_frameworks_base (branch 17-qpr2, commit abdf1de3698e25cd8ced2c8fdde15bb9e480dbf0).
+
+Change-Id: I8aaab9b46def1cde948a39a5d6d18c1d605c8d77
+---
+ core/api/system-current.txt                   |  5 ++
+ core/java/android/app/AppOpsManager.java      | 39 ++++++++++-
+ .../content/pm/AppPermissionUtils.java        | 65 +++++++++++++++++++
+ .../android/permission/PermissionManager.java | 27 +++++++-
+ 4 files changed, 132 insertions(+), 4 deletions(-)
+ create mode 100644 core/java/android/content/pm/AppPermissionUtils.java
+
+diff --git a/core/api/system-current.txt b/core/api/system-current.txt
+index 342818ac421f..741edde2ecdd 100644
+--- a/core/api/system-current.txt
++++ b/core/api/system-current.txt
+@@ -5943,6 +5943,11 @@ package android.content.om {
+ 
+ package android.content.pm {
+ 
++  public class AppPermissionUtils {
++    method public static boolean shouldSkipPermissionRequestDialog(@NonNull android.content.pm.GosPackageState, @NonNull String);
++    method public static boolean shouldSpoofPermissionRequestResult(@NonNull android.content.pm.GosPackageState, @NonNull String);
++  }
++
+   public class ApplicationInfo extends android.content.pm.PackageItemInfo implements android.os.Parcelable {
+     method @NonNull public android.ext.AppInfoExt ext();
+     method @RequiresPermission(android.Manifest.permission.DELETE_PACKAGES) public boolean hasFragileUserData();
+diff --git a/core/java/android/app/AppOpsManager.java b/core/java/android/app/AppOpsManager.java
+index 99444f068e94..2578fb8e3531 100644
+--- a/core/java/android/app/AppOpsManager.java
++++ b/core/java/android/app/AppOpsManager.java
+@@ -53,6 +53,7 @@ import android.content.AttributionSource;
+ import android.content.ComponentName;
+ import android.content.ContentResolver;
+ import android.content.Context;
++import android.content.pm.AppPermissionUtils;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
+ import android.content.pm.ParceledListSlice;
+@@ -10100,6 +10101,11 @@ public class AppOpsManager {
+                 mode = mService.checkOperationRawForDevice(
+                         op, uid, packageName, attributionTag, virtualDeviceId);
+             }
++            if (mode != MODE_ALLOWED && uid == Process.myUid()) {
++                if (AppPermissionUtils.shouldSpoofSelfAppOpCheck(op)) {
++                    return MODE_ALLOWED;
++                }
++            }
+             return mode;
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+@@ -10370,7 +10376,15 @@ public class AppOpsManager {
+                 }
+             }
+ 
+-            return syncOp.getOpMode();
++            final int mode = syncOp.getOpMode();
++
++            if (mode != MODE_ALLOWED && uid == Process.myUid()) {
++                if (AppPermissionUtils.shouldSpoofSelfAppOpCheck(op)) {
++                    return MODE_ALLOWED;
++                }
++            }
++
++            return mode;
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
+@@ -10541,7 +10555,21 @@ public class AppOpsManager {
+                 }
+             }
+ 
+-            return syncOp.getOpMode();
++            final int mode = syncOp.getOpMode();
++
++            if (mode != MODE_ALLOWED) {
++                int uid = attributionSource.getUid();
++                int nextUid = attributionSource.getNextUid();
++                boolean selfCheck = (uid == myUid) && (nextUid == myUid || nextUid == Process.INVALID_UID);
++
++                if (selfCheck) {
++                    if (AppPermissionUtils.shouldSpoofSelfAppOpCheck(op)) {
++                        return MODE_ALLOWED;
++                    }
++                }
++            }
++
++            return mode;
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
+@@ -10652,6 +10680,13 @@ public class AppOpsManager {
+                 mode = mService.checkOperationForDevice(op, uid, packageName, attributionTag,
+                         virtualDeviceId);
+             }
++
++            if (mode != MODE_ALLOWED && uid == Process.myUid()) {
++                if (AppPermissionUtils.shouldSpoofSelfAppOpCheck(op)) {
++                    return MODE_ALLOWED;
++                }
++            }
++
+             return mode;
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+diff --git a/core/java/android/content/pm/AppPermissionUtils.java b/core/java/android/content/pm/AppPermissionUtils.java
+new file mode 100644
+index 000000000000..4d4412278cb3
+--- /dev/null
++++ b/core/java/android/content/pm/AppPermissionUtils.java
+@@ -0,0 +1,65 @@
++/*
++ * Copyright (C) 2022 GrapheneOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.content.pm;
++
++import android.annotation.Hide;
++import android.annotation.NonNull;
++import android.annotation.SystemApi;
++
++@SystemApi
++public class AppPermissionUtils {
++
++    // If the list of spoofed permissions changes at runtime, make sure to invalidate the permission
++    // check cache, it's keyed on the PermissionManager.CACHE_KEY_PACKAGE_INFO_CACHE system property.
++    // Updates of GosPackageState invalidate this cache automatically.
++    //
++    // android.permission.PermissionManager#checkPermissionUncached
++    @Hide
++    public static boolean shouldSpoofSelfCheck(String permName) {
++        return false;
++    }
++
++    // android.app.AppOpsManager#checkOpNoThrow
++    // android.app.AppOpsManager#noteOpNoThrow
++    // android.app.AppOpsManager#noteProxyOpNoThrow
++    // android.app.AppOpsManager#unsafeCheckOpRawNoThrow
++    @Hide
++    public static boolean shouldSpoofSelfAppOpCheck(int op) {
++        return false;
++    }
++
++    public static boolean shouldSkipPermissionRequestDialog(@NonNull GosPackageState ps, @NonNull String perm) {
++        // Don't check whether the app actually declared this permission:
++        // app can request a permission that isn't declared in its AndroidManifest and if that
++        // permission is split into multiple permissions (based on app's targetSdk), and at least
++        // one of of those split permissions is present in manifest, then permission prompt would be
++        // shown anyway.
++        return getSpoofablePermissionDflag(ps, perm) != 0;
++    }
++
++    // Controls spoofing of Activity#onRequestPermissionsResult() callback
++    public static boolean shouldSpoofPermissionRequestResult(@NonNull GosPackageState ps, @NonNull String perm) {
++        int dflag = getSpoofablePermissionDflag(ps, perm);
++        return dflag != 0 && ps.hasDerivedFlag(dflag);
++    }
++
++    private static int getSpoofablePermissionDflag(GosPackageState ps, String perm) {
++        return 0;
++    }
++
++    private AppPermissionUtils() {}
++}
+diff --git a/core/java/android/permission/PermissionManager.java b/core/java/android/permission/PermissionManager.java
+index f3931b82516f..220697d5c1f0 100644
+--- a/core/java/android/permission/PermissionManager.java
++++ b/core/java/android/permission/PermissionManager.java
+@@ -55,6 +55,7 @@ import android.compat.annotation.EnabledAfter;
+ import android.content.AttributionSource;
+ import android.content.Context;
+ import android.content.PermissionChecker;
++import android.content.pm.AppPermissionUtils;
+ import android.content.pm.IPackageManager;
+ import android.content.pm.PackageManager;
+ import android.content.pm.ParceledListSlice;
+@@ -1693,12 +1694,22 @@ public final class PermissionManager {
+                     + permission);
+             return PackageManager.PERMISSION_DENIED;
+         }
++        int res;
+         try {
+             sShouldWarnMissingActivityManager = true;
+-            return am.checkPermissionForDevice(permission, pid, uid, deviceId);
++            res = am.checkPermissionForDevice(permission, pid, uid, deviceId);
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
++
++        if (res != PERMISSION_GRANTED) {
++            if (uid == android.os.Process.myUid()) {
++                if (AppPermissionUtils.shouldSpoofSelfCheck(permission)) {
++                    res = PERMISSION_GRANTED;
++                }
++            }
++        }
++        return res;
+     }
+ 
+     private static int getPermissionRequestStateUncached(String packageName, String permission,
+@@ -1962,12 +1973,24 @@ public final class PermissionManager {
+     /* @hide */
+     private static int checkPackageNamePermissionUncached(
+             String permName, String pkgName, String persistentDeviceId, @UserIdInt int userId) {
++        int res;
+         try {
+-            return ActivityThread.getPermissionManager().checkPermission(
++            res = ActivityThread.getPermissionManager().checkPermission(
+                     pkgName, permName, persistentDeviceId, userId);
+         } catch (RemoteException e) {
+             throw e.rethrowFromSystemServer();
+         }
++
++        if (res != PERMISSION_GRANTED) {
++            if (pkgName != null && pkgName.equals(ActivityThread.currentPackageName())
++                    && userId == UserHandle.myUserId()
++                    && AppPermissionUtils.shouldSpoofSelfCheck(permName))
++            {
++                res = PERMISSION_GRANTED;
++            }
++        }
++
++        return res;
+     }
+ 
+     /* @hide */
+-- 
+2.47.3
+
