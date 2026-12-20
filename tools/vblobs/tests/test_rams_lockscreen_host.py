@@ -67,14 +67,17 @@ class RamsLockscreenHostTests(unittest.TestCase):
                         f"Prototype LockActivity must not exist in apps ({root}/{name})",
                     )
 
-    def test_lockscreen_uses_real_notification_counts_without_ledger(self):
+    def test_lockscreen_uses_real_human_notifications_without_ledger(self):
         self.assertFalse(
             os.path.exists(os.path.join(VIBEOS, "ui/ledger")),
             "ui/ledger must be removed",
         )
         with open(os.path.join(KEYGUARD_SRC, "RamsLockscreenLogic.kt"), encoding="utf-8") as f:
             lock_src = f.read()
-        self.assertIn("data class RamsLockscreenNotificationCounts(", lock_src)
+        # Owner 2026-12-19: human notifications (calls, messages, mail) as app icons, no counts.
+        self.assertIn("data class RamsLockNotificationFacts(", lock_src)
+        self.assertIn("fun isHumanNotification(", lock_src)
+        self.assertNotIn("RamsLockscreenNotificationCounts", lock_src)
         self.assertNotIn("LedgerContract", lock_src)
         self.assertNotIn("org.vibeos.launcher.ledger.counts", lock_src)
         with open(os.path.join(KEYGUARD_SRC, "RamsLockscreenController.kt"), encoding="utf-8") as f:
