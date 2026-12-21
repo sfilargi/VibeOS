@@ -149,7 +149,7 @@ done < "$w/prebuilts.tsv"
   echo "of the fetchable upstream revisions pinned in manifest.xml (AOSP,"
   echo "OpenEUICC, StavFido2, and zxing-android-embedded)."
   echo
-  dev_json="$src/vendor/vibeos/devices/$dev/device.json"
+  dev_json="/src/vendor/vibeos/devices/$dev/device.json"
   if [ -f "$dev_json" ]; then
     readarray -t _meta < <(python3 -c '
 import json, sys
