@@ -142,7 +142,7 @@ def generate(dev: Device) -> None:
             os.makedirs(os.path.join(out, "radio"), exist_ok=True)
             shutil.copyfile(radio_image(dev, e.path[:-4]), os.path.join(out, "radio", e.path))
             continue
-        if e.partition in ("boot", "dtbo") or e.partition.startswith("vendor_boot"):
+        if e.partition in ("boot", "dtbo") or e.partition.startswith(("vendor_boot", "vendor_kernel_boot")):
             src = dev.path("boot", e.partition.replace(":", "/"), e.path) if e.partition != "dtbo" \
                 else dev.path("boot", e.path)
             dst = os.path.join(out, "kernel", e.partition.replace(":", "/"), e.path)
@@ -169,7 +169,8 @@ def generate(dev: Device) -> None:
             continue
 
         if e.partition == "vendor_dlkm" and e.path.endswith(".ko"):
-            dst = os.path.join(out, "kernel", "vendor_dlkm", os.path.basename(e.path))
+            rel_ko = e.path.removeprefix("lib/modules/")
+            dst = os.path.join(out, "kernel", "vendor_dlkm", rel_ko)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(dev.path("fs", e.partition, e.path), dst)
             kernel_mods["vendor_dlkm"].append(os.path.relpath(dst, SRC))
@@ -246,9 +247,13 @@ def _modules_load(dev: Device, which: str) -> list[str]:
         p = dev.path("fs", "vendor_dlkm", "lib", "modules", "modules.load")
         return open(p).read().split() if os.path.exists(p) else []
     order = []
-    for root, _dirs, files in sorted(os.walk(dev.path("boot", "vendor_boot"))):
-        if "modules.load" in files:
-            order += open(os.path.join(root, "modules.load")).read().split()
+    for name in ("vendor_boot", "vendor_kernel_boot"):
+        base = dev.path("boot", name)
+        if not os.path.isdir(base):
+            continue
+        for root, _dirs, files in sorted(os.walk(base)):
+            if "modules.load" in files:
+                order += open(os.path.join(root, "modules.load")).read().split()
     return order
 
 
@@ -278,8 +283,13 @@ def _write_outputs(dev, out, rel_out, bp, packages, copies, kernel_mods, elf_in_
 
     with open(os.path.join(out, "BoardConfigVendor.mk"), "w") as f:
         f.write(mk + f"\nVBLOBS_DIR := {rel_out}\n")
+        dtb_rel = "vendor_boot/dtb"
+        if not os.path.exists(os.path.join(out, "kernel", dtb_rel)) and os.path.exists(
+            os.path.join(out, "kernel", "vendor_kernel_boot", "dtb")
+        ):
+            dtb_rel = "vendor_kernel_boot/dtb"
         f.write("VIBEOS_PREBUILT_KERNEL := $(VBLOBS_DIR)/kernel/boot/kernel\n")
-        f.write("VIBEOS_PREBUILT_DTB := $(VBLOBS_DIR)/kernel/vendor_boot/dtb\n")
+        f.write(f"VIBEOS_PREBUILT_DTB := $(VBLOBS_DIR)/kernel/{dtb_rel}\n")
         f.write("VIBEOS_PREBUILT_DTBO := $(VBLOBS_DIR)/kernel/dtbo/dtbo.img\n\n")
         for var, key in (("BOARD_VENDOR_KERNEL_MODULES", "vendor_dlkm"),
                          ("BOARD_VENDOR_RAMDISK_KERNEL_MODULES", "vendor_ramdisk")):

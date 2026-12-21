@@ -13,16 +13,16 @@ import shutil
 import struct
 import subprocess
 
-from . import bootimg, cpio, erofs, ext4
+from . import bootimg, cpio, erofs, ext4, sparse
 from .config import Device, tool
 
-SPARSE_MAGIC = 0xED26FF3A
+SPARSE_MAGIC = sparse.MAGIC
 
 
 def image_kind(path: str) -> str:
     with open(path, "rb") as f:
         head = f.read(4096)
-    if len(head) >= 4 and struct.unpack_from("<I", head, 0)[0] == SPARSE_MAGIC:
+    if sparse.is_sparse(head):
         return "sparse"
     if erofs.is_erofs(head):
         return "erofs"
@@ -51,7 +51,7 @@ def raw_image(dev: Device, part: str) -> str:
     out = dev.path("raw", f"{part}.img")
     if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(src):
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        subprocess.run([tool("simg2img"), src, out + ".tmp"], check=True)
+        sparse.unsparse(src, out + ".tmp")
         os.replace(out + ".tmp", out)
     return out
 
@@ -123,6 +123,8 @@ def expand_boot(dev: Device, name: str) -> None:
         if v.bootconfig:
             _write(os.path.join(dest, "bootconfig"), v.bootconfig)
         for i, rd in enumerate(v.ramdisks):
+            if not rd.data:
+                continue
             sub = f"ramdisk{i}" + (f"-{rd.name}" if rd.name else "")
             entries = cpio.extract(_decompress(rd.data), os.path.join(dest, sub))
             header["ramdisks"].append({"dir": sub, "name": rd.name, "type": rd.type,

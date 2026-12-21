@@ -1,0 +1,56 @@
+{
+  "codename": "grizzly",
+  "oem": "google",
+  "vendor_name": "Google",
+  "name": "Pixel 11 Pro",
+  "models": ["G7SWN"],
+  "soc": "malibu",
+  "arch": "arm64",
+  "stock": {
+    "source": "factory",
+    "dir": "grizzly-CP4A.261205.008.B2",
+    "file": "grizzly-cp4a.261205.008.b2-factory-9702efe9.zip",
+    "page": "https://developers.google.com/android/images#grizzly",
+    "build": "CP4A.261205.008.B2",
+    "kernel_source_url": "https://android.googlesource.com/kernel/manifest",
+    "fingerprint": "google/grizzly/grizzly:17/CP4A.261205.008.B2/16937301:user/release-keys",
+    "bootloader": "spacecraft-17.4-16778810",
+    "baseband": "a900a-QPR_261007-261007-M-16537144"
+  },
+  "vendor_partitions": ["vendor", "vendor_dlkm"],
+  "system_partitions": ["system_ext", "product", "system_dlkm"],
+  "boot_images": ["boot", "init_boot", "vendor_boot", "vendor_kernel_boot"],
+  "kernel_images": ["dtbo"],
+  "ship_firmware": false,
+  "aosp_partitions": [
+    "boot", "init_boot", "vendor_boot", "vendor_kernel_boot", "dtbo", "recovery", "pvmfw",
+    "vbmeta", "vbmeta_system", "vbmeta_vendor",
+    "system", "system_ext", "system_dlkm", "product",
+    "vendor", "vendor_dlkm", "odm", "odm_dlkm",
+    "super", "userdata", "metadata", "misc"
+  ],
+  "aosp_partition_prefixes": [],
+  "generated_paths": [
+    "vendor/build.prop", "vendor/etc/build.prop", "vendor/etc/vintf/manifest.xml",
+    "vendor/etc/vintf/compatibility_matrix.xml", "vendor/etc/fs_config_dirs", "vendor/etc/fs_config_files",
+    "vendor/etc/group", "vendor/etc/passwd", "vendor/etc/selinux/*", "vendor/etc/linker.config.pb",
+    "vendor/lib/modules/modules.*",
+    "vendor_dlkm/build.prop", "vendor_dlkm/etc/build.prop", "vendor_dlkm/etc/fs_config_dirs",
+    "vendor_dlkm/etc/fs_config_files", "vendor_dlkm/lib/modules/modules.*"
+  ],
+  "release": {
+    "_comment": "vibeos_grizzly releases: stock images shipped byte-identical; vbmeta and vbmeta_system are ours. Layout mirrors the stock CP4A.261205.008.B2 vbmeta chain.",
+    "stock_dynamic": ["vendor", "vendor_dlkm", "system_dlkm"],
+    "stock_static": ["boot", "init_boot", "vendor_boot", "vendor_kernel_boot", "dtbo", "pvmfw", "vbmeta_vendor"],
+    "ours_dynamic": [],
+    "dropped": [],
+    "super_size": 10737418240,
+    "super_group": "google_dynamic_partitions",
+    "super_group_size": 10733223936,
+    "vbmeta": {
+      "chain": {"vbmeta_system": 1, "boot": 2, "vbmeta_vendor": 3, "init_boot": 4},
+      "include": ["dtbo", "vendor_boot", "vendor_kernel_boot", "vendor_dlkm"]
+    },
+    "vbmeta_system": {"include": ["system", "system_ext", "product", "system_dlkm", "pvmfw"]}
+  }
+}

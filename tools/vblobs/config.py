@@ -32,7 +32,7 @@ class Device:
     @property
     def work(self) -> str:
         """Per-build working dir in the stock cache."""
-        return os.path.join(STOCK_ROOT, self.build)
+        return os.path.join(STOCK_ROOT, self.raw["stock"].get("dir") or self.build)
 
     def path(self, *parts: str) -> str:
         return os.path.join(self.work, *parts)

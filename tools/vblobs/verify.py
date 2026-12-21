@@ -49,6 +49,7 @@ def verify(dev: Device) -> bool:
             continue
         p = os.path.join(out, "proprietary", e.partition, e.path)
         alts = [os.path.join(out, "kernel", e.partition.replace(":", "/"), e.path),
+                os.path.join(out, "kernel", e.partition, e.path.removeprefix("lib/modules/")),
                 os.path.join(out, "kernel", e.partition, os.path.basename(e.path))]
         found = next((a for a in [p] + alts if os.path.exists(a)), None)
         if found:

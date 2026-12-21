@@ -1,0 +1,10 @@
+{
+  "file": "grizzly-cp4a.261205.008.b2-factory-9702efe9.zip",
+  "build": "CP4A.261205.008.B2",
+  "source_page": "https://developers.google.com/android/images#grizzly",
+  "size": 15476994434,
+  "sha256": "9702efe909f31bc974478dd718427db06048cd318d2828033b6cfe34ebc2efd5",
+  "fetched": "2026-12-19",
+  "vbmeta_digest_factory": "1124e19ba69b0fa2f1c65d39412dba52a18d5c63dd57e75a9c0a5e6979634746",
+  "vbmeta_digest_note": "Computed by avbtool calculate_vbmeta_digest --hash_algorithm sha256 on the unpacked factory vbmeta.img; phone ro.boot.vbmeta.digest to be measured and compared by the lead after flashing stock CP4A.261205.008.B2."
+}

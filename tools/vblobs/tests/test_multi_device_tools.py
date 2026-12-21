@@ -191,9 +191,14 @@ class TestMockGrizzlyTools(unittest.TestCase):
             dev_dir.mkdir(parents=True)
             (dev_dir / "device.json").write_text(json.dumps(_mock_grizzly_json()))
 
-            start = script.index('  dev_json="$src/vendor/vibeos/devices/$dev/device.json"')
+            start = script.index('  dev_json="/src/vendor/vibeos/devices/$dev/device.json"')
             end = script.index('} > "$w/$name/README.txt"')
-            snippet = "set -euo pipefail\nsrc=" + repr(str(src_root)) + "\ndev=grizzly\n" + script[start:end]
+            body = script[start:end].replace(
+                'dev_json="/src/vendor/vibeos/devices/$dev/device.json"',
+                'dev_json="$src/vendor/vibeos/devices/$dev/device.json"',
+                1,
+            )
+            snippet = "set -euo pipefail\nsrc=" + repr(str(src_root)) + "\ndev=grizzly\n" + body
             r = subprocess.run(["bash", "-c", snippet], capture_output=True, text=True, check=True)
             self.assertIn("Google's", r.stdout)
             self.assertIn("CP4A.260605.001", r.stdout)

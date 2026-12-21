@@ -93,10 +93,12 @@ def propose(dev: Device) -> None:
 
     kernel = []
     for r in rows:
-        if r.partition in ("boot", "dtbo") or r.partition == "vendor_boot":
+        if r.partition in ("boot", "dtbo", "vendor_boot", "vendor_kernel_boot"):
             if r.path in ("kernel", "dtb", "dtbo.img"):
                 kernel.append(r.key)
-        elif r.partition.startswith("vendor_boot:") and (r.path.endswith(".ko") or "/modules." in "/" + r.path):
+        elif r.partition.startswith(("vendor_boot:", "vendor_kernel_boot:")) and (
+            r.path.endswith(".ko") or "/modules." in "/" + r.path
+        ):
             kernel.append(r.key)
 
     radio, radio_missing = radio_partitions(dev)
