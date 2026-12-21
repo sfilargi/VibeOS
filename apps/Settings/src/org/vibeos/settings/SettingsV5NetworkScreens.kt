@@ -103,6 +103,7 @@ fun SetVpnListScreen(
                     val subtitle = NetworkSettingsLogic.formatVpnItemSubtitle(
                         state = profile.state,
                         isAlwaysOn = profile.isAlwaysOn,
+                        isLockdown = profile.isAlwaysOn,
                         isInsecure = profile.isInsecureLegacy,
                     )
                     ListRow(
@@ -430,7 +431,7 @@ fun SetVpnProfileEditScreen(
                     SettingsSwitchRow(
                         title = "Always-on VPN",
                         subtitle = if (validLockdown) {
-                            "Stay connected to this VPN at all times"
+                            "Stay connected to this VPN and block connections without VPN (lockdown)"
                         } else {
                             "Enter server, identifier, and credentials to enable Always-on VPN"
                         },
@@ -438,10 +439,15 @@ fun SetVpnProfileEditScreen(
                         enabled = validLockdown,
                         onCheckedChange = { alwaysOn = it },
                     )
+                    if (alwaysOn && validLockdown) {
+                        SettingsFootnote(
+                            "Block connections without VPN is active for built-in Always-on VPN " +
+                                "(AOSP LockdownVpnTracker). Traffic will only pass through this VPN.",
+                        )
+                    }
                 } else {
                     SettingsFootnote(
-                        "Always-on VPN and Block connections without VPN are available on VPN apps. " +
-                            "Built-in profile lockdown requires system UID in AOSP VpnManagerService.",
+                        "Always-on VPN for built-in profiles is only available for the main user.",
                     )
                 }
 

@@ -132,6 +132,12 @@ private enum class DevSheet {
     PICK_PROCESS_LIMIT,
     PICK_FREEZER,
     PICK_DEFAULT_USB,
+    PICK_LOGD_SIZE,
+    PICK_PROFILE_HWUI,
+    PICK_BT_SNOOP,
+    PICK_BT_AVRCP,
+    PICK_BT_MAP,
+    PICK_BT_MAX_AUDIO,
     EDIT_SMALLEST_WIDTH,
 }
 
@@ -154,18 +160,28 @@ fun SetDeveloperOptionsScreen(
     onToggleViewAttributes: (Boolean) -> Unit = {},
     onToggleShowRefreshRate: (Boolean) -> Unit = {},
     onToggleForcePeakRefreshRate: (Boolean) -> Unit = {},
+    onSelectLoggerBufferSize: (String) -> Unit = {},
+    onSelectBtSnoopLogMode: (String) -> Unit = {},
     onToggleWifiVerboseLogging: (Boolean) -> Unit = {},
     onToggleWifiScanThrottling: (Boolean) -> Unit = {},
     onToggleMobileDataAlwaysOn: (Boolean) -> Unit = {},
     onToggleTetheringHardwareOffload: (Boolean) -> Unit = {},
     onSelectDefaultUsbFunction: (UsbFunctionOption) -> Unit = {},
+    onSelectBtAvrcpVersion: (String) -> Unit = {},
+    onSelectBtMapVersion: (String) -> Unit = {},
+    onToggleBtShowDevicesWithoutNames: (Boolean) -> Unit = {},
+    onToggleBtA2dpOffloadDisabled: (Boolean) -> Unit = {},
+    onSelectBtMaxConnectedAudioDevices: (String) -> Unit = {},
     onToggleShowTouches: (Boolean) -> Unit = {},
     onTogglePointerLocation: (Boolean) -> Unit = {},
+    onToggleShowLayoutBounds: (Boolean) -> Unit = {},
     onToggleForceRtl: (Boolean) -> Unit = {},
     onSelectAnimationScale: (which: Int, scale: Float) -> Unit = { _, _ -> },
     onSetSmallestWidthDp: (Int) -> Unit = {},
+    onToggleForce4xMsaa: (Boolean) -> Unit = {},
     onToggleDisableHwOverlays: (Boolean) -> Unit = {},
     onToggleStrictMode: (Boolean) -> Unit = {},
+    onSelectProfileHwuiRendering: (String) -> Unit = {},
     onToggleDisableUsbAudioRouting: (Boolean) -> Unit = {},
     onToggleDontKeepActivities: (Boolean) -> Unit = {},
     onSelectBackgroundProcessLimit: (Int) -> Unit = {},
@@ -255,6 +271,7 @@ fun SetDeveloperOptionsScreen(
                 val debugVisible = matches(
                     "usb", "adb", "wireless", "debugging", "revoke", "timeout",
                     "bug report", "verify", "bytecode", "view attribute", "refresh rate",
+                    "logger", "logd", "buffer", "hci", "snoop", "bluetooth",
                 )
                 if (debugVisible) {
                     SectionLabel("Debugging")
@@ -339,10 +356,25 @@ fun SetDeveloperOptionsScreen(
                             onCheckedChange = onToggleForcePeakRefreshRate,
                         )
                     }
+                    if (matches("logger buffer sizes", "logd", "log")) {
+                        SettingsValueRow(
+                            title = "Logger buffer sizes",
+                            value = DeveloperSettingsLogic.loggerBufferSizeLabel(state.loggerBufferSize),
+                            onClick = { activeSheet = DevSheet.PICK_LOGD_SIZE },
+                        )
+                    }
+                    if (matches("bluetooth hci snoop log", "hci", "snoop", "bluetooth")) {
+                        SettingsValueRow(
+                            title = "Enable Bluetooth HCI snoop log",
+                            value = DeveloperSettingsLogic.btSnoopLogLabel(state.btSnoopLogMode),
+                            onClick = { activeSheet = DevSheet.PICK_BT_SNOOP },
+                        )
+                    }
                 }
 
                 val netVisible = matches(
-                    "wi-fi", "wifi", "verbose", "throttling", "mobile data", "tethering", "usb configuration",
+                    "wi-fi", "wifi", "verbose", "throttling", "mobile data", "tethering",
+                    "usb configuration", "bluetooth", "avrcp", "map", "a2dp", "offload", "audio",
                 )
                 if (netVisible) {
                     SectionLabel("Networking")
@@ -385,6 +417,51 @@ fun SetDeveloperOptionsScreen(
                             onClick = { activeSheet = DevSheet.PICK_DEFAULT_USB },
                         )
                     }
+                    if (matches("bluetooth avrcp version", "avrcp", "bluetooth")) {
+                        SettingsValueRow(
+                            title = "Bluetooth AVRCP Version",
+                            value = DeveloperSettingsLogic.btAvrcpVersionLabel(state.btAvrcpVersion),
+                            onClick = { activeSheet = DevSheet.PICK_BT_AVRCP },
+                        )
+                    }
+                    if (matches("bluetooth map version", "map", "bluetooth")) {
+                        SettingsValueRow(
+                            title = "Bluetooth MAP Version",
+                            value = DeveloperSettingsLogic.btMapVersionLabel(state.btMapVersion),
+                            onClick = { activeSheet = DevSheet.PICK_BT_MAP },
+                        )
+                    }
+                    if (matches("show bluetooth devices without names", "bluetooth", "mac")) {
+                        SettingsSwitchRow(
+                            title = "Show Bluetooth devices without names",
+                            subtitle = "Bluetooth devices without names (MAC addresses only) will be displayed",
+                            checked = state.btShowDevicesWithoutNamesOn,
+                            onCheckedChange = onToggleBtShowDevicesWithoutNames,
+                        )
+                    }
+                    if (matches("disable bluetooth a2dp hardware offload", "a2dp", "offload", "bluetooth")) {
+                        SettingsSwitchRow(
+                            title = "Disable Bluetooth A2DP hardware offload",
+                            subtitle = if (state.btA2dpOffloadSupported) {
+                                "Requires reboot to take effect"
+                            } else {
+                                "Hardware offload not supported on this device"
+                            },
+                            checked = state.btA2dpOffloadDisabled,
+                            enabled = state.btA2dpOffloadSupported,
+                            onCheckedChange = onToggleBtA2dpOffloadDisabled,
+                        )
+                    }
+                    if (matches("maximum connected bluetooth audio devices", "bluetooth", "audio")) {
+                        SettingsValueRow(
+                            title = "Maximum connected Bluetooth audio devices",
+                            value = DeveloperSettingsLogic.btMaxConnectedAudioLabel(
+                                state.btMaxConnectedAudioDevices,
+                                state.btDefaultMaxConnectedAudioDevices,
+                            ),
+                            onClick = { activeSheet = DevSheet.PICK_BT_MAX_AUDIO },
+                        )
+                    }
                 }
 
                 val inputVisible = matches("show taps", "touches", "pointer location")
@@ -409,10 +486,19 @@ fun SetDeveloperOptionsScreen(
                 }
 
                 val drawVisible = matches(
-                    "rtl", "animation", "window", "transition", "animator", "smallest width", "dpi", "dp",
+                    "layout bounds", "rtl", "animation", "window", "transition", "animator",
+                    "smallest width", "dpi", "dp",
                 )
                 if (drawVisible) {
                     SectionLabel("Drawing")
+                    if (matches("show layout bounds", "layout", "margins")) {
+                        SettingsSwitchRow(
+                            title = "Show layout bounds",
+                            subtitle = "Show clip bounds, margins, etc.",
+                            checked = state.showLayoutBoundsOn,
+                            onCheckedChange = onToggleShowLayoutBounds,
+                        )
+                    }
                     if (matches("rtl", "layout")) {
                         SettingsSwitchRow(
                             title = "Force RTL layout direction",
@@ -455,9 +541,17 @@ fun SetDeveloperOptionsScreen(
                     }
                 }
 
-                val hwVisible = matches("hw overlays", "gpu", "strict mode")
+                val hwVisible = matches("msaa", "4x", "hw overlays", "gpu", "strict mode", "hwui", "profile")
                 if (hwVisible) {
                     SectionLabel("Hardware accelerated rendering")
+                    if (matches("force 4x msaa", "msaa", "opengl", "gpu")) {
+                        SettingsSwitchRow(
+                            title = "Force 4x MSAA",
+                            subtitle = "Enable 4x MSAA in OpenGL ES 2.0 apps",
+                            checked = state.force4xMsaaOn,
+                            onCheckedChange = onToggleForce4xMsaa,
+                        )
+                    }
                     if (matches("disable hw overlays", "gpu")) {
                         SettingsSwitchRow(
                             title = "Disable HW overlays",
@@ -472,6 +566,13 @@ fun SetDeveloperOptionsScreen(
                             subtitle = "Flash screen when apps do long operations on main thread",
                             checked = state.strictModeOn,
                             onCheckedChange = onToggleStrictMode,
+                        )
+                    }
+                    if (matches("profile hwui rendering", "hwui", "gpu", "bars", "gfxinfo")) {
+                        SettingsValueRow(
+                            title = "Profile HWUI rendering",
+                            value = DeveloperSettingsLogic.profileHwuiLabel(state.profileHwuiRenderingMode),
+                            onClick = { activeSheet = DevSheet.PICK_PROFILE_HWUI },
                         )
                     }
                 }
@@ -704,6 +805,103 @@ fun SetDeveloperOptionsScreen(
                         },
                     )
                 }
+            }
+
+            DevSheet.PICK_LOGD_SIZE -> NetworkBottomSheet(
+                title = "Logger buffer sizes",
+                onDismiss = { activeSheet = DevSheet.NONE },
+            ) {
+                DeveloperSettingsLogic.LOGGER_BUFFER_SIZE_OPTIONS.forEach { (value, label) ->
+                    MoreChoiceRow(
+                        title = label,
+                        selected = state.loggerBufferSize == value,
+                        onClick = {
+                            activeSheet = DevSheet.NONE
+                            onSelectLoggerBufferSize(value)
+                        },
+                    )
+                }
+            }
+
+            DevSheet.PICK_PROFILE_HWUI -> NetworkBottomSheet(
+                title = "Profile HWUI rendering",
+                onDismiss = { activeSheet = DevSheet.NONE },
+            ) {
+                DeveloperSettingsLogic.PROFILE_HWUI_OPTIONS.forEach { (value, label) ->
+                    MoreChoiceRow(
+                        title = label,
+                        selected = state.profileHwuiRenderingMode == value,
+                        onClick = {
+                            activeSheet = DevSheet.NONE
+                            onSelectProfileHwuiRendering(value)
+                        },
+                    )
+                }
+            }
+
+            DevSheet.PICK_BT_SNOOP -> NetworkBottomSheet(
+                title = "Enable Bluetooth HCI snoop log",
+                onDismiss = { activeSheet = DevSheet.NONE },
+            ) {
+                DeveloperSettingsLogic.BT_SNOOP_LOG_OPTIONS.forEach { (value, label) ->
+                    MoreChoiceRow(
+                        title = label,
+                        selected = state.btSnoopLogMode == value,
+                        onClick = {
+                            activeSheet = DevSheet.NONE
+                            onSelectBtSnoopLogMode(value)
+                        },
+                    )
+                }
+            }
+
+            DevSheet.PICK_BT_AVRCP -> NetworkBottomSheet(
+                title = "Bluetooth AVRCP Version",
+                onDismiss = { activeSheet = DevSheet.NONE },
+            ) {
+                DeveloperSettingsLogic.BT_AVRCP_VERSION_OPTIONS.forEach { (value, label) ->
+                    MoreChoiceRow(
+                        title = label,
+                        selected = state.btAvrcpVersion == value,
+                        onClick = {
+                            activeSheet = DevSheet.NONE
+                            onSelectBtAvrcpVersion(value)
+                        },
+                    )
+                }
+            }
+
+            DevSheet.PICK_BT_MAP -> NetworkBottomSheet(
+                title = "Bluetooth MAP Version",
+                onDismiss = { activeSheet = DevSheet.NONE },
+            ) {
+                DeveloperSettingsLogic.BT_MAP_VERSION_OPTIONS.forEach { (value, label) ->
+                    MoreChoiceRow(
+                        title = label,
+                        selected = state.btMapVersion == value,
+                        onClick = {
+                            activeSheet = DevSheet.NONE
+                            onSelectBtMapVersion(value)
+                        },
+                    )
+                }
+            }
+
+            DevSheet.PICK_BT_MAX_AUDIO -> NetworkBottomSheet(
+                title = "Maximum connected Bluetooth audio devices",
+                onDismiss = { activeSheet = DevSheet.NONE },
+            ) {
+                DeveloperSettingsLogic.btMaxConnectedAudioOptions(state.btDefaultMaxConnectedAudioDevices)
+                    .forEach { (value, label) ->
+                        MoreChoiceRow(
+                            title = label,
+                            selected = state.btMaxConnectedAudioDevices == value,
+                            onClick = {
+                                activeSheet = DevSheet.NONE
+                                onSelectBtMaxConnectedAudioDevices(value)
+                            },
+                        )
+                    }
             }
 
             DevSheet.EDIT_SMALLEST_WIDTH -> NetworkBottomSheet(

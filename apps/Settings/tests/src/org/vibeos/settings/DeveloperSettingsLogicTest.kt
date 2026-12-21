@@ -97,6 +97,21 @@ class DeveloperSettingsLogicTest {
         assertEquals("Device default", DeveloperSettingsLogic.cachedAppsFreezerLabel("device_default"))
         assertEquals("Enabled", DeveloperSettingsLogic.cachedAppsFreezerLabel("enabled"))
         assertEquals("Disabled", DeveloperSettingsLogic.cachedAppsFreezerLabel("disabled"))
+
+        // Sysprop-backed controls (logd_prop, debug_prop, bluetooth_prop)
+        assertEquals("Off", DeveloperSettingsLogic.loggerBufferSizeLabel("32768"))
+        assertEquals("256K per log buffer", DeveloperSettingsLogic.loggerBufferSizeLabel("262144"))
+        assertEquals("8M per log buffer", DeveloperSettingsLogic.loggerBufferSizeLabel("8388608"))
+        assertEquals("Off", DeveloperSettingsLogic.profileHwuiLabel("false"))
+        assertEquals("On screen as bars", DeveloperSettingsLogic.profileHwuiLabel("visual_bars"))
+        assertEquals("In adb shell dumpsys gfxinfo", DeveloperSettingsLogic.profileHwuiLabel("true"))
+        assertEquals("Disabled", DeveloperSettingsLogic.btSnoopLogLabel("disabled"))
+        assertEquals("Enabled Filtered", DeveloperSettingsLogic.btSnoopLogLabel("filtered"))
+        assertEquals("Enabled", DeveloperSettingsLogic.btSnoopLogLabel("full"))
+        assertEquals("AVRCP 1.6", DeveloperSettingsLogic.btAvrcpVersionLabel("avrcp16"))
+        assertEquals("MAP 1.4 (Default)", DeveloperSettingsLogic.btMapVersionLabel("map14"))
+        assertEquals("Use System Default: 5", DeveloperSettingsLogic.btMaxConnectedAudioLabel("", 5))
+        assertEquals("3", DeveloperSettingsLogic.btMaxConnectedAudioLabel("3", 5))
     }
 
     @Test

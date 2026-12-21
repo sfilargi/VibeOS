@@ -30,6 +30,10 @@ android_library {
     platform_apis: true,
 }
 
+// Matching AOSP packages/apps/Settings/Android.bp:206-216 (platform-signed,
+// privileged, system_ext, sharedUserId="android.uid.system", no default-permissions
+// XML because DefaultPermissionGrantPolicy.java:512,1883 auto-grants runtime
+// permissions to appId < FIRST_APPLICATION_UID).
 android_app {
     name: "RamsSettings",
     defaults: ["RamsCompose-defaults"],
@@ -45,7 +49,6 @@ android_app {
     system_ext_specific: true,
     required: [
         "privapp-permissions-org.vibeos.settings.xml",
-        "default-permissions-org.vibeos.settings.xml",
     ],
 }
 
@@ -53,12 +56,5 @@ prebuilt_etc {
     name: "privapp-permissions-org.vibeos.settings.xml",
     src: "etc/privapp-permissions-org.vibeos.settings.xml",
     sub_dir: "permissions",
-    system_ext_specific: true,
-}
-
-prebuilt_etc {
-    name: "default-permissions-org.vibeos.settings.xml",
-    src: "etc/default-permissions-org.vibeos.settings.xml",
-    sub_dir: "default-permissions",
     system_ext_specific: true,
 }

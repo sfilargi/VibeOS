@@ -985,6 +985,16 @@ class SettingsRepository(
         )
     }
 
+    @Suppress("DEPRECATION")
+    fun createConfirmClearCredentialsIntent(): Intent? {
+        val km = keyguardManager ?: return null
+        if (!km.isDeviceSecure) return null
+        return km.createConfirmDeviceCredentialIntent(
+            "Clear credentials",
+            "Confirm your screen lock to remove all installed certificates.",
+        )
+    }
+
     fun erasePhone(): SettingsActionResult {
         if (!canErasePhone()) {
             Log.w(TAG, "Refusing factory reset: non-admin user or DISALLOW_FACTORY_RESET active")

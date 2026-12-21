@@ -40,7 +40,10 @@ class RamsSettingsHostTests(unittest.TestCase):
         self.assertIn("privileged: true", bp)
         self.assertIn("system_ext_specific: true", bp)
         self.assertIn('"privapp-permissions-org.vibeos.settings.xml"', bp)
-        self.assertIn('"default-permissions-org.vibeos.settings.xml"', bp)
+        # No default-permissions XML needed once org.vibeos.settings runs as android.uid.system
+        # (DefaultPermissionGrantPolicy.java:512,1883 auto-grants runtime permissions for appId < 10000).
+        self.assertNotIn('"default-permissions-org.vibeos.settings.xml"', bp)
+        self.assertFalse((SETTINGS_DIR / "etc" / "default-permissions-org.vibeos.settings.xml").exists())
         self.assertNotIn("material", bp.lower())
 
         for kt in sorted((SETTINGS_DIR / "src").rglob("*.kt")):
@@ -51,6 +54,8 @@ class RamsSettingsHostTests(unittest.TestCase):
     def test_settings_manifest_actions_and_migration_receiver(self):
         root = ET.parse(SETTINGS_DIR / "AndroidManifest.xml").getroot()
         self.assertEqual(root.attrib.get("package"), "org.vibeos.settings")
+        # Matches AOSP packages/apps/Settings/AndroidManifest.xml:5 (UID 1000 / system_app).
+        self.assertEqual(root.attrib.get(f"{ANDROID_NS}sharedUserId"), "android.uid.system")
 
         app = root.find("application")
         self.assertIsNotNone(app)
@@ -123,6 +128,17 @@ class RamsSettingsHostTests(unittest.TestCase):
                     levels.get(perm, ""),
                     f"Non-privileged permission {perm} listed in privapp-permissions",
                 )
+            # Enforce 1:1 parity in both directions: under ro.control_privapp_permissions=enforce,
+            # any requested signature|privileged permission missing from privapp-permissions boot-loops.
+            requested_priv = {
+                perm for perm in manifest_perms if "privileged" in levels.get(perm, "")
+            }
+            self.assertEqual(
+                requested_priv,
+                priv_perms,
+                f"Requested privileged permissions must match privapp-permissions 1:1 "
+                f"(missing={requested_priv - priv_perms}, extra={priv_perms - requested_priv})",
+            )
 
     def test_keyboard_sync_contract_matches_rams_keyboard(self):
         settings_logic = (SETTINGS_DIR / "src" / "org" / "vibeos" / "settings" / "SettingsLogic.kt").read_text(
@@ -277,13 +293,19 @@ class RamsSettingsHostTests(unittest.TestCase):
             r"(?m)^ro\.vibeos\.ui\.\s+u:object_r:exported_system_prop:s0\b",
         )
 
-        # A-12: MANAGE_USERS must not be requested or allowlisted by RamsSettings.
+        # A-12 (updated in v37-settings-system): the Release 20 ban on MANAGE_USERS applied to a
+        # non-system (platform_app) Settings UID. org.vibeos.settings now runs as android.uid.system
+        # (UID 1000 / system_app) exactly like AOSP com.android.settings (packages/apps/Settings/
+        # AndroidManifest.xml:5,95 and frameworks/base/data/etc/com.android.settings.xml:37),
+        # so MANAGE_USERS is declared and allowlisted for native multi-user rename/photo/admin/calls.
+        manifest_root = ET.parse(SETTINGS_DIR / "AndroidManifest.xml").getroot()
+        self.assertEqual(manifest_root.attrib.get(f"{ANDROID_NS}sharedUserId"), "android.uid.system")
         manifest_text = (SETTINGS_DIR / "AndroidManifest.xml").read_text(encoding="utf-8")
         privapp_text = (
             SETTINGS_DIR / "etc" / "privapp-permissions-org.vibeos.settings.xml"
         ).read_text(encoding="utf-8")
-        self.assertNotIn("android.permission.MANAGE_USERS", manifest_text)
-        self.assertNotIn("android.permission.MANAGE_USERS", privapp_text)
+        self.assertIn("android.permission.MANAGE_USERS", manifest_text)
+        self.assertIn("android.permission.MANAGE_USERS", privapp_text)
 
         # A-2 & A-12: Erase phone enforces isAdminUser + DISALLOW_FACTORY_RESET + credential confirmation,
         # and Hardware controls are gated to admin users.

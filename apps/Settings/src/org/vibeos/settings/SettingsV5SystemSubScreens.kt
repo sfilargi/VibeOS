@@ -4,14 +4,19 @@
  */
 package org.vibeos.settings
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,7 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.vibeos.ui.components.Chip
@@ -39,6 +47,7 @@ import com.vibeos.ui.components.SectionLabel
 import com.vibeos.ui.components.VibeIcon
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextLine
+import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
@@ -60,6 +69,7 @@ import java.util.Locale
 @Composable
 fun SetMoreSecurityPrivacyScreen(
     state: MoreSecurityPrivacyUiState,
+    autoOpenClearSheet: Boolean = false,
     onBack: () -> Unit = {},
     onOpenDeviceAdmins: () -> Unit = {},
     onOpenAppPinning: () -> Unit = {},
@@ -67,87 +77,329 @@ fun SetMoreSecurityPrivacyScreen(
     onOpenBackup: () -> Unit = {},
     onOpenTrustedCredentials: () -> Unit = {},
     onOpenInstallCertificates: () -> Unit = {},
-    onOpenClearCredentials: () -> Unit = {},
+    onConfirmClearCredentials: () -> Unit = {},
 ) {
-    ListScreen(
-        header = {
-            ScreenHeader(
-                title = "More security and privacy",
-                nav = HeaderNav.back(onBack),
-                titleStyle = VibeTheme.type.titleMedium,
-            )
-        },
-    ) {
-        SectionLabel("Security", top = 8.dp)
-        SettingsEntryRow(
-            SettingsEntry(
-                VibeIcons.Shield,
-                "Device admin apps",
-                if (state.activeDeviceAdminCount == 0) {
-                    "No active apps"
-                } else if (state.activeDeviceAdminCount == 1) {
-                    "1 active app"
-                } else {
-                    "${state.activeDeviceAdminCount} active apps"
-                },
-                onClick = onOpenDeviceAdmins,
-            ),
-        )
-        SettingsEntryRow(
-            SettingsEntry(
-                VibeIcons.Lock,
-                "App pinning",
-                if (state.appPinningOn) "On" else "Off",
-                onClick = onOpenAppPinning,
-            ),
-        )
-        if (state.totalTrustAgentCount > 0) {
+    var showClearSheet by remember(autoOpenClearSheet) {
+        mutableStateOf(autoOpenClearSheet && state.canClearCredentials && !state.credentialsDisallowedByAdmin)
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        ListScreen(
+            header = {
+                ScreenHeader(
+                    title = "More security and privacy",
+                    nav = HeaderNav.back(onBack),
+                    titleStyle = VibeTheme.type.titleMedium,
+                )
+            },
+        ) {
+            SectionLabel("Security", top = 8.dp)
             SettingsEntryRow(
                 SettingsEntry(
-                    VibeIcons.Key,
-                    "Trust agents",
-                    "${state.enabledTrustAgentCount} of ${state.totalTrustAgentCount} enabled",
-                    onClick = onOpenTrustAgents,
+                    VibeIcons.Shield,
+                    "Device admin apps",
+                    if (state.activeDeviceAdminCount == 0) {
+                        "No active apps"
+                    } else if (state.activeDeviceAdminCount == 1) {
+                        "1 active app"
+                    } else {
+                        "${state.activeDeviceAdminCount} active apps"
+                    },
+                    onClick = onOpenDeviceAdmins,
+                ),
+            )
+            SettingsEntryRow(
+                SettingsEntry(
+                    VibeIcons.Lock,
+                    "App pinning",
+                    if (state.appPinningOn) "On" else "Off",
+                    onClick = onOpenAppPinning,
+                ),
+            )
+            if (state.totalTrustAgentCount > 0) {
+                SettingsEntryRow(
+                    SettingsEntry(
+                        VibeIcons.Key,
+                        "Trust agents",
+                        "${state.enabledTrustAgentCount} of ${state.totalTrustAgentCount} enabled",
+                        onClick = onOpenTrustAgents,
+                    ),
+                )
+            }
+
+            SectionLabel("Encryption and credentials")
+            SettingsValueRow("Encrypt phone", state.encryptionStatusLabel)
+            if (state.canOpenTrustedCredentials) {
+                ListRow(
+                    title = "Trusted credentials",
+                    subtitle = "Display trusted CA certificates",
+                    leading = { IconBadge(VibeIcons.File) },
+                    onClick = onOpenTrustedCredentials,
+                )
+            }
+            if (state.canInstallCertificates) {
+                ListRow(
+                    title = "Install a certificate",
+                    subtitle = "CA, VPN, app, or Wi-Fi certificate from storage",
+                    leading = { IconBadge(VibeIcons.Download) },
+                    onClick = onOpenInstallCertificates,
+                )
+            }
+            val clearEnabled = state.canClearCredentials && !state.credentialsDisallowedByAdmin
+            ListRow(
+                title = "Clear credentials",
+                subtitle = when {
+                    state.credentialsDisallowedByAdmin -> "Disabled by your admin"
+                    !state.canClearCredentials -> "No user credentials installed"
+                    else -> "Remove all certificates"
+                },
+                leading = { IconBadge(VibeIcons.Trash) },
+                onClick = if (clearEnabled) ({ showClearSheet = true }) else null,
+            )
+
+            SectionLabel("Backup")
+            SettingsEntryRow(
+                SettingsEntry(
+                    VibeIcons.Refresh,
+                    "Backup",
+                    state.backupSummary,
+                    onClick = onOpenBackup,
                 ),
             )
         }
 
-        SectionLabel("Encryption and credentials")
-        SettingsValueRow("Encrypt phone", state.encryptionStatusLabel)
-        if (state.canOpenTrustedCredentials) {
-            ListRow(
-                title = "Trusted credentials",
-                subtitle = "Display trusted CA certificates",
-                leading = { IconBadge(VibeIcons.File) },
-                onClick = onOpenTrustedCredentials,
-            )
+        if (showClearSheet) {
+            NetworkBottomSheet(
+                title = "Clear credentials?",
+                body = "Remove all contents from credential storage? This deletes all user-installed " +
+                    "certificates and Wi-Fi / VPN keys.",
+                onDismiss = { showClearSheet = false },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    NetworkPillButton(
+                        text = "Cancel",
+                        onClick = { showClearSheet = false },
+                        modifier = Modifier.weight(1f),
+                    )
+                    NetworkPillButton(
+                        text = "Clear",
+                        onClick = {
+                            showClearSheet = false
+                            onConfirmClearCredentials()
+                        },
+                        filled = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
-        if (state.canInstallCertificates) {
-            ListRow(
-                title = "Install a certificate",
-                subtitle = "CA, VPN, app, or Wi-Fi certificate from storage",
-                leading = { IconBadge(VibeIcons.Download) },
-                onClick = onOpenInstallCertificates,
-            )
+    }
+}
+
+// ==================== 1b. Trusted Credentials (`TrustedCredentialsFragment`) ====================
+
+/**
+ * Settings › Security › More security and privacy › Trusted credentials
+ * (AOSP `TrustedCredentialsFragment.java` + `TrustedCredentialsDialogBuilder.java`).
+ */
+@Composable
+fun SetTrustedCredentialsScreen(
+    state: TrustedCredentialsUiState,
+    loading: Boolean = false,
+    initialUserTab: Boolean = false,
+    onBack: () -> Unit = {},
+    onToggleSystemCert: (TrustedCredentialItemUi, Boolean) -> Unit = { _, _ -> },
+    onRemoveUserCert: (TrustedCredentialItemUi) -> Unit = {},
+    onApproveUserCert: (TrustedCredentialItemUi) -> Unit = {},
+) {
+    var selectedTab by remember(initialUserTab) { mutableIntStateOf(if (initialUserTab) 1 else 0) }
+    val searchState = rememberTextFieldState()
+    var detailCert by remember { mutableStateOf<TrustedCredentialItemUi?>(null) }
+    var pendingRemoveUserCert by remember { mutableStateOf<TrustedCredentialItemUi?>(null) }
+
+    val activeList = if (selectedTab == 0) state.systemCerts else state.userCerts
+    val query = searchState.text.toString().trim().lowercase()
+    val filtered = remember(activeList, query) {
+        if (query.isEmpty()) {
+            activeList
+        } else {
+            activeList.filter {
+                query in it.subjectPrimary.lowercase() ||
+                    query in it.subjectSecondary.lowercase() ||
+                    query in it.issuerPrimary.lowercase()
+            }
         }
-        if (state.canClearCredentials) {
-            ListRow(
-                title = "Clear credentials",
-                subtitle = "Remove all installed certificates",
-                leading = { IconBadge(VibeIcons.Trash) },
-                onClick = onOpenClearCredentials,
-            )
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        PinnedListScreen(
+            header = {
+                ScreenHeader(
+                    title = "Trusted credentials",
+                    nav = HeaderNav.back(onBack),
+                    titleStyle = VibeTheme.type.titleMedium,
+                )
+            },
+            pinned = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Chip(
+                            text = "System (${state.systemCerts.size})",
+                            selected = selectedTab == 0,
+                            onClick = { selectedTab = 0 },
+                        )
+                        Chip(
+                            text = "User (${state.userCerts.size})",
+                            selected = selectedTab == 1,
+                            onClick = { selectedTab = 1 },
+                        )
+                    }
+                    FloatingSearchField(
+                        state = searchState,
+                        placeholder = "Filter certificates",
+                    )
+                }
+            },
+        ) {
+            if (loading) {
+                SettingsFootnote("Loading trusted CA certificates…")
+            } else if (filtered.isEmpty()) {
+                SettingsFootnote(
+                    if (selectedTab == 0) {
+                        "No system certificates match your filter."
+                    } else {
+                        "No user CA certificates installed."
+                    },
+                )
+            } else {
+                filtered.forEach { cert ->
+                    if (cert.isSystem) {
+                        SettingsSwitchRow(
+                            title = cert.subjectPrimary,
+                            subtitle = cert.subjectSecondary.ifBlank { null },
+                            checked = cert.enabled,
+                            enabled = !state.disallowedByAdmin,
+                            onCheckedChange = { enable -> onToggleSystemCert(cert, enable) },
+                            onClick = { detailCert = cert },
+                        )
+                    } else {
+                        ListRow(
+                            title = cert.subjectPrimary,
+                            subtitle = cert.subjectSecondary.ifBlank { cert.issuerPrimary.ifBlank { null } },
+                            leading = { IconBadge(VibeIcons.File) },
+                            onClick = { detailCert = cert },
+                        )
+                    }
+                }
+            }
         }
 
-        SectionLabel("Backup")
-        SettingsEntryRow(
-            SettingsEntry(
-                VibeIcons.Refresh,
-                "Backup",
-                state.backupSummary,
-                onClick = onOpenBackup,
-            ),
-        )
+        val cert = detailCert
+        if (cert != null) {
+            NetworkBottomSheet(
+                title = cert.subjectPrimary,
+                body = cert.subjectSecondary.ifBlank { null },
+                onDismiss = { detailCert = null },
+            ) {
+                if (cert.issuerPrimary.isNotBlank()) {
+                    SettingsValueRow("Issued by", cert.issuerPrimary)
+                }
+                if (cert.validFrom.isNotBlank() || cert.validUntil.isNotBlank()) {
+                    SettingsValueRow("Validity", "${cert.validFrom} – ${cert.validUntil}")
+                }
+                if (cert.sha256Fingerprint.isNotBlank()) {
+                    VibeText(
+                        text = "SHA-256 fingerprint",
+                        style = VibeTheme.type.supporting,
+                        alpha = VibeAlpha.Muted,
+                    )
+                    VibeText(
+                        text = cert.sha256Fingerprint,
+                        style = VibeTheme.type.supporting,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (!state.disallowedByAdmin) {
+                        if (cert.isSystem) {
+                            NetworkPillButton(
+                                text = if (cert.enabled) "Disable" else "Enable",
+                                onClick = {
+                                    detailCert = null
+                                    onToggleSystemCert(cert, !cert.enabled)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            NetworkPillButton(
+                                text = "Remove",
+                                onClick = {
+                                    detailCert = null
+                                    pendingRemoveUserCert = cert
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    if (!cert.isSystem && cert.needsApproval) {
+                        NetworkPillButton(
+                            text = "Trust",
+                            onClick = {
+                                detailCert = null
+                                onApproveUserCert(cert)
+                            },
+                            filled = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        NetworkPillButton(
+                            text = "OK",
+                            onClick = { detailCert = null },
+                            filled = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+
+        val toRemove = pendingRemoveUserCert
+        if (toRemove != null) {
+            NetworkBottomSheet(
+                title = "Remove certificate?",
+                body = "Permanently remove ${toRemove.subjectPrimary}? Apps and browsers will no " +
+                    "longer trust certificates signed by this authority.",
+                onDismiss = { pendingRemoveUserCert = null },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    NetworkPillButton(
+                        text = "Cancel",
+                        onClick = { pendingRemoveUserCert = null },
+                        modifier = Modifier.weight(1f),
+                    )
+                    NetworkPillButton(
+                        text = "Remove",
+                        onClick = {
+                            pendingRemoveUserCert = null
+                            onRemoveUserCert(toRemove)
+                        },
+                        filled = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -310,7 +562,8 @@ fun SetPrivacyDashboardScreen(
     onBack: () -> Unit = {},
     onOpenPermissionManager: () -> Unit = {},
     onOpenPermissionUsage: () -> Unit = {},
-    onOpenSensorControls: () -> Unit = {},
+    onToggleCameraAccess: (Boolean) -> Unit = {},
+    onToggleMicrophoneAccess: (Boolean) -> Unit = {},
     onOpenLockScreenNotifications: () -> Unit = {},
     onToggleShowClipboard: (Boolean) -> Unit = {},
     onToggleShowPasswords: (Boolean) -> Unit = {},
@@ -342,18 +595,40 @@ fun SetPrivacyDashboardScreen(
                 onClick = onOpenPermissionManager,
             ),
         )
-        if (state.canOpenPrivacyControls) {
-            SettingsEntryRow(
-                SettingsEntry(
-                    VibeIcons.Shield,
-                    "Camera and microphone access",
-                    "System sensor privacy controls",
-                    onClick = onOpenSensorControls,
-                ),
-            )
-        }
 
-        SectionLabel("Controls")
+        if (state.cameraToggleSupported || state.micToggleSupported) {
+            SectionLabel("Controls")
+            if (state.cameraToggleSupported) {
+                SettingsSwitchRow(
+                    title = "Camera access",
+                    subtitle = if (state.cameraToggleDisallowedByAdmin) {
+                        "Blocked by your admin"
+                    } else {
+                        "For all apps and services"
+                    },
+                    checked = state.cameraAccessEnabled,
+                    enabled = !state.cameraToggleDisallowedByAdmin,
+                    onCheckedChange = onToggleCameraAccess,
+                    leading = { IconBadge(VibeIcons.Camera) },
+                )
+            }
+            if (state.micToggleSupported) {
+                SettingsSwitchRow(
+                    title = "Microphone access",
+                    subtitle = if (state.micToggleDisallowedByAdmin) {
+                        "Blocked by your admin"
+                    } else {
+                        "For all apps and services"
+                    },
+                    checked = state.micAccessEnabled,
+                    enabled = !state.micToggleDisallowedByAdmin,
+                    onCheckedChange = onToggleMicrophoneAccess,
+                    leading = { IconBadge(VibeIcons.Mic) },
+                )
+            }
+        } else {
+            SectionLabel("Controls")
+        }
         SettingsValueRow(
             "Notifications on lock screen",
             state.lockScreenSummary,
@@ -529,7 +804,7 @@ fun SetLocationServicesScreen(
     }
 }
 
-// ==================== 8. Multiple Users (`UserSettings`) ====================
+// ==================== 8. Multiple Users (`UserSettings` & `UserDetailsSettings`) ====================
 
 @Composable
 fun SetMultipleUsersScreen(
@@ -540,12 +815,12 @@ fun SetMultipleUsersScreen(
     onToggleRemoveGuestOnExit: (Boolean) -> Unit = {},
     onCreateUser: (String) -> Unit = {},
     onCreateGuest: () -> Unit = {},
+    onOpenUserDetail: (Int) -> Unit = {},
     onSwitchUser: (Int) -> Unit = {},
     onRemoveUser: (Int) -> Unit = {},
 ) {
     var showAddUserSheet by remember { mutableStateOf(false) }
     var newUserName by remember { mutableStateOf("") }
-    var selectedUser by remember { mutableStateOf<UserEntryUi?>(null) }
 
     Box(Modifier.fillMaxSize()) {
         ListScreen(
@@ -583,14 +858,10 @@ fun SetMultipleUsersScreen(
                     }
                     val initial = user.name.firstOrNull()?.uppercaseChar()?.toString() ?: "U"
                     ListRow(
-                        title = user.name,
+                        title = if (user.isCurrent) "You (${user.name})" else user.name,
                         subtitle = roleLabel.ifBlank { null },
                         leading = { InitialBadge(initial = initial, size = 44.dp) },
-                        onClick = {
-                            if (!user.isCurrent) {
-                                selectedUser = user
-                            }
-                        },
+                        onClick = { onOpenUserDetail(user.id) },
                     )
                 }
 
@@ -671,39 +942,316 @@ fun SetMultipleUsersScreen(
                 }
             }
         }
+    }
+}
 
-        val target = selectedUser
-        if (target != null) {
+/**
+ * Settings › System › Multiple users › User details
+ * (AOSP `packages/apps/Settings/src/com/android/settings/users/UserDetailsSettings.java`).
+ */
+@Composable
+fun SetUserDetailScreen(
+    user: UserEntryUi,
+    userPhoto: Bitmap?,
+    canSwitchUsers: Boolean,
+    onBack: () -> Unit = {},
+    onRename: (String) -> Unit = {},
+    onPickPhoto: () -> Unit = {},
+    onRemovePhoto: () -> Unit = {},
+    onSetAdmin: (Boolean) -> Unit = {},
+    onSetCallsAndSms: (Boolean) -> Unit = {},
+    onSwitchUser: () -> Unit = {},
+    onRemoveUser: () -> Unit = {},
+) {
+    var showRenameSheet by remember { mutableStateOf(false) }
+    var draftName by remember(user.name) { mutableStateOf(user.name) }
+    var renameError by remember { mutableStateOf<String?>(null) }
+    var pendingAdminToggle by remember { mutableStateOf<Boolean?>(null) }
+    var showConfirmCallsSheet by remember { mutableStateOf(false) }
+    var showConfirmDeleteSheet by remember { mutableStateOf(false) }
+
+    Box(Modifier.fillMaxSize()) {
+        ListScreen(
+            header = {
+                ScreenHeader(
+                    title = if (user.isCurrent) "You (${user.name})" else user.name,
+                    nav = HeaderNav.back(onBack),
+                    titleStyle = VibeTheme.type.titleMedium,
+                )
+            },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (userPhoto != null) {
+                    Image(
+                        bitmap = userPhoto.asImageBitmap(),
+                        contentDescription = "${user.name} photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .vibeOutline(CircleShape),
+                    )
+                } else {
+                    InitialBadge(
+                        initial = user.name.firstOrNull()?.uppercaseChar()?.toString() ?: "U",
+                        size = 64.dp,
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    VibeText(text = user.name, style = VibeTheme.type.body)
+                    val roleText = when {
+                        user.isGuest -> "Guest"
+                        user.isAdmin -> "Admin"
+                        else -> "User"
+                    }
+                    VibeText(
+                        text = roleText,
+                        style = VibeTheme.type.supporting,
+                        alpha = VibeAlpha.Muted,
+                    )
+                }
+            }
+
+            if (user.canEditNameAndPhoto) {
+                SectionLabel("Profile", top = 8.dp)
+                ListRow(
+                    title = "Rename user",
+                    subtitle = user.name,
+                    leading = { IconBadge(VibeIcons.Pen) },
+                    onClick = {
+                        draftName = user.name
+                        renameError = null
+                        showRenameSheet = true
+                    },
+                )
+                ListRow(
+                    title = "Change photo",
+                    subtitle = if (user.hasCustomPhoto) "Custom photo set" else "Choose an image",
+                    leading = { IconBadge(VibeIcons.Image) },
+                    onClick = onPickPhoto,
+                )
+                if (user.hasCustomPhoto) {
+                    ListRow(
+                        title = "Remove photo",
+                        subtitle = "Restore default avatar",
+                        leading = { IconBadge(VibeIcons.Trash) },
+                        onClick = onRemovePhoto,
+                    )
+                }
+            }
+
+            if (user.canToggleAdmin || user.canToggleCallsAndSms) {
+                SectionLabel("Permissions")
+                if (user.canToggleAdmin) {
+                    SettingsSwitchRow(
+                        title = "Make admin",
+                        subtitle = "Allow this user to manage device settings and other users",
+                        checked = user.isAdmin,
+                        onCheckedChange = { enable -> pendingAdminToggle = enable },
+                        leading = { IconBadge(VibeIcons.Shield) },
+                    )
+                }
+                if (user.canToggleCallsAndSms) {
+                    SettingsSwitchRow(
+                        title = "Turn on phone calls & SMS",
+                        subtitle = "Allow this user to make calls and send texts",
+                        checked = user.callsAndSmsAllowed,
+                        onCheckedChange = { enable ->
+                            if (enable) {
+                                showConfirmCallsSheet = true
+                            } else {
+                                onSetCallsAndSms(false)
+                            }
+                        },
+                        leading = { IconBadge(VibeIcons.Phone) },
+                    )
+                }
+            }
+
+            if ((!user.isCurrent && canSwitchUsers) || user.canDelete) {
+                SectionLabel("Actions")
+                if (!user.isCurrent && canSwitchUsers) {
+                    ListRow(
+                        title = "Switch to ${user.name}",
+                        leading = { IconBadge(VibeIcons.Users) },
+                        onClick = onSwitchUser,
+                    )
+                }
+                if (user.canDelete) {
+                    ListRow(
+                        title = if (user.isGuest) "Remove guest" else "Delete user",
+                        subtitle = "Remove this user and all their apps and data",
+                        leading = { IconBadge(VibeIcons.Trash) },
+                        onClick = { showConfirmDeleteSheet = true },
+                    )
+                }
+            }
+        }
+
+        if (showRenameSheet) {
             NetworkBottomSheet(
-                title = target.name,
-                body = if (target.isGuest) "Guest profile" else "Secondary user",
-                onDismiss = { selectedUser = null },
+                title = "Rename user",
+                onDismiss = { showRenameSheet = false },
+            ) {
+                NetworkUnderlineField(
+                    label = "User name",
+                    value = draftName,
+                    onValueChange = { draftName = it; renameError = null },
+                    placeholder = "Name",
+                    imeAction = ImeAction.Done,
+                    onDone = {
+                        val err = SystemSettingsLogic.validateUserName(draftName)
+                        if (err != null) {
+                            renameError = err
+                        } else {
+                            showRenameSheet = false
+                            onRename(draftName.trim())
+                        }
+                    },
+                )
+                if (!renameError.isNullOrBlank()) {
+                    VibeText(
+                        text = renameError!!,
+                        style = VibeTheme.type.supporting,
+                        color = VibeTheme.colors.accent,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    NetworkPillButton(
+                        text = "Cancel",
+                        onClick = { showRenameSheet = false },
+                        modifier = Modifier.weight(1f),
+                    )
+                    NetworkPillButton(
+                        text = "Save",
+                        onClick = {
+                            val err = SystemSettingsLogic.validateUserName(draftName)
+                            if (err != null) {
+                                renameError = err
+                            } else {
+                                showRenameSheet = false
+                                onRename(draftName.trim())
+                            }
+                        },
+                        filled = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        val adminNext = pendingAdminToggle
+        if (adminNext != null) {
+            val blockedLastAdmin = !adminNext && user.isLastAdmin
+            NetworkBottomSheet(
+                title = when {
+                    blockedLastAdmin -> "Can’t remove admin rights"
+                    adminNext -> "Make ${user.name} an admin?"
+                    else -> "Remove admin rights?"
+                },
+                body = when {
+                    blockedLastAdmin ->
+                        "There must be at least one admin user on this device."
+                    adminNext ->
+                        "Admins can add and remove users and change device-wide settings."
+                    else ->
+                        "${user.name} will no longer be able to manage other users or device-wide settings."
+                },
+                onDismiss = { pendingAdminToggle = null },
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (state.canSwitchUsers) {
+                    if (blockedLastAdmin) {
                         NetworkPillButton(
-                            text = "Switch",
+                            text = "OK",
+                            onClick = { pendingAdminToggle = null },
+                            filled = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        NetworkPillButton(
+                            text = "Cancel",
+                            onClick = { pendingAdminToggle = null },
+                            modifier = Modifier.weight(1f),
+                        )
+                        NetworkPillButton(
+                            text = if (adminNext) "Make admin" else "Remove",
                             onClick = {
-                                selectedUser = null
-                                onSwitchUser(target.id)
+                                pendingAdminToggle = null
+                                onSetAdmin(adminNext)
                             },
                             filled = true,
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    if (state.isAdminUser && !target.isAdmin) {
-                        NetworkPillButton(
-                            text = "Delete",
-                            onClick = {
-                                selectedUser = null
-                                onRemoveUser(target.id)
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                }
+            }
+        }
+
+        if (showConfirmCallsSheet) {
+            NetworkBottomSheet(
+                title = "Turn on phone calls & SMS?",
+                body = "${user.name} will be able to make phone calls and send SMS messages, and " +
+                    "call history will be shared with them.",
+                onDismiss = { showConfirmCallsSheet = false },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    NetworkPillButton(
+                        text = "Cancel",
+                        onClick = { showConfirmCallsSheet = false },
+                        modifier = Modifier.weight(1f),
+                    )
+                    NetworkPillButton(
+                        text = "Turn on",
+                        onClick = {
+                            showConfirmCallsSheet = false
+                            onSetCallsAndSms(true)
+                        },
+                        filled = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        if (showConfirmDeleteSheet) {
+            NetworkBottomSheet(
+                title = if (user.isGuest) "Remove guest?" else "Delete ${user.name}?",
+                body = "All apps and data for this user will be permanently deleted.",
+                onDismiss = { showConfirmDeleteSheet = false },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    NetworkPillButton(
+                        text = "Cancel",
+                        onClick = { showConfirmDeleteSheet = false },
+                        modifier = Modifier.weight(1f),
+                    )
+                    NetworkPillButton(
+                        text = "Delete",
+                        onClick = {
+                            showConfirmDeleteSheet = false
+                            onRemoveUser()
+                        },
+                        filled = true,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }

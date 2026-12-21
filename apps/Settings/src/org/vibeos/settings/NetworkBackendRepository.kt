@@ -39,6 +39,7 @@ import android.net.Uri
 import android.net.VpnManager
 import android.net.wifi.SoftApConfiguration
 import android.net.wifi.WifiConfiguration
+import android.net.wifi.WifiEnterpriseConfig
 import android.net.wifi.WifiManager
 import android.nfc.NfcAdapter
 import android.nfc.cardemulation.CardEmulation
@@ -54,6 +55,8 @@ import android.provider.Settings
 import android.provider.Telephony
 import android.security.Credentials
 import android.security.LegacyVpnProfileStore
+import android.security.keystore.KeyProperties
+import android.security.keystore2.AndroidKeyStoreLoadStoreParameter
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.telephony.euicc.EuiccManager
@@ -70,6 +73,7 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
+import java.security.PrivateKey
 import java.util.EnumMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -134,7 +138,6 @@ interface NetworkPlatformBridge {
     fun setWepAllowed(enabled: Boolean)
     fun setCellularFallback(enabled: Boolean)
     fun launchWifiInstallCertificates()
-    fun launchAospEnterpriseWifi()
 
     // --- Hotspot & Tethering ---
     fun loadHotspotTethering(): HotspotTetheringUi
@@ -259,6 +262,15 @@ class AndroidNetworkPlatformBridge(
         val disallowed = runCatching {
             userManager?.hasUserRestriction(UserManager.DISALLOW_ADD_WIFI_CONFIG) == true
         }.getOrDefault(false)
+        val (userCerts, caCerts) = loadKeystoreAliases(KeyProperties.NAMESPACE_WIFI)
+        val activeSims = runCatching {
+            subscriptionManager?.activeSubscriptionInfoList.orEmpty().map { sub ->
+                val label = sub.displayName?.toString()?.takeIf { it.isNotBlank() }
+                    ?: sub.carrierName?.toString()?.takeIf { it.isNotBlank() }
+                    ?: "SIM ${sub.simSlotIndex + 1}"
+                sub.carrierId to label
+            }
+        }.getOrDefault(emptyList())
         return WifiCapabilitiesUi(
             wpa3SaeSupported = runCatching { wm?.isWpa3SaeSupported == true }.getOrDefault(true),
             enhancedOpenSupported = runCatching { wm?.isEnhancedOpenSupported == true }.getOrDefault(true),
@@ -267,7 +279,52 @@ class AndroidNetworkPlatformBridge(
             }.getOrDefault(true),
             wepSupported = runCatching { wm?.isWepSupported == true }.getOrDefault(false),
             canAddWifiConfig = !disallowed,
+            trustOnFirstUseSupported = runCatching { wm?.isTrustOnFirstUseSupported == true }.getOrDefault(false),
+            wifiCaCertAliases = caCerts,
+            wifiUserCertAliases = userCerts,
+            activeSims = activeSims,
         )
+    }
+
+    /**
+     * Port of AOSP `packages/apps/Settings/src/com/android/settings/utils/AndroidKeystoreAliasLoader.java:64-112`.
+     * Reads private-key aliases and CA certificate aliases from `AndroidKeyStore` in the requested
+     * namespace (`KeyProperties.NAMESPACE_WIFI` for Enterprise Wi-Fi, `null` for AID_SYSTEM VPN certs).
+     */
+    private fun loadKeystoreAliases(namespace: Int?): Pair<List<String>, List<String>> {
+        val userCerts = mutableListOf<String>()
+        val caCerts = mutableListOf<String>()
+        try {
+            val ks = KeyStore.getInstance("AndroidKeyStore")
+            if (namespace != null && namespace != KeyProperties.NAMESPACE_APPLICATION) {
+                ks.load(AndroidKeyStoreLoadStoreParameter(namespace))
+            } else {
+                ks.load(null)
+            }
+            val aliases = ks.aliases()
+            while (aliases.hasMoreElements()) {
+                val alias = aliases.nextElement()
+                try {
+                    val key = ks.getKey(alias, null)
+                    if (key != null) {
+                        if (key is PrivateKey) {
+                            userCerts.add(alias)
+                            val chain = ks.getCertificateChain(alias)
+                            if (chain != null && chain.size >= 2) {
+                                caCerts.add(alias)
+                            }
+                        }
+                    } else if (ks.getCertificate(alias) != null) {
+                        caCerts.add(alias)
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to inspect keystore alias $alias (ns=$namespace)", e)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to load AndroidKeyStore (ns=$namespace)", e)
+        }
+        return Pair(userCerts.sorted(), caCerts.sorted())
     }
 
     private fun connectedWifiSsid(): String? {
@@ -475,6 +532,28 @@ class AndroidNetworkPlatformBridge(
             proxyPacUrl = proxyInfo?.pacFileUrl?.toString().orEmpty(),
             staticIpMode = isStaticIp,
             staticPrefixLength = staticIpCfg?.ipAddress?.prefixLength ?: 24,
+            eapMethod = cfg?.enterpriseConfig?.eapMethod?.takeIf { it >= 0 }
+                ?: NetworkSettingsLogic.EAP_METHOD_PEAP,
+            eapPhase2Method = cfg?.enterpriseConfig?.phase2Method?.takeIf { it >= 0 }
+                ?: NetworkSettingsLogic.EAP_PHASE2_NONE,
+            eapCaCertMode = cfg?.enterpriseConfig?.let { ec ->
+                when {
+                    ec.isTrustOnFirstUseEnabled -> NetworkSettingsLogic.EAP_CA_TRUST_ON_FIRST_USE
+                    ec.caPath == NetworkSettingsLogic.SYSTEM_CA_STORE_PATH ->
+                        NetworkSettingsLogic.EAP_CA_USE_SYSTEM
+                    !ec.caCertificateAliases.isNullOrEmpty() -> ec.caCertificateAliases!!.first()
+                    else -> NetworkSettingsLogic.EAP_CA_UNSPECIFIED
+                }
+            } ?: NetworkSettingsLogic.EAP_CA_UNSPECIFIED,
+            eapOcsp = cfg?.enterpriseConfig?.ocsp ?: NetworkSettingsLogic.EAP_OCSP_NONE,
+            eapMinTlsVersion = runCatching { cfg?.enterpriseConfig?.minimumTlsVersion }
+                .getOrNull() ?: NetworkSettingsLogic.EAP_TLS_V1_0,
+            eapDomain = cfg?.enterpriseConfig?.domainSuffixMatch.orEmpty(),
+            eapUserCert = cfg?.enterpriseConfig?.clientCertificateAlias?.takeIf { it.isNotBlank() }
+                ?: NetworkSettingsLogic.EAP_USER_CERT_NONE,
+            eapIdentity = cfg?.enterpriseConfig?.identity.orEmpty(),
+            eapAnonymousIdentity = cfg?.enterpriseConfig?.anonymousIdentity.orEmpty(),
+            eapCarrierId = cfg?.carrierId ?: -1,
         )
     }
 
@@ -532,7 +611,79 @@ class AndroidNetworkPlatformBridge(
                 }
             }
             NetworkSettingsLogic.WifiSecurityOption.ENTERPRISE_EAP -> {
-                throw IllegalStateException("Enterprise (EAP) networks must be configured in AOSP Wi-Fi settings")
+                // Port of AOSP `WifiConfigController2.getConfig()` (`L780-900`).
+                if (existing == null) {
+                    config.setSecurityParams(WifiConfiguration.SECURITY_TYPE_EAP)
+                }
+                val ec = WifiEnterpriseConfig()
+                ec.eapMethod = draft.eapMethod
+                if (NetworkSettingsLogic.eapShowsPhase2(draft.eapMethod)) {
+                    ec.phase2Method = draft.eapPhase2Method
+                }
+                if (NetworkSettingsLogic.eapShowsSim(draft.eapMethod, draft.eapPhase2Method) &&
+                    draft.eapCarrierId >= 0
+                ) {
+                    config.carrierId = draft.eapCarrierId
+                }
+                ec.setCaCertificateAliases(null)
+                ec.setDomainSuffixMatch(draft.eapDomain.trim())
+                if (NetworkSettingsLogic.eapShowsCaCert(draft.eapMethod)) {
+                    when (draft.eapCaCertMode) {
+                        NetworkSettingsLogic.EAP_CA_UNSPECIFIED -> Unit
+                        NetworkSettingsLogic.EAP_CA_TRUST_ON_FIRST_USE -> {
+                            ec.enableTrustOnFirstUse(true)
+                        }
+                        NetworkSettingsLogic.EAP_CA_USE_SYSTEM -> {
+                            ec.setCaPath(NetworkSettingsLogic.SYSTEM_CA_STORE_PATH)
+                        }
+                        else -> {
+                            if (draft.eapCaCertMode.isNotBlank()) {
+                                ec.setCaCertificateAliases(arrayOf(draft.eapCaCertMode))
+                            }
+                        }
+                    }
+                    if (NetworkSettingsLogic.eapShowsDomainAndOcsp(draft.eapMethod, draft.eapCaCertMode)) {
+                        ec.ocsp = draft.eapOcsp
+                        ec.minimumTlsVersion = draft.eapMinTlsVersion
+                    } else {
+                        ec.ocsp = WifiEnterpriseConfig.OCSP_NONE
+                        ec.minimumTlsVersion = WifiEnterpriseConfig.TLS_V1_0
+                    }
+                }
+                val clientCert = if (
+                    draft.eapUserCert == NetworkSettingsLogic.EAP_USER_CERT_NONE ||
+                    draft.eapUserCert == NetworkSettingsLogic.EAP_USER_CERT_UNSPECIFIED
+                ) {
+                    ""
+                } else {
+                    draft.eapUserCert.trim()
+                }
+                ec.clientCertificateAlias = clientCert
+                when {
+                    !NetworkSettingsLogic.eapShowsIdentity(draft.eapMethod) -> {
+                        ec.identity = ""
+                        ec.anonymousIdentity = ""
+                    }
+                    !NetworkSettingsLogic.eapShowsAnonymousIdentity(draft.eapMethod) -> {
+                        ec.identity = draft.eapIdentity.trim()
+                        ec.anonymousIdentity = ""
+                    }
+                    else -> {
+                        ec.identity = draft.eapIdentity.trim()
+                        ec.anonymousIdentity = draft.eapAnonymousIdentity.trim()
+                    }
+                }
+                if (NetworkSettingsLogic.eapShowsPassword(draft.eapMethod)) {
+                    if (passwordProvided) {
+                        ec.password = draft.password
+                    } else if (existing?.enterpriseConfig != null) {
+                        // Preserve existing saved password when editing without re-entering (`WifiConfigController2.java:891-896`).
+                        ec.password = existing.enterpriseConfig.password
+                    }
+                } else {
+                    ec.password = ""
+                }
+                config.enterpriseConfig = ec
             }
         }
 
@@ -715,15 +866,6 @@ class AndroidNetworkPlatformBridge(
                 ComponentName("com.android.certinstaller", "com.android.certinstaller.CertInstallerMain"),
             )
             .putExtra("certificate_install_usage", "wifi")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-    }
-
-    override fun launchAospEnterpriseWifi() {
-        val intent = Intent(Settings.ACTION_WIFI_SETTINGS)
-            .setComponent(
-                ComponentName("com.android.settings", "com.android.settings.Settings\$WifiSettingsActivity"),
-            )
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
     }
@@ -935,6 +1077,16 @@ class AndroidNetworkPlatformBridge(
 
     // ==================== VPN ====================
 
+    /**
+     * Matches `VpnManagerService.updateLockdownVpn()` (`VpnManagerService.java:480-485`):
+     * built-in IKEv2 lockdown is available to `AID_SYSTEM` on user 0 or the main user.
+     */
+    private fun canManageBuiltInLockdown(): Boolean {
+        if (UserHandle.getAppId(Process.myUid()) != Process.SYSTEM_UID) return false
+        val uid = myUserId()
+        return uid == UserHandle.USER_SYSTEM || runCatching { userManager?.isMainUser == true }.getOrDefault(false)
+    }
+
     /** AOSP `VpnSettings.java:650-716`. */
     override fun loadVpnList(): VpnListUi {
         val userId = myUserId()
@@ -942,7 +1094,7 @@ class AndroidNetworkPlatformBridge(
             userManager?.hasUserRestriction(UserManager.DISALLOW_CONFIG_VPN) == true
         }.getOrDefault(false)
         val ipsecSupported = pm.hasSystemFeature(PackageManager.FEATURE_IPSEC_TUNNELS)
-        val canProfileLockdown = Process.myUid() == Process.SYSTEM_UID
+        val canProfileLockdown = canManageBuiltInLockdown()
 
         val vm = vpnManager
         val activeLegacyInfo = runCatching { vm?.getLegacyVpnInfo(userId) }.getOrNull()
@@ -1060,21 +1212,8 @@ class AndroidNetworkPlatformBridge(
         return result
     }
 
-    private fun loadAndroidKeystoreAliases(): Pair<List<String>, List<String>> {
-        val userCerts = mutableListOf<String>()
-        val caCerts = mutableListOf<String>()
-        runCatching {
-            val ks = KeyStore.getInstance("AndroidKeyStore")
-            ks.load(null)
-            val aliases = ks.aliases()
-            while (aliases.hasMoreElements()) {
-                val alias = aliases.nextElement()
-                if (ks.isKeyEntry(alias)) userCerts.add(alias)
-                if (ks.isCertificateEntry(alias)) caCerts.add(alias)
-            }
-        }
-        return Pair(userCerts.sorted(), caCerts.sorted())
-    }
+    private fun loadAndroidKeystoreAliases(): Pair<List<String>, List<String>> =
+        loadKeystoreAliases(null)
 
     override fun saveVpnProfile(profile: VpnProfileItemUi, connectNow: Boolean) {
         val key = profile.key.ifBlank { java.lang.Long.toHexString(System.currentTimeMillis()) }
@@ -1103,21 +1242,36 @@ class AndroidNetworkPlatformBridge(
                 null
             }
         }
+        if (profile.isAlwaysOn && !vp.isValidLockdownProfile) {
+            // AOSP `ConfigDialogFragment.java:178-183`
+            throw IllegalStateException(
+                "Always-on VPN requires a valid server address, identifier, and credentials",
+            )
+        }
         if (!LegacyVpnProfileStore.put(Credentials.VPN + vp.key, vp.encode())) {
             throw IllegalStateException("LegacyVpnProfileStore.put returned false")
         }
-        if (Process.myUid() == Process.SYSTEM_UID) {
+        if (canManageBuiltInLockdown()) {
+            val vm = vpnManager ?: throw IllegalStateException("VpnManager unavailable")
             if (profile.isAlwaysOn) {
-                vpnManager?.setAlwaysOnVpnPackageForUser(myUserId(), null, false, null)
-                LegacyVpnProfileStore.put(Credentials.LOCKDOWN_VPN, vp.key.toByteArray())
-                vpnManager?.updateLockdownVpn()
+                vm.setAlwaysOnVpnPackageForUser(myUserId(), null, false, null)
+                if (!LegacyVpnProfileStore.put(Credentials.LOCKDOWN_VPN, vp.key.toByteArray())) {
+                    throw IllegalStateException("LegacyVpnProfileStore.put(LOCKDOWN_VPN) returned false")
+                }
+                if (!vm.updateLockdownVpn()) {
+                    throw IllegalStateException("VpnManager.updateLockdownVpn returned false")
+                }
             } else {
                 val currentLock = LegacyVpnProfileStore.get(Credentials.LOCKDOWN_VPN)?.let { String(it) }
                 if (currentLock == vp.key) {
                     LegacyVpnProfileStore.remove(Credentials.LOCKDOWN_VPN)
-                    vpnManager?.updateLockdownVpn()
+                    if (!vm.updateLockdownVpn()) {
+                        throw IllegalStateException("VpnManager.updateLockdownVpn returned false")
+                    }
                 }
             }
+        } else if (profile.isAlwaysOn) {
+            throw IllegalStateException("Always-on VPN for built-in profiles requires system user")
         }
         if (connectNow && !profile.isAlwaysOn) {
             val vm = vpnManager ?: throw IllegalStateException("VpnManager unavailable")
@@ -1131,7 +1285,7 @@ class AndroidNetworkPlatformBridge(
             disconnectVpnProfile()
         }
         LegacyVpnProfileStore.remove(Credentials.VPN + key)
-        if (Process.myUid() == Process.SYSTEM_UID) {
+        if (canManageBuiltInLockdown()) {
             val currentLock = LegacyVpnProfileStore.get(Credentials.LOCKDOWN_VPN)?.let { String(it) }
             if (currentLock == key) {
                 LegacyVpnProfileStore.remove(Credentials.LOCKDOWN_VPN)
@@ -2018,6 +2172,10 @@ class NetworkBackendRepository(
             proxyHost = draft.proxyHost,
             proxyPort = draft.proxyPort,
             proxyPacUrl = draft.proxyPacUrl,
+            eapMethod = draft.eapMethod,
+            eapCaCertMode = draft.eapCaCertMode,
+            eapDomain = draft.eapDomain,
+            eapUserCert = draft.eapUserCert,
         )
         if (err != null) return SettingsActionResult.failed("Couldn’t save Wi-Fi network", detail = err)
         return runOp("Couldn’t save Wi-Fi network", "saveOrConnectWifi(${draft.ssid})") {
@@ -2084,11 +2242,6 @@ class NetworkBackendRepository(
     fun launchWifiInstallCertificates(): SettingsActionResult =
         runOp("Couldn’t open certificate installer", "launchWifiInstallCertificates") {
             bridge.launchWifiInstallCertificates()
-        }
-
-    fun launchAospEnterpriseWifi(): SettingsActionResult =
-        runOp("Couldn’t open Enterprise Wi-Fi settings", "launchAospEnterpriseWifi") {
-            bridge.launchAospEnterpriseWifi()
         }
 
     // --- Hotspot & Tethering ---

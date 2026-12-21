@@ -357,12 +357,31 @@ fun SetWifiAddEditScreen(
     isConnectingExisting: Boolean = false,
     onBack: () -> Unit = {},
     onSubmit: (WifiAddEditDraft, Boolean) -> Unit = { _, _ -> },
-    onOpenEnterpriseWifi: () -> Unit = {},
+    onInstallCertificates: () -> Unit = {},
 ) {
     var ssid by remember(initialDraft) { mutableStateOf(initialDraft.ssid) }
     var security by remember(initialDraft) { mutableStateOf(initialDraft.security) }
     var password by remember(initialDraft) { mutableStateOf(initialDraft.password) }
     var showPassword by remember { mutableStateOf(false) }
+    // Enterprise (EAP) state matching AOSP WifiConfigController2.java:780-900
+    var eapMethod by remember(initialDraft) { mutableIntStateOf(initialDraft.eapMethod) }
+    var eapPhase2 by remember(initialDraft) { mutableIntStateOf(initialDraft.eapPhase2Method) }
+    var eapCaCert by remember(initialDraft) { mutableStateOf(initialDraft.eapCaCertMode) }
+    var eapOcsp by remember(initialDraft) { mutableIntStateOf(initialDraft.eapOcsp) }
+    var eapMinTls by remember(initialDraft) { mutableIntStateOf(initialDraft.eapMinTlsVersion) }
+    var eapDomain by remember(initialDraft) { mutableStateOf(initialDraft.eapDomain) }
+    var eapUserCert by remember(initialDraft) { mutableStateOf(initialDraft.eapUserCert) }
+    var eapIdentity by remember(initialDraft) { mutableStateOf(initialDraft.eapIdentity) }
+    var eapAnonymousId by remember(initialDraft) { mutableStateOf(initialDraft.eapAnonymousIdentity) }
+    var eapCarrierId by remember(initialDraft) {
+        mutableIntStateOf(
+            if (initialDraft.eapCarrierId >= 0) {
+                initialDraft.eapCarrierId
+            } else {
+                capabilities.activeSims.firstOrNull()?.first ?: -1
+            },
+        )
+    }
     var showAdvanced by remember(initialDraft) {
         mutableStateOf(
             initialDraft.staticIp ||
@@ -422,6 +441,16 @@ fun SetWifiAddEditScreen(
         prefixLength = prefixLength.trim(),
         dns1 = dns1.trim(),
         dns2 = dns2.trim(),
+        eapMethod = eapMethod,
+        eapPhase2Method = eapPhase2,
+        eapCaCertMode = eapCaCert,
+        eapOcsp = eapOcsp,
+        eapMinTlsVersion = eapMinTls,
+        eapDomain = eapDomain.trim(),
+        eapUserCert = eapUserCert,
+        eapIdentity = eapIdentity.trim(),
+        eapAnonymousIdentity = eapAnonymousId.trim(),
+        eapCarrierId = eapCarrierId,
     )
 
     fun submitForm() {
@@ -441,6 +470,10 @@ fun SetWifiAddEditScreen(
             proxyHost = draft.proxyHost,
             proxyPort = draft.proxyPort,
             proxyPacUrl = draft.proxyPacUrl,
+            eapMethod = draft.eapMethod,
+            eapCaCertMode = draft.eapCaCertMode,
+            eapDomain = draft.eapDomain,
+            eapUserCert = draft.eapUserCert,
         )
         if (err != null) {
             localError = err
@@ -486,19 +519,136 @@ fun SetWifiAddEditScreen(
             )
         }
 
-        if (security == NetworkSettingsLogic.WifiSecurityOption.ENTERPRISE_EAP) {
-            SettingsFootnote(
-                "Enterprise (EAP) networks use Android’s Wi-Fi certificate keystore (NAMESPACE_WIFI) " +
-                    "which is restricted to system UID. Configure Enterprise Wi-Fi in AOSP Wi-Fi settings.",
+        val isEnterprise = security == NetworkSettingsLogic.WifiSecurityOption.ENTERPRISE_EAP
+        if (isEnterprise) {
+            // Native Enterprise (EAP) form ported from AOSP WifiConfigController2.java:780-900,1470-1610.
+            SectionLabel("EAP method", top = 16.dp)
+            NetworkChipRow(
+                items = NetworkSettingsLogic.EAP_METHOD_OPTIONS.map { it.second to (it.first == eapMethod) },
+                onSelect = { idx ->
+                    val nextMethod = NetworkSettingsLogic.EAP_METHOD_OPTIONS[idx].first
+                    eapMethod = nextMethod
+                    val p2Opts = NetworkSettingsLogic.eapPhase2OptionsFor(nextMethod)
+                    if (p2Opts.none { it.first == eapPhase2 }) {
+                        eapPhase2 = p2Opts.firstOrNull()?.first ?: NetworkSettingsLogic.EAP_PHASE2_NONE
+                    }
+                    if (NetworkSettingsLogic.eapRequiresUserCert(nextMethod) &&
+                        eapUserCert == NetworkSettingsLogic.EAP_USER_CERT_NONE
+                    ) {
+                        eapUserCert = NetworkSettingsLogic.EAP_USER_CERT_UNSPECIFIED
+                    }
+                    localError = null
+                },
             )
-            Spacer(Modifier.height(16.dp))
-            NetworkPillButton(
-                text = "Open Enterprise Wi-Fi settings",
-                filled = true,
-                onClick = onOpenEnterpriseWifi,
-            )
-        } else {
-            if (WifiSecuritySupport.requiresPassword(security.authKind)) {
+
+            if (NetworkSettingsLogic.eapShowsPhase2(eapMethod)) {
+                val phase2Options = NetworkSettingsLogic.eapPhase2OptionsFor(eapMethod)
+                SectionLabel("Phase 2 authentication", top = 12.dp)
+                NetworkChipRow(
+                    items = phase2Options.map { it.second to (it.first == eapPhase2) },
+                    onSelect = { idx ->
+                        eapPhase2 = phase2Options[idx].first
+                        localError = null
+                    },
+                )
+            }
+
+            if (NetworkSettingsLogic.eapShowsSim(eapMethod, eapPhase2) && capabilities.activeSims.isNotEmpty()) {
+                SectionLabel("SIM", top = 12.dp)
+                NetworkChipRow(
+                    items = capabilities.activeSims.map { it.second to (it.first == eapCarrierId) },
+                    onSelect = { idx -> eapCarrierId = capabilities.activeSims[idx].first },
+                )
+            }
+
+            if (NetworkSettingsLogic.eapShowsCaCert(eapMethod)) {
+                SectionLabel("CA certificate", top = 12.dp)
+                val caChoices = buildList {
+                    add(NetworkSettingsLogic.EAP_CA_UNSPECIFIED to "Please select")
+                    add(NetworkSettingsLogic.EAP_CA_USE_SYSTEM to "Use system certificates")
+                    if (capabilities.trustOnFirstUseSupported) {
+                        add(NetworkSettingsLogic.EAP_CA_TRUST_ON_FIRST_USE to "Trust on First Use")
+                    }
+                    capabilities.wifiCaCertAliases.forEach { alias -> add(alias to alias) }
+                }
+                NetworkChipRow(
+                    items = caChoices.map { it.second to (it.first == eapCaCert) },
+                    onSelect = { idx ->
+                        eapCaCert = caChoices[idx].first
+                        localError = null
+                    },
+                )
+                if (capabilities.wifiCaCertAliases.isEmpty() && capabilities.wifiUserCertAliases.isEmpty()) {
+                    ListRow(
+                        title = "Install Wi-Fi certificates",
+                        subtitle = "Import CA or user certificates into Android KeyStore",
+                        onClick = onInstallCertificates,
+                    )
+                }
+            }
+
+            if (NetworkSettingsLogic.eapShowsDomainAndOcsp(eapMethod, eapCaCert)) {
+                SectionLabel("Minimum TLS version", top = 12.dp)
+                NetworkChipRow(
+                    items = NetworkSettingsLogic.EAP_MIN_TLS_OPTIONS.map { it.second to (it.first == eapMinTls) },
+                    onSelect = { idx -> eapMinTls = NetworkSettingsLogic.EAP_MIN_TLS_OPTIONS[idx].first },
+                )
+                SectionLabel("Online certificate status", top = 12.dp)
+                NetworkChipRow(
+                    items = NetworkSettingsLogic.EAP_OCSP_OPTIONS.map { it.second to (it.first == eapOcsp) },
+                    onSelect = { idx -> eapOcsp = NetworkSettingsLogic.EAP_OCSP_OPTIONS[idx].first },
+                )
+                NetworkUnderlineField(
+                    label = "Domain*",
+                    value = eapDomain,
+                    onValueChange = { eapDomain = it; localError = null },
+                    placeholder = "example.com",
+                )
+            }
+
+            if (NetworkSettingsLogic.eapShowsUserCert(eapMethod)) {
+                SectionLabel(
+                    if (NetworkSettingsLogic.eapRequiresUserCert(eapMethod)) {
+                        "User certificate*"
+                    } else {
+                        "User certificate"
+                    },
+                    top = 12.dp,
+                )
+                val userChoices = buildList {
+                    if (NetworkSettingsLogic.eapRequiresUserCert(eapMethod)) {
+                        add(NetworkSettingsLogic.EAP_USER_CERT_UNSPECIFIED to "Please select")
+                    } else {
+                        add(NetworkSettingsLogic.EAP_USER_CERT_NONE to "Do not provide")
+                    }
+                    capabilities.wifiUserCertAliases.forEach { alias -> add(alias to alias) }
+                }
+                NetworkChipRow(
+                    items = userChoices.map { it.second to (it.first == eapUserCert) },
+                    onSelect = { idx ->
+                        eapUserCert = userChoices[idx].first
+                        localError = null
+                    },
+                )
+            }
+
+            if (NetworkSettingsLogic.eapShowsIdentity(eapMethod)) {
+                NetworkUnderlineField(
+                    label = "Identity",
+                    value = eapIdentity,
+                    onValueChange = { eapIdentity = it; localError = null },
+                    placeholder = "user@example.com",
+                )
+            }
+            if (NetworkSettingsLogic.eapShowsAnonymousIdentity(eapMethod)) {
+                NetworkUnderlineField(
+                    label = "Anonymous identity",
+                    value = eapAnonymousId,
+                    onValueChange = { eapAnonymousId = it },
+                    placeholder = "Optional",
+                )
+            }
+            if (NetworkSettingsLogic.eapShowsPassword(eapMethod)) {
                 NetworkUnderlineField(
                     label = if (isEdit) "Password (leave blank to keep unchanged)" else "Password",
                     value = password,
@@ -511,19 +661,32 @@ fun SetWifiAddEditScreen(
                     onDone = { submitForm() },
                 )
             }
-
-            ListRow(
-                title = "Advanced options",
-                subtitle = if (showAdvanced) "Hide metered, proxy, IP, and privacy" else "Metered, proxy, IP settings, privacy",
-                onClick = { showAdvanced = !showAdvanced },
-                trailing = {
-                    VibeText(
-                        text = if (showAdvanced) "Hide" else "Show",
-                        style = VibeTheme.type.supporting,
-                        alpha = VibeAlpha.Muted,
-                    )
-                },
+        } else if (WifiSecuritySupport.requiresPassword(security.authKind)) {
+            NetworkUnderlineField(
+                label = if (isEdit) "Password (leave blank to keep unchanged)" else "Password",
+                value = password,
+                onValueChange = { password = it; localError = null },
+                placeholder = "Enter password",
+                isPassword = true,
+                showPassword = showPassword,
+                onToggleShowPassword = { showPassword = !showPassword },
+                imeAction = ImeAction.Done,
+                onDone = { submitForm() },
             )
+        }
+
+        ListRow(
+            title = "Advanced options",
+            subtitle = if (showAdvanced) "Hide metered, proxy, IP, and privacy" else "Metered, proxy, IP settings, privacy",
+            onClick = { showAdvanced = !showAdvanced },
+            trailing = {
+                VibeText(
+                    text = if (showAdvanced) "Hide" else "Show",
+                    style = VibeTheme.type.supporting,
+                    alpha = VibeAlpha.Muted,
+                )
+            },
+        )
 
             if (showAdvanced) {
                 SectionLabel("Metered", top = 16.dp)
@@ -663,7 +826,6 @@ fun SetWifiAddEditScreen(
                     modifier = Modifier.weight(1f),
                 )
             }
-        }
     }
 }
 

@@ -235,6 +235,45 @@ class SystemSettingsLogicTest {
             SystemSettingsLogic.ResolvedSystemDestination.DateTime,
             SystemSettingsLogic.resolveSystemIntent("android.settings.DATE_SETTINGS"),
         )
+        assertEquals(
+            SystemSettingsLogic.ResolvedSystemDestination.TrustedCredentials,
+            SystemSettingsLogic.resolveSystemIntent("com.android.settings.TRUSTED_CREDENTIALS"),
+        )
+        assertEquals(
+            SystemSettingsLogic.ResolvedSystemDestination.TrustedCredentials,
+            SystemSettingsLogic.resolveSystemIntent("com.android.settings.TRUSTED_CREDENTIALS_USER"),
+        )
+        assertEquals(
+            SystemSettingsLogic.ResolvedSystemDestination.ClearCredentials,
+            SystemSettingsLogic.resolveSystemIntent("com.android.credentials.RESET"),
+        )
+        assertEquals(
+            SystemSettingsLogic.ResolvedSystemDestination.PrivacyDashboard,
+            SystemSettingsLogic.resolveSystemIntent("android.settings.PRIVACY_CONTROLS"),
+        )
         assertNull(SystemSettingsLogic.resolveSystemIntent("android.settings.UNKNOWN_ACTION"))
+    }
+
+    @Test
+    fun trustedCredentialFormattingAndUserNameValidationMatchAosp() {
+        assertEquals(
+            "ISRG" to "ISRG Root X1",
+            SystemSettingsLogic.formatCertSubject("ISRG Root X1", "ISRG", "Security", "CN=ISRG"),
+        )
+        assertEquals(
+            "ISRG" to "Security",
+            SystemSettingsLogic.formatCertSubject("", "ISRG", "Security", "O=ISRG"),
+        )
+        assertEquals(
+            "My Local CA" to "",
+            SystemSettingsLogic.formatCertSubject("My Local CA", "", "", "CN=My Local CA"),
+        )
+        assertEquals(
+            "0A:FF:10",
+            SystemSettingsLogic.formatSha256Fingerprint(byteArrayOf(0x0A, 0xFF.toByte(), 0x10)),
+        )
+        assertNull(SystemSettingsLogic.validateUserName("Alex"))
+        assertTrue(SystemSettingsLogic.validateUserName("   ") != null)
+        assertTrue(SystemSettingsLogic.validateUserName("a".repeat(101)) != null)
     }
 }

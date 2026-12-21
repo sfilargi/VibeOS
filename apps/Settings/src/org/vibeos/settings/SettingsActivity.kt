@@ -76,6 +76,10 @@ class SettingsActivity : ComponentActivity() {
     private var wirelessPairingCode: String? by mutableStateOf(null)
     private var wirelessPairingAddr: String? by mutableStateOf(null)
     private var pendingSystemRingtoneType: Int? = null
+    private var pendingPhotoUserId: Int? = null
+    private var trustedCredentialsState: TrustedCredentialsUiState by mutableStateOf(TrustedCredentialsUiState())
+    private var trustedCredentialsLoading: Boolean by mutableStateOf(false)
+    private var trustedCredentialsRevision: Int by mutableIntStateOf(0)
     private var locationShowSystem: Boolean by mutableStateOf(false)
     private var confirmCredState: ConfirmCredentialUiState by mutableStateOf(ConfirmCredentialUiState())
     private var chooseSecretState: ChoosePinPasswordUiState by mutableStateOf(ChoosePinPasswordUiState())
@@ -122,6 +126,23 @@ class SettingsActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK) {
                 runDevAction { repo.developerBackend.setOemUnlockAllowedByUser(true) }
+            }
+        }
+
+    private val confirmClearCredentialsLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) {
+                executeClearCredentialsAsync()
+            }
+        }
+
+    private val pickUserPhotoLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val uid = pendingPhotoUserId
+            pendingPhotoUserId = null
+            val uri = result.data?.data
+            if (result.resultCode == RESULT_OK && uid != null && uri != null) {
+                runSystemAction { repo.systemBackend.setUserPhotoFromUri(uid, uri) }
             }
         }
 
@@ -402,6 +423,16 @@ class SettingsActivity : ComponentActivity() {
                                         prefixLength = d.staticPrefixLength.toString(),
                                         dns1 = d.dnsServers.getOrNull(0).orEmpty(),
                                         dns2 = d.dnsServers.getOrNull(1).orEmpty(),
+                                        eapMethod = d.eapMethod,
+                                        eapPhase2Method = d.eapPhase2Method,
+                                        eapCaCertMode = d.eapCaCertMode,
+                                        eapOcsp = d.eapOcsp,
+                                        eapMinTlsVersion = d.eapMinTlsVersion,
+                                        eapDomain = d.eapDomain,
+                                        eapUserCert = d.eapUserCert,
+                                        eapIdentity = d.eapIdentity,
+                                        eapAnonymousIdentity = d.eapAnonymousIdentity,
+                                        eapCarrierId = d.eapCarrierId,
                                     )
                                 } else if (current.presetSsid.isNotBlank()) {
                                     WifiAddEditDraft(
@@ -428,9 +459,9 @@ class SettingsActivity : ComponentActivity() {
                                     }
                                     if (res.isOk) navigateBack()
                                 },
-                                onOpenEnterpriseWifi = {
+                                onInstallCertificates = {
                                     runNetworkAction(refresh = false) {
-                                        repo.networkBackend.launchAospEnterpriseWifi()
+                                        repo.networkBackend.launchWifiInstallCertificates()
                                     }
                                 },
                             )
@@ -2591,7 +2622,7 @@ class SettingsActivity : ComponentActivity() {
                             state = uiState.security,
                             onBack = { navigateBack() },
                             onOpenDeviceUnlock = { navigateTo(SettingsRoute.Lock) },
-                            onOpenSecuritySettings = { navigateTo(SettingsRoute.MoreSecurityPrivacy) },
+                            onOpenSecuritySettings = { navigateTo(SettingsRoute.MoreSecurityPrivacy()) },
                             onOpenSystemUpdates = { runAction(refresh = false) { repo.launchSystemUpdate() } },
                             onOpenPrivacySettings = { navigateTo(SettingsRoute.PrivacyDashboard) },
                             onOpenPermissionManager = {
@@ -2603,25 +2634,55 @@ class SettingsActivity : ComponentActivity() {
                             onToggleShowClipboard = { on -> runAction { repo.setShowClipboardAccess(on) } },
                             onToggleShowPasswords = { on -> runAction { repo.setShowPasswords(on) } },
                         )
-                        SettingsRoute.MoreSecurityPrivacy -> {
+                        is SettingsRoute.MoreSecurityPrivacy -> {
                             val mspState = remember(systemRevision) {
                                 repo.systemBackend.loadMoreSecurityPrivacy()
                             }
                             SetMoreSecurityPrivacyScreen(
                                 state = mspState,
+                                autoOpenClearSheet = current.openClearCredentialsSheet,
                                 onBack = { navigateBack() },
                                 onOpenDeviceAdmins = { navigateTo(SettingsRoute.DeviceAdmins) },
                                 onOpenAppPinning = { navigateTo(SettingsRoute.AppPinning) },
                                 onOpenTrustAgents = { navigateTo(SettingsRoute.TrustAgents) },
                                 onOpenBackup = { navigateTo(SettingsRoute.Backup) },
                                 onOpenTrustedCredentials = {
-                                    runSystemAction(refresh = false) { repo.systemBackend.launchTrustedCredentials() }
+                                    navigateTo(SettingsRoute.TrustedCredentials())
                                 },
                                 onOpenInstallCertificates = {
                                     runSystemAction(refresh = false) { repo.systemBackend.launchInstallCertificates() }
                                 },
-                                onOpenClearCredentials = {
-                                    runSystemAction(refresh = false) { repo.systemBackend.launchClearCredentials() }
+                                onConfirmClearCredentials = { requestClearCredentials() },
+                            )
+                        }
+                        is SettingsRoute.TrustedCredentials -> {
+                            LaunchedEffect(trustedCredentialsRevision) {
+                                loadTrustedCredentialsAsync()
+                            }
+                            SetTrustedCredentialsScreen(
+                                state = trustedCredentialsState,
+                                loading = trustedCredentialsLoading,
+                                initialUserTab = current.initialUserTab,
+                                onBack = { navigateBack() },
+                                onToggleSystemCert = { cert, enable ->
+                                    runTrustedCredentialOpAsync {
+                                        repo.systemBackend.setSystemCredentialEnabled(
+                                            cert.alias,
+                                            cert.userId,
+                                            cert.encodedCert,
+                                            enable,
+                                        )
+                                    }
+                                },
+                                onRemoveUserCert = { cert ->
+                                    runTrustedCredentialOpAsync {
+                                        repo.systemBackend.removeUserCredential(cert.alias, cert.userId)
+                                    }
+                                },
+                                onApproveUserCert = { cert ->
+                                    runTrustedCredentialOpAsync {
+                                        repo.systemBackend.approveUserCredential(cert.alias, cert.userId)
+                                    }
                                 },
                             )
                         }
@@ -2677,8 +2738,11 @@ class SettingsActivity : ComponentActivity() {
                                 onOpenPermissionUsage = {
                                     runSystemAction(refresh = false) { repo.systemBackend.launchPrivacyPermissionUsage() }
                                 },
-                                onOpenSensorControls = {
-                                    runSystemAction(refresh = false) { repo.systemBackend.launchAospPrivacyControls() }
+                                onToggleCameraAccess = { on ->
+                                    runSystemAction { repo.systemBackend.setCameraAccessEnabled(on) }
+                                },
+                                onToggleMicrophoneAccess = { on ->
+                                    runSystemAction { repo.systemBackend.setMicrophoneAccessEnabled(on) }
                                 },
                                 onOpenLockScreenNotifications = {
                                     navigateTo(SettingsRoute.LockScreenNotifications)
@@ -3072,6 +3136,9 @@ class SettingsActivity : ComponentActivity() {
                                 onCreateGuest = {
                                     runSystemAction { repo.systemBackend.createGuestUser() }
                                 },
+                                onOpenUserDetail = { id ->
+                                    navigateTo(SettingsRoute.UserDetail(id))
+                                },
                                 onSwitchUser = { id ->
                                     runSystemAction(refresh = false) { repo.systemBackend.switchUser(id) }
                                 },
@@ -3079,6 +3146,47 @@ class SettingsActivity : ComponentActivity() {
                                     runSystemAction { repo.systemBackend.removeUser(id) }
                                 },
                             )
+                        }
+                        is SettingsRoute.UserDetail -> {
+                            val muState = remember(systemRevision) {
+                                repo.systemBackend.loadMultipleUsers()
+                            }
+                            val target = muState.users.firstOrNull { it.id == current.userId }
+                            if (target == null) {
+                                LaunchedEffect(current.userId) { navigateBack() }
+                            } else {
+                                val photo = remember(current.userId, systemRevision) {
+                                    repo.systemBackend.loadUserPhoto(current.userId)
+                                }
+                                SetUserDetailScreen(
+                                    user = target,
+                                    userPhoto = photo,
+                                    canSwitchUsers = muState.canSwitchUsers,
+                                    onBack = { navigateBack() },
+                                    onRename = { newName ->
+                                        runSystemAction { repo.systemBackend.renameUser(target.id, newName) }
+                                    },
+                                    onPickPhoto = { launchUserPhotoPicker(target.id) },
+                                    onRemovePhoto = {
+                                        runSystemAction { repo.systemBackend.resetUserPhoto(target.id) }
+                                    },
+                                    onSetAdmin = { isAdmin ->
+                                        runSystemAction { repo.systemBackend.setUserAdmin(target.id, isAdmin) }
+                                    },
+                                    onSetCallsAndSms = { enabled ->
+                                        runSystemAction {
+                                            repo.systemBackend.setUserCallsAndSmsEnabled(target.id, enabled)
+                                        }
+                                    },
+                                    onSwitchUser = {
+                                        runSystemAction(refresh = false) { repo.systemBackend.switchUser(target.id) }
+                                    },
+                                    onRemoveUser = {
+                                        val res = runSystemAction { repo.systemBackend.removeUser(target.id) }
+                                        if (res.isOk) navigateBack()
+                                    },
+                                )
+                            }
                         }
                         SettingsRoute.Languages -> SetLanguagesScreen(
                             state = uiState.languages,
@@ -3418,6 +3526,12 @@ class SettingsActivity : ComponentActivity() {
                                 onToggleForcePeakRefreshRate = { on ->
                                     runDevAction { repo.developerBackend.setForcePeakRefreshRate(on) }
                                 },
+                                onSelectLoggerBufferSize = { size ->
+                                    runDevAction { repo.developerBackend.setLoggerBufferSize(size) }
+                                },
+                                onSelectBtSnoopLogMode = { mode ->
+                                    runDevAction { repo.developerBackend.setBtSnoopLogMode(mode) }
+                                },
                                 onToggleWifiVerboseLogging = { on ->
                                     runDevAction { repo.developerBackend.setWifiVerboseLogging(on) }
                                 },
@@ -3433,11 +3547,29 @@ class SettingsActivity : ComponentActivity() {
                                 onSelectDefaultUsbFunction = { opt ->
                                     runDevAction { repo.developerBackend.setDefaultUsbFunction(opt) }
                                 },
+                                onSelectBtAvrcpVersion = { v ->
+                                    runDevAction { repo.developerBackend.setBtAvrcpVersion(v) }
+                                },
+                                onSelectBtMapVersion = { v ->
+                                    runDevAction { repo.developerBackend.setBtMapVersion(v) }
+                                },
+                                onToggleBtShowDevicesWithoutNames = { on ->
+                                    runDevAction { repo.developerBackend.setBtShowDevicesWithoutNames(on) }
+                                },
+                                onToggleBtA2dpOffloadDisabled = { disabled ->
+                                    runDevAction { repo.developerBackend.setBtA2dpOffloadDisabled(disabled) }
+                                },
+                                onSelectBtMaxConnectedAudioDevices = { v ->
+                                    runDevAction { repo.developerBackend.setBtMaxConnectedAudioDevices(v) }
+                                },
                                 onToggleShowTouches = { on ->
                                     runDevAction { repo.developerBackend.setShowTouches(on) }
                                 },
                                 onTogglePointerLocation = { on ->
                                     runDevAction { repo.developerBackend.setPointerLocation(on) }
+                                },
+                                onToggleShowLayoutBounds = { on ->
+                                    runDevAction { repo.developerBackend.setShowLayoutBounds(on) }
                                 },
                                 onToggleForceRtl = { on ->
                                     runDevAction { repo.developerBackend.setForceRtl(on) }
@@ -3448,11 +3580,17 @@ class SettingsActivity : ComponentActivity() {
                                 onSetSmallestWidthDp = { dp ->
                                     runDevAction { repo.developerBackend.setSmallestWidthDp(dp) }
                                 },
+                                onToggleForce4xMsaa = { on ->
+                                    runDevAction { repo.developerBackend.setForce4xMsaa(on) }
+                                },
                                 onToggleDisableHwOverlays = { on ->
                                     runDevAction { repo.developerBackend.setDisableHwOverlays(on) }
                                 },
                                 onToggleStrictMode = { on ->
                                     runDevAction { repo.developerBackend.setStrictMode(on) }
+                                },
+                                onSelectProfileHwuiRendering = { mode ->
+                                    runDevAction { repo.developerBackend.setProfileHwuiRenderingMode(mode) }
                                 },
                                 onToggleDisableUsbAudioRouting = { on ->
                                     runDevAction { repo.developerBackend.setDisableUsbAudioRouting(on) }
@@ -4415,12 +4553,12 @@ class SettingsActivity : ComponentActivity() {
                 }
             }
             WifiSecuritySupport.isEnterprise(net.authKind) -> {
-                val res = repo.networkBackend.launchAospEnterpriseWifi()
-                if (!res.isOk) {
-                    wifiError = (res as SettingsActionResult.Failed).message
-                    reportResult(res)
-                    refreshState()
-                }
+                navigateTo(
+                    SettingsRoute.WifiAddEdit(
+                        presetSsid = net.ssid,
+                        presetSecurityTypes = net.securityTypes,
+                    ),
+                )
             }
             !WifiSecuritySupport.requiresPassword(net.authKind) -> {
                 repo.connectWifi(net.ssid, null, net.securityTypes) { res ->
@@ -4772,7 +4910,13 @@ class SettingsActivity : ComponentActivity() {
             SystemSettingsLogic.ResolvedSystemDestination.AccessibilityShortcuts ->
                 SettingsRoute.AccessibilityShortcuts
             SystemSettingsLogic.ResolvedSystemDestination.MoreSecurityPrivacy ->
-                SettingsRoute.MoreSecurityPrivacy
+                SettingsRoute.MoreSecurityPrivacy()
+            SystemSettingsLogic.ResolvedSystemDestination.TrustedCredentials ->
+                SettingsRoute.TrustedCredentials(
+                    initialUserTab = intent.action == "com.android.settings.TRUSTED_CREDENTIALS_USER",
+                )
+            SystemSettingsLogic.ResolvedSystemDestination.ClearCredentials ->
+                SettingsRoute.MoreSecurityPrivacy(openClearCredentialsSheet = true)
             SystemSettingsLogic.ResolvedSystemDestination.PrivacyDashboard ->
                 SettingsRoute.PrivacyDashboard
             SystemSettingsLogic.ResolvedSystemDestination.Backup -> SettingsRoute.Backup
@@ -4844,6 +4988,76 @@ class SettingsActivity : ComponentActivity() {
             }
         }
         runDevAction { repo.developerBackend.setOemUnlockAllowedByUser(true) }
+    }
+
+    /**
+     * Port of AOSP `CredentialStorage.ResetDialog` (`CredentialStorage.java:187-194`):
+     * confirms screen lock when secure before resetting KeyStore & KeyChain off the main thread.
+     */
+    private fun requestClearCredentials() {
+        if (repo.isDeviceSecure()) {
+            val confirmIntent = repo.createConfirmClearCredentialsIntent()
+            if (confirmIntent != null) {
+                try {
+                    confirmClearCredentialsLauncher.launch(confirmIntent)
+                } catch (e: Throwable) {
+                    reportResult(SettingsActionResult.failed("Couldn’t confirm screen lock", e))
+                }
+                return
+            }
+        }
+        executeClearCredentialsAsync()
+    }
+
+    private fun executeClearCredentialsAsync() {
+        Thread({
+            val res = repo.systemBackend.clearAllCredentials()
+            mainHandler.post {
+                reportResult(res)
+                systemRevision++
+                trustedCredentialsRevision++
+                refreshState()
+            }
+        }, "ClearCredentials").start()
+    }
+
+    private fun loadTrustedCredentialsAsync() {
+        trustedCredentialsLoading = true
+        Thread({
+            val loaded = runCatching { repo.systemBackend.loadTrustedCredentials() }
+            mainHandler.post {
+                trustedCredentialsLoading = false
+                loaded.onSuccess { trustedCredentialsState = it }
+                    .onFailure { err ->
+                        reportResult(SettingsActionResult.failed("Couldn’t load trusted credentials", err))
+                    }
+            }
+        }, "TrustedCredentialsLoader").start()
+    }
+
+    private fun runTrustedCredentialOpAsync(block: () -> SettingsActionResult) {
+        Thread({
+            val res = block()
+            mainHandler.post {
+                reportResult(res)
+                systemRevision++
+                trustedCredentialsRevision++
+            }
+        }, "TrustedCredentialOp").start()
+    }
+
+    private fun launchUserPhotoPicker(userId: Int) {
+        pendingPhotoUserId = userId
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "image/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+        try {
+            pickUserPhotoLauncher.launch(intent)
+        } catch (e: Throwable) {
+            pendingPhotoUserId = null
+            reportResult(SettingsActionResult.failed("Couldn’t open photo picker", e))
+        }
     }
 
     private fun requestErasePhone() {

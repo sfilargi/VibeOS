@@ -4,55 +4,39 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.vibeos.settings">
+    package="org.vibeos.settings"
+    android:sharedUserId="android.uid.system">
 
-    <!-- Privileged permissions (allowlisted in privapp-permissions-org.vibeos.settings.xml) -->
+    <!--
+      Runs as android.uid.system / system_app (platform-signed priv-app in system_ext), matching
+      AOSP com.android.settings (packages/apps/Settings/AndroidManifest.xml:5, Android.bp:206-216).
+      Privileged permissions below match AOSP frameworks/base/data/etc/com.android.settings.xml
+      1:1 with etc/privapp-permissions-org.vibeos.settings.xml (enforced at boot under
+      ro.control_privapp_permissions=enforce); platform permissions already held by UID 1000
+      that AOSP Settings omits are not duplicated here.
+    -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
-    <uses-permission android:name="android.permission.CHANGE_COMPONENT_ENABLED_STATE" />
-    <uses-permission android:name="android.permission.CONNECTIVITY_INTERNAL" />
     <uses-permission android:name="android.permission.MODIFY_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH_PRIVILEGED" />
     <uses-permission android:name="android.permission.MANAGE_FINGERPRINT" />
     <uses-permission android:name="android.permission.MASTER_CLEAR" />
-    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.CONTROL_VPN" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
     <uses-permission android:name="android.permission.BACKUP" />
-    <uses-permission android:name="android.permission.QUERY_USERS" />
-    <uses-permission android:name="android.permission.MODIFY_DAY_NIGHT_MODE" />
-    <!-- Native v5 Apps pages (v36-native-apps, AOSP packages/apps/Settings/AndroidManifest.xml) -->
     <uses-permission android:name="android.permission.FORCE_STOP_PACKAGES" />
     <uses-permission android:name="android.permission.DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.CHANGE_CONFIGURATION" />
     <uses-permission android:name="android.permission.BATTERY_STATS" />
-    <uses-permission android:name="android.permission.READ_NETWORK_USAGE_HISTORY" />
-    <uses-permission android:name="android.permission.MODIFY_APPWIDGET_BIND_PERMISSIONS" />
-    <!-- Native v5 Network pages (v36-native-network, AOSP packages/apps/Settings/AndroidManifest.xml) -->
-    <uses-permission android:name="android.permission.READ_WIFI_CREDENTIAL" />
     <uses-permission android:name="android.permission.TETHER_PRIVILEGED" />
     <uses-permission android:name="android.permission.LOCAL_MAC_ADDRESS" />
-    <uses-permission android:name="android.permission.GET_APP_OPS_STATS" />
     <uses-permission android:name="android.permission.WRITE_APN_SETTINGS" />
-    <uses-permission android:name="android.permission.OBSERVE_ROLE_HOLDERS" />
-    <!-- Native v5 System / Device / Accessibility / Privacy / Location / Users / Accounts / Languages / Date & Time (v36-native-system) -->
-    <uses-permission android:name="android.permission.POWER_SAVER" />
     <uses-permission android:name="android.permission.WRITE_MEDIA_STORAGE" />
     <uses-permission android:name="android.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS" />
-    <uses-permission android:name="android.permission.CHANGE_OVERLAY_PACKAGES" />
-    <uses-permission android:name="android.permission.GET_ACCOUNTS_PRIVILEGED" />
-    <uses-permission android:name="android.permission.MANAGE_TIME_AND_ZONE_DETECTION" />
-    <!-- Native v5 Developer options, Emergency SOS, USB preferences & Sandboxed Play (v37-settings-all) -->
     <uses-permission android:name="android.permission.MANAGE_DEBUGGING" />
     <uses-permission android:name="android.permission.MANAGE_USB" />
-    <uses-permission android:name="android.permission.SET_ANIMATION_SCALE" />
-    <uses-permission android:name="android.permission.SET_PROCESS_LIMIT" />
-    <uses-permission android:name="android.permission.SET_ALWAYS_FINISH" />
-    <uses-permission android:name="android.permission.READ_OEM_UNLOCK_STATE" />
     <uses-permission android:name="android.permission.MANAGE_USER_OEM_UNLOCK_STATE" />
-    <uses-permission android:name="android.permission.CALL_PRIVILEGED" />
-    <uses-permission android:name="app.grapheneos.gmscompat.SHOW_UI" />
+    <uses-permission android:name="android.permission.MANAGE_USERS" />
 
     <!-- Platform-signature / preinstalled permissions -->
     <uses-permission android:name="android.permission.NETWORK_SETTINGS" />
@@ -1246,6 +1230,44 @@
             android:targetActivity=".SettingsActivity">
             <intent-filter android:priority="10">
                 <action android:name="com.android.settings.action.FACTORY_RESET" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <!--
+          Public Trusted credentials, Clear credentials, and Privacy controls aliases
+          (v37-settings-system, replacing the final com.android.settings AID_SYSTEM delegations).
+        -->
+        <activity-alias
+            android:name=".TrustedCredentialsAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="com.android.settings.TRUSTED_CREDENTIALS" />
+                <action android:name="com.android.settings.TRUSTED_CREDENTIALS_USER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".ResetCredentialsAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="com.android.credentials.RESET" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".PrivacyControlsAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.PRIVACY_CONTROLS" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity-alias>

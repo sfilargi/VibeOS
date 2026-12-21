@@ -479,6 +479,8 @@ object SystemSettingsLogic {
         data object AccessibilityCaptions : ResolvedSystemDestination
         data object AccessibilityShortcuts : ResolvedSystemDestination
         data object MoreSecurityPrivacy : ResolvedSystemDestination
+        data object TrustedCredentials : ResolvedSystemDestination
+        data object ClearCredentials : ResolvedSystemDestination
         data object PrivacyDashboard : ResolvedSystemDestination
         data object Backup : ResolvedSystemDestination
         data object Location : ResolvedSystemDestination
@@ -542,7 +544,11 @@ object SystemSettingsLogic {
         "android.settings.MORE_SECURITY_PRIVACY_SETTINGS",
         "android.settings.PRIVACY_ADVANCED_SETTINGS",
         SettingsActions.ACTION_MORE_SECURITY_PRIVACY -> ResolvedSystemDestination.MoreSecurityPrivacy
+        "com.android.settings.TRUSTED_CREDENTIALS",
+        "com.android.settings.TRUSTED_CREDENTIALS_USER" -> ResolvedSystemDestination.TrustedCredentials
+        "com.android.credentials.RESET" -> ResolvedSystemDestination.ClearCredentials
         "android.settings.PRIVACY_SETTINGS",
+        "android.settings.PRIVACY_CONTROLS",
         SettingsActions.ACTION_PRIVACY -> ResolvedSystemDestination.PrivacyDashboard
         "com.android.settings.BACKUP_SETTINGS",
         SettingsActions.ACTION_BACKUP -> ResolvedSystemDestination.Backup
@@ -582,5 +588,32 @@ object SystemSettingsLogic {
         "android.intent.action.QUICK_CLOCK",
         SettingsActions.ACTION_DATE_TIME -> ResolvedSystemDestination.DateTime
         else -> null
+    }
+
+    /**
+     * Port of AOSP `TrustedCredentialsFragment.CertHolder` subject formatting (`L862-887`):
+     * if O is present, primary=O and secondary=CN (or OU); else primary=CN (or DName), secondary="".
+     */
+    fun formatCertSubject(cn: String, o: String, ou: String, dName: String): Pair<String, String> =
+        if (o.isNotEmpty()) {
+            o to cn.ifEmpty { ou }
+        } else if (cn.isNotEmpty()) {
+            cn to ""
+        } else {
+            dName to ""
+        }
+
+    /** Formats a SHA-256 digest as colon-separated uppercase hex pairs (AOSP `SslCertificateView`). */
+    fun formatSha256Fingerprint(bytes: ByteArray): String =
+        bytes.joinToString(":") { b -> "%02X".format(b.toInt() and 0xFF) }
+
+    /** Validates a multi-user display name (`EditUserInfoController`: non-blank, <= 100 chars). */
+    fun validateUserName(name: String): String? {
+        val trimmed = name.trim()
+        return when {
+            trimmed.isEmpty() -> "Enter a name"
+            trimmed.length > 100 -> "Name must be 100 characters or fewer"
+            else -> null
+        }
     }
 }

@@ -172,6 +172,82 @@ class NetworkSettingsLogicTest {
                 prefixLength = "33",
             ),
         )
+
+        // Native Enterprise (EAP) validation (`WifiConfigController2.java:600-635`)
+        // Missing CA cert rejected for PEAP
+        assertNotNull(
+            NetworkSettingsLogic.validateWifiAddEdit(
+                ssid = "CorpWifi",
+                security = NetworkSettingsLogic.WifiSecurityOption.ENTERPRISE_EAP,
+                password = "secret",
+                eapMethod = NetworkSettingsLogic.EAP_METHOD_PEAP,
+                eapCaCertMode = NetworkSettingsLogic.EAP_CA_UNSPECIFIED,
+            ),
+        )
+        // Missing domain rejected when using system certs or custom CA alias
+        assertNotNull(
+            NetworkSettingsLogic.validateWifiAddEdit(
+                ssid = "CorpWifi",
+                security = NetworkSettingsLogic.WifiSecurityOption.ENTERPRISE_EAP,
+                password = "secret",
+                eapMethod = NetworkSettingsLogic.EAP_METHOD_PEAP,
+                eapCaCertMode = NetworkSettingsLogic.EAP_CA_USE_SYSTEM,
+                eapDomain = "",
+            ),
+        )
+        // Valid PEAP with custom CA cert alias + domain passes
+        assertNull(
+            NetworkSettingsLogic.validateWifiAddEdit(
+                ssid = "CorpWifi",
+                security = NetworkSettingsLogic.WifiSecurityOption.ENTERPRISE_EAP,
+                password = "secret",
+                eapMethod = NetworkSettingsLogic.EAP_METHOD_PEAP,
+                eapCaCertMode = "CorpRootCA",
+                eapDomain = "radius.corp.example",
+            ),
+        )
+        // Valid PEAP with Trust on First Use passes without domain
+        assertNull(
+            NetworkSettingsLogic.validateWifiAddEdit(
+                ssid = "CorpWifi",
+                security = NetworkSettingsLogic.WifiSecurityOption.ENTERPRISE_EAP,
+                password = "secret",
+                eapMethod = NetworkSettingsLogic.EAP_METHOD_PEAP,
+                eapCaCertMode = NetworkSettingsLogic.EAP_CA_TRUST_ON_FIRST_USE,
+            ),
+        )
+        // TLS requires user cert
+        assertNotNull(
+            NetworkSettingsLogic.validateWifiAddEdit(
+                ssid = "CorpTls",
+                security = NetworkSettingsLogic.WifiSecurityOption.ENTERPRISE_EAP,
+                password = "",
+                eapMethod = NetworkSettingsLogic.EAP_METHOD_TLS,
+                eapCaCertMode = NetworkSettingsLogic.EAP_CA_USE_SYSTEM,
+                eapDomain = "radius.corp.example",
+                eapUserCert = NetworkSettingsLogic.EAP_USER_CERT_NONE,
+            ),
+        )
+        assertNull(
+            NetworkSettingsLogic.validateWifiAddEdit(
+                ssid = "CorpTls",
+                security = NetworkSettingsLogic.WifiSecurityOption.ENTERPRISE_EAP,
+                password = "",
+                eapMethod = NetworkSettingsLogic.EAP_METHOD_TLS,
+                eapCaCertMode = NetworkSettingsLogic.EAP_CA_USE_SYSTEM,
+                eapDomain = "radius.corp.example",
+                eapUserCert = "ClientKey1",
+            ),
+        )
+        // SIM-based EAP skips CA cert & domain
+        assertNull(
+            NetworkSettingsLogic.validateWifiAddEdit(
+                ssid = "CarrierEap",
+                security = NetworkSettingsLogic.WifiSecurityOption.ENTERPRISE_EAP,
+                password = "",
+                eapMethod = NetworkSettingsLogic.EAP_METHOD_AKA,
+            ),
+        )
     }
 
     @Test

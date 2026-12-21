@@ -82,6 +82,73 @@ object DeveloperSettingsLogic {
         "disabled" to "Disabled",
     )
 
+    /** AOSP `SettingsLib/res/values/arrays.xml:271-306` (`select_logd_size_*`). */
+    val LOGGER_BUFFER_SIZE_OPTIONS: List<Pair<String, String>> = listOf(
+        "32768" to "Off",
+        "65536" to "64K per log buffer",
+        "262144" to "256K per log buffer",
+        "1048576" to "1M per log buffer",
+        "4194304" to "4M per log buffer",
+        "8388608" to "8M per log buffer",
+    )
+
+    /** AOSP `SettingsLib/res/values/arrays.xml:461-472` (`track_frame_time_*`). */
+    val PROFILE_HWUI_OPTIONS: List<Pair<String, String>> = listOf(
+        "false" to "Off",
+        "visual_bars" to "On screen as bars",
+        "true" to "In adb shell dumpsys gfxinfo",
+    )
+
+    /** AOSP `SettingsLib/res/values/arrays.xml:106-117` (`bt_hci_snoop_log_*`). */
+    val BT_SNOOP_LOG_OPTIONS: List<Pair<String, String>> = listOf(
+        "disabled" to "Disabled",
+        "filtered" to "Enabled Filtered",
+        "full" to "Enabled",
+    )
+
+    /** AOSP `SettingsLib/res/values/arrays.xml:150-163` (`bluetooth_avrcp_version_*`). */
+    val BT_AVRCP_VERSION_OPTIONS: List<Pair<String, String>> = listOf(
+        "avrcp15" to "AVRCP 1.5 (Default)",
+        "avrcp13" to "AVRCP 1.3",
+        "avrcp14" to "AVRCP 1.4",
+        "avrcp16" to "AVRCP 1.6",
+    )
+
+    /** AOSP `SettingsLib/res/values/arrays.xml:166-177` (`bluetooth_map_version_*`). */
+    val BT_MAP_VERSION_OPTIONS: List<Pair<String, String>> = listOf(
+        "map14" to "MAP 1.4 (Default)",
+        "map13" to "MAP 1.3",
+        "map12" to "MAP 1.2",
+    )
+
+    fun loggerBufferSizeLabel(value: String): String =
+        LOGGER_BUFFER_SIZE_OPTIONS.firstOrNull { it.first == value }?.second ?: "256K per log buffer"
+
+    fun profileHwuiLabel(value: String): String =
+        PROFILE_HWUI_OPTIONS.firstOrNull { it.first == value }?.second ?: "Off"
+
+    fun btSnoopLogLabel(value: String): String =
+        BT_SNOOP_LOG_OPTIONS.firstOrNull { it.first == value }?.second ?: "Disabled"
+
+    fun btAvrcpVersionLabel(value: String): String =
+        BT_AVRCP_VERSION_OPTIONS.firstOrNull { it.first == value }?.second ?: "AVRCP 1.6"
+
+    fun btMapVersionLabel(value: String): String =
+        BT_MAP_VERSION_OPTIONS.firstOrNull { it.first == value }?.second ?: "MAP 1.4 (Default)"
+
+    fun btMaxConnectedAudioOptions(defaultCount: Int): List<Pair<String, String>> = listOf(
+        "" to "Use System Default: $defaultCount",
+        "1" to "1",
+        "2" to "2",
+        "3" to "3",
+        "4" to "4",
+        "5" to "5",
+    )
+
+    fun btMaxConnectedAudioLabel(value: String, defaultCount: Int): String =
+        btMaxConnectedAudioOptions(defaultCount).firstOrNull { it.first == value }?.second
+            ?: "Use System Default: $defaultCount"
+
     fun animationScaleLabel(scale: Float): String =
         ANIMATION_SCALE_OPTIONS.minByOrNull { kotlin.math.abs(it.first - scale) }?.second
             ?: "Animation scale ${scale}x"

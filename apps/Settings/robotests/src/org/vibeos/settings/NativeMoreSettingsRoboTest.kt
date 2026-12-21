@@ -170,6 +170,12 @@ class NativeMoreSettingsRoboTest {
         override fun setForcePeakRefreshRate(enabled: Boolean) {
             checkErr(); devState = devState.copy(forcePeakRefreshRateOn = enabled)
         }
+        override fun setLoggerBufferSize(sizeValue: String) {
+            checkErr(); devState = devState.copy(loggerBufferSize = sizeValue.ifEmpty { "262144" })
+        }
+        override fun setBtSnoopLogMode(mode: String) {
+            checkErr(); devState = devState.copy(btSnoopLogMode = mode.ifEmpty { "disabled" })
+        }
         override fun setWifiVerboseLogging(enabled: Boolean) {
             checkErr(); devState = devState.copy(wifiVerboseLoggingOn = enabled)
         }
@@ -185,11 +191,29 @@ class NativeMoreSettingsRoboTest {
         override fun setDefaultUsbFunction(option: UsbFunctionOption) {
             checkErr(); devState = devState.copy(defaultUsbFunction = option)
         }
+        override fun setBtAvrcpVersion(version: String) {
+            checkErr(); devState = devState.copy(btAvrcpVersion = version)
+        }
+        override fun setBtMapVersion(version: String) {
+            checkErr(); devState = devState.copy(btMapVersion = version)
+        }
+        override fun setBtShowDevicesWithoutNames(enabled: Boolean) {
+            checkErr(); devState = devState.copy(btShowDevicesWithoutNamesOn = enabled)
+        }
+        override fun setBtA2dpOffloadDisabled(disabled: Boolean) {
+            checkErr(); devState = devState.copy(btA2dpOffloadDisabled = disabled)
+        }
+        override fun setBtMaxConnectedAudioDevices(value: String) {
+            checkErr(); devState = devState.copy(btMaxConnectedAudioDevices = value)
+        }
         override fun setShowTouches(enabled: Boolean) {
             checkErr(); devState = devState.copy(showTouchesOn = enabled)
         }
         override fun setPointerLocation(enabled: Boolean) {
             checkErr(); devState = devState.copy(pointerLocationOn = enabled)
+        }
+        override fun setShowLayoutBounds(enabled: Boolean) {
+            checkErr(); devState = devState.copy(showLayoutBoundsOn = enabled)
         }
         override fun setForceRtl(enabled: Boolean) {
             checkErr(); devState = devState.copy(forceRtlOn = enabled)
@@ -205,11 +229,17 @@ class NativeMoreSettingsRoboTest {
         override fun setSmallestWidthDp(dp: Int) {
             checkErr(); devState = devState.copy(smallestWidthDp = dp)
         }
+        override fun setForce4xMsaa(enabled: Boolean) {
+            checkErr(); devState = devState.copy(force4xMsaaOn = enabled)
+        }
         override fun setDisableHwOverlays(enabled: Boolean) {
             checkErr(); devState = devState.copy(disableHwOverlaysOn = enabled)
         }
         override fun setStrictMode(enabled: Boolean) {
             checkErr(); devState = devState.copy(strictModeOn = enabled)
+        }
+        override fun setProfileHwuiRenderingMode(mode: String) {
+            checkErr(); devState = devState.copy(profileHwuiRenderingMode = mode)
         }
         override fun setDisableUsbAudioRouting(enabled: Boolean) {
             checkErr(); devState = devState.copy(disableUsbAudioRoutingOn = enabled)
@@ -294,6 +324,25 @@ class NativeMoreSettingsRoboTest {
 
         assertTrue(repo.setStayAwake(true).isOk)
         assertTrue(bridge.devState.stayAwakeOn)
+
+        assertTrue(repo.setShowLayoutBounds(true).isOk)
+        assertTrue(bridge.devState.showLayoutBoundsOn)
+        assertTrue(repo.setForce4xMsaa(true).isOk)
+        assertTrue(bridge.devState.force4xMsaaOn)
+        assertTrue(repo.setProfileHwuiRenderingMode("visual_bars").isOk)
+        assertEquals("visual_bars", bridge.devState.profileHwuiRenderingMode)
+        assertTrue(repo.setLoggerBufferSize("4194304").isOk)
+        assertEquals("4194304", bridge.devState.loggerBufferSize)
+        assertTrue(repo.setBtSnoopLogMode("filtered").isOk)
+        assertEquals("filtered", bridge.devState.btSnoopLogMode)
+        assertTrue(repo.setBtAvrcpVersion("avrcp15").isOk)
+        assertEquals("avrcp15", bridge.devState.btAvrcpVersion)
+        assertTrue(repo.setBtMapVersion("map13").isOk)
+        assertEquals("map13", bridge.devState.btMapVersion)
+        assertTrue(repo.setBtShowDevicesWithoutNames(true).isOk)
+        assertTrue(bridge.devState.btShowDevicesWithoutNamesOn)
+        assertTrue(repo.setBtMaxConnectedAudioDevices("3").isOk)
+        assertEquals("3", bridge.devState.btMaxConnectedAudioDevices)
 
         assertTrue(repo.revokeAdbKeys().isOk)
         assertTrue(bridge.revokedKeys)
@@ -433,6 +482,10 @@ class NativeMoreSettingsRoboTest {
             "android.settings.DEVICE_INFO_SETTINGS",
             "android.settings.DEVICE_NAME",
             "com.android.settings.action.FACTORY_RESET",
+            "com.android.settings.TRUSTED_CREDENTIALS",
+            "com.android.settings.TRUSTED_CREDENTIALS_USER",
+            "com.android.credentials.RESET",
+            "android.settings.PRIVACY_CONTROLS",
         )
         for (action in requiredActions) {
             assertEquals(

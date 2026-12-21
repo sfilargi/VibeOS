@@ -164,8 +164,43 @@ class NativeSystemSettingsRoboTest {
             showPasswordsOn = false,
             lockScreenSummary = "Show all notifications",
             backupSummary = "On",
-            canOpenPrivacyControls = true,
+            cameraToggleSupported = true,
+            cameraAccessEnabled = true,
+            micToggleSupported = true,
+            micAccessEnabled = true,
         )
+        var trustedCreds = TrustedCredentialsUiState(
+            systemCerts = listOf(
+                TrustedCredentialItemUi(
+                    alias = "system:933c6d3d.0",
+                    userId = 0,
+                    isSystem = true,
+                    subjectPrimary = "ISRG",
+                    subjectSecondary = "ISRG Root X1",
+                    issuerPrimary = "ISRG",
+                    validFrom = "Jun 4, 2015",
+                    validUntil = "Jun 4, 2035",
+                    sha256Fingerprint = "96:BC:EC:06:26:49:76:F3:74:60:77:9A:CF:28:C5:A7",
+                    enabled = true,
+                ),
+            ),
+            userCerts = listOf(
+                TrustedCredentialItemUi(
+                    alias = "user:a1b2c3d4.0",
+                    userId = 0,
+                    isSystem = false,
+                    subjectPrimary = "Studio Internal CA",
+                    subjectSecondary = "studio-root",
+                    issuerPrimary = "Studio Internal CA",
+                    validFrom = "Jan 1, 2026",
+                    validUntil = "Jan 1, 2036",
+                    sha256Fingerprint = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99",
+                    enabled = true,
+                    needsApproval = false,
+                ),
+            ),
+        )
+        var clearedCredentials = false
         var backup = BackupUiState(
             serviceActive = true,
             backupEnabled = true,
@@ -184,8 +219,16 @@ class NativeSystemSettingsRoboTest {
         var locationServices = LocationServicesUiState(wifiScanningOn = true, bluetoothScanningOn = false)
 
         val users = mutableListOf(
-            UserEntryUi(0, "Owner", isCurrent = true, isAdmin = true, isGuest = false),
-            UserEntryUi(10, "Alex", isCurrent = false, isAdmin = false, isGuest = false),
+            UserEntryUi(
+                0, "Owner", isCurrent = true, isAdmin = true, isGuest = false,
+                isMain = true, canEditNameAndPhoto = true, canToggleAdmin = false,
+                canToggleCallsAndSms = false, canDelete = false, isLastAdmin = true,
+            ),
+            UserEntryUi(
+                10, "Alex", isCurrent = false, isAdmin = false, isGuest = false,
+                isMain = false, callsAndSmsAllowed = false, canEditNameAndPhoto = true,
+                canToggleAdmin = true, canToggleCallsAndSms = true, canDelete = true,
+            ),
         )
         var multiUserEnabled = true
         var addUsersLocked = false
@@ -522,13 +565,61 @@ class NativeSystemSettingsRoboTest {
             checkThrow()
             return true
         }
-        override fun launchTrustedCredentials(): Boolean { checkThrow(); return true }
+        override fun loadTrustedCredentials(): TrustedCredentialsUiState {
+            checkThrow()
+            return trustedCreds
+        }
+        override fun setSystemCredentialEnabled(
+            alias: String,
+            userId: Int,
+            encodedCert: ByteArray?,
+            enabled: Boolean,
+        ): Boolean {
+            checkThrow()
+            trustedCreds = trustedCreds.copy(
+                systemCerts = trustedCreds.systemCerts.map {
+                    if (it.alias == alias) it.copy(enabled = enabled) else it
+                },
+            )
+            return true
+        }
+        override fun removeUserCredential(alias: String, userId: Int): Boolean {
+            checkThrow()
+            trustedCreds = trustedCreds.copy(
+                userCerts = trustedCreds.userCerts.filterNot { it.alias == alias },
+            )
+            return true
+        }
+        override fun approveUserCredential(alias: String, userId: Int): Boolean {
+            checkThrow()
+            trustedCreds = trustedCreds.copy(
+                userCerts = trustedCreds.userCerts.map {
+                    if (it.alias == alias) it.copy(needsApproval = false) else it
+                },
+            )
+            return true
+        }
         override fun launchInstallCertificates(): Boolean { checkThrow(); return true }
-        override fun launchClearCredentials(): Boolean { checkThrow(); return true }
+        override fun clearAllCredentials(): Boolean {
+            checkThrow()
+            clearedCredentials = true
+            trustedCreds = trustedCreds.copy(userCerts = emptyList())
+            moreSec = moreSec.copy(canClearCredentials = false)
+            return true
+        }
         override fun loadPrivacyDashboard() = privacy
+        override fun setCameraAccessEnabled(enabled: Boolean): Boolean {
+            checkThrow()
+            privacy = privacy.copy(cameraAccessEnabled = enabled)
+            return true
+        }
+        override fun setMicrophoneAccessEnabled(enabled: Boolean): Boolean {
+            checkThrow()
+            privacy = privacy.copy(micAccessEnabled = enabled)
+            return true
+        }
         override fun launchPermissionManager(): Boolean { checkThrow(); return true }
         override fun launchPrivacyPermissionUsage(): Boolean { checkThrow(); return true }
-        override fun launchAospPrivacyControls(): Boolean { checkThrow(); return true }
         override fun loadBackupState() = backup
         override fun setBackupEnabled(enabled: Boolean): Boolean {
             checkThrow()
@@ -605,6 +696,37 @@ class NativeSystemSettingsRoboTest {
         override fun removeUser(userId: Int): Boolean {
             checkThrow()
             users.removeAll { it.id == userId }
+            return true
+        }
+        override fun renameUser(userId: Int, newName: String): Boolean {
+            checkThrow()
+            val idx = users.indexOfFirst { it.id == userId }
+            if (idx >= 0) users[idx] = users[idx].copy(name = newName.trim())
+            return true
+        }
+        override fun loadUserPhoto(userId: Int): android.graphics.Bitmap? = null
+        override fun setUserPhotoFromUri(userId: Int, photoUri: android.net.Uri): Boolean {
+            checkThrow()
+            val idx = users.indexOfFirst { it.id == userId }
+            if (idx >= 0) users[idx] = users[idx].copy(hasCustomPhoto = true)
+            return true
+        }
+        override fun resetUserPhoto(userId: Int): Boolean {
+            checkThrow()
+            val idx = users.indexOfFirst { it.id == userId }
+            if (idx >= 0) users[idx] = users[idx].copy(hasCustomPhoto = false)
+            return true
+        }
+        override fun setUserAdmin(userId: Int, isAdmin: Boolean): Boolean {
+            checkThrow()
+            val idx = users.indexOfFirst { it.id == userId }
+            if (idx >= 0) users[idx] = users[idx].copy(isAdmin = isAdmin)
+            return true
+        }
+        override fun setUserCallsAndSmsEnabled(userId: Int, enabled: Boolean): Boolean {
+            checkThrow()
+            val idx = users.indexOfFirst { it.id == userId }
+            if (idx >= 0) users[idx] = users[idx].copy(callsAndSmsAllowed = enabled)
             return true
         }
         override fun loadCredentialProviders() = credProviders
@@ -838,10 +960,32 @@ class NativeSystemSettingsRoboTest {
         assertTrue(repo.createSecondaryUser("Sam").isOk)
         assertTrue(repo.createGuestUser().isOk)
         assertEquals(4, repo.loadMultipleUsers().users.size)
+        assertTrue(repo.renameUser(10, "Alex Rivera").isOk)
+        assertEquals("Alex Rivera", repo.loadMultipleUsers().users.first { it.id == 10 }.name)
+        assertTrue(repo.setUserAdmin(10, true).isOk)
+        assertTrue(repo.loadMultipleUsers().users.first { it.id == 10 }.isAdmin)
+        assertTrue(repo.setUserCallsAndSmsEnabled(10, true).isOk)
+        assertTrue(repo.loadMultipleUsers().users.first { it.id == 10 }.callsAndSmsAllowed)
+        assertTrue(repo.setUserPhotoFromUri(10, android.net.Uri.parse("content://media/photo/1")).isOk)
+        assertTrue(repo.loadMultipleUsers().users.first { it.id == 10 }.hasCustomPhoto)
+        assertTrue(repo.resetUserPhoto(10).isOk)
+        assertFalse(repo.loadMultipleUsers().users.first { it.id == 10 }.hasCustomPhoto)
         assertTrue(repo.switchUser(10).isOk)
         assertEquals(10, bridge.lastSwitchedUserId)
         assertTrue(repo.removeUser(11).isOk)
         assertEquals(3, repo.loadMultipleUsers().users.size)
+
+        // Trusted credentials, Clear credentials, and Camera/Mic sensor privacy round-trips
+        assertTrue(repo.setSystemCredentialEnabled("system:933c6d3d.0", 0, null, false).isOk)
+        assertFalse(repo.loadTrustedCredentials().systemCerts.first().enabled)
+        assertTrue(repo.removeUserCredential("user:a1b2c3d4.0", 0).isOk)
+        assertTrue(repo.loadTrustedCredentials().userCerts.isEmpty())
+        assertTrue(repo.clearAllCredentials().isOk)
+        assertTrue(bridge.clearedCredentials)
+        assertTrue(repo.setCameraAccessEnabled(false).isOk)
+        assertFalse(repo.loadPrivacyDashboard().cameraAccessEnabled)
+        assertTrue(repo.setMicrophoneAccessEnabled(false).isOk)
+        assertFalse(repo.loadPrivacyDashboard().micAccessEnabled)
 
         assertTrue(repo.saveRegionalPreferences("fahrenhe", "sun", "ussystem").isOk)
         assertEquals("fahrenhe", bridge.regional.temperatureCode)
@@ -857,7 +1001,7 @@ class NativeSystemSettingsRoboTest {
     }
 
     @Test
-    fun migratedSystemIntentAliasesResolveAtPriority10SingleTaskAndNoManageUsers() {
+    fun migratedSystemIntentAliasesResolveAtPriority10SingleTaskAndSystemUid() {
         val manifestFile = sequenceOf(
             File("vendor/vibeos/apps/Settings/AndroidManifest.xml"),
             File("../../../../../vendor/vibeos/apps/Settings/AndroidManifest.xml"),
@@ -866,8 +1010,12 @@ class NativeSystemSettingsRoboTest {
         assertNotNull("AndroidManifest.xml must be readable for alias check", manifestFile)
 
         val manifestText = manifestFile!!.readText()
-        assertFalse(
-            "MANAGE_USERS must never be requested by RamsSettings",
+        assertTrue(
+            "org.vibeos.settings must run as android.uid.system like AOSP Settings",
+            manifestText.contains("""android:sharedUserId="android.uid.system""""),
+        )
+        assertTrue(
+            "MANAGE_USERS is requested under android.uid.system like AOSP Settings",
             manifestText.contains("android.permission.MANAGE_USERS"),
         )
 
@@ -925,7 +1073,11 @@ class NativeSystemSettingsRoboTest {
             "android.settings.CAPTIONING_SETTINGS",
             "android.settings.ACCESSIBILITY_SHORTCUT_SETTINGS",
             "android.settings.PRIVACY_SETTINGS",
+            "android.settings.PRIVACY_CONTROLS",
             "android.settings.MORE_SECURITY_PRIVACY_SETTINGS",
+            "com.android.settings.TRUSTED_CREDENTIALS",
+            "com.android.settings.TRUSTED_CREDENTIALS_USER",
+            "com.android.credentials.RESET",
             "com.android.settings.BACKUP_SETTINGS",
             "android.settings.LOCATION_SOURCE_SETTINGS",
             "android.settings.LOCATION_SCANNING_SETTINGS",
@@ -971,6 +1123,7 @@ class NativeSystemSettingsRoboTest {
                 SetAccessibilityServiceDetailScreen(state = repo.loadAccessibilityServiceDetail(bridge.a11yService.componentId))
             },
             "NativeSystemMoreSecurityPrivacy" to { SetMoreSecurityPrivacyScreen(state = repo.loadMoreSecurityPrivacy()) },
+            "NativeSystemTrustedCredentials" to { SetTrustedCredentialsScreen(state = repo.loadTrustedCredentials()) },
             "NativeSystemDeviceAdmins" to { SetDeviceAdminsScreen(admins = repo.loadDeviceAdmins()) },
             "NativeSystemAppPinning" to { SetAppPinningScreen(state = repo.loadAppPinning()) },
             "NativeSystemTrustAgents" to { SetTrustAgentsScreen(agents = repo.loadTrustAgents()) },
@@ -979,6 +1132,14 @@ class NativeSystemSettingsRoboTest {
             "NativeSystemLocationRecent" to { SetLocationRecentAccessScreen(state = repo.loadLocationRecentAccess(false)) },
             "NativeSystemLocationServices" to { SetLocationServicesScreen(state = repo.loadLocationServices()) },
             "NativeSystemMultipleUsers" to { SetMultipleUsersScreen(state = repo.loadMultipleUsers()) },
+            "NativeSystemUserDetail" to {
+                val mu = repo.loadMultipleUsers()
+                SetUserDetailScreen(
+                    user = mu.users.last(),
+                    userPhoto = null,
+                    canSwitchUsers = mu.canSwitchUsers,
+                )
+            },
             "NativeSystemCredentialProviders" to { SetCredentialProvidersScreen(state = repo.loadCredentialProviders()) },
             "NativeSystemAddAccount" to { SetAddAccountScreen(authenticators = repo.loadAuthenticatorTypes()) },
             "NativeSystemAccountDetail" to {

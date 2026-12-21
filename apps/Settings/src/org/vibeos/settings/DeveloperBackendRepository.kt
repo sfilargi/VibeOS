@@ -27,6 +27,7 @@ import android.net.wifi.p2p.WifiP2pManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.IBinder
 import android.os.Looper
 import android.os.Parcel
 import android.os.PowerManager
@@ -37,12 +38,14 @@ import android.os.UserHandle
 import android.os.UserManager
 import android.provider.Settings
 import android.service.oemlock.OemLockManager
+import android.sysprop.DisplayProperties
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.telephony.emergency.EmergencyNumber
 import android.util.Log
 import android.view.Display
 import android.view.IWindowManager
+import android.view.ThreadedRenderer
 import android.view.WindowManagerGlobal
 import com.android.internal.gmscompat.GmsCompatApp
 import com.android.internal.gmscompat.GmsInfo
@@ -75,22 +78,32 @@ interface DeveloperBackendBridge {
     fun setViewAttributes(enabled: Boolean)
     fun setShowRefreshRate(enabled: Boolean)
     fun setForcePeakRefreshRate(enabled: Boolean)
+    fun setLoggerBufferSize(sizeValue: String)
+    fun setBtSnoopLogMode(mode: String)
 
-    // Networking writes
+    // Networking & Bluetooth debug props writes
     fun setWifiVerboseLogging(enabled: Boolean)
     fun setWifiScanThrottling(enabled: Boolean)
     fun setMobileDataAlwaysOn(enabled: Boolean)
     fun setTetheringHardwareOffload(enabled: Boolean)
     fun setDefaultUsbFunction(option: UsbFunctionOption)
+    fun setBtAvrcpVersion(version: String)
+    fun setBtMapVersion(version: String)
+    fun setBtShowDevicesWithoutNames(enabled: Boolean)
+    fun setBtA2dpOffloadDisabled(disabled: Boolean)
+    fun setBtMaxConnectedAudioDevices(value: String)
 
     // Input, Drawing, HW rendering, Media, Apps, Location writes
     fun setShowTouches(enabled: Boolean)
     fun setPointerLocation(enabled: Boolean)
+    fun setShowLayoutBounds(enabled: Boolean)
     fun setForceRtl(enabled: Boolean)
     fun setAnimationScale(which: Int, scale: Float)
     fun setSmallestWidthDp(dp: Int)
+    fun setForce4xMsaa(enabled: Boolean)
     fun setDisableHwOverlays(enabled: Boolean)
     fun setStrictMode(enabled: Boolean)
+    fun setProfileHwuiRenderingMode(mode: String)
     fun setDisableUsbAudioRouting(enabled: Boolean)
     fun setDontKeepActivities(enabled: Boolean)
     fun setBackgroundProcessLimit(limit: Int)
@@ -196,7 +209,39 @@ class AndroidDeveloperBackendBridge(
             runCatching { setStrictMode(false) }
             runCatching { setDontKeepActivities(false) }
             runCatching { setBackgroundProcessLimit(-1) }
+            // Reset system_app sysprop-backed dev controls matching AOSP onDeveloperOptionsSwitchDisabled()
+            runCatching { setShowLayoutBounds(false) }
+            runCatching { setForce4xMsaa(false) }
+            runCatching { setProfileHwuiRenderingMode("false") }
+            runCatching { setLoggerBufferSize("") }
+            runCatching { setBtSnoopLogMode("") }
+            runCatching { setBtShowDevicesWithoutNames(false) }
+            runCatching { setBtMaxConnectedAudioDevices("") }
+            if (SystemProperties.getBoolean(PROP_BT_A2DP_OFFLOAD_SUPPORTED, false)) {
+                runCatching { setBtA2dpOffloadDisabled(false) }
+            }
         }
+    }
+
+    /**
+     * Port of AOSP `SettingsLib/.../SystemPropPoker.java:74-96`: pokes every Binder service
+     * with `IBinder.SYSPROPS_TRANSACTION` on a background thread so `debug.*` props take effect.
+     */
+    private fun pokeSystemProps() {
+        Thread({
+            val services = runCatching { ServiceManager.listServices() }.getOrNull() ?: return@Thread
+            for (svc in services) {
+                val binder = runCatching { ServiceManager.checkService(svc) }.getOrNull() ?: continue
+                val data = Parcel.obtain()
+                try {
+                    binder.transact(IBinder.SYSPROPS_TRANSACTION, data, null, 0)
+                } catch (_: Throwable) {
+                    // Best-effort per AOSP SystemPropPoker.java:87-92.
+                } finally {
+                    data.recycle()
+                }
+            }
+        }, "SystemPropPoker").start()
     }
 
     override fun readDeveloperOptionsState(): DeveloperOptionsUiState {
@@ -273,6 +318,8 @@ class AndroidDeveloperBackendBridge(
             showRefreshRateOn = queryShowRefreshRate(),
             forcePeakRefreshRateOn = showForcePeak && minRefresh >= (maxRefresh - 1f),
             showForcePeakRefreshRate = showForcePeak,
+            loggerBufferSize = readLogdSizeValue(),
+            btSnoopLogMode = readBtSnoopLogMode(),
             wifiVerboseLoggingOn = runCatching { wifiManager?.isVerboseLoggingEnabled == true }.getOrDefault(false),
             wifiScanThrottlingOn = runCatching { wifiManager?.isScanThrottleEnabled != false }.getOrDefault(true),
             mobileDataAlwaysOn = Settings.Global.getInt(
@@ -289,15 +336,34 @@ class AndroidDeveloperBackendBridge(
                 runCatching { usbManager?.screenUnlockedFunctions ?: UsbManager.FUNCTION_NONE }
                     .getOrDefault(UsbManager.FUNCTION_NONE),
             ),
+            btAvrcpVersion = SystemProperties.get(PROP_BT_AVRCP_VERSION, "").ifEmpty { "avrcp16" },
+            btMapVersion = SystemProperties.get(PROP_BT_MAP_VERSION, "").ifEmpty { "map14" },
+            btShowDevicesWithoutNamesOn = SystemProperties.getBoolean(PROP_BT_SHOW_NO_NAME, false),
+            btA2dpOffloadSupported = SystemProperties.getBoolean(PROP_BT_A2DP_OFFLOAD_SUPPORTED, false),
+            btA2dpOffloadDisabled = if (SystemProperties.getBoolean(PROP_BT_A2DP_OFFLOAD_SUPPORTED, false)) {
+                SystemProperties.getBoolean(PROP_BT_A2DP_OFFLOAD_DISABLED, false)
+            } else {
+                true
+            },
+            btMaxConnectedAudioDevices = SystemProperties.get(PROP_BT_MAX_AUDIO_DEVICES, ""),
+            btDefaultMaxConnectedAudioDevices = runCatching {
+                context.getSystemService(BluetoothManager::class.java)?.adapter?.maxConnectedAudioDevices
+            }.getOrNull() ?: 5,
             showTouchesOn = Settings.System.getInt(resolver, Settings.System.SHOW_TOUCHES, 0) != 0,
             pointerLocationOn = Settings.System.getInt(resolver, Settings.System.POINTER_LOCATION, 0) != 0,
+            showLayoutBoundsOn = runCatching { DisplayProperties.debug_layout().orElse(false) }
+                .getOrDefault(SystemProperties.getBoolean("debug.layout", false)),
             forceRtlOn = Settings.Global.getInt(resolver, Settings.Global.DEVELOPMENT_FORCE_RTL, 0) != 0,
             windowAnimationScale = windowScale,
             transitionAnimationScale = transitionScale,
             animatorDurationScale = animatorScale,
             smallestWidthDp = smallestWidthDp,
+            force4xMsaaOn = runCatching { DisplayProperties.debug_force_msaa().orElse(false) }
+                .getOrDefault(SystemProperties.getBoolean("debug.egl.force_msaa", false)),
             disableHwOverlaysOn = queryDisableHwOverlays(),
             strictModeOn = SystemProperties.getBoolean(StrictMode.VISUAL_PROPERTY, false),
+            profileHwuiRenderingMode = SystemProperties.get(ThreadedRenderer.PROFILE_PROPERTY, "")
+                .ifEmpty { "false" },
             disableUsbAudioRoutingOn = Settings.Secure.getInt(
                 resolver,
                 Settings.Secure.USB_AUDIO_AUTOMATIC_ROUTING_DISABLED,
@@ -419,6 +485,91 @@ class AndroidDeveloperBackendBridge(
         Settings.System.putFloat(resolver, Settings.System.MIN_REFRESH_RATE, peak)
     }
 
+    private fun defaultLogdSizeValue(): String {
+        val ro = SystemProperties.get("ro.logd.size", "")
+        if (ro.isNotEmpty()) return ro
+        return if (SystemProperties.get("ro.config.low_ram", "") == "true") "65536" else "262144"
+    }
+
+    private fun readLogdSizeValue(): String {
+        // Mirrors `AbstractLogdSizePreferenceController.java:105-120`
+        val tag = SystemProperties.get(PROP_LOG_TAG, "")
+        if (tag.startsWith(LOG_TAG_SILENCE)) return LOGD_OFF_MARKER
+        return SystemProperties.get(PROP_LOGD_SIZE, "").ifEmpty { defaultLogdSizeValue() }
+    }
+
+    override fun setLoggerBufferSize(sizeValue: String) {
+        // Mirrors `AbstractLogdSizePreferenceController.java:142-180`
+        val disable = sizeValue == LOGD_OFF_MARKER
+        val currentTag = SystemProperties.get(PROP_LOG_TAG, "")
+        var newTag = currentTag
+            .replace(Regex(",+$LOG_TAG_SILENCE"), "")
+            .replaceFirst(Regex("^$LOG_TAG_SILENCE,*"), "")
+            .replace(Regex(",+"), ",")
+            .replaceFirst(Regex(",+$"), "")
+        var effectiveSize = sizeValue
+        if (disable) {
+            effectiveSize = "65536"
+            if (SystemProperties.get("persist.log.tag.snet_event_log", "").isEmpty() &&
+                SystemProperties.get("log.tag.snet_event_log", "").isEmpty()
+            ) {
+                SystemProperties.set("persist.log.tag.snet_event_log", "I")
+            }
+            newTag = if (newTag.isNotEmpty()) "$LOG_TAG_SILENCE,$newTag" else LOG_TAG_SILENCE
+        }
+        if (newTag != currentTag) {
+            SystemProperties.set(PROP_LOG_TAG, newTag)
+        }
+        val def = defaultLogdSizeValue()
+        val chosen = effectiveSize.ifEmpty { def }
+        SystemProperties.set(PROP_LOGD_SIZE, if (def == chosen) "" else chosen)
+        pokeSystemProps()
+    }
+
+    private fun readBtSnoopLogMode(): String {
+        // Mirrors `SnoopLogPreferenceController.java:60-105`
+        val current = SystemProperties.get(PROP_BT_SNOOP_LOG, "")
+        if (current.isNotEmpty()) return current
+        if (Build.IS_DEBUGGABLE) {
+            val def = Settings.Global.getString(resolver, Settings.Global.BLUETOOTH_BTSNOOP_DEFAULT_MODE)
+            if (!def.isNullOrEmpty()) return def
+        }
+        return "disabled"
+    }
+
+    override fun setBtSnoopLogMode(mode: String) {
+        // Mirrors `SnoopLogPreferenceController.java:81-116`
+        SystemProperties.set(PROP_BT_SNOOP_LOG, mode)
+    }
+
+    override fun setBtAvrcpVersion(version: String) {
+        // Mirrors `AvrcpVersionPreferenceController.java:54-58`
+        SystemProperties.set(PROP_BT_AVRCP_VERSION, version)
+    }
+
+    override fun setBtMapVersion(version: String) {
+        // Mirrors `MapVersionPreferenceController.java:53-57`
+        SystemProperties.set(PROP_BT_MAP_VERSION, version)
+    }
+
+    override fun setBtShowDevicesWithoutNames(enabled: Boolean) {
+        // Mirrors `DeviceNoNamePreferenceController.java:49-53`
+        SystemProperties.set(PROP_BT_SHOW_NO_NAME, if (enabled) "true" else "false")
+    }
+
+    override fun setBtA2dpOffloadDisabled(disabled: Boolean) {
+        // Mirrors `A2dpHwOffloadPreferenceController.java:108-115`
+        SystemProperties.set(PROP_BT_A2DP_OFFLOAD_DISABLED, disabled.toString())
+        if (disabled) {
+            SystemProperties.set(PROP_BT_LE_AUDIO_OFFLOAD_DISABLED, "true")
+        }
+    }
+
+    override fun setBtMaxConnectedAudioDevices(value: String) {
+        // Mirrors `MaxConnectedAudioDevicesPreferenceController.java:67-76`
+        SystemProperties.set(PROP_BT_MAX_AUDIO_DEVICES, value)
+    }
+
     override fun setWifiVerboseLogging(enabled: Boolean) {
         val wm = wifiManager ?: throw IllegalStateException("Wi-Fi service unavailable")
         wm.setVerboseLoggingEnabled(enabled)
@@ -451,6 +602,12 @@ class AndroidDeveloperBackendBridge(
         Settings.System.putInt(resolver, Settings.System.POINTER_LOCATION, if (enabled) 1 else 0)
     }
 
+    override fun setShowLayoutBounds(enabled: Boolean) {
+        // Mirrors `ShowLayoutBoundsPreferenceController.java:43-47`
+        DisplayProperties.debug_layout(enabled)
+        pokeSystemProps()
+    }
+
     override fun setForceRtl(enabled: Boolean) {
         // Mirrors `RtlLayoutPreferenceController.java`
         Settings.Global.putInt(resolver, Settings.Global.DEVELOPMENT_FORCE_RTL, if (enabled) 1 else 0)
@@ -468,6 +625,18 @@ class AndroidDeveloperBackendBridge(
         val minPx = min(dm.widthPixels, dm.heightPixels)
         val densityDpi = DeveloperSettingsLogic.densityDpiForSmallestWidth(minPx, dp)
         wm.setForcedDisplayDensityForUser(Display.DEFAULT_DISPLAY, densityDpi, UserHandle.myUserId())
+    }
+
+    override fun setForce4xMsaa(enabled: Boolean) {
+        // Mirrors `ForceMSAAPreferenceController.java:43-47`
+        DisplayProperties.debug_force_msaa(enabled)
+        pokeSystemProps()
+    }
+
+    override fun setProfileHwuiRenderingMode(mode: String) {
+        // Mirrors `ProfileGpuRenderingPreferenceController.java:61-65`
+        SystemProperties.set(ThreadedRenderer.PROFILE_PROPERTY, if (mode == "false") "" else mode)
+        pokeSystemProps()
     }
 
     override fun setDisableHwOverlays(enabled: Boolean) {
@@ -948,6 +1117,20 @@ class AndroidDeveloperBackendBridge(
         private const val SF_CODE_INTERROGATE = 1010
         private const val SF_CODE_SHOW_REFRESH_RATE = 1034
 
+        // AOSP system_app sysprop-backed developer controls (`system_app.te:43-54`)
+        private const val PROP_LOGD_SIZE = "persist.logd.size"
+        private const val PROP_LOG_TAG = "persist.log.tag"
+        private const val LOG_TAG_SILENCE = "Settings"
+        private const val LOGD_OFF_MARKER = "32768"
+        private const val PROP_BT_SNOOP_LOG = "persist.bluetooth.btsnooplogmode"
+        private const val PROP_BT_AVRCP_VERSION = "persist.bluetooth.avrcpversion"
+        private const val PROP_BT_MAP_VERSION = "persist.bluetooth.mapversion"
+        private const val PROP_BT_SHOW_NO_NAME = "persist.bluetooth.showdeviceswithoutnames"
+        private const val PROP_BT_A2DP_OFFLOAD_SUPPORTED = "ro.bluetooth.a2dp_offload.supported"
+        private const val PROP_BT_A2DP_OFFLOAD_DISABLED = "persist.bluetooth.a2dp_offload.disabled"
+        private const val PROP_BT_LE_AUDIO_OFFLOAD_DISABLED = "persist.bluetooth.leaudio_offload.disabled"
+        private const val PROP_BT_MAX_AUDIO_DEVICES = "persist.bluetooth.maxconnectedaudiodevices"
+
         private val EMERGENCY_GESTURE_URI: Uri = Uri.Builder()
             .scheme(ContentResolver.SCHEME_CONTENT)
             .authority("com.android.emergency.gesture")
@@ -1081,6 +1264,56 @@ class DeveloperBackendRepository(
     fun setForcePeakRefreshRate(enabled: Boolean): SettingsActionResult =
         runOp("Couldn’t change Force peak refresh rate", "setForcePeakRefreshRate($enabled)") {
             bridge.setForcePeakRefreshRate(enabled)
+        }
+
+    fun setLoggerBufferSize(sizeValue: String): SettingsActionResult =
+        runOp("Couldn’t change Logger buffer sizes", "setLoggerBufferSize($sizeValue)") {
+            bridge.setLoggerBufferSize(sizeValue)
+        }
+
+    fun setBtSnoopLogMode(mode: String): SettingsActionResult =
+        runOp("Couldn’t change Bluetooth HCI snoop log", "setBtSnoopLogMode($mode)") {
+            bridge.setBtSnoopLogMode(mode)
+        }
+
+    fun setBtAvrcpVersion(version: String): SettingsActionResult =
+        runOp("Couldn’t change Bluetooth AVRCP version", "setBtAvrcpVersion($version)") {
+            bridge.setBtAvrcpVersion(version)
+        }
+
+    fun setBtMapVersion(version: String): SettingsActionResult =
+        runOp("Couldn’t change Bluetooth MAP version", "setBtMapVersion($version)") {
+            bridge.setBtMapVersion(version)
+        }
+
+    fun setBtShowDevicesWithoutNames(enabled: Boolean): SettingsActionResult =
+        runOp("Couldn’t change Bluetooth device visibility", "setBtShowDevicesWithoutNames($enabled)") {
+            bridge.setBtShowDevicesWithoutNames(enabled)
+        }
+
+    fun setBtA2dpOffloadDisabled(disabled: Boolean): SettingsActionResult =
+        runOp("Couldn’t change Bluetooth A2DP hardware offload", "setBtA2dpOffloadDisabled($disabled)") {
+            bridge.setBtA2dpOffloadDisabled(disabled)
+        }
+
+    fun setBtMaxConnectedAudioDevices(value: String): SettingsActionResult =
+        runOp("Couldn’t change max Bluetooth audio devices", "setBtMaxConnectedAudioDevices($value)") {
+            bridge.setBtMaxConnectedAudioDevices(value)
+        }
+
+    fun setShowLayoutBounds(enabled: Boolean): SettingsActionResult =
+        runOp("Couldn’t change Show layout bounds", "setShowLayoutBounds($enabled)") {
+            bridge.setShowLayoutBounds(enabled)
+        }
+
+    fun setForce4xMsaa(enabled: Boolean): SettingsActionResult =
+        runOp("Couldn’t change Force 4x MSAA", "setForce4xMsaa($enabled)") {
+            bridge.setForce4xMsaa(enabled)
+        }
+
+    fun setProfileHwuiRenderingMode(mode: String): SettingsActionResult =
+        runOp("Couldn’t change Profile HWUI rendering", "setProfileHwuiRenderingMode($mode)") {
+            bridge.setProfileHwuiRenderingMode(mode)
         }
 
     fun setWifiVerboseLogging(enabled: Boolean): SettingsActionResult =

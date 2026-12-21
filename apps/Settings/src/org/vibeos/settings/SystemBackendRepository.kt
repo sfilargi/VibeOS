@@ -32,11 +32,16 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.credentials.CredentialManager
 import android.credentials.SetEnabledProvidersException
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.hardware.SensorPrivacyManager
 import android.hardware.display.ColorDisplayManager
 import android.location.LocationManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
+import android.net.VpnManager
+import android.net.http.SslCertificate
 import android.net.wifi.WifiManager
 import android.os.BatteryConsumer
 import android.os.BatteryManager
@@ -55,13 +60,20 @@ import android.os.UserHandle
 import android.os.UserManager
 import android.os.storage.StorageManager
 import android.permission.PermissionControllerManager
+import android.provider.DeviceConfig
 import android.provider.MediaStore
 import android.provider.Settings
+import android.security.Credentials
+import android.security.KeyChain
+import android.security.LegacyVpnProfileStore
+import android.security.keystore.KeyProperties
+import android.security.keystore2.AndroidKeyStoreLoadStoreParameter
 import android.service.autofill.AutofillService
 import android.service.trust.TrustAgentService
 import android.speech.RecognitionService
 import android.speech.tts.TextToSpeech
 import android.speech.tts.TtsEngines
+import android.telephony.TelephonyManager
 import android.util.Log
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.CaptioningManager
@@ -70,7 +82,12 @@ import android.view.inputmethod.InputMethodManager
 import androidx.core.text.util.LocalePreferences
 import com.android.internal.app.LocalePicker
 import com.android.internal.app.LocaleStore
+import com.android.internal.net.VpnConfig
+import com.android.internal.util.UserIcons
 import com.android.internal.widget.LockPatternUtils
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.text.DateFormat
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.TextStyle
@@ -78,6 +95,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -165,13 +183,17 @@ interface SystemPlatformBridge {
     fun setAppPinningLockOnExit(lockOnExit: Boolean): Boolean
     fun loadTrustAgents(): List<TrustAgentItemUi>
     fun setTrustAgentEnabled(componentName: String, enabled: Boolean): Boolean
-    fun launchTrustedCredentials(): Boolean
+    fun loadTrustedCredentials(): TrustedCredentialsUiState
+    fun setSystemCredentialEnabled(alias: String, userId: Int, encodedCert: ByteArray?, enabled: Boolean): Boolean
+    fun removeUserCredential(alias: String, userId: Int): Boolean
+    fun approveUserCredential(alias: String, userId: Int): Boolean
     fun launchInstallCertificates(): Boolean
-    fun launchClearCredentials(): Boolean
+    fun clearAllCredentials(): Boolean
     fun loadPrivacyDashboard(): PrivacyDashboardUiState
+    fun setCameraAccessEnabled(enabled: Boolean): Boolean
+    fun setMicrophoneAccessEnabled(enabled: Boolean): Boolean
     fun launchPermissionManager(): Boolean
     fun launchPrivacyPermissionUsage(): Boolean
-    fun launchAospPrivacyControls(): Boolean
     fun loadBackupState(): BackupUiState
     fun setBackupEnabled(enabled: Boolean): Boolean
     fun setAutoRestoreEnabled(enabled: Boolean): Boolean
@@ -195,6 +217,12 @@ interface SystemPlatformBridge {
     fun createGuestUser(): Boolean
     fun switchUser(userId: Int): Boolean
     fun removeUser(userId: Int): Boolean
+    fun renameUser(userId: Int, newName: String): Boolean
+    fun loadUserPhoto(userId: Int): Bitmap?
+    fun setUserPhotoFromUri(userId: Int, photoUri: Uri): Boolean
+    fun resetUserPhoto(userId: Int): Boolean
+    fun setUserAdmin(userId: Int, isAdmin: Boolean): Boolean
+    fun setUserCallsAndSmsEnabled(userId: Int, enabled: Boolean): Boolean
 
     // Accounts & Credential Providers
     fun loadCredentialProviders(): CredentialProvidersUiState
@@ -284,6 +312,12 @@ class AndroidSystemPlatformBridge(private val context: Context) : SystemPlatform
         context.getSystemService(TimeDetector::class.java)
     private val timeZoneDetector: TimeZoneDetector? =
         context.getSystemService(TimeZoneDetector::class.java)
+    private val sensorPrivacyManager: SensorPrivacyManager? =
+        context.getSystemService(SensorPrivacyManager::class.java)
+    private val telephonyManager: TelephonyManager? =
+        context.getSystemService(TelephonyManager::class.java)
+    private val vpnManager: VpnManager? =
+        context.getSystemService(VpnManager::class.java)
     private val lockPatternUtils: LockPatternUtils = LockPatternUtils(context)
     private var activeTts: TextToSpeech? = null
 
@@ -1246,6 +1280,12 @@ class AndroidSystemPlatformBridge(private val context: Context) : SystemPlatform
             else -> "Not encrypted"
         }
         val backup = loadBackupState()
+        val userId = myUserId()
+        val credDisallowed = runCatching {
+            userManager?.hasUserRestriction(UserManager.DISALLOW_CONFIG_CREDENTIALS) == true
+        }.getOrDefault(false)
+        val hasCreds = !credDisallowed && hasClearableCredentials()
+        val secure = runCatching { lockPatternUtils.isSecure(userId) }.getOrDefault(false)
         return MoreSecurityPrivacyUiState(
             activeDeviceAdminCount = admins.count { it.active },
             appPinningOn = pinning.enabled,
@@ -1253,10 +1293,34 @@ class AndroidSystemPlatformBridge(private val context: Context) : SystemPlatform
             totalTrustAgentCount = agents.size,
             encryptionStatusLabel = encLabel,
             backupSummary = if (backup.backupEnabled) backup.destinationLabel else "Off",
-            canOpenTrustedCredentials = canResolve(Intent("com.android.settings.TRUSTED_CREDENTIALS")),
+            canOpenTrustedCredentials = true,
             canInstallCertificates = canResolve(Intent("com.android.credentials.INSTALL")),
-            canClearCredentials = canResolve(Intent("com.android.credentials.RESET")),
+            canClearCredentials = hasCreds,
+            credentialsDisallowedByAdmin = credDisallowed,
+            deviceSecureForCredentials = secure,
         )
+    }
+
+    /**
+     * Port of AOSP `ResetCredentialsPreferenceController.java:43-95`:
+     * checks both the AID_SYSTEM `AndroidKeyStore` namespace and `KeyProperties.NAMESPACE_WIFI`.
+     */
+    private fun hasClearableCredentials(): Boolean {
+        val defaultHasAliases = runCatching {
+            val ks = KeyStore.getInstance("AndroidKeyStore")
+            ks.load(null)
+            ks.aliases().hasMoreElements()
+        }.getOrDefault(false)
+        if (defaultHasAliases) return true
+        if (myUserId() == UserHandle.USER_SYSTEM) {
+            val wifiHasAliases = runCatching {
+                val ks = KeyStore.getInstance("AndroidKeyStore")
+                ks.load(AndroidKeyStoreLoadStoreParameter(KeyProperties.NAMESPACE_WIFI))
+                ks.aliases().hasMoreElements()
+            }.getOrDefault(false)
+            if (wifiHasAliases) return true
+        }
+        return false
     }
 
     override fun loadDeviceAdmins(): List<DeviceAdminItemUi> {
@@ -1351,13 +1415,140 @@ class AndroidSystemPlatformBridge(private val context: Context) : SystemPlatform
         return true
     }
 
-    override fun launchTrustedCredentials(): Boolean {
-        context.startActivity(
-            Intent("com.android.settings.TRUSTED_CREDENTIALS")
-                .setPackage(AospSettingsTargets.PKG_AOSP_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    /**
+     * Port of AOSP `TrustedCredentialsFragment.java:730-910`: binds `KeyChain.bindAsUser`
+     * (must be called off the main thread) to enumerate system and user CA certificates.
+     */
+    override fun loadTrustedCredentials(): TrustedCredentialsUiState {
+        val userId = myUserId()
+        val disallowed = runCatching {
+            userManager?.hasUserRestriction(UserManager.DISALLOW_CONFIG_CREDENTIALS) == true
+        }.getOrDefault(false)
+        val dateFmt = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault())
+        val systemCerts = mutableListOf<TrustedCredentialItemUi>()
+        val userCerts = mutableListOf<TrustedCredentialItemUi>()
+        val userSecure = runCatching { lockPatternUtils.isSecure(userId) }.getOrDefault(false)
+        val hasOwner = runCatching {
+            val dpm = devicePolicyManager
+            dpm != null && (dpm.deviceOwnerComponentOnAnyUser != null ||
+                dpm.getProfileOwnerAsUser(userId) != null)
+        }.getOrDefault(false)
+
+        KeyChain.bindAsUser(context, UserHandle.of(userId)).use { conn ->
+            val service = conn.service
+            val sysAliases = service.systemCaAliases?.list.orEmpty()
+            for (alias in sysAliases) {
+                val encoded = runCatching { service.getEncodedCaCertificate(alias, true) }.getOrNull() ?: continue
+                val enabled = runCatching { service.containsCaAlias(alias) }.getOrDefault(true)
+                systemCerts.add(
+                    parseTrustedCertItem(
+                        alias = alias,
+                        userId = userId,
+                        isSystem = true,
+                        encoded = encoded,
+                        enabled = enabled,
+                        needsApproval = false,
+                        dateFmt = dateFmt,
+                    ),
+                )
+            }
+            val usrAliases = service.userCaAliases?.list.orEmpty()
+            for (alias in usrAliases) {
+                val encoded = runCatching { service.getEncodedCaCertificate(alias, true) }.getOrNull() ?: continue
+                val approved = runCatching {
+                    devicePolicyManager?.isCaCertApproved(alias, userId) == true
+                }.getOrDefault(true)
+                userCerts.add(
+                    parseTrustedCertItem(
+                        alias = alias,
+                        userId = userId,
+                        isSystem = false,
+                        encoded = encoded,
+                        enabled = true,
+                        needsApproval = !hasOwner && userSecure && !approved,
+                        dateFmt = dateFmt,
+                    ),
+                )
+            }
+        }
+        val comparator = compareBy<TrustedCredentialItemUi> { it.subjectPrimary.lowercase() }
+            .thenBy { it.subjectSecondary.lowercase() }
+        return TrustedCredentialsUiState(
+            systemCerts = systemCerts.sortedWith(comparator),
+            userCerts = userCerts.sortedWith(comparator),
+            disallowedByAdmin = disallowed,
         )
-        return true
+    }
+
+    private fun parseTrustedCertItem(
+        alias: String,
+        userId: Int,
+        isSystem: Boolean,
+        encoded: ByteArray,
+        enabled: Boolean,
+        needsApproval: Boolean,
+        dateFmt: DateFormat,
+    ): TrustedCredentialItemUi {
+        val x509 = KeyChain.toCertificate(encoded)
+        val ssl = SslCertificate(x509)
+        val (primary, secondary) = SystemSettingsLogic.formatCertSubject(
+            cn = ssl.issuedTo.cName.orEmpty(),
+            o = ssl.issuedTo.oName.orEmpty(),
+            ou = ssl.issuedTo.uName.orEmpty(),
+            dName = ssl.issuedTo.dName.orEmpty(),
+        )
+        val issuer = ssl.issuedBy.oName.orEmpty().ifBlank {
+            ssl.issuedBy.cName.orEmpty().ifBlank { ssl.issuedBy.dName.orEmpty() }
+        }
+        val sha256 = runCatching {
+            SystemSettingsLogic.formatSha256Fingerprint(
+                MessageDigest.getInstance("SHA-256").digest(encoded),
+            )
+        }.getOrDefault("")
+        return TrustedCredentialItemUi(
+            alias = alias,
+            userId = userId,
+            isSystem = isSystem,
+            subjectPrimary = primary.ifBlank { alias },
+            subjectSecondary = secondary,
+            issuerPrimary = issuer,
+            validFrom = ssl.validNotBeforeDate?.let { dateFmt.format(it) }.orEmpty(),
+            validUntil = ssl.validNotAfterDate?.let { dateFmt.format(it) }.orEmpty(),
+            sha256Fingerprint = sha256,
+            enabled = enabled,
+            needsApproval = needsApproval,
+            encodedCert = encoded,
+        )
+    }
+
+    /** Port of AOSP `TrustedCredentialsFragment.AliasOperation` (`L1035-1055`). */
+    override fun setSystemCredentialEnabled(
+        alias: String,
+        userId: Int,
+        encodedCert: ByteArray?,
+        enabled: Boolean,
+    ): Boolean {
+        KeyChain.bindAsUser(context, UserHandle.of(userId)).use { conn ->
+            val service = conn.service
+            return if (enabled) {
+                val bytes = encodedCert ?: service.getEncodedCaCertificate(alias, true)
+                    ?: throw IllegalStateException("Certificate data unavailable for $alias")
+                service.installCaCertificate(bytes) != null
+            } else {
+                service.deleteCaCertificate(alias)
+            }
+        }
+    }
+
+    override fun removeUserCredential(alias: String, userId: Int): Boolean {
+        KeyChain.bindAsUser(context, UserHandle.of(userId)).use { conn ->
+            return conn.service.deleteCaCertificate(alias)
+        }
+    }
+
+    override fun approveUserCredential(alias: String, userId: Int): Boolean {
+        val dpm = devicePolicyManager ?: throw IllegalStateException("DevicePolicyManager unavailable")
+        return dpm.approveCaCert(alias, userId, true)
     }
 
     override fun launchInstallCertificates(): Boolean {
@@ -1368,12 +1559,28 @@ class AndroidSystemPlatformBridge(private val context: Context) : SystemPlatform
         return true
     }
 
-    override fun launchClearCredentials(): Boolean {
-        context.startActivity(
-            Intent("com.android.credentials.RESET")
-                .setPackage(AospSettingsTargets.PKG_AOSP_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
+    /**
+     * Port of AOSP `CredentialStorage.ResetKeyStoreAndKeyChain` (`CredentialStorage.java:202-248`):
+     * resets user KeyStore + KeyChain (off main thread) and tears down any active legacy VPN.
+     */
+    override fun clearAllCredentials(): Boolean {
+        val userId = myUserId()
+        if (userManager?.hasUserRestriction(UserManager.DISALLOW_CONFIG_CREDENTIALS) == true) {
+            throw SecurityException("Blocked by your admin")
+        }
+        lockPatternUtils.resetKeyStore(userId)
+        val ok = KeyChain.bind(context).use { conn -> conn.service.reset() }
+        if (!ok) {
+            throw IllegalStateException("KeyChainService.reset returned false")
+        }
+        runCatching {
+            val vm = vpnManager
+            if (vm != null && vm.getLegacyVpnInfo(userId) != null) {
+                LegacyVpnProfileStore.remove(Credentials.LOCKDOWN_VPN)
+                vm.updateLockdownVpn()
+                vm.prepareVpn(null, VpnConfig.LEGACY_VPN, userId)
+            }
+        }
         return true
     }
 
@@ -1389,15 +1596,85 @@ class AndroidSystemPlatformBridge(private val context: Context) : SystemPlatform
             else -> "Show all notifications"
         }
         val backup = loadBackupState()
+        // Port of AOSP `CameraToggleController.java` + `MicToggleController.java` + `SensorToggleController.java:77-92`
+        val spm = sensorPrivacyManager
+        val camSupported = spm != null &&
+            runCatching { spm.supportsSensorToggle(SensorPrivacyManager.Sensors.CAMERA) }.getOrDefault(false) &&
+            runCatching {
+                DeviceConfig.getBoolean(DeviceConfig.NAMESPACE_PRIVACY, "camera_toggle_enabled", true)
+            }.getOrDefault(true)
+        val camAccessOn = if (camSupported && spm != null) {
+            !runCatching {
+                spm.isSensorPrivacyEnabled(
+                    SensorPrivacyManager.TOGGLE_TYPE_SOFTWARE,
+                    SensorPrivacyManager.Sensors.CAMERA,
+                )
+            }.getOrDefault(false)
+        } else {
+            true
+        }
+        val camDisallowed = runCatching {
+            userManager?.hasUserRestriction(UserManager.DISALLOW_CAMERA_TOGGLE) == true
+        }.getOrDefault(false)
+
+        val micSupported = spm != null &&
+            runCatching { spm.supportsSensorToggle(SensorPrivacyManager.Sensors.MICROPHONE) }.getOrDefault(false) &&
+            runCatching {
+                DeviceConfig.getBoolean(DeviceConfig.NAMESPACE_PRIVACY, "mic_toggle_enabled", true)
+            }.getOrDefault(true)
+        val micAccessOn = if (micSupported && spm != null) {
+            !runCatching {
+                spm.isSensorPrivacyEnabled(
+                    SensorPrivacyManager.TOGGLE_TYPE_SOFTWARE,
+                    SensorPrivacyManager.Sensors.MICROPHONE,
+                )
+            }.getOrDefault(false)
+        } else {
+            true
+        }
+        val micDisallowed = runCatching {
+            userManager?.hasUserRestriction(UserManager.DISALLOW_MICROPHONE_TOGGLE) == true
+        }.getOrDefault(false)
+
         return PrivacyDashboardUiState(
             showClipboardAccessOn = clip,
             showPasswordsOn = pw,
             lockScreenSummary = lockSummary,
             backupSummary = if (backup.backupEnabled) backup.destinationLabel else "Off",
-            canOpenPrivacyControls = canResolve(
-                Intent("android.settings.PRIVACY_CONTROLS").setPackage(AospSettingsTargets.PKG_AOSP_SETTINGS),
-            ),
+            cameraToggleSupported = camSupported,
+            cameraAccessEnabled = camAccessOn,
+            cameraToggleDisallowedByAdmin = camDisallowed,
+            micToggleSupported = micSupported,
+            micAccessEnabled = micAccessOn,
+            micToggleDisallowedByAdmin = micDisallowed,
         )
+    }
+
+    override fun setCameraAccessEnabled(enabled: Boolean): Boolean {
+        val spm = sensorPrivacyManager ?: throw IllegalStateException("SensorPrivacyManager unavailable")
+        if (userManager?.hasUserRestriction(UserManager.DISALLOW_CAMERA_TOGGLE) == true) {
+            throw SecurityException("Blocked by your admin")
+        }
+        // SensorPrivacy enabled=true means blocked (`SensorToggleController.java:91`)
+        spm.setSensorPrivacy(
+            SensorPrivacyManager.Sources.SETTINGS,
+            SensorPrivacyManager.Sensors.CAMERA,
+            !enabled,
+        )
+        return true
+    }
+
+    override fun setMicrophoneAccessEnabled(enabled: Boolean): Boolean {
+        val spm = sensorPrivacyManager ?: throw IllegalStateException("SensorPrivacyManager unavailable")
+        if (userManager?.hasUserRestriction(UserManager.DISALLOW_MICROPHONE_TOGGLE) == true) {
+            throw SecurityException("Blocked by your admin")
+        }
+        spm.setSensorPrivacy(
+            SensorPrivacyManager.Sources.SETTINGS,
+            SensorPrivacyManager.Sensors.MICROPHONE,
+            !enabled,
+        )
+        return true
     }
 
     override fun launchPermissionManager(): Boolean {
@@ -1415,15 +1692,6 @@ class AndroidSystemPlatformBridge(private val context: Context) : SystemPlatform
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-        return true
-    }
-
-    override fun launchAospPrivacyControls(): Boolean {
-        context.startActivity(
-            Intent("android.settings.PRIVACY_CONTROLS")
-                .setPackage(AospSettingsTargets.PKG_AOSP_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
         return true
     }
 
@@ -1586,7 +1854,7 @@ class AndroidSystemPlatformBridge(private val context: Context) : SystemPlatform
         return true
     }
 
-    // --- Multiple Users (`UserSettings.java` — uses `CREATE_USERS` + `QUERY_USERS`, NEVER `MANAGE_USERS`) ---
+    // --- Multiple Users (`UserSettings.java` & `UserDetailsSettings.java`, full `MANAGE_USERS` under `android.uid.system`) ---
 
     override fun loadMultipleUsers(): MultipleUsersUiState {
         val um = userManager ?: return MultipleUsersUiState(supported = false)
@@ -1605,27 +1873,60 @@ class AndroidSystemPlatformBridge(private val context: Context) : SystemPlatform
         val canAddGuest = runCatching {
             um.canAddMoreUsers(UserManager.USER_TYPE_FULL_GUEST)
         }.getOrDefault(false)
-        val users = runCatching {
-            um.aliveUsers
-                .filter { it.supportsSwitchTo() && it.isFull }
-                .map { info ->
-                    UserEntryUi(
-                        id = info.id,
-                        name = info.name?.takeIf { it.isNotBlank() }
-                            ?: if (info.isGuest) "Guest" else "User ${info.id}",
-                        isCurrent = info.id == curId,
-                        isAdmin = info.isAdmin,
-                        isGuest = info.isGuest,
-                        isInitialized = info.isInitialized,
-                    )
-                }
-                .sortedWith(
-                    compareByDescending<UserEntryUi> { it.isCurrent }
-                        .thenByDescending { it.isAdmin }
-                        .thenBy { it.isGuest }
-                        .thenBy { it.name.lowercase() },
-                )
+        val voiceCapable = runCatching { telephonyManager?.isVoiceCapable == true }.getOrDefault(false)
+        val disallowRemove = runCatching {
+            um.hasUserRestriction(UserManager.DISALLOW_REMOVE_USER)
+        }.getOrDefault(false)
+        val disallowGrantAdmin = runCatching {
+            um.hasUserRestriction(UserManager.DISALLOW_GRANT_ADMIN)
+        }.getOrDefault(false)
+        val aliveFull = runCatching {
+            um.aliveUsers.filter { it.supportsSwitchTo() && it.isFull }
         }.getOrDefault(emptyList())
+        val adminCount = aliveFull.count { it.isAdmin && !it.isGuest }
+        val users = aliveFull
+            .map { info ->
+                val isCurrent = info.id == curId
+                val isMain = info.isMain
+                val callsAllowed = !runCatching {
+                    um.hasUserRestriction(UserManager.DISALLOW_OUTGOING_CALLS, UserHandle.of(info.id))
+                }.getOrDefault(false)
+                val canToggleAdmin = isAdmin &&
+                    !disallowGrantAdmin &&
+                    !isMain &&
+                    !info.isGuest &&
+                    !info.isRestricted &&
+                    UserManager.isMultipleAdminEnabled()
+                val canToggleCalls = isAdmin &&
+                    voiceCapable &&
+                    !isMain &&
+                    !info.isGuest &&
+                    !info.isRestricted
+                val canDelete = isAdmin && !disallowRemove && !isMain && !isCurrent
+                UserEntryUi(
+                    id = info.id,
+                    name = info.name?.takeIf { it.isNotBlank() }
+                        ?: if (info.isGuest) "Guest" else "User ${info.id}",
+                    isCurrent = isCurrent,
+                    isAdmin = info.isAdmin,
+                    isGuest = info.isGuest,
+                    isInitialized = info.isInitialized,
+                    isMain = isMain,
+                    hasCustomPhoto = !info.iconPath.isNullOrBlank(),
+                    callsAndSmsAllowed = callsAllowed,
+                    canEditNameAndPhoto = !info.isGuest && (isCurrent || isAdmin),
+                    canToggleAdmin = canToggleAdmin,
+                    canToggleCallsAndSms = canToggleCalls,
+                    canDelete = canDelete,
+                    isLastAdmin = info.isAdmin && adminCount <= 1,
+                )
+            }
+            .sortedWith(
+                compareByDescending<UserEntryUi> { it.isCurrent }
+                    .thenByDescending { it.isAdmin }
+                    .thenBy { it.isGuest }
+                    .thenBy { it.name.lowercase() },
+            )
         return MultipleUsersUiState(
             supported = supported,
             multiUserEnabled = enabled,
@@ -1671,6 +1972,75 @@ class AndroidSystemPlatformBridge(private val context: Context) : SystemPlatform
         return res == UserManager.REMOVE_RESULT_REMOVED ||
             res == UserManager.REMOVE_RESULT_DEFERRED ||
             res == UserManager.REMOVE_RESULT_ALREADY_BEING_REMOVED
+    }
+
+    override fun renameUser(userId: Int, newName: String): Boolean {
+        val um = userManager ?: throw IllegalStateException("UserManager unavailable")
+        val trimmed = newName.trim()
+        require(trimmed.isNotEmpty()) { "User name must not be blank" }
+        um.setUserName(userId, trimmed)
+        return true
+    }
+
+    override fun loadUserPhoto(userId: Int): Bitmap? =
+        runCatching { userManager?.getUserIcon(userId) }.getOrNull()
+
+    /**
+     * Port of AOSP `EditUserPhotoController`: decodes chosen image URI, center-crops to square,
+     * scales to `com.android.internal.R.dimen.user_icon_size`, and writes via `UserManager.setUserIcon`.
+     */
+    override fun setUserPhotoFromUri(userId: Int, photoUri: Uri): Boolean {
+        val um = userManager ?: throw IllegalStateException("UserManager unavailable")
+        val decoded = cr.openInputStream(photoUri)?.use { BitmapFactory.decodeStream(it) }
+            ?: throw IllegalStateException("Unable to decode selected photo")
+        val targetSize = runCatching {
+            context.resources.getDimensionPixelSize(com.android.internal.R.dimen.user_icon_size)
+        }.getOrDefault(256).coerceIn(64, 512)
+        val side = min(decoded.width, decoded.height)
+        val x = (decoded.width - side) / 2
+        val y = (decoded.height - side) / 2
+        val cropped = Bitmap.createBitmap(decoded, x, y, side, side)
+        val scaled = Bitmap.createScaledBitmap(cropped, targetSize, targetSize, true)
+        um.setUserIcon(userId, scaled)
+        if (scaled !== cropped) cropped.recycle()
+        if (cropped !== decoded) decoded.recycle()
+        return true
+    }
+
+    override fun resetUserPhoto(userId: Int): Boolean {
+        val um = userManager ?: throw IllegalStateException("UserManager unavailable")
+        val drawable = UserIcons.getDefaultUserIcon(context.resources, userId, false)
+        val bitmap = UserIcons.convertToBitmap(drawable)
+        um.setUserIcon(userId, bitmap)
+        return true
+    }
+
+    /** Port of AOSP `UserDetailsSettings.updateUserAdminStatus` (`UserDetailsSettings.java:743-755`). */
+    override fun setUserAdmin(userId: Int, isAdmin: Boolean): Boolean {
+        val um = userManager ?: throw IllegalStateException("UserManager unavailable")
+        if (!isAdmin) {
+            val adminCount = um.aliveUsers.count { it.isAdmin && !it.isGuest }
+            val target = um.getUserInfo(userId)
+            if (target != null && target.isAdmin && adminCount <= 1) {
+                throw IllegalStateException("Cannot remove admin rights from the only admin user")
+            }
+            um.revokeUserAdmin(userId)
+        } else {
+            um.setUserAdmin(userId)
+        }
+        return true
+    }
+
+    /** Port of AOSP `UserDetailsSettings.enableCallsAndSms` (`UserDetailsSettings.java:727-734`). */
+    override fun setUserCallsAndSmsEnabled(userId: Int, enabled: Boolean): Boolean {
+        val um = userManager ?: throw IllegalStateException("UserManager unavailable")
+        val profiles = um.getProfileIdsWithDisabled(userId)
+        for (pid in profiles) {
+            val handle = UserHandle.of(pid)
+            um.setUserRestriction(UserManager.DISALLOW_OUTGOING_CALLS, !enabled, handle)
+            um.setUserRestriction(UserManager.DISALLOW_SMS, !enabled, handle)
+        }
+        return true
     }
 
     // --- Accounts & Credential Providers (`AccountDashboardFragment`, `DefaultCombinedPicker`, `AddAccountSettings`, `AccountSyncSettings`) ---
@@ -2646,9 +3016,29 @@ class SystemBackendRepository(
             bridge.setTrustAgentEnabled(componentName, enabled)
         }
 
-    fun launchTrustedCredentials(): SettingsActionResult =
-        runOp("Couldn’t open trusted credentials", "launchTrustedCredentials()") {
-            bridge.launchTrustedCredentials()
+    fun loadTrustedCredentials(): TrustedCredentialsUiState = bridge.loadTrustedCredentials()
+
+    fun setSystemCredentialEnabled(
+        alias: String,
+        userId: Int,
+        encodedCert: ByteArray?,
+        enabled: Boolean,
+    ): SettingsActionResult =
+        runOp(
+            if (enabled) "Couldn’t enable certificate" else "Couldn’t disable certificate",
+            "setSystemCredentialEnabled($alias,$enabled)",
+        ) {
+            bridge.setSystemCredentialEnabled(alias, userId, encodedCert, enabled)
+        }
+
+    fun removeUserCredential(alias: String, userId: Int): SettingsActionResult =
+        runOp("Couldn’t remove certificate", "removeUserCredential($alias)") {
+            bridge.removeUserCredential(alias, userId)
+        }
+
+    fun approveUserCredential(alias: String, userId: Int): SettingsActionResult =
+        runOp("Couldn’t trust certificate", "approveUserCredential($alias)") {
+            bridge.approveUserCredential(alias, userId)
         }
 
     fun launchInstallCertificates(): SettingsActionResult =
@@ -2656,12 +3046,23 @@ class SystemBackendRepository(
             bridge.launchInstallCertificates()
         }
 
-    fun launchClearCredentials(): SettingsActionResult =
-        runOp("Couldn’t clear credentials", "launchClearCredentials()") {
-            bridge.launchClearCredentials()
+    fun clearAllCredentials(): SettingsActionResult =
+        runOp("Couldn’t clear credentials", "clearAllCredentials()") {
+            bridge.clearAllCredentials()
         }
 
     fun loadPrivacyDashboard(): PrivacyDashboardUiState = bridge.loadPrivacyDashboard()
+
+    fun setCameraAccessEnabled(enabled: Boolean): SettingsActionResult =
+        runOp("Couldn’t change camera access", "setCameraAccessEnabled($enabled)") {
+            bridge.setCameraAccessEnabled(enabled)
+        }
+
+    fun setMicrophoneAccessEnabled(enabled: Boolean): SettingsActionResult =
+        runOp("Couldn’t change microphone access", "setMicrophoneAccessEnabled($enabled)") {
+            bridge.setMicrophoneAccessEnabled(enabled)
+        }
+
     fun launchPermissionManager(): SettingsActionResult =
         runOp("Couldn’t open Permission manager", "launchPermissionManager()") {
             bridge.launchPermissionManager()
@@ -2670,11 +3071,6 @@ class SystemBackendRepository(
     fun launchPrivacyPermissionUsage(): SettingsActionResult =
         runOp("Couldn’t open Privacy dashboard", "launchPrivacyPermissionUsage()") {
             bridge.launchPrivacyPermissionUsage()
-        }
-
-    fun launchAospPrivacyControls(): SettingsActionResult =
-        runOp("Couldn’t open sensor privacy controls", "launchAospPrivacyControls()") {
-            bridge.launchAospPrivacyControls()
         }
 
     fun loadBackupState(): BackupUiState = bridge.loadBackupState()
@@ -2758,6 +3154,36 @@ class SystemBackendRepository(
     fun removeUser(userId: Int): SettingsActionResult =
         runOp("Couldn’t remove user", "removeUser($userId)") {
             bridge.removeUser(userId)
+        }
+
+    fun renameUser(userId: Int, newName: String): SettingsActionResult {
+        val err = SystemSettingsLogic.validateUserName(newName)
+        if (err != null) return SettingsActionResult.failed("Couldn’t rename user", detail = err)
+        return runOp("Couldn’t rename user", "renameUser($userId)") {
+            bridge.renameUser(userId, newName)
+        }
+    }
+
+    fun loadUserPhoto(userId: Int): Bitmap? = bridge.loadUserPhoto(userId)
+
+    fun setUserPhotoFromUri(userId: Int, photoUri: Uri): SettingsActionResult =
+        runOp("Couldn’t update user photo", "setUserPhotoFromUri($userId)") {
+            bridge.setUserPhotoFromUri(userId, photoUri)
+        }
+
+    fun resetUserPhoto(userId: Int): SettingsActionResult =
+        runOp("Couldn’t remove user photo", "resetUserPhoto($userId)") {
+            bridge.resetUserPhoto(userId)
+        }
+
+    fun setUserAdmin(userId: Int, isAdmin: Boolean): SettingsActionResult =
+        runOp("Couldn’t update admin status", "setUserAdmin($userId,$isAdmin)") {
+            bridge.setUserAdmin(userId, isAdmin)
+        }
+
+    fun setUserCallsAndSmsEnabled(userId: Int, enabled: Boolean): SettingsActionResult =
+        runOp("Couldn’t update phone calls & SMS", "setUserCallsAndSmsEnabled($userId,$enabled)") {
+            bridge.setUserCallsAndSmsEnabled(userId, enabled)
         }
 
     // Accounts & Credential Providers

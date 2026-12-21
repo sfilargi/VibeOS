@@ -185,7 +185,30 @@ data class MoreSecurityPrivacyUiState(
     val backupSummary: String = "Off",
     val canOpenTrustedCredentials: Boolean = true,
     val canInstallCertificates: Boolean = true,
-    val canClearCredentials: Boolean = true,
+    val canClearCredentials: Boolean = false,
+    val credentialsDisallowedByAdmin: Boolean = false,
+    val deviceSecureForCredentials: Boolean = false,
+)
+
+data class TrustedCredentialItemUi(
+    val alias: String,
+    val userId: Int,
+    val isSystem: Boolean,
+    val subjectPrimary: String,
+    val subjectSecondary: String = "",
+    val issuerPrimary: String = "",
+    val validFrom: String = "",
+    val validUntil: String = "",
+    val sha256Fingerprint: String = "",
+    val enabled: Boolean = true,
+    val needsApproval: Boolean = false,
+    val encodedCert: ByteArray? = null,
+)
+
+data class TrustedCredentialsUiState(
+    val systemCerts: List<TrustedCredentialItemUi> = emptyList(),
+    val userCerts: List<TrustedCredentialItemUi> = emptyList(),
+    val disallowedByAdmin: Boolean = false,
 )
 
 data class DeviceAdminItemUi(
@@ -215,7 +238,12 @@ data class PrivacyDashboardUiState(
     val showPasswordsOn: Boolean = false,
     val lockScreenSummary: String = "Show all",
     val backupSummary: String = "Off",
-    val canOpenPrivacyControls: Boolean = false,
+    val cameraToggleSupported: Boolean = false,
+    val cameraAccessEnabled: Boolean = true,
+    val cameraToggleDisallowedByAdmin: Boolean = false,
+    val micToggleSupported: Boolean = false,
+    val micAccessEnabled: Boolean = true,
+    val micToggleDisallowedByAdmin: Boolean = false,
 )
 
 data class BackupUiState(
@@ -262,6 +290,14 @@ data class UserEntryUi(
     val isAdmin: Boolean,
     val isGuest: Boolean,
     val isInitialized: Boolean = true,
+    val isMain: Boolean = false,
+    val hasCustomPhoto: Boolean = false,
+    val callsAndSmsAllowed: Boolean = true,
+    val canEditNameAndPhoto: Boolean = true,
+    val canToggleAdmin: Boolean = false,
+    val canToggleCallsAndSms: Boolean = false,
+    val canDelete: Boolean = false,
+    val isLastAdmin: Boolean = false,
 )
 
 data class MultipleUsersUiState(

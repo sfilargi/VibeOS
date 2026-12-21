@@ -3,55 +3,34 @@
   Copyright (C) 2026 The VibeOS Project
   SPDX-License-Identifier: Apache-2.0
 
-  Privileged permission allowlist for RamsSettings (/system_ext/priv-app/RamsSettings).
+  Privileged permission allowlist for RamsSettings (/system_ext/priv-app/RamsSettings,
+  sharedUserId="android.uid.system"), matching AOSP frameworks/base/data/etc/com.android.settings.xml.
+  Every signature|privileged permission requested in AndroidManifest.xml is listed here 1:1
+  so ro.control_privapp_permissions=enforce (PermissionPolicy.kt:1675-1725) passes at boot.
 -->
 <permissions>
     <privapp-permissions package="org.vibeos.settings">
         <permission name="android.permission.WRITE_SECURE_SETTINGS" />
-        <permission name="android.permission.CHANGE_COMPONENT_ENABLED_STATE" />
-        <permission name="android.permission.CONNECTIVITY_INTERNAL" />
         <permission name="android.permission.MODIFY_PHONE_STATE" />
         <permission name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
         <permission name="android.permission.BLUETOOTH_PRIVILEGED" />
         <permission name="android.permission.MANAGE_FINGERPRINT" />
         <permission name="android.permission.MASTER_CLEAR" />
-        <permission name="android.permission.INTERACT_ACROSS_USERS" />
         <permission name="android.permission.ACCESS_NOTIFICATIONS" />
-        <permission name="android.permission.CONTROL_VPN" />
         <permission name="android.permission.PACKAGE_USAGE_STATS" />
         <permission name="android.permission.BACKUP" />
-        <permission name="android.permission.QUERY_USERS" />
-        <permission name="android.permission.MODIFY_DAY_NIGHT_MODE" />
-        <!-- Native v5 Apps pages (v36-native-apps, AOSP packages/apps/Settings/AndroidManifest.xml) -->
         <permission name="android.permission.FORCE_STOP_PACKAGES" />
         <permission name="android.permission.DELETE_PACKAGES" />
         <permission name="android.permission.CHANGE_CONFIGURATION" />
         <permission name="android.permission.BATTERY_STATS" />
-        <permission name="android.permission.READ_NETWORK_USAGE_HISTORY" />
-        <permission name="android.permission.MODIFY_APPWIDGET_BIND_PERMISSIONS" />
-        <!-- Native v5 Network pages (v36-native-network, AOSP packages/apps/Settings/AndroidManifest.xml) -->
-        <permission name="android.permission.READ_WIFI_CREDENTIAL" />
         <permission name="android.permission.TETHER_PRIVILEGED" />
         <permission name="android.permission.LOCAL_MAC_ADDRESS" />
-        <permission name="android.permission.GET_APP_OPS_STATS" />
         <permission name="android.permission.WRITE_APN_SETTINGS" />
-        <permission name="android.permission.OBSERVE_ROLE_HOLDERS" />
-        <!-- Native v5 System pages (v36-native-system, AOSP packages/apps/Settings/AndroidManifest.xml) -->
-        <permission name="android.permission.POWER_SAVER" />
         <permission name="android.permission.WRITE_MEDIA_STORAGE" />
         <permission name="android.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS" />
-        <permission name="android.permission.CHANGE_OVERLAY_PACKAGES" />
-        <permission name="android.permission.GET_ACCOUNTS_PRIVILEGED" />
-        <permission name="android.permission.MANAGE_TIME_AND_ZONE_DETECTION" />
-        <!-- Native v5 Developer options, Emergency SOS, USB & Sandboxed Play (v37-settings-all) -->
         <permission name="android.permission.MANAGE_DEBUGGING" />
         <permission name="android.permission.MANAGE_USB" />
-        <permission name="android.permission.SET_ANIMATION_SCALE" />
-        <permission name="android.permission.SET_PROCESS_LIMIT" />
-        <permission name="android.permission.SET_ALWAYS_FINISH" />
-        <permission name="android.permission.READ_OEM_UNLOCK_STATE" />
         <permission name="android.permission.MANAGE_USER_OEM_UNLOCK_STATE" />
-        <permission name="android.permission.CALL_PRIVILEGED" />
-        <permission name="app.grapheneos.gmscompat.SHOW_UI" />
+        <permission name="android.permission.MANAGE_USERS" />
     </privapp-permissions>
 </permissions>

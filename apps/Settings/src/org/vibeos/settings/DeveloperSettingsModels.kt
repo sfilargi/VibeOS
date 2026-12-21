@@ -36,24 +36,36 @@ data class DeveloperOptionsUiState(
     val showRefreshRateOn: Boolean = false,
     val forcePeakRefreshRateOn: Boolean = false,
     val showForcePeakRefreshRate: Boolean = false,
-    // Networking
+    val loggerBufferSize: String = "262144",
+    val btSnoopLogMode: String = "disabled",
+    // Networking & Bluetooth debug props (AOSP system_app.te:43-54)
     val wifiVerboseLoggingOn: Boolean = false,
     val wifiScanThrottlingOn: Boolean = true,
     val mobileDataAlwaysOn: Boolean = false,
     val tetheringHardwareOffloadOn: Boolean = true,
     val defaultUsbFunction: UsbFunctionOption = UsbFunctionOption.NONE,
+    val btAvrcpVersion: String = "avrcp16",
+    val btMapVersion: String = "map14",
+    val btShowDevicesWithoutNamesOn: Boolean = false,
+    val btA2dpOffloadSupported: Boolean = false,
+    val btA2dpOffloadDisabled: Boolean = false,
+    val btMaxConnectedAudioDevices: String = "",
+    val btDefaultMaxConnectedAudioDevices: Int = 5,
     // Input
     val showTouchesOn: Boolean = false,
     val pointerLocationOn: Boolean = false,
     // Drawing
+    val showLayoutBoundsOn: Boolean = false,
     val forceRtlOn: Boolean = false,
     val windowAnimationScale: Float = 1.0f,
     val transitionAnimationScale: Float = 1.0f,
     val animatorDurationScale: Float = 1.0f,
     val smallestWidthDp: Int = 411,
-    // Hardware accelerated rendering
+    // Hardware accelerated rendering & Monitoring
+    val force4xMsaaOn: Boolean = false,
     val disableHwOverlaysOn: Boolean = false,
     val strictModeOn: Boolean = false,
+    val profileHwuiRenderingMode: String = "false",
     // Media
     val disableUsbAudioRoutingOn: Boolean = false,
     // Apps

@@ -60,6 +60,17 @@ data class WifiNetworkDetailUi(
     val proxyPacUrl: String = "",
     val staticIpMode: Boolean = false,
     val staticPrefixLength: Int = 24,
+    // Saved Enterprise (EAP) fields for editing (AOSP WifiConfigController2.java)
+    val eapMethod: Int = NetworkSettingsLogic.EAP_METHOD_PEAP,
+    val eapPhase2Method: Int = NetworkSettingsLogic.EAP_PHASE2_NONE,
+    val eapCaCertMode: String = NetworkSettingsLogic.EAP_CA_UNSPECIFIED,
+    val eapOcsp: Int = NetworkSettingsLogic.EAP_OCSP_NONE,
+    val eapMinTlsVersion: Int = NetworkSettingsLogic.EAP_TLS_V1_0,
+    val eapDomain: String = "",
+    val eapUserCert: String = NetworkSettingsLogic.EAP_USER_CERT_NONE,
+    val eapIdentity: String = "",
+    val eapAnonymousIdentity: String = "",
+    val eapCarrierId: Int = -1,
 )
 
 data class WifiCapabilitiesUi(
@@ -68,6 +79,10 @@ data class WifiCapabilitiesUi(
     val macRandomizationSupported: Boolean = true,
     val wepSupported: Boolean = false,
     val canAddWifiConfig: Boolean = true,
+    val trustOnFirstUseSupported: Boolean = false,
+    val wifiCaCertAliases: List<String> = emptyList(),
+    val wifiUserCertAliases: List<String> = emptyList(),
+    val activeSims: List<Pair<Int, String>> = emptyList(),
 )
 
 data class WifiAddEditDraft(
@@ -91,6 +106,17 @@ data class WifiAddEditDraft(
     val prefixLength: String = "24",
     val dns1: String = "",
     val dns2: String = "",
+    // Enterprise (EAP) fields matching AOSP WifiConfigController2.java:780-900
+    val eapMethod: Int = NetworkSettingsLogic.EAP_METHOD_PEAP,
+    val eapPhase2Method: Int = NetworkSettingsLogic.EAP_PHASE2_NONE,
+    val eapCaCertMode: String = NetworkSettingsLogic.EAP_CA_UNSPECIFIED,
+    val eapOcsp: Int = NetworkSettingsLogic.EAP_OCSP_NONE,
+    val eapMinTlsVersion: Int = NetworkSettingsLogic.EAP_TLS_V1_0,
+    val eapDomain: String = "",
+    val eapUserCert: String = NetworkSettingsLogic.EAP_USER_CERT_NONE,
+    val eapIdentity: String = "",
+    val eapAnonymousIdentity: String = "",
+    val eapCarrierId: Int = -1,
 )
 
 data class WifiPreferencesUi(

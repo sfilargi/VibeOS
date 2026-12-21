@@ -55,7 +55,6 @@ class NativeNetworkSettingsRoboTest {
         var throwOnPrintOp: Throwable? = null
         var throwOnNfcOp: Throwable? = null
 
-        var enterpriseWifiLaunched = false
         var certInstallerLaunched = false
         var walletRolePickerLaunched = false
 
@@ -368,7 +367,6 @@ class NativeNetworkSettingsRoboTest {
             wifiPrefs = wifiPrefs.copy(cellularFallbackEnabled = enabled)
         }
         override fun launchWifiInstallCertificates() { certInstallerLaunched = true }
-        override fun launchAospEnterpriseWifi() { enterpriseWifiLaunched = true }
 
         override fun loadHotspotTethering() = hotspotTethering
         override fun setTetheringEnabled(type: Int, enabled: Boolean) {
@@ -404,9 +402,11 @@ class NativeNetworkSettingsRoboTest {
         }
 
         override fun loadVpnList() = VpnListUi(
-            canManageProfileLockdown = false,
+            canManageProfileLockdown = true,
             profiles = vpnProfiles.toList(),
             apps = vpnApps.toList(),
+            userCertAliases = listOf("ClientVPNKey"),
+            caCertAliases = listOf("CorpRootCA"),
         )
         override fun saveVpnProfile(profile: VpnProfileItemUi, connectNow: Boolean) {
             throwOnVpnOp?.let { throw it }
@@ -681,6 +681,38 @@ class NativeNetworkSettingsRoboTest {
     }
 
     @Test
+    fun enterpriseWifiAndVpnLockdownRoundTrips_succeedAndPropagateErrors() {
+        val bridge = FakeNetworkBridge()
+        val repo = NetworkBackendRepository(bridge)
+
+        // Enterprise EAP Wi-Fi saves natively with CA cert & domain
+        val eapDraft = WifiAddEditDraft(
+            ssid = "Corp-8021X",
+            security = NetworkSettingsLogic.WifiSecurityOption.ENTERPRISE_EAP,
+            eapMethod = NetworkSettingsLogic.EAP_METHOD_PEAP,
+            eapPhase2Method = NetworkSettingsLogic.EAP_PHASE2_MSCHAPV2,
+            eapCaCertMode = "CorpRootCA",
+            eapDomain = "radius.corp.example",
+            eapIdentity = "alex@corp.example",
+            password = "secret",
+        )
+        assertTrue(repo.saveOrConnectWifi(eapDraft, connectNow = true).isOk)
+        assertTrue(bridge.savedWifi.any { it.ssid == "Corp-8021X" })
+
+        // Missing domain on Enterprise EAP fails validation visibly
+        assertFalse(
+            repo.saveOrConnectWifi(eapDraft.copy(eapDomain = ""), connectNow = false).isOk,
+        )
+
+        // Built-in IKEv2 VPN profile with Always-on / Lockdown saves cleanly under system UID
+        val vpn = repo.loadVpnList()
+        assertTrue(vpn.canManageProfileLockdown)
+        val lockdownProfile = vpn.profiles.first().copy(isAlwaysOn = true)
+        assertTrue(repo.saveVpnProfile(lockdownProfile, connectNow = false).isOk)
+        assertTrue(repo.loadVpnList().profiles.first().isAlwaysOn)
+    }
+
+    @Test
     fun privateDnsValidationAndFailure_enforcesHostnameAndShowsBackendError() {
         val bridge = FakeNetworkBridge()
         bridge.privateDns = PrivateDnsUi(
@@ -869,6 +901,24 @@ class NativeNetworkSettingsRoboTest {
                     capabilities = repo.getWifiCapabilities(),
                 )
             },
+            "NativeNetworkWifiEnterprise" to {
+                SetWifiAddEditScreen(
+                    initialDraft = WifiAddEditDraft(
+                        ssid = "Corp-8021X",
+                        security = NetworkSettingsLogic.WifiSecurityOption.ENTERPRISE_EAP,
+                        eapMethod = NetworkSettingsLogic.EAP_METHOD_PEAP,
+                        eapPhase2Method = NetworkSettingsLogic.EAP_PHASE2_MSCHAPV2,
+                        eapCaCertMode = "CorpRootCA",
+                        eapDomain = "radius.corp.example",
+                        eapIdentity = "alex@corp.example",
+                    ),
+                    capabilities = repo.getWifiCapabilities().copy(
+                        trustOnFirstUseSupported = true,
+                        wifiCaCertAliases = listOf("CorpRootCA"),
+                        wifiUserCertAliases = listOf("ClientKey1"),
+                    ),
+                )
+            },
             "NativeNetworkWifiSaved" to {
                 SetWifiSavedNetworksScreen(networks = repo.loadSavedWifiNetworks())
             },
@@ -890,7 +940,7 @@ class NativeNetworkSettingsRoboTest {
             "NativeNetworkVpnEdit" to {
                 val vpn = repo.loadVpnList()
                 SetVpnProfileEditScreen(
-                    existing = vpn.profiles.first(),
+                    existing = vpn.profiles.first().copy(isAlwaysOn = true),
                     canManageProfileLockdown = vpn.canManageProfileLockdown,
                     userCertAliases = vpn.userCertAliases,
                     caCertAliases = vpn.caCertAliases,

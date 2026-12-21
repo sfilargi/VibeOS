@@ -153,7 +153,12 @@ sealed interface SettingsRoute {
         val componentId: String,
     ) : SettingsRoute
     data object Security : SettingsRoute
-    data object MoreSecurityPrivacy : SettingsRoute
+    data class MoreSecurityPrivacy(
+        val openClearCredentialsSheet: Boolean = false,
+    ) : SettingsRoute
+    data class TrustedCredentials(
+        val initialUserTab: Boolean = false,
+    ) : SettingsRoute
     data object DeviceAdmins : SettingsRoute
     data object AppPinning : SettingsRoute
     data object TrustAgents : SettingsRoute
@@ -199,6 +204,9 @@ sealed interface SettingsRoute {
     data object Wellbeing : SettingsRoute
     data object System : SettingsRoute
     data object MultipleUsers : SettingsRoute
+    data class UserDetail(
+        val userId: Int,
+    ) : SettingsRoute
     data object Languages : SettingsRoute
     data object SystemLanguages : SettingsRoute
     data object AddLanguage : SettingsRoute

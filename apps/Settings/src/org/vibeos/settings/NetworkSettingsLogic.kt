@@ -51,6 +51,118 @@ object NetworkSettingsLogic {
     const val RANDOMIZATION_NONE = 0
     const val RANDOMIZATION_AUTO = 1
 
+    // --- Wi-Fi Enterprise (EAP) constants matching android.net.wifi.WifiEnterpriseConfig ---
+    // AOSP WifiConfigController2.java:780-900,1470-1610.
+    const val EAP_METHOD_PEAP = 0
+    const val EAP_METHOD_TLS = 1
+    const val EAP_METHOD_TTLS = 2
+    const val EAP_METHOD_PWD = 3
+    const val EAP_METHOD_SIM = 4
+    const val EAP_METHOD_AKA = 5
+    const val EAP_METHOD_AKA_PRIME = 6
+
+    const val EAP_PHASE2_NONE = 0
+    const val EAP_PHASE2_PAP = 1
+    const val EAP_PHASE2_MSCHAP = 2
+    const val EAP_PHASE2_MSCHAPV2 = 3
+    const val EAP_PHASE2_GTC = 4
+    const val EAP_PHASE2_SIM = 5
+    const val EAP_PHASE2_AKA = 6
+    const val EAP_PHASE2_AKA_PRIME = 7
+
+    const val EAP_OCSP_NONE = 0
+    const val EAP_OCSP_REQUEST = 1
+    const val EAP_OCSP_REQUIRE = 2
+
+    const val EAP_TLS_V1_0 = 0
+    const val EAP_TLS_V1_1 = 1
+    const val EAP_TLS_V1_2 = 2
+    const val EAP_TLS_V1_3 = 3
+
+    const val EAP_CA_UNSPECIFIED = "__UNSPECIFIED__"
+    const val EAP_CA_USE_SYSTEM = "__USE_SYSTEM__"
+    const val EAP_CA_TRUST_ON_FIRST_USE = "__TOFU__"
+    const val EAP_USER_CERT_NONE = "__NONE__"
+    const val EAP_USER_CERT_UNSPECIFIED = "__UNSPECIFIED__"
+    const val SYSTEM_CA_STORE_PATH = "/system/etc/security/cacerts"
+
+    val EAP_METHOD_OPTIONS: List<Pair<Int, String>> = listOf(
+        EAP_METHOD_PEAP to "PEAP",
+        EAP_METHOD_TLS to "TLS",
+        EAP_METHOD_TTLS to "TTLS",
+        EAP_METHOD_PWD to "PWD",
+        EAP_METHOD_SIM to "SIM",
+        EAP_METHOD_AKA to "AKA",
+        EAP_METHOD_AKA_PRIME to "AKA'",
+    )
+
+    val EAP_OCSP_OPTIONS: List<Pair<Int, String>> = listOf(
+        EAP_OCSP_NONE to "Do not verify",
+        EAP_OCSP_REQUEST to "Request certificate status",
+        EAP_OCSP_REQUIRE to "Require certificate status",
+    )
+
+    val EAP_MIN_TLS_OPTIONS: List<Pair<Int, String>> = listOf(
+        EAP_TLS_V1_0 to "TLS v1.0",
+        EAP_TLS_V1_1 to "TLS v1.1",
+        EAP_TLS_V1_2 to "TLS v1.2",
+        EAP_TLS_V1_3 to "TLS v1.3",
+    )
+
+    fun eapPhase2OptionsFor(eapMethod: Int): List<Pair<Int, String>> = when (eapMethod) {
+        EAP_METHOD_PEAP -> listOf(
+            EAP_PHASE2_NONE to "None",
+            EAP_PHASE2_MSCHAPV2 to "MSCHAPV2",
+            EAP_PHASE2_GTC to "GTC",
+            EAP_PHASE2_SIM to "SIM",
+            EAP_PHASE2_AKA to "AKA",
+            EAP_PHASE2_AKA_PRIME to "AKA'",
+        )
+        EAP_METHOD_TTLS -> listOf(
+            EAP_PHASE2_NONE to "None",
+            EAP_PHASE2_PAP to "PAP",
+            EAP_PHASE2_MSCHAP to "MSCHAP",
+            EAP_PHASE2_MSCHAPV2 to "MSCHAPV2",
+            EAP_PHASE2_GTC to "GTC",
+        )
+        else -> emptyList()
+    }
+
+    fun eapShowsPhase2(eapMethod: Int): Boolean =
+        eapMethod == EAP_METHOD_PEAP || eapMethod == EAP_METHOD_TTLS
+
+    fun eapShowsCaCert(eapMethod: Int): Boolean =
+        eapMethod == EAP_METHOD_PEAP || eapMethod == EAP_METHOD_TLS || eapMethod == EAP_METHOD_TTLS
+
+    fun eapShowsDomainAndOcsp(eapMethod: Int, caCertMode: String): Boolean =
+        eapShowsCaCert(eapMethod) &&
+            caCertMode != EAP_CA_UNSPECIFIED &&
+            caCertMode != EAP_CA_TRUST_ON_FIRST_USE &&
+            caCertMode.isNotBlank()
+
+    fun eapShowsUserCert(eapMethod: Int): Boolean =
+        eapMethod == EAP_METHOD_PEAP || eapMethod == EAP_METHOD_TLS || eapMethod == EAP_METHOD_TTLS
+
+    fun eapRequiresUserCert(eapMethod: Int): Boolean = eapMethod == EAP_METHOD_TLS
+
+    fun eapShowsIdentity(eapMethod: Int): Boolean =
+        eapMethod != EAP_METHOD_SIM && eapMethod != EAP_METHOD_AKA && eapMethod != EAP_METHOD_AKA_PRIME
+
+    fun eapShowsAnonymousIdentity(eapMethod: Int): Boolean =
+        eapMethod == EAP_METHOD_PEAP || eapMethod == EAP_METHOD_TTLS
+
+    fun eapShowsPassword(eapMethod: Int): Boolean =
+        eapMethod == EAP_METHOD_PEAP || eapMethod == EAP_METHOD_TTLS || eapMethod == EAP_METHOD_PWD
+
+    fun eapShowsSim(eapMethod: Int, phase2Method: Int): Boolean =
+        eapMethod == EAP_METHOD_SIM ||
+            eapMethod == EAP_METHOD_AKA ||
+            eapMethod == EAP_METHOD_AKA_PRIME ||
+            (eapMethod == EAP_METHOD_PEAP &&
+                (phase2Method == EAP_PHASE2_SIM ||
+                    phase2Method == EAP_PHASE2_AKA ||
+                    phase2Method == EAP_PHASE2_AKA_PRIME))
+
     // --- Hotspot security constants (AOSP SoftApConfiguration.SECURITY_TYPE_*) ---
     const val HOTSPOT_SECURITY_OPEN = 0
     const val HOTSPOT_SECURITY_WPA2_PSK = 1
@@ -421,7 +533,7 @@ object NetworkSettingsLogic {
         else -> null
     }
 
-    /** Validates Add/Edit Wi-Fi form matching AOSP `WifiConfigController2.isSubmittable`. */
+    /** Validates Add/Edit Wi-Fi form matching AOSP `WifiConfigController2.isSubmittable` (L600-635). */
     fun validateWifiAddEdit(
         ssid: String,
         security: WifiSecurityOption,
@@ -437,14 +549,31 @@ object NetworkSettingsLogic {
         proxyHost: String = "",
         proxyPort: String = "",
         proxyPacUrl: String = "",
+        eapMethod: Int = EAP_METHOD_PEAP,
+        eapCaCertMode: String = EAP_CA_UNSPECIFIED,
+        eapDomain: String = "",
+        eapUserCert: String = EAP_USER_CERT_NONE,
     ): String? {
         val ssidBytes = ssid.toByteArray(Charsets.UTF_8).size
         if (ssid.isEmpty()) return "Enter a network name"
         if (ssidBytes > 32) return "Network name must be 32 bytes or fewer"
         if (security == WifiSecurityOption.ENTERPRISE_EAP) {
-            return "Enterprise (EAP) networks use AOSP Wi-Fi settings"
-        }
-        if (WifiSecuritySupport.requiresPassword(security.authKind)) {
+            if (eapShowsCaCert(eapMethod)) {
+                if (eapCaCertMode.isBlank() || eapCaCertMode == EAP_CA_UNSPECIFIED) {
+                    return "Select a CA certificate"
+                }
+                if (eapShowsDomainAndOcsp(eapMethod, eapCaCertMode) && eapDomain.isBlank()) {
+                    return "Enter a server domain"
+                }
+            }
+            if (eapRequiresUserCert(eapMethod) &&
+                (eapUserCert.isBlank() ||
+                    eapUserCert == EAP_USER_CERT_NONE ||
+                    eapUserCert == EAP_USER_CERT_UNSPECIFIED)
+            ) {
+                return "Select a user certificate"
+            }
+        } else if (WifiSecuritySupport.requiresPassword(security.authKind)) {
             if (!(passwordOptionalOnEdit && password.isEmpty()) &&
                 !WifiSecuritySupport.isPasswordValid(security.authKind, password)
             ) {
