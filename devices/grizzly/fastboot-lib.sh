@@ -220,3 +220,69 @@ print(s)
   fi
   echo "sha256 ok: $actual"
 }
+
+# Verify the phone already runs at least the target stock bootloader and
+# baseband (required by flash-vibeos.sh since VibeOS ships no firmware).
+require_min_firmware() {
+  local min_bl="${1:-$BOOTLOADER_VER}" min_bb="${2:-$RADIO_VER}"
+  local phone_bl phone_bb phone_bl_id min_bl_id phone_bb_id min_bb_id
+  local refused=0
+
+  phone_bl=$(getvar version-bootloader)
+  phone_bb=$(getvar version-baseband)
+
+  phone_bl_id=$(version_build_id "$phone_bl") || return 1
+  min_bl_id=$(version_build_id "$min_bl") || return 1
+  phone_bb_id=$(version_build_id "$phone_bb") || return 1
+  min_bb_id=$(version_build_id "$min_bb") || return 1
+
+  if (( 10#$phone_bl_id < 10#$min_bl_id )); then
+    echo "firmware too old: phone bootloader $phone_bl ($phone_bl_id) < required $min_bl ($min_bl_id); run flash-stock.sh first" >&2
+    refused=1
+  fi
+  if (( 10#$phone_bb_id < 10#$min_bb_id )); then
+    echo "firmware too old: phone baseband $phone_bb ($phone_bb_id) < required $min_bb ($min_bb_id); run flash-stock.sh first" >&2
+    refused=1
+  fi
+  [ "$refused" -eq 0 ]
+}
+
+# Transition the target serial from bootloader into userspace fastbootd.
+# Modelled on devices/macan/fastboot-lib.sh:17-21, scoped to $VIBEOS_SERIAL.
+to_fastbootd() {
+  if [ "$(getvar is-userspace)" = "yes" ]; then
+    return 0
+  fi
+  fb reboot fastboot
+  if [ "$FLASH_DRY_RUN" = "1" ]; then
+    echo "[dry-run] wait_fastboot yes"
+    return 0
+  fi
+  wait_fastboot yes
+}
+
+# Print a partition list from devices/grizzly/device.json via vblobs.
+# Modelled on devices/macan/fastboot-lib.sh:22.
+list() {
+  "$V" blobs list "$DEVICE" "$1" | tr -d '\r'
+}
+
+# List logical partitions currently reported by fastboot/fastbootd.
+# Handles both `(bootloader) is-logical:<p>:yes` and fastbootd's `is-logical:<p>:yes`.
+# Modelled on devices/macan/fastboot-lib.sh:23.
+logical() {
+  fb_query getvar all 2>&1 | tr -d '\r' \
+    | sed -n 's/^\((bootloader) \)\{0,1\}is-logical:\([^:]*\):yes$/\2/p'
+}
+
+# Cancel any pending Virtual A/B snapshot merge and delete stale *-cow logical
+# partitions before flashing logical partitions in fastbootd.
+# Ref: devices/macan/fastboot-lib.sh:24-27;
+#      grizzly-baseline-CD1A.261005.003/fastboot-getvar-unlocked.txt:203-208.
+drop_cow() {
+  fb snapshot-update cancel || true
+  local cow
+  for cow in $(logical | grep -- '-cow$' || true); do
+    fb delete-logical-partition "$cow"
+  done
+}

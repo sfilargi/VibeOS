@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+// Modelled on vendor/vibeos/devices/macan/vintf/Android.bp:1-10.
+
+vintf_compatibility_matrix {
+    name: "vibeos_grizzly_product_compatibility_matrix",
+    stem: "compatibility_matrix.xml",
+    product_specific: true,
+    srcs: [
+        "compatibility_matrix.xml",
+    ],
+}

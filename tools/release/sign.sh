@@ -53,8 +53,10 @@ if [ ${#apexes[@]} -gt 0 ]; then
   list=$(IFS=,; echo "${apexes[*]}")
   args+=(--extra_apks "$list=$KEYS/releasekey" --extra_apex_payload_key "$list=$KEYS/apex.pem")
 fi
-args+=(--avb_vbmeta_key "$KEYS/avb.pem" --avb_vbmeta_algorithm SHA256_RSA4096
-       --avb_vbmeta_system_key "$KEYS/avb.pem" --avb_vbmeta_system_algorithm SHA256_RSA4096)
+avb_alg=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("release",{}).get("vbmeta",{}).get("algorithm","SHA256_RSA4096"))' \
+  "/src/vendor/vibeos/devices/$dev/device.json")
+args+=(--avb_vbmeta_key "$KEYS/avb.pem" --avb_vbmeta_algorithm "$avb_alg"
+       --avb_vbmeta_system_key "$KEYS/avb.pem" --avb_vbmeta_system_algorithm "$avb_alg")
 # The signer drops IMAGES/ and rebuilds each image from its source dir; the
 # stock dynamic images are prebuilt and have none. It carries RADIO/ through
 # untouched, so they travel there; assemble puts the dump's copies back in

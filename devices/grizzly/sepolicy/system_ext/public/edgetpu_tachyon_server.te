@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# Vendor daemon domain /vendor/bin/hw/com.google.edgetpu.tachyon-service.
+# Declared in system_ext/public on stock (NOT coredomain) so
+# system_ext/etc/selinux/mapping/202604.cil maps edgetpu_tachyon_server_202604.
+# Ref:
+#   - ref-pixel/device_google_gs-common/edgetpu/sepolicy/edgetpu_tachyon_service.te:2
+#   - stock vendor_sepolicy.cil:520,554,557,8166-8285
+#     (line 8178: typetransition init_202604 edgetpu_tachyon_server_exec process edgetpu_tachyon_server)
+type edgetpu_tachyon_server, domain;

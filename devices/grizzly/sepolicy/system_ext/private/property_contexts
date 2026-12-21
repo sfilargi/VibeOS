@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+# System_ext property contexts needed by stock CP4A.261205.008.B2 vendor daemons.
+# Sources:
+#   - stock system_ext/etc/selinux/system_ext_property_contexts:11-66
+#   - ref-pixel/device_google_gs-common/sota_app/sepolicy/system_ext/property_contexts:1-5
+#   - ref-pixel/device_google_gs-common/esim/sepolicy/system_ext/private/property_contexts:2
+#   - ref-pixel/device_google_zumapro-sepolicy/system_ext/private/property_contexts:5-8
+
+# SOTA / factory OTA properties (platform type sota_prop; vendor_sepolicy.cil:5259,14514)
+ro.boot.sota                                            u:object_r:sota_prop:s0
+ro.boot.sota.                                           u:object_r:sota_prop:s0
+persist.vendor.factoryota.                              u:object_r:sota_prop:s0
+persist.vendor.radio.bootwithlpm                        u:object_r:sota_prop:s0
+persist.vendor.nfc.factoryota.                          u:object_r:sota_prop:s0
+sota.charge.stop.level                                  u:object_r:sota_prop:s0
+
+# Hardware backing device for userdata/root (vendor_sepolicy.cil:6275,6278)
+dev.mnt.rootdisk.root                                   u:object_r:rootdisk_prop:s0 exact string
+dev.mnt.dev.userdata                                    u:object_r:userdisk_prop:s0 exact string
+
+# Provisioning profile mode (vendor_sepolicy.cil:9549-9552; init.grizzly.rc:131-140)
+setupwizard.feature.provisioning_profile_mode           u:object_r:setupwizard_feature_prop:s0
+
+# IMS properties (vendor_sepolicy.cil:14508-14511)
+ims.reg_retry_time                                      u:object_r:ims_prop:s0 prefix int
+ims.emergency_call_fail_cause                           u:object_r:ims_prop:s0 prefix int
+
+# Face HAL native properties (vendor_sepolicy.cil:10852,10855)
+persist.device_config.pixel_faceauth.                   u:object_r:device_config_faceauth_native_prop:s0
+persist.com.google.hardware.biometrics.face.exp1.enabled u:object_r:google_biometrics_face_prop:s0 exact bool
+
+# RIL extension properties (vendor_sepolicy.cil:10996-10999)
+persist.rilext.                                         u:object_r:system_ril_ext_prop:s0
+rilext.                                                 u:object_r:system_ril_ext_prop:s0
+
+# Fingerprint screen protector config (vendor_sepolicy.cil:14895-14907)
+persist.fingerprint.screenprotector.config              u:object_r:fingerprint_sp_prop:s0 exact string
+
+# Telephony NTN properties (vendor_sepolicy.cil:14409,14412)
+telephony.ril.ntn_sim_deact                             u:object_r:telephony_ril_ntn_sim_deact_prop:s0 exact bool
+telephony.ril.ntn_demo_mode                             u:object_r:telephony_ntn_demo_mode_prop:s0 exact bool
+
+# USB-C DisplayPort HDCP checking (platform type usb_control_prop; vendor_sepolicy.cil:15336)
+persist.sys.hdcp_checking                               u:object_r:usb_control_prop:s0 exact string

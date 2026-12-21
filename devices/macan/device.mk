@@ -26,6 +26,7 @@ PRODUCT_CHARACTERISTICS := nosdcard
 # and config metadata are extracted from verified stock boot.img during
 # `vblobs assemble` so check_target_files_vintf and ota_from_target_files run
 # the full VINTF HAL, SEPolicy, and kernel compatibility gate.
+PRODUCT_SOONG_NAMESPACES += vendor/vibeos/devices/macan/vintf
 PRODUCT_PACKAGES += vibeos_macan_product_compatibility_matrix
 
 # The stock vendor still serves HIDL HALs (cryptoeng@1.0, esim@1.0,

@@ -23,6 +23,7 @@ import zipfile
 
 VDIR = pathlib.Path(__file__).resolve().parents[3]
 FLASH_STOCK_SH = VDIR / "devices" / "grizzly" / "flash-stock.sh"
+FLASH_VIBEOS_SH = VDIR / "devices" / "grizzly" / "flash-vibeos.sh"
 FASTBOOT_LIB_SH = VDIR / "devices" / "grizzly" / "fastboot-lib.sh"
 
 SERIAL = "68180DLKX000VX"
@@ -375,10 +376,287 @@ class TestGrizzlyFlash(unittest.TestCase):
             self.assertEqual(res_min.returncode, 0, msg=res_min.stderr)
 
     def test_scripts_syntax_and_executable(self):
-        for p in (FASTBOOT_LIB_SH, FLASH_STOCK_SH):
+        for p in (FASTBOOT_LIB_SH, FLASH_STOCK_SH, FLASH_VIBEOS_SH):
             self.assertTrue(os.access(p, os.X_OK), f"{p} must be executable")
             r = subprocess.run(["bash", "-n", str(p)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, msg=r.stderr)
+
+
+def _make_fake_vos_vibeos(
+    path: pathlib.Path,
+    log_path: pathlib.Path,
+    state_path: pathlib.Path,
+    *,
+    serial: str = SERIAL,
+    fastboot_version: str = "fastboot version 37.0.1-2026121400",
+    vars_map: dict[str, str] | None = None,
+    logical_parts: list[str] | None = None,
+    forbid_mutations: bool = True,
+) -> None:
+    """Write a fake `vos` handling `fastboot` (including `getvar all` and
+    fastbootd transition) and `blobs list grizzly <kind>`."""
+    getvars = {
+        "product": "grizzly",
+        "unlocked": "yes",
+        "current-slot": "a",
+        "version-bootloader": "spacecraft-17.4-16778810",
+        "version-baseband": "a900a-QPR_261007-261007-M-16537144",
+    }
+    if vars_map:
+        getvars.update(vars_map)
+
+    if logical_parts is None:
+        logical_parts = [
+            "system_a", "system_dlkm_a", "system_ext_a", "product_a", "vendor_a", "vendor_dlkm_a",
+            "system_a-cow", "vendor_a-cow",
+        ]
+
+    case_arms = "\n".join(
+        f'          {k}) printf "%s: %s\\nFinished. Total time: 0.001s\\n" "$var" {v!r} >&2 ;;'
+        for k, v in getvars.items()
+    )
+    all_lines = "\n".join(f'printf "(bootloader) is-logical:%s:yes\\n" {p!r} >&2' for p in logical_parts)
+    mut_behavior = (
+        'echo "ERROR: mutating fastboot command called in dry-run: $*" >&2; exit 99'
+        if forbid_mutations
+        else textwrap.dedent(f"""\
+            if [ "$sub" = "reboot" ] && [ "${{2:-}}" = "fastboot" ]; then
+              printf 'yes\\n' > {str(state_path)!r}
+            fi
+            exit 0""")
+    )
+
+    script = textwrap.dedent(f"""\
+        #!/usr/bin/env bash
+        set -euo pipefail
+        printf '%s\\n' "$*" >> {str(log_path)!r}
+        cmd="${{1:-}}"; shift || true
+        case "$cmd" in
+          blobs)
+            # Delegate `blobs list grizzly <kind>` to real release.lists via python3.
+            python3 -I -c "import sys; sys.path.insert(0, {str(VDIR / 'tools')!r}); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))" "$@"
+            ;;
+          fastboot)
+            case "${{1:-}}" in
+              --version)
+                printf '%s\\nInstalled as /src/out/host/linux-x86/bin/fastboot\\n' {fastboot_version!r}
+                exit 0
+                ;;
+              devices)
+                printf '%s\\tfastboot\\nOTHERDEV999\\tfastboot\\n' {serial!r}
+                exit 0
+                ;;
+              -s)
+                got_serial="${{2:-}}"
+                if [ "$got_serial" != {serial!r} ]; then
+                  echo "unexpected serial: $got_serial" >&2
+                  exit 98
+                fi
+                shift 2
+                sub="${{1:-}}"
+                if [ "$sub" = "getvar" ]; then
+                  var="${{2:-}}"
+                  if [ "$var" = "is-userspace" ]; then
+                    val=$(cat {str(state_path)!r} 2>/dev/null || echo no)
+                    printf 'is-userspace: %s\\nFinished. Total time: 0.001s\\n' "$val" >&2
+                    exit 0
+                  fi
+                  if [ "$var" = "all" ]; then
+                    {all_lines}
+                    exit 0
+                  fi
+                  case "$var" in
+        {case_arms}
+                    *)
+                      printf 'getvar:%s FAILED (remote: unknown variable)\\n' "$var" >&2
+                      exit 1
+                      ;;
+                  esac
+                  exit 0
+                fi
+                {mut_behavior}
+                ;;
+              *)
+                echo "fastboot called without -s serial: $*" >&2
+                exit 97
+                ;;
+            esac
+            ;;
+          *)
+            echo "unexpected vos subcommand: $cmd $*" >&2
+            exit 96
+            ;;
+        esac
+    """)
+    path.write_text(script, encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+class TestGrizzlyFlashVibeOS(unittest.TestCase):
+    def _run_flash(
+        self,
+        tmp: pathlib.Path,
+        *,
+        build: str = "2026122100",
+        dry_run: str = "1",
+        serial: str | None = SERIAL,
+        slot: str | None = None,
+        vars_map: dict[str, str] | None = None,
+        logical_parts: list[str] | None = None,
+        create_release: bool = True,
+        forbid_mutations: bool = True,
+    ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+        tmp.mkdir(parents=True, exist_ok=True)
+        rel_root = tmp / "releases"
+        if create_release:
+            img_dir = rel_root / "grizzly" / build / "images"
+            img_dir.mkdir(parents=True)
+            (img_dir / "vbmeta.img").write_bytes(b"AVB0fake")
+
+        log_path = tmp / "vos.log"
+        state_path = tmp / "userspace.state"
+        fake_vos = tmp / "vos"
+        _make_fake_vos_vibeos(
+            fake_vos,
+            log_path,
+            state_path,
+            serial=SERIAL,
+            vars_map=vars_map,
+            logical_parts=logical_parts,
+            forbid_mutations=forbid_mutations,
+        )
+
+        env = os.environ.copy()
+        env.update({
+            "V": str(fake_vos),
+            "RELEASES_HOST": str(rel_root),
+            "RELEASES_CONTAINER": "/releases",
+            "FLASH_DRY_RUN": dry_run,
+            "FASTBOOT_WAIT_TRIES": "2",
+            "FASTBOOT_WAIT_SLEEP": "0",
+        })
+        if serial is None:
+            env.pop("VIBEOS_SERIAL", None)
+        else:
+            env["VIBEOS_SERIAL"] = serial
+        if slot is None:
+            env.pop("SLOT", None)
+        else:
+            env["SLOT"] = slot
+
+        res = subprocess.run(
+            ["bash", str(FLASH_VIBEOS_SH), build],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        calls = log_path.read_text(encoding="utf-8").splitlines() if log_path.exists() else []
+        return res, calls
+
+    def test_dry_run_sequence_drop_cow_wipe_set_active_and_safety(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = pathlib.Path(d)
+            res, _ = self._run_flash(tmp, dry_run="1", forbid_mutations=True)
+            self.assertEqual(res.returncode, 0, msg=f"stdout:\n{res.stdout}\nstderr:\n{res.stderr}")
+
+            fb_lines = [
+                line for line in res.stdout.splitlines()
+                if line.startswith("[dry-run] ") and " fastboot " in line
+            ]
+            fake_vos = str(tmp / "vos")
+            img = "/releases/grizzly/2026122100/images"
+            expected = [
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} reboot fastboot",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} snapshot-update cancel",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} delete-logical-partition system_a-cow",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} delete-logical-partition vendor_a-cow",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash system_a {img}/system.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash system_ext_a {img}/system_ext.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash product_a {img}/product.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vendor_a {img}/vendor.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vendor_dlkm_a {img}/vendor_dlkm.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash system_dlkm_a {img}/system_dlkm.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash boot_a {img}/boot.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash init_boot_a {img}/init_boot.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vendor_boot_a {img}/vendor_boot.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vendor_kernel_boot_a {img}/vendor_kernel_boot.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash dtbo_a {img}/dtbo.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash pvmfw_a {img}/pvmfw.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vbmeta_vendor_a {img}/vbmeta_vendor.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vbmeta_system_a {img}/vbmeta_system.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vbmeta_a {img}/vbmeta.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} -w",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} set_active a",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} reboot",
+            ]
+            self.assertEqual(fb_lines, expected)
+
+            # Never disable verity/verification, never lock, never flash firmware.
+            for forbidden in (
+                "--disable-verity", "--disable-verification", "flashing lock",
+                "flash bootloader", "flash radio", "flash abl", "flash modem", "odm",
+            ):
+                self.assertNotIn(forbidden, res.stdout)
+
+    def test_non_dry_run_creates_missing_logical_partitions_on_slot_b(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = pathlib.Path(d)
+            res, calls = self._run_flash(
+                tmp,
+                dry_run="0",
+                slot="b",
+                logical_parts=["system_a", "vendor_a"],
+                forbid_mutations=False,
+            )
+            self.assertEqual(res.returncode, 0, msg=f"stdout:\n{res.stdout}\nstderr:\n{res.stderr}")
+            self.assertIn(f"fastboot -s {SERIAL} create-logical-partition system_b 0", calls)
+            self.assertIn(f"fastboot -s {SERIAL} create-logical-partition vendor_dlkm_b 0", calls)
+            self.assertIn(f"fastboot -s {SERIAL} flash system_b /releases/grizzly/2026122100/images/system.img", calls)
+            self.assertIn(f"fastboot -s {SERIAL} set_active b", calls)
+            self.assertIn(f"fastboot -s {SERIAL} -w", calls)
+            self.assertIn(f"fastboot -s {SERIAL} reboot", calls)
+
+    def test_requires_serial_and_release_and_checks_anti_rollback_and_min_firmware(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = pathlib.Path(d)
+            res_noser, calls = self._run_flash(tmp / "noser", serial=None)
+            self.assertNotEqual(res_noser.returncode, 0)
+            self.assertIn("VIBEOS_SERIAL", res_noser.stderr)
+            self.assertEqual(calls, [])
+
+            res_norel, _ = self._run_flash(tmp / "norel", create_release=False)
+            self.assertNotEqual(res_norel.returncode, 0)
+            self.assertIn("no signed release", res_norel.stderr)
+
+            # Phone running newer bootloader than December release -> anti-rollback refusal.
+            res_arb, _ = self._run_flash(
+                tmp / "arb",
+                vars_map={"version-bootloader": "spacecraft-17.4-16778811"},
+            )
+            self.assertNotEqual(res_arb.returncode, 0)
+            self.assertIn("anti-rollback refusal", res_arb.stderr)
+            self.assertNotIn("[dry-run]", res_arb.stdout)
+
+            # Phone still on October firmware -> must run flash-stock.sh first.
+            res_old, _ = self._run_flash(
+                tmp / "old",
+                vars_map={
+                    "version-bootloader": "spacecraft-17.4-16262255",
+                    "version-baseband": "a900a-MP_260716-260716-M-15880348",
+                },
+            )
+            self.assertNotEqual(res_old.returncode, 0)
+            self.assertIn("firmware too old", res_old.stderr)
+            self.assertNotIn("[dry-run]", res_old.stdout)
+
+            # Wrong product or locked bootloader refused.
+            res_prod, _ = self._run_flash(tmp / "prod", vars_map={"product": "macan"})
+            self.assertNotEqual(res_prod.returncode, 0)
+            self.assertIn("expected 'grizzly'", res_prod.stderr)
+
+            res_lock, _ = self._run_flash(tmp / "lock", vars_map={"unlocked": "no"})
+            self.assertNotEqual(res_lock.returncode, 0)
+            self.assertIn("not unlocked", res_lock.stderr)
 
 
 if __name__ == "__main__":

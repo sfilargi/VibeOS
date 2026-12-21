@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Source: AOSP device/google/gs-common/gs_watchdogd/sepolicy/gs_watchdogd.te:1-10
+# (verified against stock CP4A.261205.008.B2 system_ext_sepolicy.cil:5089-5092,5319-5327).
+
+# gs_watchdogd seclabel is specified in init.gs_watchdogd.rc
+type gs_watchdogd, domain, coredomain;
+type gs_watchdogd_exec, system_file_type, exec_type, file_type;
+
+init_daemon_domain(gs_watchdogd)
+
+allow gs_watchdogd watchdog_device:chr_file rw_file_perms;
+allow gs_watchdogd kmsg_device:chr_file rw_file_perms;
+allow gs_watchdogd sysfs:dir r_dir_perms;

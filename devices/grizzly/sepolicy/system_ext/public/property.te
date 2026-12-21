@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+# Mandatory system_ext property types referenced by stock CP4A.261205.008.B2
+# vendor_sepolicy.cil and system_ext_property_contexts (mapped into 202604.cil).
+# Ref: ref-pixel/device_google_zumapro-sepolicy/system_ext/public/property.te:5;
+#      ref-pixel/device_google_gs-common/esim/sepolicy/system_ext/public/property.te:2.
+
+# IMS properties (ims.reg_retry_time, ims.emergency_call_fail_cause):
+#   stock vendor_sepolicy.cil:534,535,537,14508-14511 (rild set/read)
+system_public_prop(ims_prop)
+
+# RIL extension properties (persist.rilext., rilext.):
+#   stock vendor_sepolicy.cil:534,535,537,10996-10999 (rild set/read)
+system_public_prop(system_ril_ext_prop)
+
+# Hardware backing device properties (dev.mnt.rootdisk.root, dev.mnt.dev.userdata):
+#   stock vendor_sepolicy.cil:534,535,537,6275,6278 (pixelstats_vendor read)
+system_public_prop(rootdisk_prop)
+system_public_prop(userdisk_prop)
+
+# Fingerprint screen protector config (persist.fingerprint.screenprotector.config):
+#   stock vendor_sepolicy.cil:534,535,537,14895-14907 (system_app set/read)
+system_public_prop(fingerprint_sp_prop)
+
+# Face HAL native properties (persist.device_config.pixel_faceauth.,
+# persist.com.google.hardware.biometrics.face.exp1.enabled):
+#   stock vendor_sepolicy.cil:534,535,10852,10855 (hal_face_default read)
+system_restricted_prop(device_config_faceauth_native_prop)
+system_restricted_prop(google_biometrics_face_prop)
+
+# Telephony NTN properties (telephony.ril.ntn_demo_mode, telephony.ril.ntn_sim_deact):
+#   ref-pixel/device_google_zumapro-sepolicy/system_ext/public/property.te:5;
+#   stock vendor_sepolicy.cil:534,535,537,14409,14412 (rild read)
+system_restricted_prop(telephony_ntn_demo_mode_prop)
+system_public_prop(telephony_ril_ntn_sim_deact_prop)
+
+# Provisioning profile mode (setupwizard.feature.provisioning_profile_mode):
+#   ref-pixel/device_google_gs-common/esim/sepolicy/system_ext/public/property.te:2;
+#   stock vendor/etc/init/hw/init.grizzly.rc:131-140;
+#   stock vendor_sepolicy.cil:534,535,537,9549-9552 (vendor_init set/read)
+system_public_prop(setupwizard_feature_prop)

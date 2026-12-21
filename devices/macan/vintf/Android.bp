@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
+// Isolated in its own Soong namespace so product/etc/vintf/compatibility_matrix.xml
+// does not collide with other VibeOS devices (e.g. grizzly).
+// Ref: ref-pixel/device_google_zumapro/Android.bp:1.
+
+soong_namespace {}
 
 vintf_compatibility_matrix {
     name: "vibeos_macan_product_compatibility_matrix",

@@ -204,7 +204,7 @@ cmd_keys() {
   [ "${1:-}" = init ] && [ -n "${2:-}" ] || die "usage: vos keys init <device>"
   local path="secret/data/vibeos/release-keys/$2"
   [ "$(bao_status "$path")" = 404 ] || die "release keys for $2 already exist in OpenBao (never overwritten)"
-  run bash "$RELEASE_TOOLS/keygen.sh" | bao_write "$path"
+  run bash "$RELEASE_TOOLS/keygen.sh" "$2" | bao_write "$path"
   echo "vos: release keys for $2 created in OpenBao $path"
 }
 

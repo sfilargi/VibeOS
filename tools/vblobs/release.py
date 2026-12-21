@@ -59,12 +59,19 @@ def dump_meta(dev: Device) -> dict:
         return json.load(f)
 
 
+def vbmeta_algorithm(dev: Device) -> str:
+    """AVB signing algorithm for vbmeta/vbmeta_system from device.json
+    (release.vbmeta.algorithm), defaulting to SHA256_RSA4096 (macan)."""
+    return release_cfg(dev).get("vbmeta", {}).get("algorithm", "SHA256_RSA4096")
+
+
 def expected_sha256(dev: Device, name: str, meta: dict | None = None) -> str:
     """The sha256 a shipped stock image must have.
 
-    init_boot on the phone is Magisk-patched (see dump.py), so its expected
-    hash is the verified stock copy recorded in device.json."""
-    if name == "init_boot":
+    On rooted device dumps where init_boot on the phone was Magisk-patched
+    (macan, see dump.py), device.json pins stock.init_boot_sha256; factory
+    dumps (grizzly) carry the verified init_boot hash directly in dump.json."""
+    if name == "init_boot" and "init_boot_sha256" in dev.raw["stock"]:
         return dev.raw["stock"]["init_boot_sha256"]
     meta = meta or dump_meta(dev)
     try:
@@ -272,10 +279,12 @@ def _pubkey_blob(avb_key: str) -> bytes:
         return open(t.name, "rb").read()
 
 
-def assemble(dev: Device, tf: str, avb_key: str, algorithm: str = "SHA256_RSA4096") -> bool:
+def assemble(dev: Device, tf: str, avb_key: str, algorithm: str | None = None) -> bool:
     """Make an unzipped, signed target-files dir ship the stock images and
     our vbmeta/vbmeta_system. avb_key is a private key path (in /dev/shm)."""
     r = release_cfg(dev)
+    if algorithm is None:
+        algorithm = vbmeta_algorithm(dev)
     staged = images_dir(dev)
     with open(os.path.join(staged, "manifest.json")) as f:
         manifest = json.load(f)
@@ -397,7 +406,7 @@ def populate_vintf_metadata(dev: Device, tf: str) -> None:
     version/configs into target-files so check_target_files_vintf and
     ota_from_target_files run the full real VINTF + kernel compatibility gate."""
     vintf_cfg = release_cfg(dev).get("vintf")
-    if not vintf_cfg:
+    if vintf_cfg is None:
         return
     images = os.path.join(tf, "IMAGES")
     meta = os.path.join(tf, "META")
@@ -409,8 +418,14 @@ def populate_vintf_metadata(dev: Device, tf: str) -> None:
     _extract_erofs_path(vendor_img, "/etc/vintf", os.path.join(tf, "VENDOR", "etc", "vintf"))
 
     odm_img = os.path.join(images, "odm.img")
-    _extract_erofs_path(odm_img, "/etc/build.prop", os.path.join(tf, "ODM", "etc", "build.prop"))
-    _extract_erofs_path(odm_img, "/etc/vintf", os.path.join(tf, "ODM", "etc", "vintf"))
+    if os.path.exists(odm_img):
+        _extract_erofs_path(odm_img, "/etc/build.prop", os.path.join(tf, "ODM", "etc", "build.prop"))
+        _extract_erofs_path(odm_img, "/etc/vintf", os.path.join(tf, "ODM", "etc", "vintf"))
+    else:
+        # Devices without a separate odm partition (e.g. Pixel / grizzly) carry
+        # /odm inside vendor.img (/vendor/odm); check_target_files_vintf.py:51
+        # resolves /odm from VENDOR/odm.
+        _extract_erofs_path(vendor_img, "/odm", os.path.join(tf, "VENDOR", "odm"))
 
     # Optional device quirk: some OEMs replace an ODM VINTF manifest with a
     # runtime procfs symlink resolved by the kernel at boot. When configured in

@@ -48,9 +48,11 @@
     "super_group": "google_dynamic_partitions",
     "super_group_size": 10733223936,
     "vbmeta": {
+      "algorithm": "MLDSA65",
       "chain": {"vbmeta_system": 1, "boot": 2, "vbmeta_vendor": 3, "init_boot": 4},
       "include": ["dtbo", "vendor_boot", "vendor_kernel_boot", "vendor_dlkm"]
     },
-    "vbmeta_system": {"include": ["system", "system_ext", "product", "system_dlkm", "pvmfw"]}
+    "vbmeta_system": {"include": ["system", "system_ext", "product", "system_dlkm", "pvmfw"]},
+    "vintf": {}
   }
 }

@@ -1,0 +1,12 @@
+//
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Isolate grizzly device-specific Soong modules (vintf compatibility matrix,
+// gs_watchdogd, and device overlays/shims) from other VibeOS device trees so
+// per-device install targets such as product/etc/vintf/compatibility_matrix.xml
+// never collide across products.
+// Ref: ref-pixel/device_google_zumapro/Android.bp:1;
+//      ref-pixel/device_google_gs-common/gs_watchdogd/watchdog.mk:3-4.
+
+soong_namespace {}

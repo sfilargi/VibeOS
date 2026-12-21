@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# Mandatory hardware device types referenced by stock CP4A.261205.008.B2 vendor
+# SEPolicy (plat_sepolicy_vers.txt = 202604 == PLATFORM_SEPOLICY_VERSION).
+# Declaring these in SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS causes Soong's
+# system_ext_mapping_file (system/sepolicy/Android.bp:381-390) to emit non-empty
+# <type>_202604 attributes in /system_ext/etc/selinux/mapping/202604.cil.
+
+# MediaTek T900 WWAN device nodes (/dev/wwan.*):
+#   stock vendor_file_contexts:199;
+#   stock vendor_sepolicy.cil:519,549,11798,13231,13423,13461,13592,13699,13806,13839,14034
+type mtk_wwan_device, dev_type, mlstrustedobject;
+
+# EdgeTPU device nodes (/dev/edgetpu-soc, /dev/edgetpu-limited):
+#   ref-pixel/device_google_gs-common/edgetpu/sepolicy/device.te:2;
+#   stock vendor_file_contexts:379,412;
+#   stock vendor_sepolicy.cil:519,549,552,8080,8139,8207,8338,8454
+type edgetpu_device, dev_type, isolated_compute_allowed_device, mlstrustedobject;
+
+# FIPS block device (/dev/block/by-name/fips):
+#   stock vendor_file_contexts:445;
+#   stock vendor_sepolicy.cil:519
+type fips_block_device, dev_type;
+
+# UFS internal firmware block device (/dev/block/platform/3c2d0000\.ufs/by-name/ufs_internal):
+#   stock vendor_file_contexts:644;
+#   stock vendor_sepolicy.cil:519,9084
+type ufs_internal_block_device, dev_type;

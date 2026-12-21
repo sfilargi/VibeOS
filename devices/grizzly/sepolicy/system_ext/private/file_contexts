@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# Source: AOSP device/google/gs-common/gs_watchdogd/sepolicy/file_contexts:1-5
+# (ref-pixel/device_google_gs-common/gs_watchdogd/sepolicy/file_contexts).
+
+# Platform watchdogd
+/system_ext/bin/gs_watchdogd            u:object_r:gs_watchdogd_exec:s0
+
+# Tensor watchdog character devices (/dev/watchdog0..9; AOSP plat_file_contexts
+# only labels /dev/watchdog without a trailing digit)
+/dev/watchdog[0-9]                      u:object_r:watchdog_device:s0

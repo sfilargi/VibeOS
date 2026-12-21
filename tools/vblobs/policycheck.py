@@ -15,6 +15,7 @@ Step:
 """
 
 import os
+import re
 import subprocess
 import tempfile
 
@@ -25,12 +26,47 @@ from .sepolicy import _read_from_image
 SEL = "etc/selinux"
 
 
+def _check_nonempty_mappings(cils_paths: list[str], plat_pub_cil: str, vendor_cil: str,
+                             ver: str, ctx_texts: dict[str, str]) -> list[str]:
+    """Return sorted versioned types that vendor contexts or typetransitions
+    depend on but that have no non-empty (typeattributeset <t>_<ver> (...))
+    in the compiled CIL set (catching silent empty-attribute breaks)."""
+    ver_attrs = set(re.findall(rf"\(typeattribute\s+([A-Za-z0-9_]+)_{re.escape(ver)}\)", plat_pub_cil))
+    if not ver_attrs:
+        return []
+    parts = []
+    for p in cils_paths:
+        with open(p) as f:
+            parts.append(f.read())
+    combined = "\n".join(parts)
+    mapped = set(re.findall(rf"\(typeattributeset\s+([A-Za-z0-9_]+)_{re.escape(ver)}\s+\([^)]+\)\)", combined))
+    vendor_types = set(re.findall(r"\(type\s+([A-Za-z0-9_]+)\)", vendor_cil))
+
+    needed: set[str] = set()
+    for text in ctx_texts.values():
+        for line in text.splitlines():
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            m = re.search(r"u:object_r:([A-Za-z0-9_]+):s0", line)
+            if m:
+                needed.add(m.group(1))
+    # Also require typetransition targets (e.g. vendor daemon domains declared in
+    # system_ext/public such as edgetpu_tachyon_server) to be mapped or defined.
+    for target in re.findall(r"\(typetransition\s+\S+\s+\S+\s+\S+\s+([A-Za-z0-9_]+)\)", vendor_cil):
+        if target not in vendor_types:
+            needed.add(target)
+
+    return sorted((needed & ver_attrs) - mapped)
+
+
 def policy_check(dev: Device) -> bool:
     out = os.path.join(SRC, "out/target/product", dev.codename)
     imgs = images_dir(dev)
     vend = _read_from_image(os.path.join(imgs, "vendor.img"), [
         f"/{SEL}/plat_sepolicy_vers.txt", f"/{SEL}/genfs_labels_version.txt", f"/{SEL}/plat_pub_versioned.cil",
-        f"/{SEL}/vendor_sepolicy.cil", f"/{SEL}/vendor_property_contexts", f"/{SEL}/vendor_file_contexts"])
+        f"/{SEL}/vendor_sepolicy.cil", f"/{SEL}/vendor_property_contexts", f"/{SEL}/vendor_file_contexts",
+        f"/{SEL}/vendor_service_contexts", f"/{SEL}/vendor_hwservice_contexts", f"/{SEL}/vndservice_contexts"])
     ver = vend[f"/{SEL}/plat_sepolicy_vers.txt"].strip()
     genfs = vend[f"/{SEL}/genfs_labels_version.txt"].strip()
 
@@ -66,6 +102,22 @@ def policy_check(dev: Device) -> bool:
             return False
         print(f"policy-check: policy compiles ({len(cils)} CIL files, vendor {ver}, genfs {genfs})")
 
+        missing_map = _check_nonempty_mappings(
+            cils,
+            vend[f"/{SEL}/plat_pub_versioned.cil"],
+            vend[f"/{SEL}/vendor_sepolicy.cil"],
+            ver,
+            {
+                "vendor_file_contexts": vend[f"/{SEL}/vendor_file_contexts"],
+                "vendor_property_contexts": vend[f"/{SEL}/vendor_property_contexts"],
+                "vendor_service_contexts": vend[f"/{SEL}/vendor_service_contexts"],
+            },
+        )
+        if missing_map:
+            print(f"policy-check: empty {ver} mappings for vendor-referenced types: {', '.join(missing_map)}")
+            return False
+        print(f"policy-check: vendor context/transition mappings ({ver}) non-empty OK")
+
         pcs = [c for c in (ours("system", "plat_property_contexts"),
                            ours("system_ext", "system_ext_property_contexts"),
                            ours("product", "product_property_contexts")) if c]
@@ -86,4 +138,14 @@ def policy_check(dev: Device) -> bool:
                 print(f"policy-check: {fc}:\n{(r.stdout + r.stderr).strip()}")
                 return False
         print(f"policy-check: {len(fcs)} file_contexts files OK")
+
+        for flag, name in (("-s", "vendor_service_contexts"),
+                           ("-l", "vendor_hwservice_contexts"),
+                           ("-v", "vndservice_contexts")):
+            ctx = stock_file(name)
+            r = subprocess.run([tool("checkfc"), flag, policy, ctx], capture_output=True, text=True)
+            if r.returncode:
+                print(f"policy-check: {name}:\n{(r.stdout + r.stderr).strip()}")
+                return False
+        print("policy-check: vendor service/hwservice/vndservice contexts OK")
     return True

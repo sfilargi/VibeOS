@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Source: AOSP device/google/gs-common/gs_watchdogd/init.gs_watchdogd.rc:1-10
+# (identical to stock CP4A.261205.008.B2 system_ext/etc/init/init.gs_watchdogd.rc:1-10).
+# Pet watchdog timer every half of its timeout period.
+service gs_watchdogd /system_ext/bin/gs_watchdogd
+    user root
+    class core
+    oneshot
+    seclabel u:r:gs_watchdogd:s0
+    shutdown critical
+
+on property:vendor.all.devices.ready=1
+    start gs_watchdogd

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+# Mandatory hardware vendor service types referenced by stock CP4A.261205.008.B2
+# vendor_service_contexts and vendor_sepolicy.cil (mapped into 202604.cil).
+
+# com.google.edgetpu.tachyon.IComputeService/default:
+#   ref-pixel/device_google_gs-common/edgetpu/sepolicy/service.te;
+#   stock vendor_service_contexts:31;
+#   stock vendor_sepolicy.cil:542,544,551,8165,8398,8428,11303,13640
+type edgetpu_tachyon_service, app_api_service, isolated_compute_allowed_service, service_manager_type;
+
+# android.hardware.neuralnetworks.IDevice/google-edgetpu:
+#   ref-pixel/device_google_gs-common/edgetpu/sepolicy/service.te;
+#   stock vendor_service_contexts:29;
+#   stock vendor_sepolicy.cil:542,544,551,8505,8577
+type edgetpu_nnapi_service, app_api_service, isolated_compute_allowed_service, service_manager_type;
+
+# {com,vendor}.google.hardware.biometrics.face.IFaceExt/default:
+#   stock vendor_service_contexts:45-46;
+#   stock vendor_sepolicy.cil:543,544,547,10858,10861
+type hal_face_ext_service, hal_service_type, protected_service, service_manager_type;
+
+# vendor.google.ambience_hub.IAmbienceHub{Consumer,Producer}Manager/default:
+#   stock vendor_service_contexts:50-51;
+#   stock vendor_sepolicy.cil:544,547,11273
+type hal_ambience_hub_service, hal_service_type, service_manager_type;
