@@ -566,6 +566,17 @@ class TestGrizzlyFlashVibeOS(unittest.TestCase):
             fake_vos = str(tmp / "vos")
             img = "/releases/grizzly/2026122100/images"
             expected = [
+                # Boot chain + vbmeta from the bootloader, as Google fastboot-info.txt;
+                # Pixel fastbootd has no vendor_boot (failed live on 2026-12-21).
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash boot_a {img}/boot.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash init_boot_a {img}/init_boot.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vendor_boot_a {img}/vendor_boot.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vendor_kernel_boot_a {img}/vendor_kernel_boot.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash dtbo_a {img}/dtbo.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash pvmfw_a {img}/pvmfw.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vbmeta_vendor_a {img}/vbmeta_vendor.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vbmeta_system_a {img}/vbmeta_system.img",
+                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vbmeta_a {img}/vbmeta.img",
                 f"[dry-run] {fake_vos} fastboot -s {SERIAL} reboot fastboot",
                 f"[dry-run] {fake_vos} fastboot -s {SERIAL} snapshot-update cancel",
                 f"[dry-run] {fake_vos} fastboot -s {SERIAL} delete-logical-partition system_a-cow",
@@ -576,15 +587,6 @@ class TestGrizzlyFlashVibeOS(unittest.TestCase):
                 f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vendor_a {img}/vendor.img",
                 f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vendor_dlkm_a {img}/vendor_dlkm.img",
                 f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash system_dlkm_a {img}/system_dlkm.img",
-                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash boot_a {img}/boot.img",
-                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash init_boot_a {img}/init_boot.img",
-                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vendor_boot_a {img}/vendor_boot.img",
-                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vendor_kernel_boot_a {img}/vendor_kernel_boot.img",
-                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash dtbo_a {img}/dtbo.img",
-                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash pvmfw_a {img}/pvmfw.img",
-                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vbmeta_vendor_a {img}/vbmeta_vendor.img",
-                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vbmeta_system_a {img}/vbmeta_system.img",
-                f"[dry-run] {fake_vos} fastboot -s {SERIAL} flash vbmeta_a {img}/vbmeta.img",
                 f"[dry-run] {fake_vos} fastboot -s {SERIAL} -w",
                 f"[dry-run] {fake_vos} fastboot -s {SERIAL} set_active a",
                 f"[dry-run] {fake_vos} fastboot -s {SERIAL} reboot",

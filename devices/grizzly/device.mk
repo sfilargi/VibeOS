@@ -66,9 +66,13 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += gs_watchdogd
 
 # Core hardware/platform system_ext properties from stock CP4A.261205.008.B2
-# system_ext/etc/build.prop:32,35 (pVM/compOS isolated compilation, RKP KeyMint).
+# system_ext/etc/build.prop:35 (RKP KeyMint).
+# Not ro.config.isolated_compilation_enabled (stock :32): AOSP sets it only together
+# with the CompOS APEX (packages/modules/Virtualization/build/apex/product_packages.mk:20-33);
+# alone it makes SystemServer.java:3392-3395 start IsolatedCompilationService, which is
+# not on the device, and system_server crash-loops (seen on the first grizzly boot,
+# 2026-12-21). CompOS is AOSP, not hardware; VibeOS does not ship it (macan neither).
 PRODUCT_SYSTEM_EXT_PROPERTIES += \
-    ro.config.isolated_compilation_enabled=true \
     remote_provisioning.use_cert_processor=false
 
 # Core hardware product properties from stock CP4A.261205.008.B2

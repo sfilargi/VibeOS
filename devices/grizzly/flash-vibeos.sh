@@ -54,6 +54,19 @@ case "$SLOT" in
 esac
 echo "target slot: $SLOT"
 
+# Boot chain and vbmeta are written from the bootloader, before fastbootd:
+# Pixel fastbootd does not expose vendor_boot (flashing it there fails with
+# "No such file or directory"). Same order as Google's factory image,
+# image-grizzly-cp4a.261205.008.b2.zip:fastboot-info.txt (boot, init_boot,
+# dtbo, vendor_kernel_boot, pvmfw, vendor_boot, vbmeta*, then
+# `reboot fastboot` and the logical partitions).
+say "boot chain and vbmeta (slot $SLOT, bootloader)"
+static_parts=$(list static)
+[ -n "$static_parts" ] || { echo "empty static partition list for $DEVICE" >&2; exit 1; }
+for p in $static_parts; do
+  fb flash "${p}_$SLOT" "$IMG/$p.img"
+done
+
 say "to fastbootd"
 to_fastbootd
 
@@ -73,13 +86,6 @@ dynamic_parts=$(list dynamic)
 [ -n "$dynamic_parts" ] || { echo "empty dynamic partition list for $DEVICE" >&2; exit 1; }
 for p in $dynamic_parts; do
   grep -qx "${p}_$SLOT" <<<"$existing" || fb create-logical-partition "${p}_$SLOT" 0
-  fb flash "${p}_$SLOT" "$IMG/$p.img"
-done
-
-say "boot chain and vbmeta (slot $SLOT)"
-static_parts=$(list static)
-[ -n "$static_parts" ] || { echo "empty static partition list for $DEVICE" >&2; exit 1; }
-for p in $static_parts; do
   fb flash "${p}_$SLOT" "$IMG/$p.img"
 done
 

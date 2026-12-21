@@ -97,6 +97,16 @@ class TestGrizzlyDeviceTreeCore(unittest.TestCase):
         self.assertIn("vibeos_grizzly:$(LOCAL_DIR)/vibeos_grizzly.mk", ap)
         self.assertIn("vibeos_grizzly-cp4a-userdebug", ap)
 
+    def test_isolated_compilation_property_only_with_compos(self):
+        # AOSP sets ro.config.isolated_compilation_enabled only with the CompOS APEX
+        # (packages/modules/Virtualization/build/apex/product_packages.mk). Alone, it makes
+        # system_server crash-loop (IsolatedCompilationService not found): first grizzly
+        # boot, 2026-12-21.
+        for dev in ("grizzly", "macan"):
+            mk = (VDIR / "devices" / dev / "device.mk").read_text(encoding="utf-8")
+            if "isolated_compilation_enabled=true" in mk:
+                self.assertIn("packages/modules/Virtualization/build/apex/product_packages.mk", mk)
+
     def test_sepolicy_declares_all_19_mandatory_public_types_and_gs_watchdogd(self):
         pub_dir = GRIZZLY_DIR / "sepolicy" / "system_ext" / "public"
         priv_dir = GRIZZLY_DIR / "sepolicy" / "system_ext" / "private"
