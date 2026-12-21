@@ -1,0 +1,80 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// VibeOSCamera (org.vibeos.camera): shared VibeOS v5.1 Compose camera app
+// built on AndroidX CameraX (camera-core, camera-camera2, camera-lifecycle,
+// camera-video, camera-extensions, camera-compose). Runs unchanged across all
+// VibeOS devices (overrides AOSP Camera2).
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// SDK-bounded Compose UI + pure-Kotlin logic library shared between
+// VibeOSCamera and host Robolectric Native Graphics tests (VibeOSCameraRoboTests).
+android_library {
+    name: "VibeOSCameraUiLib",
+    defaults: ["RamsCompose-defaults"],
+    manifest: "ui/AndroidManifest.xml",
+    srcs: [
+        "core/**/*.kt",
+        "ui/src/**/*.kt",
+    ],
+    static_libs: [
+        "RamsDesignSystem",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+android_app {
+    name: "VibeOSCamera",
+    defaults: ["RamsCompose-defaults"],
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    overrides: ["Camera2"],
+    certificate: "platform",
+    product_specific: true,
+    sdk_version: "current",
+    min_sdk_version: "35",
+    // camera-extensions AAR merges optional <uses-library android:name="androidx.camera.extensions.impl" />
+    // which is satisfied by device-layer extensions providers at runtime (or omitted when absent).
+    enforce_uses_libs: false,
+    static_libs: [
+        "RamsDesignSystem",
+        "VibeOSCameraUiLib",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.camera_camera-camera2",
+        "androidx.camera_camera-compose",
+        "androidx.camera_camera-core",
+        "androidx.camera_camera-extensions",
+        "androidx.camera_camera-lifecycle",
+        "androidx.camera_camera-video",
+        "androidx.camera.viewfinder_viewfinder-compose",
+        "androidx.camera.viewfinder_viewfinder-core",
+        "androidx.core_core",
+        "androidx.core_core-ktx",
+        "androidx.lifecycle_lifecycle-runtime-ktx",
+        "kotlinx_coroutines_android",
+        "kotlinx_coroutines_guava",
+    ],
+    optimize: {
+        enabled: false,
+    },
+    required: [
+        "vibeos-camera-default-permissions.xml",
+    ],
+}
+
+prebuilt_etc {
+    name: "vibeos-camera-default-permissions.xml",
+    product_specific: true,
+    sub_dir: "default-permissions",
+    src: "etc/vibeos-camera-default-permissions.xml",
+}

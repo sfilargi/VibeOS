@@ -25,6 +25,7 @@ EXPECTED_APP_GLYPHS = {
     "AppStore": "Download",
     "Calculator": "Calculator",
     "Calendar": "Calendar",
+    "Camera": "Camera",
     "Clock": "AlarmClock",
     "Files": "Folder",
     "Keyboard": "Type",

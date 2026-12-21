@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Host tests for the macan Camera2 Extensions stack (W3.32-W3.35)."""
+"""Host tests for the macan Camera2/CameraX Extensions provider (devices/macan/camera-ext)."""
 import os
 import subprocess
 import unittest
@@ -17,13 +17,13 @@ JAVAC = os.path.join(TOP, "prebuilts/jdk/jdk21/linux-x86/bin/javac")
 
 
 class MacanCameraExtPort(unittest.TestCase):
-    def test_ports_txt_entries(self):
+    def test_ports_txt_entries_are_extensions_only(self):
         with open(os.path.join(MACAN, "ports.txt")) as f:
             parsed = parse(f.read())
-        # Several libs come out of one stock APK, so APK entries are keyed by zip_entry.
         entries = {e["path"]: e for e in parsed if "zip_entry" not in e}
         apk_libs = {e["zip_entry"]: e for e in parsed if "zip_entry" in e}
 
+        # Extension APS JNI bridges + OpenCL sphal wrapper.
         for lib in (
             "/lib64/libAPSClient-cmd-jni-extension.oplus.so",
             "/lib64/libOplusStringJNI-extension.oplus.so",
@@ -36,45 +36,17 @@ class MacanCameraExtPort(unittest.TestCase):
             self.assertEqual(e["kind"], "lib")
             self.assertEqual(len(e["sha256"]), 64)
 
-        # System-camera (non-extension) APS JNI libs for com.oplus.camera.
-        for lib in (
+        # System-camera (non-extension) and OplusCamera.apk-extracted blobs must NOT be shipped.
+        for removed in (
             "/lib64/libOplusStringJNI.so",
             "/lib64/libAPSClient-cmd-jni.so",
             "/lib64/libAPSClient-jni.so",
             "/lib64/libAPSClient-alog-jni.so",
+            "/lib64/libNativeWinBuffExchange.so",
         ):
-            e = entries[lib]
-            self.assertEqual(e["image"], "my_product")
-            self.assertEqual(installed(e), "system_ext")
-            self.assertEqual(installed_path(e), lib)
-            self.assertEqual(e["kind"], "lib")
-            self.assertEqual(len(e["sha256"]), 64)
-
-        # Dlopened by libAPSClient-jni.so for the APS hardware-buffer ops; stock system_ext.
-        nwbe = entries["/lib64/libNativeWinBuffExchange.so"]
-        self.assertEqual(nwbe["image"], "system_ext")
-        self.assertEqual(installed(nwbe), "system_ext")
-        self.assertEqual(nwbe["kind"], "lib")
-        self.assertEqual(
-            nwbe["sha256"],
-            "30ec27d53ec498ac2e738f1c02decfb065667b9253d276a3d4abaa048c23c478",
-        )
-
-        # sha256 of the lib inside the stock APK (the APK's own hash differs).
-        for stem, sha in (
-            ("libJniMetaTransform", "8a58bf9211f4e33df966bb52427ec8753147f8acad380a8bb9401cc9d3564c85"),
-            ("libFormatConverter", "879532f7b2826541bae1e5cd70e2f6fbad11ac791658970607f3959a61d911f9"),
-        ):
-            apk_lib = apk_libs[f"lib/arm64-v8a/{stem}.so"]
-            self.assertEqual(apk_lib["sha256"], sha)
-            self.assertEqual(apk_lib["image"], "my_product")
-            self.assertEqual(apk_lib["path"], "/app/OplusCamera/OplusCamera.apk")
-            self.assertEqual(installed(apk_lib), "system_ext")
-            self.assertEqual(apk_lib["kind"], "lib")
-            self.assertEqual(installed_path(apk_lib), f"/lib64/{stem}.so")
-            name, bp = module(apk_lib)
-            self.assertEqual(name, stem)
-            self.assertIn("system_ext_specific: true", bp)
+            self.assertNotIn(removed, entries)
+        self.assertNotIn("lib/arm64-v8a/libJniMetaTransform.so", apk_libs)
+        self.assertNotIn("lib/arm64-v8a/libFormatConverter.so", apk_libs)
 
         ext_jar = entries["/framework/androidx.camera.extensions.impl.jar"]
         self.assertEqual(ext_jar["kind"], "jar")
@@ -116,7 +88,6 @@ class MacanCameraExtPort(unittest.TestCase):
                 "libapssuspend-jni.oplus.so",
             ],
         )
-        # libnativeloader requires every entry in public.libraries-oplus.txt to end in .oplus.so.
         for lib in libs:
             self.assertTrue(lib.endswith(".oplus.so"), lib)
 
@@ -165,7 +136,7 @@ class MacanCameraExtPort(unittest.TestCase):
         }
         self.assertEqual(users, {"SYSTEM", "FULL"})
 
-    def test_sepolicy_opluscamera_app(self):
+    def test_sepolicy_opluscamera_app_extensions_only(self):
         with open(os.path.join(SEPOL, "opluscamera_app.te")) as f:
             te = f.read()
         self.assertIn("app_domain(opluscamera_app)", te)
@@ -186,6 +157,11 @@ class MacanCameraExtPort(unittest.TestCase):
             "domain=opluscamera_app type=opluscamera_app_data_file",
             seapp,
         )
+        self.assertNotIn("name=com.oplus.camera", seapp)
+
+        with open(os.path.join(SEPOL, "cameraserver.te")) as f:
+            cam_te = f.read()
+        self.assertNotIn("exported_system_prop", cam_te)
 
     def test_oplus_build_properties_set_in_mk_not_hardcoded_in_java(self):
         with open(os.path.join(CAMEXT, "camera-ext.mk")) as f:

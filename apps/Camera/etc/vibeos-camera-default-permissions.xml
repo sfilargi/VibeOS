@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+
+     Default runtime grants for the built-in VibeOS Camera app (org.vibeos.camera).
+     Matches AOSP DefaultPermissionGrantPolicy for the system camera (CAMERA +
+     RECORD_AUDIO, fixed="false" so the user may revoke either in Settings). -->
+<exceptions>
+    <exception package="org.vibeos.camera">
+        <permission name="android.permission.CAMERA" fixed="false" />
+        <permission name="android.permission.RECORD_AUDIO" fixed="false" />
+    </exception>
+</exceptions>

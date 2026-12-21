@@ -28,10 +28,12 @@ PRODUCT_PACKAGES += \
 # staged outside git by `vos fonts fetch` from prebuilts/fonts.txt).
 $(call inherit-product, vendor/vibeos/ui/fonts/fonts.mk)
 
-# Phase 5: Essential tools and local media (VibeOSCamera is wired via
-# devices/macan/camera-app-3b/camera-app-3b.mk; DocumentsUI stays installed
+# Phase 5: Essential tools and local media (VibeOSCamera is shared across all
+# devices via apps/Camera on AndroidX CameraX; DocumentsUI stays installed
 # headless under VibeOSRamsDocumentsUIRes to preserve SAF pickers).
 PRODUCT_PACKAGES += \
+    VibeOSCamera \
+    vibeos-camera-default-permissions.xml \
     RamsNotes \
     RamsCalculator \
     RamsClock \

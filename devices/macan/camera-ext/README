@@ -1,62 +1,38 @@
-Stock Camera2/CameraX Extensions & CameraUnit SDK Stack for OnePlus 15R (macan)
+Camera2/CameraX Extensions Provider for OnePlus 15R (macan)
 
-Backlog items: W3.32, W3.33, W3.34, W3.35.
-RE spec: ~/.cache/vibeos/home/review/camera-ext-spec-2026-12-14.md
-Companion specs:
+Backlog items: W3.32, W3.33, W3.34, W3.35 (trimmed in v37-camera to Extensions-only).
+RE specs:
+- ~/.cache/vibeos/home/review/camera-ext-spec-2026-12-14.md
 - ~/.cache/vibeos/home/review/camera-app-spec-2026-12-14.md (section 3, W3.35 capability table)
 - ~/.cache/vibeos/home/review/oplus-camera-re-2026-12-13.md
-- vendor/vibeos/devices/macan/camera/README (cameraserver contract, frameworks/av patch)
-- vendor/vibeos/devices/macan/camera-app/README (W3.31 Camera2 10005/10016 hooks)
 
-What was ported:
+What is shipped on macan (device layer only; shared apps/Camera has zero Oplus code):
 - W3.32 (SELinux domain `opluscamera_app`):
-  - devices/macan/sepolicy/local/private/opluscamera_app.te: gives the compat-mapped
+  - `devices/macan/sepolicy/local/private/opluscamera_app.te`: gives the compat-mapped
     `opluscamera_app` type its AOSP `app_domain`, `net_domain`, `mlstrustedsubject`,
-    `opluscamera_app_data_file` (required because stock vendor CIL adds
-    `opluscamera_app_202504` to `mlstrustedsubject`, excluding it from generic
-    `app_data_file` write rules in AOSP `app.te`), AIDL `system_suspend_server`
-    access (for `libapssuspend-jni.oplus.so`), `gpuservice`, `horae_service`,
-    core Android services, `cgroup`/`cgroup_v2`, `vendor_camera_update_data_file`,
-    and `vendor_persist_camera_prop`. Stock vendor policy supplies the vendor/odm
-    side (`hal_camera_client` / `IOfflineCameraService`, QDSP/XDSP for QNN/HTP,
-    `hal_cameraextension_hwservice`, `hal_sendextcamcmd_hwservice`,
-    `vendor_camera_data_file`, `cameraserver` `process:setsched`).
-  - devices/macan/sepolicy/local/private/seapp_contexts: assigns platform-signed
+    `opluscamera_app_data_file`, `system_suspend_server` access (for
+    `libapssuspend-jni.oplus.so`), `gpuservice`, `horae_service`, core Android services,
+    `cgroup`/`cgroup_v2`, `vendor_camera_update_data_file`, and `vendor_persist_camera_prop`.
+    Immutable stock vendor policy supplies the vendor/odm side (`hal_camera_client` /
+    `IOfflineCameraService`, QDSP/XDSP for QNN/HTP, `vendor_camera_data_file`).
+  - `devices/macan/sepolicy/local/private/seapp_contexts`: assigns platform-signed
     `com.android.cameraextensions` (AOSP `CameraExtensionsProxy`) and
     `com.android.oemextensions` (ported `ExtensionsService.apk`) to
     `domain=opluscamera_app type=opluscamera_app_data_file`.
-- W3.33 (APS client libraries, byte-identical via devices/macan/ports.txt):
+- W3.33 (Extension APS JNI libraries, byte-identical via `devices/macan/ports.txt`):
   - `/system_ext/lib64/libAPSClient-cmd-jni-extension.oplus.so` (APS JNI -> sphal `libAlgoProcess.so`)
   - `/system_ext/lib64/libOplusStringJNI-extension.oplus.so` (config decryption -> sphal `libOplusSecurity.so`)
   - `/system_ext/lib64/libapssuspend-jni.oplus.so` (APS wake-lock -> `ISystemSuspend/default`)
   - `/system_ext/lib64/libOpenCL_system.so` (sphal OpenCL wrapper for QNN GPU / APS format conversion)
-  - System-camera (non-extension) APS JNI bridges (`my_product` -> `/system_ext/lib64/`, loaded
-    by `com.oplus.camera.unit.sdk.jar` when `ApsUtils.shouldUseExtensionJni()` is `false` for
-    `com.oplus.camera`):
-    - `/system_ext/lib64/libOplusStringJNI.so` (config decryption -> sphal `libOplusSecurity.so`)
-    - `/system_ext/lib64/libAPSClient-cmd-jni.so` (APS Cmd JNI -> sphal `libAlgoProcess.so`)
-    - `/system_ext/lib64/libAPSClient-jni.so` (APS default JNI fallback -> sphal `libAlgoProcess.so`)
-    - `/system_ext/lib64/libAPSClient-alog-jni.so` (APS logging -> sphal `libalog.so`)
-    - `/system_ext/lib64/libJniMetaTransform.so` (extracted via `zip_entry` from stock
-      `OplusCamera.apk` for `ApsTotalResult` `capture_meta` parsing; APK itself is not shipped)
-  - `/system_ext/etc/public.libraries-oplus.txt`: exposes the three `.oplus.so` libraries to apps
-    (filename matches `libnativeloader`'s `public.libraries-<company>.txt` rule).
-- W3.34 (CameraUnit SDK + reusable oplus-framework compat shim):
+  - `/system_ext/etc/public.libraries-oplus.txt`: exposes the three `.oplus.so` libraries to apps.
+- W3.34 (CameraUnit SDK + clean-room compat shim):
   - `/system_ext/framework/com.oplus.camera.unit.sdk.jar` (byte-identical stock jar from
     `my_product:/product_overlay/framework/`, staged via `ports.txt` into `system_ext`).
-  - `/system_ext/framework/vibeos-oplus-camera-compat.jar` (our clean-room Java shim,
-    `platform_apis: true`, covering all 13 linked `oplus-framework.jar` classes / 34 members
-    plus reflectively probed `com.oplus.wrapper.hardware.camera2.CameraCharacteristics` and
-    `android.hardware.camera2.IOplusCameraManager`):
-    - Real Camera2 metadata helpers (`OplusCameraManager.getEmptyCameraMetadataNative`,
-      `generateTotalCaptureResult`, `getMetadataTag`, `metaDataValueConvert`) and real
-      fail-soft Binder IPC to VibeOS cameraserver (`media.camera` txns 10001..10025,
-      including `sendOplusExtCamCmd` for future option 3b VibeOS Camera app).
-    - Real pass-through wrappers (`com.oplus.wrapper.hardware.camera2.{CaptureResult,
-      CameraCharacteristics, impl.CameraMetadataNative}`, `com.oplus.wrapper.os.{SystemProperties,
-      Trace}`, `android.os.OplusSystemProperties`, `com.oplus.os.{OplusBuild, OplusUsbEnvironment}`).
-    - Clean no-op osense stubs (`com.oplus.osense.{OsenseResClient, OsenseResEventClient}` and
-      `eventinfo.{EventConfig, OsenseEventCallback, OsenseEventResult}`).
+  - `/system_ext/framework/vibeos-oplus-camera-compat.jar` (clean-room Java shim covering all
+    linked `oplus-framework.jar` classes: real Camera2 metadata helpers, pass-through Camera2 /
+    SystemProperties / Trace / OplusBuild / OplusUsbEnvironment wrappers, no-op osense stubs,
+    and safe no-op stubs for legacy `media.camera` private transactions 10001..10025 since
+    VibeOS runs unmodified AOSP `cameraserver`).
   - `/system_ext/etc/permissions/com.oplus.camera.unit.sdk.xml`: declares
     `vibeos-oplus-camera-compat`, `com.oplus.camera.unit.sdk`, and alias
     `com.oppo.camera.unit.sdk` with `dependency="vibeos-oplus-camera-compat"`.
@@ -68,122 +44,31 @@ What was ported:
     package `com.android.oemextensions`, not privileged).
   - `/system_ext/etc/permissions/vibeos-camera-extensions.xml`: overrides
     `/odm/etc/permissions/fake_camera_extensions.xml` (`SystemConfig` reads `odm` before
-    `system_ext`, last writer wins) and sets `dependency="com.oplus.camera.unit.sdk"` so
-    AOSP `CameraExtensionsProxy` (`com.android.cameraextensions`) resolves
-    `UnitInitializerImpl` and `ExtensionClient` in-process via `LocalAdvancedExtenderImpl`,
-    while third-party CameraX apps forward over binder to `com.android.oemextensions/.ExtensionsService`.
+    `system_ext`) and sets `dependency="com.oplus.camera.unit.sdk"` so AOSP
+    `CameraExtensionsProxy` (`com.android.cameraextensions`) resolves `UnitInitializerImpl` and
+    `ExtensionClient` in-process via `LocalAdvancedExtenderImpl` (used by AndroidX CameraX 1.7
+    `ExtensionsManager` via standard Camera2 Extensions), while older third-party CameraX apps
+    forward over binder to `com.android.oemextensions/.ExtensionsService`.
   - `/system_ext/etc/sysconfig/vibeos-camera-ext-sysconfig.xml`: hidden-API whitelist for
     `com.android.cameraextensions` and `com.android.oemextensions`, plus `install-in-user-type`
     (`SYSTEM`, `FULL`) for `com.android.oemextensions`.
-- Host tests: `devices/macan/camera-ext/tests/` (JUnit tests of the compat shim) and
-  `tools/vblobs/tests/test_camera_ext.py` (wired into `./vos test`).
+- Host tests: `devices/macan/camera-ext/tests/` and `tools/vblobs/tests/test_camera_ext.py`.
 
 Expected capabilities on macan (from immutable `/odm/etc/camera/config/camera_unit_config`):
 - `EXTENSION_NIGHT` (type 4): camera `"0"` (rear) and camera `"1"` (front), HAL op mode `0x8019`,
   formats JPEG (256) & YUV_420_888 (35), capture latency 100-7000 ms, APS `couple_hdr`/`turbo_hdr`/`mfnr`.
 - `EXTENSION_BOKEH` (type 2): camera `"0"` (rear), HAL op mode `0x8011` (`OplusSATPortrait`),
   formats JPEG (256) & YUV_420_888 (35), capture latency 100-10000 ms, APS `bokeh`/`mfnr`.
-- `EXTENSION_AUTOMATIC`, `EXTENSION_HDR`, `EXTENSION_FACE_RETOUCH`: unsupported (unlike odm's
-  fake stub, which advertised all 5 with no processing).
+- `EXTENSION_AUTOMATIC`, `EXTENSION_HDR`, `EXTENSION_FACE_RETOUCH`: unsupported.
 
-Deviations from stock, with reason:
-- `com.oplus.camera.unit.sdk.jar` and `ExtensionsService.apk` moved to `/system_ext/` (stock
-  placed them in `/my_product/product_overlay/framework/` and `/system/app/`): VibeOS keeps
-  the generic `/system` image device-free and replaces `/my_product` separately; `/system_ext`
-  places jars in ART's platform hidden-API domain and gives shared linker namespace access.
-- Soong module names `port_androidx.camera.extensions.impl` (keeping installed filename
-  `androidx.camera.extensions.impl.jar` via `stem`) and `port_ExtensionsService`: avoids
-  colliding with AOSP's sample modules under `frameworks/ex/camera2/extensions/`.
-- `androidx.camera.extensions.impl` library XML declares `dependency="com.oplus.camera.unit.sdk"`:
-  needed because we keep AOSP's unmodified `CameraExtensionsProxy` (whose manifest only lists
-  `uses-library androidx.camera.extensions.impl`) rather than shipping stock's proxy APK.
-- `public.libraries-oplus.txt` lists only the 3 shipped `.oplus.so` camera libraries (omitting
-  stock's 6 unshipped satellite/soundtouch/superNight entries so there are no dangling names).
-- `OplusCameraManager.preOpenCamera`/`sendOplusExtCamCmd` rely on VibeOS cameraserver to check
-  `com.oplus.permission.safe.CAMERA` instead of throwing client-side, and omit stock's
-  `content://com.oplus.camera.entry` pre-bind call (no `OplusCamera.apk`).
-- `OplusSystemProperties` omits stock's userdebug `OplusPropertyList` whitelist check (which
-  would throw `IllegalArgumentException` without stock's `OplusPropertyList`).
-- `com.oplus.wrapper.os.SystemProperties` omits stock's `OplusFrameworkStatsLog` lab-mode
-  telemetry upload (Owner Rule 3).
-- `camera-ext.mk` sets stock CPH2771 `ro.build.version.oplus.api=40`,
-  `ro.build.version.oplus.sub_api=25`, and `ro.build.version.oplusrom=V17.0.0` via
-  `PRODUCT_SYSTEM_EXT_PROPERTIES` (matching stock `system_ext/etc/build.prop:184-185` and
-  `my_product/build.prop:95`) so both `OplusBuild.VERSION` and stock native camera/APS
-  libraries read the real stock values; `OplusBuild.VERSION` falls back to stock's unknown
-  defaults (`"unknown"`, `UNKNOWN`, `1`) when unset.
-
-Left out and why:
-- HEIF encoder helpers (`liboplusheifwriter.so`, `libHeifEncoderWrapper.so`,
-  `libHeifWinBufExchg-jni.so`, `libNativeWinBuffExchange.so`): `liboplusheifwriter.so`
-  references two pre-AOSP-17 `MediaCodec`/`Surface` C++ symbols absent in our build.
-  Disassembly of `loadAPSAdapterLib()` in `libAPSClient-cmd-jni-extension.oplus.so` confirms
-  HEIF `dlopen` failures are non-fatal, and NIGHT/BOKEH extensions only output JPEG/YUV.
-- Telemetry (`com.oplus.statistics.provider`) and cloud RUS updates (`com.oplus.romupdate`):
-  excluded per Owner Rule 3; `OplusTrack` and `UpdateRUSData` inside the byte-identical SDK
-  jar fail soft when those providers are absent.
-- OnePlus `osense` / `onetrace` / `cabc` / `linearmotor` SELinux service rules: those OEM
-  daemons are not shipped on VibeOS.
-- CameraUnit SDK `com.oplus.camera.unit.sdk.adapter.jar`: unused by extensions and superseded
-  by `com.oplus.camera.unit.sdk.jar`.
-
-Reusability for option 3b (VibeOS Camera app on CameraUnit SDK):
-- Any VibeOS camera app declaring `<uses-library android:name="com.oplus.camera.unit.sdk" />`
-  automatically inherits `vibeos-oplus-camera-compat.jar` (including `OplusCameraManager`,
-  `IOplusCameraManager.Cmd`, metadata helpers, and Camera2 wrappers) and can be assigned
-  `domain=opluscamera_app type=opluscamera_app_data_file` in `seapp_contexts`.
-
-On-phone checks (userdebug; no adb used during build):
-1. Verify library override won over odm's fake_camera_extensions.xml and SDK chain is wired:
-   adb shell dumpsys package libraries | grep -E "camera\.extensions|camera\.unit|oplus-camera-compat"
-   Expected:
-     androidx.camera.extensions.impl -> (jar) /system_ext/framework/androidx.camera.extensions.impl.jar
-     com.oplus.camera.unit.sdk -> (jar) /system_ext/framework/com.oplus.camera.unit.sdk.jar
-     com.oppo.camera.unit.sdk -> (jar) /system_ext/framework/com.oplus.camera.unit.sdk.jar
-     vibeos-oplus-camera-compat -> (jar) /system_ext/framework/vibeos-oplus-camera-compat.jar
-   (Must NOT point to /odm/framework/androidx.camera.extensions.impl.fake.jar.)
-
-2. Verify ExtensionsService is installed, platform-signed, and has no privapp crash at boot:
-   adb shell dumpsys package com.android.oemextensions | grep -E "codePath|usesLibraries|usesOptionalLibraries|seInfo"
-   adb shell dumpsys package com.android.cameraextensions | grep -E "codePath|usesOptionalLibraries|seInfo"
-   Expected:
-     com.android.oemextensions: codePath=/system_ext/app/port_ExtensionsService, seInfo=platform:targetSdkVersion=37
-     com.android.cameraextensions: seInfo=platform:targetSdkVersion=37
-
-3. Verify ro.camerax.extensions.enabled, Oplus build properties, and public.libraries-oplus.txt:
-   adb shell getprop ro.camerax.extensions.enabled
-   Expected: true
-   adb shell getprop ro.build.version.oplus.api
-   adb shell getprop ro.build.version.oplus.sub_api
-   adb shell getprop ro.build.version.oplusrom
-   Expected: 40, 25, V17.0.0
-   adb shell cat /system_ext/etc/public.libraries-oplus.txt
-   Expected: libAPSClient-cmd-jni-extension.oplus.so, libOplusStringJNI-extension.oplus.so, libapssuspend-jni.oplus.so
-
-4. Verify CameraExtensionCharacteristics reports ONLY stock macan extensions (NIGHT on 0/1, BOKEH on 0):
-   Run any Camera2/CameraX extensions probe app (e.g., CameraX Extensions sample or GrapheneOS/LineageOS
-   Aperture, or an instrumentation test calling CameraManager.getCameraExtensionCharacteristics(id)
-   .getSupportedExtensions() for camera IDs "0" and "1").
-   Expected:
-     Camera "0": [2 (EXTENSION_BOKEH), 4 (EXTENSION_NIGHT)]
-     Camera "1": [4 (EXTENSION_NIGHT)]
-     (If [0, 1, 2, 3, 4] appear on both cameras, odm's fake stub loaded instead of stock!)
-
-5. Verify SELinux domain, APS library init, and real HAL op modes during NIGHT / BOKEH capture:
-   adb logcat -c
-   (Open a CameraX/Camera2 Extensions app, select Night on rear camera 0 and take a photo,
-    then select Portrait/Bokeh on camera 0 and take a photo, then Night on front camera 1.)
-   adb shell ps -AZ | grep -E "cameraextensions|oemextensions"
-   Expected: both processes labeled u:r:opluscamera_app:s0 (not untrusted_app or platform_app).
-
-   adb shell dumpsys media.camera | grep -E "Client|Operating mode|Stream"
-   Expected while NIGHT session is active: Operating mode 0x8019 (32793)
-   Expected while BOKEH session is active: Operating mode 0x8011 (32785)
-
-   adb logcat -d | grep -E "ExtensionClient|LocalAdvancedExtenderImpl|libAlgoProcess|OplusCameraService|avc:.*opluscamera_app"
-   Expected:
-     - "libAlgoProcess.so dlopen success" (from ALGO_JNI / libAPSClient-cmd-jni-extension.oplus.so)
-     - "apk using camera extensions, skip authorization" (from OplusCameraService if persist.camera.assert.panic=true)
-     - Zero fatal NoClassDefFoundError / UnsatisfiedLinkError / SecurityException
-     - Zero blocking avc: denied lines for opluscamera_app on IOfflineCameraService, qdsp/xdsp, or opluscamera_app_data_file
-     - Non-fatal "libHeifEncoderWrapper.so dlopen failed" log line is expected (HEIF omitted) and does not abort APS init.
+Why unmodified AOSP `cameraserver` and `CameraManager`/`CameraDeviceImpl` work with zero patches:
+- `ExtensionSessionProcessorImpl.initSession()` passes `0x8019`/`0x8011` via `setSessionType()`,
+  which AOSP 17 `CameraAdvancedExtensionSessionImpl` forwards directly to `SessionConfiguration`.
+- `CommonRequestTask` sets `com.oplus.is.sdk.camera.package = {1}`, which is an advertised QTI
+  session key (`ChiContext::AddAvailableKeys`), so unmodified AOSP `Camera3Device` forwards it
+  verbatim to the vendor HAL (`StaticSupportCapabilities::InitPackageName`), entering the full
+  OEM usecase without `com.oplus.packageName` injection or private `media.camera` transactions.
+- Non-extension system-camera APS JNI libraries (`libOplusStringJNI.so`, `libAPSClient-cmd-jni.so`,
+  `libAPSClient-jni.so`, `libAPSClient-alog-jni.so`, `libNativeWinBuffExchange.so`) and
+  `OplusCamera.apk`-extracted libraries (`libJniMetaTransform.so`, `libFormatConverter.so`) are
+  not loaded when `ApsUtils.shouldUseExtensionJni() == true` and are removed from `ports.txt`.

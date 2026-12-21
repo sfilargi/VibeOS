@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 15:29:12 -0800
+Subject: [PATCH] nativewindow: treat Qualcomm P010 Venus (0x7FA30C0A) as YUV
+ in AHardwareBuffer_formatIsYuv
+
+Qualcomm QTI Gralloc defines HAL_PIXEL_FORMAT_YCbCr_420_P010_VENUS
+(0x7FA30C0A) for 10-bit 4:2:0 YUV buffers used by Qualcomm camera and
+media pipelines. AOSP AHardwareBuffer_lockPlanes() rejects formats not
+accepted by AHardwareBuffer_formatIsYuv(), leaving the CbCr plane empty.
+Accept 0x7FA30C0A alongside AHARDWAREBUFFER_FORMAT_YCbCr_P010 as a
+generic Qualcomm format fix (no-op on non-Qualcomm devices).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: I29267d8075d9d5f9664ffbb014581998a9ee0db4
+---
+ libs/nativewindow/AHardwareBuffer.cpp | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/libs/nativewindow/AHardwareBuffer.cpp b/libs/nativewindow/AHardwareBuffer.cpp
+index fa71a787cd..80d637aba0 100644
+--- a/libs/nativewindow/AHardwareBuffer.cpp
++++ b/libs/nativewindow/AHardwareBuffer.cpp
+@@ -764,6 +764,11 @@ bool AHardwareBuffer_formatIsYuv(uint32_t format) {
+         case AHARDWAREBUFFER_FORMAT_YCbCr_422_I:
+         case AHARDWAREBUFFER_FORMAT_YCbCr_P010:
+         case AHARDWAREBUFFER_FORMAT_YCbCr_P210:
++        // Qualcomm HAL_PIXEL_FORMAT_YCbCr_420_P010_VENUS (QTI gralloc 10-bit 4:2:0 YUV).
++        // Accepting it in AHardwareBuffer_formatIsYuv lets AHardwareBuffer_lockPlanes()
++        // return all YCbCr planes for 10-bit Qualcomm camera/media buffers; no-op on
++        // non-Qualcomm devices.
++        case 0x7FA30C0A:
+             return true;
+         default:
+             return false;
+-- 
+2.47.3
+

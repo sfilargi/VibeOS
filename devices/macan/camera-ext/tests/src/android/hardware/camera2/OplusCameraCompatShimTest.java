@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package android.hardware.camera2;
 
-import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -14,9 +13,6 @@ import android.hardware.camera2.impl.CameraMetadataNative;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Environment;
-import android.os.IBinder;
-import android.os.Parcel;
-import android.os.RemoteException;
 import android.os.SystemProperties;
 import android.os.Trace;
 
@@ -28,63 +24,15 @@ import com.oplus.osense.eventinfo.EventConfig;
 import com.oplus.osense.eventinfo.OsenseEventCallback;
 import com.oplus.osense.eventinfo.OsenseEventResult;
 
-import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
 import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 
 public class OplusCameraCompatShimTest {
-    private static final class RecordingBinder implements IBinder {
-        static final class Txn {
-            final int code;
-            final List<Object> items;
-            final int flags;
-
-            Txn(int code, List<Object> items, int flags) {
-                this.code = code;
-                this.items = items;
-                this.flags = flags;
-            }
-        }
-
-        final List<Txn> txns = new ArrayList<>();
-        DeathRecipient deathRecipient;
-        boolean returnVal = true;
-        boolean replyBool = false;
-        String replyString = null;
-        RemoteException toThrow = null;
-
-        @Override
-        public boolean transact(int code, Parcel data, Parcel reply, int flags)
-                throws RemoteException {
-            if (toThrow != null) {
-                throw toThrow;
-            }
-            txns.add(new Txn(code, new ArrayList<>(data.items), flags));
-            if (reply != null) {
-                if (code == 10004) {
-                    reply.writeBoolean(replyBool);
-                } else if (code == 10025 && replyString != null) {
-                    reply.writeString(replyString);
-                }
-            }
-            return returnVal;
-        }
-
-        @Override
-        public void linkToDeath(DeathRecipient recipient, int flags) {
-            deathRecipient = recipient;
-        }
-    }
-
-    private RecordingBinder mBinder;
 
     @Before
     public void setUp() {
@@ -92,13 +40,6 @@ public class OplusCameraCompatShimTest {
         Trace.sEvents.clear();
         Environment.sExternalStorageDir = new File("/storage/emulated/0");
         Environment.sExternalStorageState = Environment.MEDIA_MOUNTED;
-        mBinder = new RecordingBinder();
-        OplusCameraManager.setServiceProviderForTest(() -> mBinder);
-    }
-
-    @After
-    public void tearDown() {
-        OplusCameraManager.setServiceProviderForTest(null);
     }
 
     @Test
@@ -135,35 +76,29 @@ public class OplusCameraCompatShimTest {
     }
 
     @Test
-    public void binderIpcTransactionsMatchStockWireFormat() {
+    public void legacyCameraserverStubsAreSafeNoOps() {
         OplusCameraManager mgr = OplusCameraManager.getInstance();
         Context ctx = new Context("com.android.oemextensions");
 
-        mBinder.replyBool = true;
-        assertTrue(mgr.isAuthedClient(ctx));
-        assertEquals(1, mBinder.txns.size());
-        assertEquals(10004, mBinder.txns.get(0).code);
-        assertEquals("android.hardware.camera", mBinder.txns.get(0).items.get(0));
-        assertEquals("com.android.oemextensions", mBinder.txns.get(0).items.get(1));
-
-        Binder clientToken = new Binder();
-        mgr.setDeathRecipient(clientToken);
-        assertEquals(10002, mBinder.txns.get(1).code);
-        assertSame(clientToken, mBinder.txns.get(1).items.get(1));
-
+        assertFalse(mgr.isAuthedClient(ctx));
+        mgr.setDeathRecipient(new Binder());
         mgr.setCallInfo();
-        assertEquals(10006, mBinder.txns.get(2).code);
-        assertEquals(1, mBinder.txns.get(2).items.size());
-
         mgr.preOpenCamera(ctx);
-        assertEquals(10014, mBinder.txns.get(3).code);
-        assertEquals(1, mBinder.txns.get(3).items.get(1));
+        mgr.sendOplusExtCamCmd(ctx, IOplusCameraManager.Cmd.CMD_PRE_OPEN, new int[] {0});
+        mgr.addAuthResultInfo(ctx, 1000, 100, 1, "com.android.oemextensions");
 
-        int[] evList = new int[] {0, 3, 3, -2, 0, 2};
-        mgr.sendOplusExtCamCmd(ctx, IOplusCameraManager.Cmd.CMD_PRE_EVLIST, evList);
-        assertEquals(10015, mBinder.txns.get(4).code);
-        assertEquals(3, mBinder.txns.get(4).items.get(1));
-        assertArrayEquals(evList, (int[]) mBinder.txns.get(4).items.get(2));
+        mgr.saveOpPackageName("com.android.oemextensions");
+        mgr.setPackageName();
+        assertEquals("com.android.oemextensions", mgr.getClientPackage());
+
+        CaptureRequest req = new CaptureRequest();
+        req.put(new CaptureRequest.Key<>("com.oplus.is.sdk.camera.package", byte[].class),
+                new byte[] {1});
+        mgr.parseSessionParameters(req);
+        assertTrue(mgr.isCameraUnitSession());
+
+        mgr.parseSessionParameters(null);
+        assertFalse(mgr.isCameraUnitSession());
     }
 
     @Test
@@ -177,64 +112,6 @@ public class OplusCameraCompatShimTest {
         assertEquals(15, IOplusCameraManager.Cmd.CMD_OPLUS_HCS.ordinal());
         assertEquals(16, IOplusCameraManager.Cmd.CMD_OPLUS_IO_PRIORITY.ordinal());
         assertEquals(18, IOplusCameraManager.Cmd.CMD_OPLUS_FORCE_AINR.ordinal());
-    }
-
-    @Test
-    public void binderFailSoftAndDeathReconnect() {
-        AtomicInteger connects = new AtomicInteger();
-        OplusCameraManager.setServiceProviderForTest(() -> {
-            connects.incrementAndGet();
-            return mBinder;
-        });
-
-        OplusCameraManager mgr = OplusCameraManager.getInstance();
-        Context ctx = new Context("com.example.cam");
-
-        mgr.setCallInfo();
-        assertEquals(1, connects.get());
-        assertNotNull(mBinder.deathRecipient);
-
-        // Simulate cameraserver restart.
-        mBinder.deathRecipient.binderDied();
-        mgr.setCallInfo();
-        assertEquals(2, connects.get());
-
-        // RemoteException must not crash callers.
-        mBinder.toThrow = new RemoteException("dead");
-        assertFalse(mgr.isAuthedClient(ctx));
-        mgr.preOpenCamera(ctx);
-        mgr.setCallInfo();
-
-        // Missing service must fail soft.
-        OplusCameraManager.setServiceProviderForTest(() -> null);
-        assertFalse(mgr.isAuthedClient(ctx));
-        assertEquals("", mgr.getClientPackage());
-    }
-
-    @Test
-    public void packageNameBlacklistAndSessionParams() {
-        OplusCameraManager mgr = OplusCameraManager.getInstance();
-        mgr.saveOpPackageName("com.android.systemui");
-        mgr.setPackageName();
-        assertEquals(0, mBinder.txns.size());
-
-        mgr.saveOpPackageName("com.oplus.camera");
-        mgr.setPackageName();
-        assertEquals(1, mBinder.txns.size());
-        assertEquals(10005, mBinder.txns.get(0).code);
-        assertEquals("com.oplus.camera", mBinder.txns.get(0).items.get(1));
-
-        CaptureRequest req = new CaptureRequest();
-        req.put(new CaptureRequest.Key<>("com.oplus.is.sdk.camera.package", byte[].class),
-                new byte[] {1});
-        mgr.parseSessionParameters(req);
-        assertTrue(mgr.isCameraUnitSession());
-        assertEquals(10016, mBinder.txns.get(1).code);
-        assertEquals(Boolean.TRUE, mBinder.txns.get(1).items.get(1));
-
-        mgr.parseSessionParameters(null);
-        assertFalse(mgr.isCameraUnitSession());
-        assertEquals(Boolean.FALSE, mBinder.txns.get(2).items.get(1));
     }
 
     @Test
@@ -268,8 +145,6 @@ public class OplusCameraCompatShimTest {
 
     @Test
     public void oplusBuildUsbAndOsenseShims() {
-        // With no ro.build.version.oplus.* props set in the host stub, OplusBuild.VERSION
-        // must return stock's unknown defaults (not hardcoded macan values).
         assertEquals("unknown", OplusBuild.VERSION.RELEASE);
         assertEquals(OplusBuild.UNKNOWN, OplusBuild.VERSION.SDK_VERSION);
         assertEquals(1, OplusBuild.VERSION.SDK_SUB_VERSION);

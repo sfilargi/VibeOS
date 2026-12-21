@@ -149,15 +149,6 @@ PRODUCT_PACKAGES += VibeOSBrowser
 # password manager, passkey manager (alongside stavfido2), and Autofill service.
 $(call inherit-product, vendor/vibeos/bitwarden/bitwarden.mk)
 
-# OnePlus's camera-service contract (camera/README): stock's two permissions, which
-# cameraserver checks for its private media.camera codes (frameworks/av patch), and
-# stock's names of the system camera app and of the privileged third-party camera
-# apps (stock system_ext and my_stock build.prop).
-PRODUCT_PACKAGES += VibeOSOplusCameraPermissions
-PRODUCT_SYSTEM_EXT_PROPERTIES += ro.oplus.system.camera.name=com.oplus.camera
-PRODUCT_PRODUCT_PROPERTIES += \
-    ro.camera.privileged.3rdpartyApp=com.mediatek.expert.mtkcamhelper;com.aiunit.aon;
-
 # Lights behaviour on macan (lights/README): match stock by disabling BatteryService.Led.
 $(call inherit-product, vendor/vibeos/devices/macan/lights/lights.mk)
 
@@ -195,9 +186,6 @@ $(call inherit-product, vendor/vibeos/devices/macan/fingerprint-power/fingerprin
 
 # NFC vendor extensions, Secure Element OMAPI access, and Multi-SE UI (nfc-se/README).
 $(call inherit-product, vendor/vibeos/devices/macan/nfc-se/nfc-se.mk)
-
-# VibeOS Camera app (option 3b, replacing AOSP Camera2) on CameraUnit SDK (camera-app-3b/README).
-$(call inherit-product, vendor/vibeos/devices/macan/camera-app-3b/camera-app-3b.mk)
 
 # Flashlight strength persistence, QS long-press, and high-temp tile state (flashlight/README).
 $(call inherit-product, vendor/vibeos/devices/macan/flashlight/flashlight.mk)
