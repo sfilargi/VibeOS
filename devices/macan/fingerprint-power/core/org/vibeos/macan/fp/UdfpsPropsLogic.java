@@ -73,6 +73,28 @@ public final class UdfpsPropsLogic {
     }
 
     /**
+     * Whether the framework must keep display touches away from the HAL (AIDL
+     * {@code SensorProps.halHandlesDisplayTouches}: "If the value is true, the framework will
+     * not notify the HAL about touch events").
+     *
+     * <p>The macan Goodix ultrasonic HAL reads finger touches from the touch panel itself
+     * ({@code FP_EVENT_TP_TOUCHDOWN}); its {@code ISession#onPointerDown} handler
+     * ({@code UltraSonicCore_default::touchdown}, 0x2a168 in
+     * {@code vendor.oplus.hardware.biometrics.fingerprint@2.1-service_uff}) only runs factory
+     * test 2002 and resets the work mode to idle, which aborts enrollment. Stock SystemUI never
+     * forwards pointer events for it (its {@code OplusBiometricAuthController} replaces the
+     * AOSP UDFPS touch overlay). The HAL still reports {@code false}, so a placeholder sensor
+     * the vendor props resolve to ultrasonic is treated as handling its own touches.
+     */
+    public static boolean resolveHalHandlesDisplayTouches(
+            byte halSensorType, boolean halHandlesDisplayTouches, String vendorSensorTypeProp) {
+        if (halHandlesDisplayTouches) {
+            return true;
+        }
+        return !isUdfpsType(halSensorType) && "ultrasonic".equals(vendorSensorTypeProp);
+    }
+
+    /**
      * Ultrasonic sensors never require display HBM illumination; optical preserves HAL flag.
      */
     public static boolean resolveHalControlsIllumination(

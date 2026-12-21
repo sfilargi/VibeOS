@@ -1,0 +1,118 @@
+From 6a3212933b979ebf0145e37a6799a19056af2d3d Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 12:59:23 -0800
+Subject: [PATCH] Fingerprint: keep display touches away from Oplus ultrasonic
+ HALs
+
+AIDL SensorProps#halHandlesDisplayTouches: "If the value is true, the
+framework will not notify the HAL about touch events." The OnePlus 15R
+Goodix ultrasonic HAL reads finger touches from the touch panel itself
+(FP_EVENT_TP_TOUCHDOWN) but reports false. Its ISession#onPointerDown
+handler (UltraSonicCore_default::touchdown, 0x2a168 in
+vendor.oplus.hardware.biometrics.fingerprint@2.1-service_uff) only runs
+factory test 2002 and resets the work mode to idle, so with UDFPS now
+resolved every forwarded touch aborted enrollment after the first sample.
+
+Stock never forwards them: OxygenOS SystemUI's UdfpsController hands the
+overlay to OplusBiometricAuthController whenever it exists and no com.oplus
+SystemUI code calls FingerprintManager#onPointerDown.
+
+When the VibeOS Oplus UDFPS props resolve a placeholder sensor to
+ultrasonic (ro.vibeos.fingerprint.oplus_udfps_props, macan only), or the
+HAL sets halHandlesDisplayTouches, FingerprintProvider drops
+onPointerDown/onPointerUp for that sensor. Sensors whose HAL reports a
+UDFPS type itself (Pixel) are unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: I613546745fb2733125b843fc1348ac9bff840945
+---
+ .../fingerprint/aidl/FingerprintProvider.java | 14 ++++++--
+ .../sensors/fingerprint/aidl/Sensor.java      | 32 +++++++++++++++++++
+ 2 files changed, 44 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java
+index a2ebe1c35444..4f089d6db18a 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java
+@@ -845,7 +845,12 @@ public class FingerprintProvider implements IBinder.DeathRecipient, ServiceProvi
+ 
+     @Override
+     public void onPointerDown(long requestId, int sensorId, PointerContext pc) {
+-        mFingerprintSensors.get(sensorId).getScheduler().getCurrentClientIfMatches(
++        final Sensor sensor = mFingerprintSensors.get(sensorId);
++        if (sensor.halHandlesDisplayTouches()) {
++            // SensorProps#halHandlesDisplayTouches: the HAL reads touches itself.
++            return;
++        }
++        sensor.getScheduler().getCurrentClientIfMatches(
+                 requestId, (client) -> {
+                     if (!(client instanceof Udfps)) {
+                         Slog.e(getTag(), "onPointerDown received during client: " + client);
+@@ -857,7 +862,12 @@ public class FingerprintProvider implements IBinder.DeathRecipient, ServiceProvi
+ 
+     @Override
+     public void onPointerUp(long requestId, int sensorId, PointerContext pc) {
+-        mFingerprintSensors.get(sensorId).getScheduler().getCurrentClientIfMatches(
++        final Sensor sensor = mFingerprintSensors.get(sensorId);
++        if (sensor.halHandlesDisplayTouches()) {
++            // SensorProps#halHandlesDisplayTouches: the HAL reads touches itself.
++            return;
++        }
++        sensor.getScheduler().getCurrentClientIfMatches(
+                 requestId, (client) -> {
+                     if (!(client instanceof Udfps)) {
+                         Slog.e(getTag(), "onPointerUp received during client: " + client);
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/Sensor.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/Sensor.java
+index fd91eb48c525..e5c6a9aad81b 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/Sensor.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/Sensor.java
+@@ -95,6 +95,7 @@ public class Sensor {
+     @NonNull private final Map<Integer, Long> mAuthenticatorIds;
+     @NonNull private final BiometricContext mBiometricContext;
+ 
++    private boolean mHalHandlesDisplayTouches;
+     @Nullable AidlSession mCurrentSession;
+     @NonNull private Supplier<AidlSession> mLazySession;
+ 
+@@ -120,6 +121,37 @@ public class Sensor {
+         this(provider, context, handler, getFingerprintSensorPropertiesInternal(context,
+                         sensorProp, workaroundLocation, resetLockoutRequiresHardwareAuthToken),
+                 biometricContext, null);
++        mHalHandlesDisplayTouches = resolveHalHandlesDisplayTouches(sensorProp);
++        if (mHalHandlesDisplayTouches) {
++            Slog.i(TAG, "Sensor " + sensorProp.commonProps.sensorId
++                    + ": HAL handles display touches; pointer events are not forwarded");
++        }
++    }
++
++    /**
++     * AIDL SensorProps#halHandlesDisplayTouches: "If the value is true, the framework will not
++     * notify the HAL about touch events." Oplus ultrasonic HALs read finger touches from the
++     * touch panel and report false; their ISession#onPointerDown runs a factory self-test
++     * (macan Goodix: UltraSonicCore_default::touchdown -> factory test 2002, work mode reset to
++     * idle, enrollment aborted). Stock SystemUI never forwards pointer events to them.
++     */
++    private static boolean resolveHalHandlesDisplayTouches(@NonNull SensorProps prop) {
++        if (prop.halHandlesDisplayTouches) {
++            return true;
++        }
++        if (!SystemProperties.getBoolean(PROP_OPLUS_UDFPS_PROPS, false)) {
++            return false;
++        }
++        final boolean halReportsUdfps =
++                prop.sensorType == FingerprintSensorType.UNDER_DISPLAY_ULTRASONIC
++                        || prop.sensorType == FingerprintSensorType.UNDER_DISPLAY_OPTICAL;
++        return !halReportsUdfps
++                && "ultrasonic".equals(SystemProperties.get(PROP_VENDOR_SENSOR_TYPE, ""));
++    }
++
++    /** Whether display touches must not be forwarded to the HAL for this sensor. */
++    public boolean halHandlesDisplayTouches() {
++        return mHalHandlesDisplayTouches;
+     }
+ 
+     /**
+-- 
+2.47.3
+

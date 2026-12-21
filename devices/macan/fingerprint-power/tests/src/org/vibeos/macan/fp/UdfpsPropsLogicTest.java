@@ -64,6 +64,26 @@ public class UdfpsPropsLogicTest {
     }
 
     @Test
+    public void resolveHalHandlesDisplayTouches_macanUltrasonicPlaceholder() {
+        // macan: HAL reports POWER_BUTTON + halHandlesDisplayTouches=false, vendor prop ultrasonic.
+        assertTrue(UdfpsPropsLogic.resolveHalHandlesDisplayTouches(
+                UdfpsPropsLogic.SENSOR_TYPE_POWER_BUTTON, false, "ultrasonic"));
+    }
+
+    @Test
+    public void resolveHalHandlesDisplayTouches_keepsFrameworkTouchesOtherwise() {
+        // Real UDFPS HALs (grizzly QFP: type 2 reported by the HAL) keep AOSP pointer events.
+        assertFalse(UdfpsPropsLogic.resolveHalHandlesDisplayTouches(
+                UdfpsPropsLogic.SENSOR_TYPE_UDFPS_ULTRASONIC, false, "ultrasonic"));
+        assertFalse(UdfpsPropsLogic.resolveHalHandlesDisplayTouches(
+                UdfpsPropsLogic.SENSOR_TYPE_POWER_BUTTON, false, "optical"));
+        assertFalse(UdfpsPropsLogic.resolveHalHandlesDisplayTouches(
+                UdfpsPropsLogic.SENSOR_TYPE_POWER_BUTTON, false, ""));
+        assertTrue(UdfpsPropsLogic.resolveHalHandlesDisplayTouches(
+                UdfpsPropsLogic.SENSOR_TYPE_UDFPS_OPTICAL, true, ""));
+    }
+
+    @Test
     public void resolveLocation_stockMacanProps() {
         UdfpsPropsLogic.ResolvedLocation loc =
                 UdfpsPropsLogic.resolveLocation("636::2089", "195", MACAN_FALLBACK);
