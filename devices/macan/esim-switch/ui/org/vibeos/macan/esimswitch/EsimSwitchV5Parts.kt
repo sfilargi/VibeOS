@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.vibeos.ui.components.HaloSize
 import com.vibeos.ui.components.PillButton
 import com.vibeos.ui.components.RowTitle
 import com.vibeos.ui.components.VibeSwitch
@@ -212,7 +213,7 @@ internal fun EsimConfirmDialogOverlay(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .blackHalo(shape, blur = 18.dp, spread = 8.dp)
+                .blackHalo(shape, blur = HaloSize.Default.blur, spread = HaloSize.Default.spread)
                 .background(VibeTheme.colors.background, shape)
                 .vibeOutline(shape)
                 .clickable(

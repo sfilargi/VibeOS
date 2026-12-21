@@ -42,6 +42,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vibeos.ui.components.HaloSize
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.PillButton
 import com.vibeos.ui.components.ScreenHeader
@@ -246,7 +247,7 @@ private fun PdfViewerBody(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .blackHalo(RoundedCornerShape(24.dp), blur = 12.dp, spread = 6.dp),
+                    .blackHalo(RoundedCornerShape(24.dp), blur = HaloSize.Default.blur, spread = HaloSize.Default.spread),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {

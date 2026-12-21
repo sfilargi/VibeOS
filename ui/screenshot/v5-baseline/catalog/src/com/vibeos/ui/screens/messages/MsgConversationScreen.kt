@@ -26,6 +26,7 @@ import com.vibeos.navigation.Navigator
 import com.vibeos.navigation.PreviewNavigator
 import com.vibeos.navigation.Route
 import com.vibeos.ui.components.CircleIconButton
+import com.vibeos.ui.components.HaloSize
 import com.vibeos.ui.components.KeyboardLanguage
 import com.vibeos.ui.components.KeyboardMode
 import com.vibeos.ui.components.KeyboardState
@@ -93,7 +94,7 @@ fun MsgConversationScreen(nav: Navigator) {
                 .align(Alignment.BottomCenter)
                 .padding(start = 16.dp, end = 16.dp, bottom = 328.dp)
                 .fillMaxWidth()
-                .blackHalo(ComposerShape, blur = 18.dp, spread = 12.dp)
+                .blackHalo(ComposerShape, blur = HaloSize.Default.blur, spread = HaloSize.Default.spread)
                 .background(colors.background, ComposerShape),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.Bottom,

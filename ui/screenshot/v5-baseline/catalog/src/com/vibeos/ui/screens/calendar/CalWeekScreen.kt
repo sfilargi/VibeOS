@@ -19,18 +19,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.shadow.Shadow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibeos.navigation.Navigator
 import com.vibeos.navigation.PreviewNavigator
 import com.vibeos.navigation.Route
+import com.vibeos.ui.components.HaloSize
 import com.vibeos.ui.components.VibeText
+import com.vibeos.ui.components.blackHalo
 import com.vibeos.ui.preview.PreviewFrame
 import com.vibeos.ui.preview.VibeScreenPreview
 import com.vibeos.ui.theme.VibeAlpha
@@ -124,10 +123,8 @@ private fun WeekStrip(modifier: Modifier = Modifier) {
     val colors = VibeTheme.colors
     Row(
         modifier
-            .dropShadow(
-                shape = RectangleShape,
-                shadow = Shadow(radius = 12.dp, color = colors.background, spread = 4.dp, offset = DpOffset(0.dp, 8.dp)),
-            )
+            // Owner 2026-12-20: every halo 2 dp max (was 0 8 12 4, cast downward).
+            .blackHalo(RectangleShape, blur = HaloSize.Default.blur, spread = HaloSize.Default.spread)
             .background(colors.background)
             .padding(bottom = 8.dp),
     ) {

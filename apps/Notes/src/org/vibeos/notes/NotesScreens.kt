@@ -807,7 +807,7 @@ fun NoteEditorContent(
                         .align(Alignment.TopEnd)
                         .padding(top = 104.dp, end = 24.dp)
                         .width(220.dp)
-                        .blackHalo(OptionsMenuShape, blur = 18.dp, spread = 12.dp)
+                        .blackHalo(OptionsMenuShape, blur = HaloSize.Default.blur, spread = HaloSize.Default.spread)
                         .clip(OptionsMenuShape)
                         .background(colors.background)
                         .vibeOutline(OptionsMenuShape)

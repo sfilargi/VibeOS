@@ -314,7 +314,7 @@ fun MsgConversationScreen(
                     .align(Alignment.BottomCenter)
                     .padding(start = 16.dp, end = 16.dp, bottom = 328.dp)
                     .fillMaxWidth()
-                    .blackHalo(ComposerShape, blur = 18.dp, spread = 12.dp)
+                    .blackHalo(ComposerShape, blur = HaloSize.Default.blur, spread = HaloSize.Default.spread)
                     .background(colors.background, ComposerShape),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.Bottom,
@@ -443,7 +443,7 @@ fun MsgConversationScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
-                            .blackHalo(ComposerShape, blur = 18.dp, spread = 12.dp)
+                            .blackHalo(ComposerShape, blur = HaloSize.Default.blur, spread = HaloSize.Default.spread)
                             .background(colors.background, ComposerShape),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.Bottom,

@@ -40,6 +40,7 @@ import com.vibeos.ui.components.BottomFloating
 import com.vibeos.ui.components.Chip
 import com.vibeos.ui.components.CircleIconButton
 import com.vibeos.ui.components.FloatingSearchField
+import com.vibeos.ui.components.HaloSize
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.InitialBadge
@@ -154,7 +155,7 @@ private fun BoxScope.AppsConfirmOverlay(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .blackHalo(shape, blur = 20.dp, spread = 14.dp)
+                .blackHalo(shape, blur = HaloSize.Default.blur, spread = HaloSize.Default.spread)
                 .clip(shape)
                 .background(VibeTheme.colors.background)
                 .vibeOutline(shape)

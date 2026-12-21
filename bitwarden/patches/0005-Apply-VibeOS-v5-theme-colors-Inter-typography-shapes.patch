@@ -344,10 +344,10 @@ index 0000000..8f7a6b7
 +    val button: Dp = 48.dp
 +    val badge: Dp = 40.dp
 +    val gap: Dp = 12.dp
-+    val haloBlur: Dp = 20.dp
-+    val haloSpread: Dp = 14.dp
-+    val fabHaloBlur: Dp = 16.dp
-+    val fabHaloSpread: Dp = 10.dp
++    val haloBlur: Dp = 2.dp
++    val haloSpread: Dp = 0.dp
++    val fabHaloBlur: Dp = 2.dp
++    val fabHaloSpread: Dp = 0.dp
 +}
 +
 +/**

@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.vibeos.ui.components.AccentDot
+import com.vibeos.ui.components.HaloSize
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.PillButton
 import com.vibeos.ui.components.RowTitle
@@ -503,7 +504,7 @@ fun ChargingAlertCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .blackHalo(shape, blur = 18.dp, spread = 8.dp)
+            .blackHalo(shape, blur = HaloSize.Default.blur, spread = HaloSize.Default.spread)
             .background(VibeTheme.colors.background, shape)
             .vibeOutline(shape)
             .padding(borderInset + 24.dp),

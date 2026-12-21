@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.vibeos.ui.components.AccentDot
 import com.vibeos.ui.components.BottomFloating
 import com.vibeos.ui.components.CircleIconButton
+import com.vibeos.ui.components.HaloSize
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.LevelSlider
 import com.vibeos.ui.components.ListRow
@@ -319,7 +320,7 @@ fun SettingsActionErrorHost(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .blackHalo(shape, blur = 20.dp, spread = 14.dp)
+                        .blackHalo(shape, blur = HaloSize.Default.blur, spread = HaloSize.Default.spread)
                         .clip(shape)
                         .background(VibeTheme.colors.background)
                         .vibeOutline(shape, color = VibeTheme.colors.accent)
