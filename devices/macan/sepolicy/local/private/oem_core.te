@@ -19,6 +19,15 @@ typeattribute system_app subsys_hal_transfer_client;
 # not to all system_app.
 attribute hal_displaypanelfeature_client;
 
+# Fingerprint (fingerprint-power/W6.18, framework patch 0012): system_server reads the
+# Goodix ultrasonic HAL's runtime props (persist.vendor.fingerprint.sensor_type,
+# .optical.sensorlocation, .optical.iconsize; labelled oppo_fingerprint_prop) to register
+# the sensor as UNDER_DISPLAY_ULTRASONIC at (636, 2089). Stock system_ext_sepolicy.cil:27369
+# grants exactly this: (allow system_server oppo_fingerprint_prop (file (read getattr map open))).
+# Without it the reads return "" and the sensor stays POWER_BUTTON with no UDFPS
+# (release 37 on the phone, 2026-12-21: SystemUI udfpsBounds=null).
+get_prop(system_server, oppo_fingerprint_prop)
+
 # Virtual light sensor (aod/W5.7): SensorService (system_server) queries optional
 # per-device screen-light leak calibration from
 # vendor.oplus.hardware.oplusSensor.ISensorFeature/default. Stock system_ext policy

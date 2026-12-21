@@ -1,0 +1,40 @@
+From 5420cfe88667d24ecb98e2ef4de5b70022665564 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 11:21:28 -0800
+Subject: [PATCH] Fingerprint: warn when the Oplus UDFPS sensor type prop is
+ unreadable
+
+Sensor.java (VibeOS patch 0012) turns the Oplus HAL's placeholder
+POWER_BUTTON sensor into an under-display one from
+persist.vendor.fingerprint.sensor_type. When that read returns "" (on
+release 37 because SELinux denied system_server the property), the sensor
+silently stayed a power-button sensor and UDFPS never came up. Log a
+warning with the value instead of failing silently.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: I993ccba7d52a82f0fd814afafa6e45a2f47bbed1
+---
+ .../server/biometrics/sensors/fingerprint/aidl/Sensor.java  | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/Sensor.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/Sensor.java
+index 6229831d9daf..fd91eb48c525 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/Sensor.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/Sensor.java
+@@ -264,6 +264,12 @@ public class Sensor {
+                     halControlsIllumination = false;
+                 } else if ("optical".equals(vendorType)) {
+                     sensorType = FingerprintSensorType.UNDER_DISPLAY_OPTICAL;
++                } else {
++                    // Empty also when SELinux denies system_server the read (release 37
++                    // shipped without the stock get_prop rule): say so instead of silently
++                    // registering a power-button sensor.
++                    Slog.w(TAG, "Oplus UDFPS: " + PROP_VENDOR_SENSOR_TYPE + "=\"" + vendorType
++                            + "\" (unreadable or unknown); sensor stays type " + sensorType);
+                 }
+             }
+             if ((sensorType == FingerprintSensorType.UNDER_DISPLAY_ULTRASONIC
+-- 
+2.47.3
+

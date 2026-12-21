@@ -30,3 +30,20 @@ class FingerprintPowerJavaTests(unittest.TestCase):
         enforce_idx = tx_block.index("data.enforceInterface(ISessionCallback.DESCRIPTOR);")
         super_idx = tx_block.index("return super.onTransact(code, data, reply, flags);")
         self.assertLess(enforce_idx, super_idx)
+
+    def test_system_server_reads_oplus_fingerprint_props_like_stock(self):
+        # Patch 0012 resolves the UDFPS type/geometry from persist.vendor.fingerprint.*
+        # (oppo_fingerprint_prop). Stock CPH2771 system_ext_sepolicy.cil:27369 grants
+        # system_server read; without it the sensor stayed POWER_BUTTON on release 37
+        # (SystemUI udfpsBounds=null, 2026-12-21).
+        te = os.path.join(TOP, "vendor/vibeos/devices/macan/sepolicy/local/private/oem_core.te")
+        with open(te, "r", encoding="utf-8") as f:
+            rules = [l.strip() for l in f if l.strip() and not l.lstrip().startswith("#")]
+        self.assertIn("get_prop(system_server, oppo_fingerprint_prop)", rules)
+        ctx = os.path.join(TOP, "vendor/vibeos/devices/macan/sepolicy/private/property_contexts")
+        with open(ctx, "r", encoding="utf-8") as f:
+            labels = {tuple(l.split()[:2]) for l in f if l.strip() and not l.startswith("#")}
+        for prop in ("persist.vendor.fingerprint.sensor_type",
+                     "persist.vendor.fingerprint.optical.sensorlocation",
+                     "persist.vendor.fingerprint.optical.iconsize"):
+            self.assertIn((prop, "u:object_r:oppo_fingerprint_prop:s0"), labels)
