@@ -105,9 +105,29 @@ public final class TapToWakeLogic {
         }
     }
 
+    /**
+     * Node 39 ({@code gesture_support}) as stock
+     * {@code BlackScreenGestureUtil.hasSupportAodMediaGestureConfig} reads it: the first
+     * comma-separated field, in decimal, must have bit {@code 0x10000} set. macan returns
+     * {@code "65536,"}; reading it as hex (v37 rewrite) lost single tap.
+     */
     public static boolean supportsSingleTapNode39(String raw) {
-        Integer cap = parseHex(raw);
-        return cap != null && (cap & NODE39_SINGLE_TAP_BIT) != 0;
+        if (raw == null) {
+            return false;
+        }
+        String s = raw.trim();
+        int comma = s.indexOf(',');
+        if (comma >= 0) {
+            s = s.substring(0, comma).trim();
+        }
+        if (s.isEmpty()) {
+            return false;
+        }
+        try {
+            return (Integer.parseInt(s) & NODE39_SINGLE_TAP_BIT) != 0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     public static boolean isSingleTapActive(boolean aodAlwaysOn, boolean dozeTapGesture,

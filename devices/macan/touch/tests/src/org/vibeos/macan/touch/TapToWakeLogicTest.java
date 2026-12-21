@@ -20,8 +20,13 @@ public class TapToWakeLogicTest {
 
     @Test
     public void node39SingleTapCapability() {
-        assertTrue(TapToWakeLogic.supportsSingleTapNode39("0x10002"));
-        assertFalse(TapToWakeLogic.supportsSingleTapNode39("0x2"));
+        // Decimal first field, as stock BlackScreenGestureUtil and the macan panel ("65536,").
+        assertTrue(TapToWakeLogic.supportsSingleTapNode39("65536,"));
+        assertTrue(TapToWakeLogic.supportsSingleTapNode39("65536,0\n"));
+        assertTrue(TapToWakeLogic.supportsSingleTapNode39("65537"));
+        assertFalse(TapToWakeLogic.supportsSingleTapNode39("0,"));
+        assertFalse(TapToWakeLogic.supportsSingleTapNode39("2,"));
+        assertFalse(TapToWakeLogic.supportsSingleTapNode39(""));
         assertFalse(TapToWakeLogic.supportsSingleTapNode39(null));
     }
 
