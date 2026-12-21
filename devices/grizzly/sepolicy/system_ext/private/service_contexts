@@ -4,3 +4,7 @@
 # verified against stock CP4A.261205.008.B2 system_ext/etc/selinux/system_ext_service_contexts:2).
 
 android.media.audio.IHalAdapterVendorExtension/default               u:object_r:hal_audio_parameter_parser_service:s0
+
+# Source: AOSP device/google/gs-common/edgetpu/sepolicy/service_contexts:7
+# (verified against stock CP4A.261205.008.B2 system_ext/etc/selinux/system_ext_service_contexts).
+com.google.edgetpu.IEdgeTpuAppService/default              u:object_r:edgetpu_app_service:s0

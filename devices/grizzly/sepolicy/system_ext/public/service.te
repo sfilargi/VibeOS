@@ -23,3 +23,13 @@ type hal_face_ext_service, hal_service_type, protected_service, service_manager_
 #   stock vendor_service_contexts:50-51;
 #   stock vendor_sepolicy.cil:544,547,11273
 type hal_ambience_hub_service, hal_service_type, service_manager_type;
+
+# com.google.edgetpu.IEdgeTpuAppService/default:
+#   ref-pixel/device_google_gs-common/edgetpu/sepolicy/service.te:7;
+#   stock system_ext_sepolicy.cil:4987 (attributes as in stock precompiled_sepolicy:
+#   app_api_service, service_manager_type, isolated_compute_allowed_service);
+#   stock vendor_sepolicy.cil:8068,8353,8520 (edgetpu_dba_server, hal_audio_default,
+#   hal_neuralnetworks_darwinn find it; vendor edgetpu_tachyon_server polls for it).
+#   Without the type and label the lookups hit default_android_service (~300 avc
+#   denials per boot on 2026122101). Nothing on VibeOS registers it; find returns none.
+type edgetpu_app_service, app_api_service, isolated_compute_allowed_service, service_manager_type;

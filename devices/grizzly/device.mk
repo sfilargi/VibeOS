@@ -43,6 +43,11 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/window_extensions.mk)
 
 PRODUCT_SOONG_NAMESPACES += vendor/vibeos/devices/grizzly
 
+# Product sepolicy: Pixel camera service types/labels the stock camera HAL looks up.
+# Ref: device_google_gs-common/camera/dump.mk:2-3 (same variables, same partition as stock).
+PRODUCT_PUBLIC_SEPOLICY_DIRS += vendor/vibeos/devices/grizzly/sepolicy/product/public
+PRODUCT_PRIVATE_SEPOLICY_DIRS += vendor/vibeos/devices/grizzly/sepolicy/product/private
+
 # Device-specific framework compatibility matrix for stock vendor and vendor-APEX
 # AIDL HALs (installed to /product/etc/vintf/compatibility_matrix.xml).
 # Ref: device_google_zumapro/device.mk:436; devices/macan/vintf/Android.bp:1-10.

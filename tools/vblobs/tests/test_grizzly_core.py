@@ -107,6 +107,33 @@ class TestGrizzlyDeviceTreeCore(unittest.TestCase):
             if "isolated_compilation_enabled=true" in mk:
                 self.assertIn("packages/modules/Virtualization/build/apex/product_packages.mk", mk)
 
+    def test_vendor_looked_up_services_are_declared_and_labelled(self):
+        # Stock vendor policy lets hal_camera_default / edgetpu daemons find these services
+        # (vendor_sepolicy.cil:4853,4856,8068,8353,8520). Unlabelled, every lookup hits
+        # default_android_service (~380 avc denials per boot on 2026122101). Names and
+        # partitions as in gs-common edgetpu/sepolicy and camera/sepolicy/product.
+        expected = {
+            "system_ext": {"com.google.edgetpu.IEdgeTpuAppService/default": "edgetpu_app_service"},
+            "product": {
+                "com.google.pixel.camera.services.binder.IServiceBinder/default": "camera_binder_service",
+                "com.google.pixel.camera.services.cameraidremapper.ICameraIdRemapper/default":
+                    "camera_cameraidremapper_service",
+                "com.google.pixel.camera.services.lyricconfigprovider.ILyricConfigProvider/default":
+                    "camera_lyricconfigprovider_service",
+            },
+        }
+        mk = (GRIZZLY_DIR / "device.mk").read_text(encoding="utf-8")
+        for part, labels in expected.items():
+            pub = "\n".join(p.read_text(encoding="utf-8")
+                            for p in sorted((GRIZZLY_DIR / "sepolicy" / part / "public").glob("*.te")))
+            ctx = (GRIZZLY_DIR / "sepolicy" / part / "private" / "service_contexts").read_text(encoding="utf-8")
+            lines = {tuple(l.split()[:2]) for l in ctx.splitlines() if l.strip() and not l.startswith("#")}
+            for name, t in labels.items():
+                self.assertRegex(pub, rf"(?m)^type {t}, .*service_manager_type")
+                self.assertIn((name, f"u:object_r:{t}:s0"), lines)
+        self.assertIn("PRODUCT_PUBLIC_SEPOLICY_DIRS += vendor/vibeos/devices/grizzly/sepolicy/product/public", mk)
+        self.assertIn("PRODUCT_PRIVATE_SEPOLICY_DIRS += vendor/vibeos/devices/grizzly/sepolicy/product/private", mk)
+
     def test_sepolicy_declares_all_19_mandatory_public_types_and_gs_watchdogd(self):
         pub_dir = GRIZZLY_DIR / "sepolicy" / "system_ext" / "public"
         priv_dir = GRIZZLY_DIR / "sepolicy" / "system_ext" / "private"

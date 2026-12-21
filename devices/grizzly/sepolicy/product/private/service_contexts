@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# Source: AOSP device/google/gs-common/camera/sepolicy/product/private/service_contexts:1-5
+# (verified against stock CP4A.261205.008.B2 product/etc/selinux/product_service_contexts).
+com.google.pixel.camera.services.binder.IServiceBinder/default u:object_r:camera_binder_service:s0
+
+com.google.pixel.camera.services.cameraidremapper.ICameraIdRemapper/default u:object_r:camera_cameraidremapper_service:s0
+
+com.google.pixel.camera.services.lyricconfigprovider.ILyricConfigProvider/default u:object_r:camera_lyricconfigprovider_service:s0

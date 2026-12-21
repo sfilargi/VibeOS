@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Pixel camera service types the stock camera HAL looks up (hal_camera_default).
+# Source: AOSP device/google/gs-common/camera/sepolicy/product/public/service.te:1-5,
+# identical to stock CP4A.261205.008.B2 product_sepolicy.cil:5247-5252.
+# Stock vendor_sepolicy.cil:4853,4856 allow hal_camera_default to find them; without
+# the types and labels every lookup hits default_android_service (avc denials on
+# 2026122101). Only the vendor-referenced types are declared (hardware contract);
+# the Google camera apps that register them are not part of VibeOS.
+type camera_binder_service, hal_service_type, protected_service, service_manager_type;
+
+type camera_cameraidremapper_service, hal_service_type, protected_service, service_manager_type;
+
+type camera_lyricconfigprovider_service, hal_service_type, protected_service, service_manager_type;
