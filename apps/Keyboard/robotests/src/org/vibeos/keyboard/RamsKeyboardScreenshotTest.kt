@@ -62,7 +62,7 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Host Robolectric Native Graphics (RNG) screenshot and interaction test suite for [RamsKeyboard]
- * and [NumericKeyboard] at exact OnePlus 15R (`macan`) geometry (`424 x 933 dp`, `1272 x 2800 px`).
+ * and [NumericKeyboard] at exact reference phone geometry (`424 x 933 dp`, `1272 x 2800 px`).
  *
  * Captures the 3 VibeOS v5 keyboard mockup screens (`KeyboardEnglish`, `KeyboardGreek`,
  * `KeyboardSymbols`) using the production [RamsKeyboardTray] composable for offline pixelmatch
@@ -137,8 +137,8 @@ class RamsKeyboardScreenshotTest {
                         KeyboardMockupDemoFrame(spec)
                     }
                 }
-                assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-                assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+                assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+                assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
                 bmp.recycle()
             } finally {
                 screenshotRule.composeRule.mainClock.autoAdvance = true
@@ -147,7 +147,7 @@ class RamsKeyboardScreenshotTest {
     }
 
     @Test
-    fun v5NonMockupKeyboardStatesRenderAtMacanResolution() {
+    fun v5NonMockupKeyboardStatesRenderAtReferenceResolution() {
         val states = listOf<Pair<String, @Composable () -> Unit>>(
             "v5-keyboard-shift-once" to {
                 V5ImePreviewFrame("Shift on") {
@@ -212,8 +212,8 @@ class RamsKeyboardScreenshotTest {
         )
         for ((name, content) in states) {
             val bmp = screenshotRule.captureScreen(name, content = content)
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             bmp.recycle()
         }
     }

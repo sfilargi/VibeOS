@@ -236,7 +236,7 @@ object InCallFormatting {
 
     /**
      * Policy for holding `PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK`:
-     * matches stock AOSP Dialer (`ProximitySensor.updateProximitySensorMode`) — active whenever
+     * matches AOSP Dialer (`ProximitySensor.updateProximitySensorMode`) — active whenever
      * audio is routed to the earpiece and a call is dialing, active, or on hold, even when
      * `InCallActivity` is closed or stopped. Released on speaker, Bluetooth, wired headset,
      * incoming ringing, or disconnect.

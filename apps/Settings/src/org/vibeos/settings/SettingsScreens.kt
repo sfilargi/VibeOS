@@ -72,7 +72,7 @@ import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.vibeTextStyle
 
 /**
- * Primary VibeOS v5 Settings screens and native macan / utility screens, built strictly
+ * Primary VibeOS v5 Settings screens and native utility screens, built strictly
  * on `RamsDesignSystem` (`com.vibeos.ui.*`, zero Material, zero legacy RamsOS look).
  *
  * Ported from handover `SetMainScreen`, `SetDisplayScreen`, `SetDisplayTextScreen`,
@@ -234,7 +234,8 @@ fun SetMainScreen(
                 SettingsEntry(
                     VibeIcons.Sliders,
                     "Hardware",
-                    "Charging, buttons, touch, haptics and SIM",
+                    DeviceHardwareSettingsContract.hardwareSummary(state.deviceHardwareEntries)
+                        .ifEmpty { "Device-specific hardware settings" },
                     onClick = { onOpenRoute(SettingsRoute.Hardware) },
                 ),
             )
@@ -282,7 +283,9 @@ fun SetDisplayScreen(
     onOpenNightLight: () -> Unit = {},
     onOpenDisplayText: () -> Unit = {},
     onAdaptiveToneToggle: (Boolean) -> Unit = {},
-    onOpenColorTemperature: () -> Unit = {},
+    onCycleColorMode: () -> Unit = {},
+    onDoubleTapToWakeToggle: (Boolean) -> Unit = {},
+    onLaunchDisplayDeviceEntry: (DeviceSettingsEntry) -> Unit = {},
     onOpenLockScreen: () -> Unit = {},
     onCycleScreenTimeout: () -> Unit = {},
     onTapToCheckToggle: (Boolean) -> Unit = {},
@@ -328,19 +331,37 @@ fun SetDisplayScreen(
                 onClick = onOpenDisplayText,
             ),
         )
-        if (state.showOplusColorControls) {
+        if (state.showDisplayWhiteBalance) {
             SettingsSwitchRow(
                 title = "Adaptive tone",
-                subtitle = OplusDisplayCctContract.adaptiveToneStateText(state.adaptiveToneOn),
+                subtitle = AospDisplayColorContract.adaptiveToneStateText(state.adaptiveToneOn),
                 checked = state.adaptiveToneOn,
                 onCheckedChange = onAdaptiveToneToggle,
                 leading = { IconBadge(VibeIcons.Sun) },
             )
+        }
+        if (state.availableColorModes.size > 1) {
             ListRow(
-                title = "Screen color temperature",
-                subtitle = state.colorTemperatureSummary,
+                title = "Colors",
+                subtitle = state.colorModeLabel,
                 leading = { IconBadge(VibeIcons.Palette) },
-                onClick = onOpenColorTemperature,
+                onClick = onCycleColorMode,
+            )
+        }
+        if (state.doubleTapToWakeSupported) {
+            SettingsSwitchRow(
+                title = "Double-tap to wake",
+                subtitle = if (state.doubleTapToWakeOn) "Wakes the screen when tapped twice" else "Off",
+                checked = state.doubleTapToWakeOn,
+                onCheckedChange = onDoubleTapToWakeToggle,
+            )
+        }
+        state.displayDeviceEntries.forEach { entry ->
+            ListRow(
+                title = entry.title,
+                subtitle = entry.summary,
+                leading = { IconBadge(VibeIcons.Sliders) },
+                onClick = { onLaunchDisplayDeviceEntry(entry) },
             )
         }
 
@@ -828,183 +849,38 @@ fun SettingsWifiConnectScreen(
     }
 }
 
-/** Settings › Hardware (OnePlus 15R macan-only native v5 screen). */
+/**
+ * Settings › Hardware: renders device-provided hardware activities discovered dynamically via
+ * [DeviceHardwareSettingsContract.ACTION_DEVICE_HARDWARE_SETTINGS] (modeled on AOSP SettingsLib
+ * `TileUtils.java`). Devices with no hardware plugins hide this route cleanly.
+ */
 @Composable
 fun SettingsHardwareScreen(
-    state: MacanHardwareState,
+    entries: List<DeviceSettingsEntry>,
     onBack: () -> Unit = {},
-    onToggleChargeLimit: (Boolean) -> Unit = {},
-    onToggleBypassCharging: (Boolean) -> Unit = {},
-    onToggleOtg: (Boolean) -> Unit = {},
-    onOpenChargeSettings: () -> Unit = {},
-    onOpenPlusKey: () -> Unit = {},
-    onToggleDoubleTapWake: (Boolean) -> Unit = {},
-    onToggleGloveMode: (Boolean) -> Unit = {},
-    onToggleRainTouch: (Boolean) -> Unit = {},
-    onToggleRaiseToWake: (Boolean) -> Unit = {},
-    onToggleVolumeKeyCamera: (Boolean) -> Unit = {},
-    onToggleTouchHaptics: (Boolean) -> Unit = {},
-    onTouchStrengthChange: (Int) -> Unit = {},
-    onToggleMultiSounds: (Boolean) -> Unit = {},
-    onToggleRingBtOnly: (Boolean) -> Unit = {},
-    onToggleMuteOnCall: (Boolean) -> Unit = {},
-    onOpenAudioSettings: () -> Unit = {},
-    onChooseNfcSe: (String) -> Unit = {},
-    onOpenNfcSeSettings: () -> Unit = {},
-    onOpenEsimSwitch: () -> Unit = {},
+    onLaunchEntry: (DeviceSettingsEntry) -> Unit = {},
 ) {
     ListScreen(
         header = {
             ScreenHeader(title = "Hardware", nav = HeaderNav.back(onBack))
         },
     ) {
-        if (state.hasCharging) {
-            SectionLabel("Charging and battery", top = 8.dp)
-            SettingsSwitchRow(
-                title = "Charge limit (${state.chargeLimitLevel}%)",
-                subtitle = if (state.chargeLimitOn) "Stops charging at ${state.chargeLimitLevel}%" else "Charges to 100%",
-                checked = state.chargeLimitOn,
-                onCheckedChange = onToggleChargeLimit,
+        if (entries.isEmpty()) {
+            SectionLabel("No device hardware pages", top = 8.dp)
+            VibeText(
+                text = "This device uses standard system settings.",
+                style = VibeTheme.type.supporting,
+                alpha = VibeAlpha.Muted,
+                modifier = Modifier.padding(top = 4.dp),
             )
-            SettingsSwitchRow(
-                title = "Bypass charging",
-                subtitle = if (state.bypassChargingOn) "Power goes around the battery when plugged in" else "Off",
-                checked = state.bypassChargingOn,
-                onCheckedChange = onToggleBypassCharging,
-            )
-            SettingsSwitchRow(
-                title = "OTG connection",
-                subtitle = if (state.otgOn) "Powers USB devices plugged into the port" else "Off",
-                checked = state.otgOn,
-                onCheckedChange = onToggleOtg,
-            )
-            ListRow(
-                title = "More charging settings",
-                subtitle = "Smart schedule and battery health",
-                leading = { IconBadge(VibeIcons.BatteryHalf) },
-                onClick = onOpenChargeSettings,
-            )
-        }
-        if (state.hasPlusKey) {
-            SectionLabel("Buttons")
-            ListRow(
-                title = "Plus key",
-                subtitle = state.plusKeySummary,
-                leading = { IconBadge(VibeIcons.Sliders) },
-                onClick = onOpenPlusKey,
-            )
-        }
-        if (state.hasTouch || state.hasFingerprintPower) {
-            SectionLabel("Touch and wake")
-            if (state.hasTouch) {
-                SettingsSwitchRow(
-                    title = "Double-tap to wake",
-                    subtitle = if (state.doubleTapWakeOn) "Wakes the screen when tapped twice" else "Off",
-                    checked = state.doubleTapWakeOn,
-                    onCheckedChange = onToggleDoubleTapWake,
-                )
-                SettingsSwitchRow(
-                    title = "Gloves mode",
-                    subtitle = if (state.gloveModeOn) "Higher touch sensitivity for gloves" else "Off",
-                    checked = state.gloveModeOn,
-                    onCheckedChange = onToggleGloveMode,
-                )
-                SettingsSwitchRow(
-                    title = "Rain touch mode",
-                    subtitle = if (state.rainTouchOn) "Keeps touch working with water on the glass" else "Off",
-                    checked = state.rainTouchOn,
-                    onCheckedChange = onToggleRainTouch,
-                )
-                SettingsSwitchRow(
-                    title = "Raise to wake",
-                    subtitle = if (state.raiseToWakeOn) "Wakes the screen when picked up" else "Off",
-                    checked = state.raiseToWakeOn,
-                    onCheckedChange = onToggleRaiseToWake,
-                )
-            }
-            if (state.hasFingerprintPower) {
-                SettingsSwitchRow(
-                    title = "Volume keys launch camera",
-                    subtitle = if (state.volumeKeyCameraOn) "Double-press volume down while screen is off" else "Off",
-                    checked = state.volumeKeyCameraOn,
-                    onCheckedChange = onToggleVolumeKeyCamera,
-                )
-            }
-        }
-        if (state.hasHaptics) {
-            SectionLabel("Haptics")
-            SettingsSwitchRow(
-                title = "Touch haptics",
-                subtitle = if (state.touchHapticsOn) "On" else "Off",
-                checked = state.touchHapticsOn,
-                onCheckedChange = onToggleTouchHaptics,
-            )
-            SettingsLevel(
-                label = "Touch strength",
-                value = state.touchStrengthPercent,
-                onValueChange = onTouchStrengthChange,
-            )
-        }
-        if (state.hasAudio) {
-            SectionLabel("Audio")
-            SettingsSwitchRow(
-                title = "Simultaneous media",
-                subtitle = if (state.multiSoundsOn) "Apps may play sound at the same time" else "One app plays at a time",
-                checked = state.multiSoundsOn,
-                onCheckedChange = onToggleMultiSounds,
-            )
-            SettingsSwitchRow(
-                title = "Ring on Bluetooth only",
-                subtitle = if (state.ringBtOnlyOn) "Ringtone plays only on connected headset" else "Ringtone plays on speaker and headset",
-                checked = state.ringBtOnlyOn,
-                onCheckedChange = onToggleRingBtOnly,
-            )
-            SettingsSwitchRow(
-                title = "Mute media on calls",
-                subtitle = if (state.muteOnCallOn) "Silences other audio during voice calls" else "Off",
-                checked = state.muteOnCallOn,
-                onCheckedChange = onToggleMuteOnCall,
-            )
-            ListRow(
-                title = "More audio features",
-                subtitle = "Default volume button and thermal safety",
-                leading = { IconBadge(VibeIcons.Volume) },
-                onClick = onOpenAudioSettings,
-            )
-        }
-        if (state.hasNfcSe || state.hasEsimSwitch) {
-            SectionLabel("NFC and SIM")
-            if (state.hasNfcSe) {
-                if (state.nfcSeOptions.size > 1) {
-                    SectionLabel("NFC payment route", top = 12.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        state.nfcSeOptions.forEach { se ->
-                            Chip(
-                                text = se,
-                                selected = se == state.nfcActiveSe,
-                                onClick = { onChooseNfcSe(se) },
-                            )
-                        }
-                    }
-                }
+        } else {
+            SectionLabel("Device hardware", top = 8.dp)
+            entries.forEach { entry ->
                 ListRow(
-                    title = "Secure element and NFC",
-                    subtitle = "Active route: ${state.nfcActiveSe}",
-                    leading = { IconBadge(VibeIcons.Nfc) },
-                    onClick = onOpenNfcSeSettings,
-                )
-            }
-            if (state.hasEsimSwitch) {
-                ListRow(
-                    title = "SIM 2 and eSIM switch",
-                    subtitle = state.esimSlotSummary,
-                    leading = { IconBadge(VibeIcons.SimCard) },
-                    onClick = onOpenEsimSwitch,
+                    title = entry.title,
+                    subtitle = entry.summary,
+                    leading = { IconBadge(VibeIcons.Sliders) },
+                    onClick = { onLaunchEntry(entry) },
                 )
             }
         }

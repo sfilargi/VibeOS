@@ -49,7 +49,7 @@ class HomeScreenScreenshotTest {
             AppEntrySpec("org.vibeos.messages", ".MessagesActivity", 0L, "Messages", false),
             AppEntrySpec("org.vibeos.mail", ".MailActivity", 0L, "Mail", false),
             AppEntrySpec("org.vibeos.people", ".PeopleActivity", 0L, "Contacts", false),
-            AppEntrySpec("com.oplus.camera", ".CameraActivity", 0L, "Camera", false),
+            AppEntrySpec("org.vibeos.camera", ".CameraActivity", 0L, "Camera", false),
             AppEntrySpec("org.vibeos.photos", ".PhotosActivity", 0L, "Photos", false),
             AppEntrySpec("org.vibeos.listen", ".ListenActivity", 0L, "Listen", false),
             AppEntrySpec("org.vibeos.calendar", ".CalendarActivity", 0L, "Calendar", false),
@@ -171,14 +171,14 @@ class HomeScreenScreenshotTest {
         val allApps = listOf(
             InstalledApp(ComponentName("com.android.dialer", ".Dialtacts"), user, 0L, "Phone", KnownTool.Phone, 'P', false),
             InstalledApp(ComponentName("org.vibeos.phone", ".PhoneActivity"), user, 0L, "Phone", KnownTool.Phone, 'P', false),
-            InstalledApp(ComponentName("com.oplus.camera", "org.vibeos.camera.CameraActivity"), user, 0L, "Camera", KnownTool.Camera, 'C', false),
+            InstalledApp(ComponentName("org.vibeos.camera", "org.vibeos.camera.CameraActivity"), user, 0L, "Camera", KnownTool.Camera, 'C', false),
             InstalledApp(ComponentName("org.vibeos.listen", ".ListenActivity"), user, 0L, "Listen", KnownTool.Listen, 'L', false),
             InstalledApp(ComponentName("org.vibeos.photos", ".PhotosActivity"), user, 0L, "Photos", KnownTool.Photos, 'P', false),
             InstalledApp(ComponentName("org.vibeos.files", ".FilesActivity"), user, 0L, "Files", KnownTool.Files, 'F', false),
         )
 
         assertEquals("org.vibeos.phone", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Phone, allApps)?.packageName)
-        assertEquals("com.oplus.camera", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Camera, allApps)?.packageName)
+        assertEquals("org.vibeos.camera", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Camera, allApps)?.packageName)
         assertEquals("org.vibeos.listen", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Music, allApps)?.packageName)
         assertEquals("org.vibeos.listen", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Podcasts, allApps)?.packageName)
         assertEquals("org.vibeos.photos", HomeAppTarget.resolveInstalledApp(HomeAppTarget.Videos, allApps)?.packageName)

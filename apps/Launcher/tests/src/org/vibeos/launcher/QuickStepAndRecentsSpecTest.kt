@@ -98,7 +98,7 @@ class QuickStepAndRecentsSpecTest {
 
     @Test
     fun motionPauseTriggersAfterUpwardDragAndHoldAndCancelsOnFastFlick() {
-        val density = 3.0f // 480 dpi (macan)
+        val density = 3.0f // 480 dpi
         val detector = MotionPauseClassifier(density = density)
         detector.reset(startY = 2760f, startTimeMs = 0L)
 

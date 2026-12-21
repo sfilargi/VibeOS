@@ -41,7 +41,8 @@ class FaceFillLightContractTests(unittest.TestCase):
             track_mk = f.read()
         self.assertIn("ro.vibeos.face.fill_light=true", track_mk)
 
-    def test_settings_xml_strings_and_controller_contract(self):
+    def test_settings_fill_light_removed(self):
+        # OnePlus face fill light toggle (patch 0002) removed from shared Settings.
         face_xml = os.path.join(SETTINGS_DIR, "res/xml/security_settings_face.xml")
         root = ET.parse(face_xml).getroot()
         manage_cat = None
@@ -51,42 +52,15 @@ class FaceFillLightContractTests(unittest.TestCase):
                 break
         self.assertIsNotNone(manage_cat)
         keys = [el.attrib.get(ANDROID_NS + "key") for el in list(manage_cat)]
-        self.assertIn("face_screen_light", keys)
+        self.assertNotIn("face_screen_light", keys)
         self.assertIn("security_settings_face_require_attention", keys)
-        # Matches stock order: face_screen_light (order 5) directly before eyes-open (order 6)
-        self.assertLess(
-            keys.index("face_screen_light"),
-            keys.index("security_settings_face_require_attention"),
-        )
-        pref = manage_cat[keys.index("face_screen_light")]
-        self.assertEqual(pref.attrib.get(ANDROID_NS + "defaultValue"), "false")
-        self.assertIsNone(pref.attrib.get(ANDROID_NS + "summary"))
-        self.assertEqual(
-            pref.attrib.get(SETTINGS_NS + "controller"),
-            "com.android.settings.biometrics.face.FaceSettingsFillLightPreferenceController",
-        )
-
-        strings_xml = os.path.join(SETTINGS_DIR, "res/values/strings.xml")
-        strings_root = ET.parse(strings_xml).getroot()
-        strings = {el.attrib["name"]: el.text for el in strings_root.findall("string")}
-        self.assertEqual(
-            strings.get("vibeos_face_fill_light_title"),
-            "Brighten screen in dim light",
-        )
-        self.assertEqual(
-            strings.get("vibeos_face_fill_light_keywords"),
-            "brighten the screen,brighten screen,increase brightness in low light",
-        )
 
         ctrl_path = os.path.join(
             SETTINGS_DIR,
             "src/com/android/settings/biometrics/face/"
             "FaceSettingsFillLightPreferenceController.java",
         )
-        with open(ctrl_path, encoding="utf-8") as f:
-            ctrl_txt = f.read()
-        self.assertIn('SETTING_KEY = "oplus_customize_face_unlock_screen_fill_light"', ctrl_txt)
-        self.assertIn('PROP_FACE_FILL_LIGHT = "ro.vibeos.face.fill_light"', ctrl_txt)
+        self.assertFalse(os.path.exists(ctrl_path), ctrl_path)
 
     def test_systemui_fill_light_removed(self):
         # Face fill light (patches 0031/0043/0060 and 0034 hunks) removed from SystemUI.

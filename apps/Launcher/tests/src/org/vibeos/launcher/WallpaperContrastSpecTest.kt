@@ -41,8 +41,8 @@ class WallpaperContrastSpecTest {
         assertEquals(0x00000000L, darkOnLight.shadowColorArgb)
         assertFalse(darkOnLight.hasTextShadow)
 
-        // Stock OplusLauncher OverviewState.java:201 (25% alpha) over system_neutral1_900 (#1B1B1B).
-        assertEquals(0x401B1B1BL, WallpaperContrastSpec.RECENTS_SCRIM_ARGB)
+        // VibeOS v5 Recents scrim (30% pure black #000000, AOSP OverviewState + colors.xml:65).
+        assertEquals(0x4D000000L, WallpaperContrastSpec.RECENTS_SCRIM_ARGB)
     }
 
     @Test

@@ -29,11 +29,13 @@ Change-Id: Id94a8db9b0b3ea6de320c26da684223d79858670
  .../PackageInstaller/res/values/colors.xml    |  41 +++--
  .../PackageInstaller/res/values/styles.xml    | 144 ++++++++++--------
  .../PackageInstaller/res/values/themes.xml    |  80 +++++++---
+ .../res/values/vibe_theme_colors.xml          |  17 +++
  .../v2/model/UninstallRepository.kt           |   1 +
- 19 files changed, 353 insertions(+), 304 deletions(-)
+ 20 files changed, 370 insertions(+), 304 deletions(-)
  create mode 100644 packages/PackageInstaller/res/drawable/vibe_bottom_sheet_bg.xml
  create mode 100644 packages/PackageInstaller/res/drawable/vibe_checkbox.xml
  create mode 100644 packages/PackageInstaller/res/drawable/vibe_dialog_bg.xml
+ create mode 100644 packages/PackageInstaller/res/values/vibe_theme_colors.xml
 
 diff --git a/packages/PackageInstaller/res/drawable/background_colored_button.xml b/packages/PackageInstaller/res/drawable/background_colored_button.xml
 index 3de9209aa98c..663edf618a7f 100644
@@ -535,7 +537,7 @@ index c624a954c3ae..55b7d3f85d74 100644
 +    <color name="surfaceContainerLowColor">#FF000000</color>
  </resources>
 diff --git a/packages/PackageInstaller/res/values-night/themes.xml b/packages/PackageInstaller/res/values-night/themes.xml
-index 5e14f2c23e6b..c27ad79f8a53 100644
+index 5e14f2c23e6b..4b282a5c2ef8 100644
 --- a/packages/PackageInstaller/res/values-night/themes.xml
 +++ b/packages/PackageInstaller/res/values-night/themes.xml
 @@ -1,32 +1,30 @@
@@ -567,10 +569,10 @@ index 5e14f2c23e6b..c27ad79f8a53 100644
          <item name="android:windowNoTitle">true</item>
          <item name="android:windowAnimationStyle">@null</item>
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:backgroundDimEnabled">true</item>
 +        <item name="android:backgroundDimAmount">0.6</item>
@@ -638,7 +640,7 @@ index 2a545afcea20..5310aebf7ba3 100644
 +    <color name="vibeFilledPressColor">#FFD8CEBC</color>
  </resources>
 diff --git a/packages/PackageInstaller/res/values/styles.xml b/packages/PackageInstaller/res/values/styles.xml
-index 8a6d3c8999f4..a6d6cc2ceda7 100644
+index 8a6d3c8999f4..a007ef0e9f53 100644
 --- a/packages/PackageInstaller/res/values/styles.xml
 +++ b/packages/PackageInstaller/res/values/styles.xml
 @@ -1,45 +1,43 @@
@@ -666,7 +668,7 @@ index 8a6d3c8999f4..a6d6cc2ceda7 100644
      <style name="TextAppearance.PackageInstaller.Title" parent="@android:style/TextAppearance.DeviceDefault.Headline">
 +        <item name="android:fontFamily">sans-serif-extralight</item>
 +        <item name="android:textSize">24sp</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
      </style>
  
 -    <style name="TextAppearance.PackageInstaller.AppLabel" parent="@android:style/TextAppearance.DeviceDefault.SearchResult.Subtitle">
@@ -675,7 +677,7 @@ index 8a6d3c8999f4..a6d6cc2ceda7 100644
 +    <style name="TextAppearance.PackageInstaller.AppLabel" parent="@android:style/TextAppearance.DeviceDefault">
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">17sp</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
      </style>
  
 -    <style name="TextAppearance.PackageInstaller.CustomMessage" parent="@android:style/TextAppearance.DeviceDefault.SearchResult.Subtitle">
@@ -683,7 +685,7 @@ index 8a6d3c8999f4..a6d6cc2ceda7 100644
 +    <style name="TextAppearance.PackageInstaller.CustomMessage" parent="@android:style/TextAppearance.DeviceDefault">
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">15sp</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
      </style>
  
 -    <style name="TextAppearance.PackageInstaller.KeepData.Heading" parent="@android:style/TextAppearance.DeviceDefault.SearchResult.Subtitle">
@@ -692,7 +694,7 @@ index 8a6d3c8999f4..a6d6cc2ceda7 100644
 +    <style name="TextAppearance.PackageInstaller.KeepData.Heading" parent="@android:style/TextAppearance.DeviceDefault">
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">16sp</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
      </style>
  
 -    <style name="TextAppearance.PackageInstaller.KeepData.SubHeading" parent="@android:style/TextAppearance.DeviceDefault.SearchResult.Subtitle">
@@ -700,7 +702,7 @@ index 8a6d3c8999f4..a6d6cc2ceda7 100644
 +    <style name="TextAppearance.PackageInstaller.KeepData.SubHeading" parent="@android:style/TextAppearance.DeviceDefault">
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">14sp</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
      </style>
  
 -    <!-- Material design -->
@@ -729,7 +731,7 @@ index 8a6d3c8999f4..a6d6cc2ceda7 100644
          <item name="android:textAppearance">@style/TextAppearance.PackageInstaller.LabelLarge</item>
 -        <item name="android:textColor">@color/primaryColor</item>
 +        <item name="android:textColor">@color/onSurfaceColor</item>
-+        <item name="backgroundTint">#FF000000</item>
++        <item name="backgroundTint">@color/vibe_theme_black</item>
 +        <item name="strokeColor">@color/vibeOutlineColor</item>
 +        <item name="strokeWidth">1.5dp</item>
 +        <item name="cornerRadius">24dp</item>
@@ -789,7 +791,7 @@ index 8a6d3c8999f4..a6d6cc2ceda7 100644
 -        <item name="android:textColor">@color/primaryColor</item>
 -        <item name="strokeColor">@color/outlineVariantColor</item>
 +        <item name="android:textColor">@color/onSurfaceColor</item>
-+        <item name="backgroundTint">#FF000000</item>
++        <item name="backgroundTint">@color/vibe_theme_black</item>
 +        <item name="strokeColor">@color/vibeOutlineColor</item>
 +        <item name="strokeWidth">1.5dp</item>
 +        <item name="cornerRadius">24dp</item>
@@ -870,7 +872,7 @@ index 8a6d3c8999f4..a6d6cc2ceda7 100644
          <item name="trackCornerRadius">4dp</item>
      </style>
 diff --git a/packages/PackageInstaller/res/values/themes.xml b/packages/PackageInstaller/res/values/themes.xml
-index 7518886ac208..41caad201b21 100644
+index 7518886ac208..a02114a51813 100644
 --- a/packages/PackageInstaller/res/values/themes.xml
 +++ b/packages/PackageInstaller/res/values/themes.xml
 @@ -1,27 +1,26 @@
@@ -903,10 +905,10 @@ index 7518886ac208..41caad201b21 100644
          <item name="android:windowNoTitle">true</item>
          <item name="android:windowAnimationStyle">@null</item>
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:backgroundDimEnabled">true</item>
 +        <item name="android:backgroundDimAmount">0.6</item>
@@ -979,7 +981,7 @@ index 7518886ac208..41caad201b21 100644
 +    <style name="Theme.PackageInstaller.BottomSheetDialog" parent="Theme.Material3.Dark.BottomSheetDialog">
          <item name="enableEdgeToEdge">true</item>
 -        <item name="android:navigationBarColor">@android:color/transparent</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
          <item name="android:statusBarColor">@android:color/transparent</item>
 -        <item name="android:backgroundDimAmount">@dimen/bottom_sheet_dim_amount</item>
 +        <item name="android:windowLightStatusBar">false</item>
@@ -1005,6 +1007,29 @@ index 7518886ac208..41caad201b21 100644
          <item name="shapeAppearanceOverlay">@style/ShapeAppearance.PackageInstaller.BottomSheet</item>
          <item name="behavior_skipCollapsed">true</item>
          <item name="paddingBottomSystemWindowInsets">false</item>
+diff --git a/packages/PackageInstaller/res/values/vibe_theme_colors.xml b/packages/PackageInstaller/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 000000000000..4ffed10736cc
+--- /dev/null
++++ b/packages/PackageInstaller/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 index f0b410ba842b..80cc34746506 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt

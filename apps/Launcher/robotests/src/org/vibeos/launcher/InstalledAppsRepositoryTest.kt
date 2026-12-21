@@ -49,7 +49,7 @@ class InstalledAppsRepositoryTest {
             mutableListOf(
                 makeApp("org.vibeos.phone", ".PhoneActivity", personal, 0L, "Phone", false),
                 makeApp("com.android.messaging", ".Main", personal, 0L, "Messages", false),
-                makeApp("com.oplus.camera", ".CameraActivity", personal, 0L, "Camera", false),
+                makeApp("org.vibeos.camera", ".CameraActivity", personal, 0L, "Camera", false),
                 makeApp("org.vibeos.notes", ".NotesActivity", personal, 0L, "Notes", false),
                 makeApp("org.vibeos.maps", ".MapsActivity", personal, 0L, "Maps", false),
                 makeApp("org.vibeos.browser", ".BrowserActivity", personal, 0L, "Browser", false),
@@ -71,7 +71,7 @@ class InstalledAppsRepositoryTest {
 
         assertEquals(VibeIcons.Phone, byKey["0/org.vibeos.phone/.PhoneActivity"]?.tool?.toVibeIcon())
         assertEquals(VibeIcons.Message, byKey["0/com.android.messaging/.Main"]?.tool?.toVibeIcon())
-        assertEquals(VibeIcons.Camera, byKey["0/com.oplus.camera/.CameraActivity"]?.tool?.toVibeIcon())
+        assertEquals(VibeIcons.Camera, byKey["0/org.vibeos.camera/.CameraActivity"]?.tool?.toVibeIcon())
         assertEquals(VibeIcons.Pen, byKey["0/org.vibeos.notes/.NotesActivity"]?.tool?.toVibeIcon())
         assertEquals(VibeIcons.MapPin, byKey["0/org.vibeos.maps/.MapsActivity"]?.tool?.toVibeIcon())
         assertEquals(VibeIcons.Globe, byKey["0/org.vibeos.browser/.BrowserActivity"]?.tool?.toVibeIcon())
@@ -101,7 +101,7 @@ class InstalledAppsRepositoryTest {
     fun liveInstallAndUninstallCallbackUpdatesCatalogAndPrimaryTools() {
         val personal = Process.myUserHandle()
         val phone = makeApp("org.vibeos.phone", ".PhoneActivity", personal, 0L, "Phone", false)
-        val camera = makeApp("com.oplus.camera", ".CameraActivity", personal, 0L, "Camera", false)
+        val camera = makeApp("org.vibeos.camera", ".CameraActivity", personal, 0L, "Camera", false)
         val notes = makeApp("org.vibeos.notes", ".NotesActivity", personal, 0L, "Notes", false)
         val signal = makeApp("org.thoughtcrime.securesms", ".Main", personal, 0L, "Signal", false)
 

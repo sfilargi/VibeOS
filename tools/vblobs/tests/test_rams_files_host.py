@@ -187,6 +187,13 @@ class RamsFilesHostTests(unittest.TestCase):
             self.assertIsNotNone(aosp_doc_theme)
             expected_items = {it.attrib["name"] for it in aosp_doc_theme.findall("item")}
 
+            rro_colors = {}
+            for color_file in ("res/values/colors.xml", "res/values/vibe_theme_colors.xml"):
+                cpath = os.path.join(DOCS_RRO_DIR, color_file)
+                if os.path.isfile(cpath):
+                    for el in ET.parse(cpath).getroot().findall("color"):
+                        rro_colors["@color/" + el.attrib["name"]] = el.text.strip().upper()
+
             for rel in ("res/values/themes.xml", "res/values-night/themes.xml"):
                 rro_theme = ET.parse(os.path.join(DOCS_RRO_DIR, rel)).getroot().find("style[@name='DocumentsTheme']")
                 self.assertIsNotNone(rro_theme, f"Missing DocumentsTheme in {rel}")
@@ -197,10 +204,18 @@ class RamsFilesHostTests(unittest.TestCase):
                 self.assertEqual(rro_items.get("android:forceDarkAllowed"), "false")
                 self.assertEqual(rro_items.get("android:windowLightStatusBar"), "false")
                 self.assertEqual(rro_items.get("android:windowLightNavigationBar"), "false")
-                self.assertEqual(rro_items.get("android:colorBackground"), "#FF000000")
+                # Theme color attributes must use @color/ resources (not literal hex) so
+                # TypedValue.resourceId is non-zero, resolving to v5 OLED Black/Cream.
+                bg_ref = rro_items.get("android:colorBackground", "")
+                self.assertTrue(bg_ref.startswith("@color/"), bg_ref)
+                self.assertEqual(rro_colors.get(bg_ref), "#FF000000")
                 if rel == "res/values-night/themes.xml":
-                    self.assertEqual(rro_items.get("android:textColorPrimary"), "#FFF4ECDB")
-                    self.assertEqual(rro_items.get("android:textColorSecondary"), "#B3F4ECDB")
+                    p_ref = rro_items.get("android:textColorPrimary", "")
+                    s_ref = rro_items.get("android:textColorSecondary", "")
+                    self.assertTrue(p_ref.startswith("@color/"), p_ref)
+                    self.assertTrue(s_ref.startswith("@color/"), s_ref)
+                    self.assertEqual(rro_colors.get(p_ref), "#FFF4ECDB")
+                    self.assertEqual(rro_colors.get(s_ref), "#B3F4ECDB")
 
     def test_robotests_configured_for_rng_sdk36_and_docs_present(self):
         props_path = os.path.join(FILES_DIR, "robotests/config/robolectric.properties")

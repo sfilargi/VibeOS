@@ -6,7 +6,7 @@ Privileged VibeOS gallery and video app (`RamsPhotos`, overriding AOSP `Gallery2
 
 Every legacy RamsOS Paper/Ink surface and `Theme.RamsOS` reference was replaced with the **VibeOS v5** design system (`RamsDesignSystem`, `com.vibeos.ui.*`, `@style/Theme.VibeOS`, `#000000` black canvas, `#F4ECDB` cream ink/outlines, `#F26B1F` orange accent, Inter 4.1 typography, zero Material dependencies, zero network access):
 
-### Mockup-Backed Screens (5/5 `>= 99%` pixelmatch on `macan` `1272 x 2800` @ `480 dpi`)
+### Mockup-Backed Screens (5/5 `>= 99%` pixelmatch on target devices `1272 x 2800` @ `480 dpi`)
 - **`PhotosGrid` (`PhotosGridScreen`, mockup `PhotosGrid.dc.html`):** Day-grouped 3-column square grid (`6 dp` corners, `4 dp` gaps) over `MediaStore.Images` & `MediaStore.Video` newest-first, `ScreenHeader("Photos")` with Home and Account actions, floating `Photos / Albums / Search` `SegmentedTabs` bar. Long-pressing any tile enters multi-select mode.
 - **`PhotosAlbums` (`PhotosAlbumsScreen`, mockup `PhotosAlbums.dc.html`):** 2-column album grid (`18 dp` rounded CSS-snapped `1.5 dp` quiet-bordered covers) derived from real `MediaStore` favorites (`IS_FAVORITE`), folder buckets (`BUCKET_ID` / `BUCKET_DISPLAY_NAME`, prioritizing `Camera` and `Screenshots`), and `Videos`, followed by `Utilities` (`Archive`, `Trash`, `Locked folder`) and the floating `Photos / Albums / Search` bar.
 - **`PhotoView` (`PhotoViewScreen`, mockup `PhotoView.dc.html`):** Untitled header (`Back`, `Cast`, `More options`), centered full-width `ZoomablePhotoBox` (retaining pinch-zoom about focal point up to `5x–8x` / `2x` native 1:1 pixel, double-tap smooth zoom, inertial pan with edge bounds, swipe Earlier/Later, downward swipe-to-dismiss disabled while zoomed, and `BitmapRegionDecoder` + EXIF orientation high-res region decoding), metadata caption at `132 dp` bottom, and floating 4-button action bar (`Share`, `Edit`, `Favorite` backed by `MediaStore.MediaColumns.IS_FAVORITE`, `Delete` backed by `IS_TRASHED = 1`).
@@ -32,7 +32,7 @@ Every legacy RamsOS Paper/Ink surface and `Theme.RamsOS` reference was replaced 
 ## Deviations from Mockups (With Reasons)
 
 1. **Trash retention copy (30 days vs mockup 60 days):** Android `MediaProvider` enforces a 30-day expiry on `IS_TRASHED = 1` items. Live `PhotosAlbums` reports `"Items are deleted after 30 days"` (or count + 30 days) rather than the mockup's `"60 days"`.
-2. **Responsive `VideoPlayer` ruler width (`424 dp` vs `412 px` mockup):** `VideoPlayer.dc.html` hardcodes `W = 340` for a `412 px` frame; `ScaleSlider` stays responsive to `macan`'s `424 dp` (`352 dp` scale width), still scoring `99.41% PASS`.
+2. **Responsive `VideoPlayer` ruler width (`424 dp` vs `412 px` mockup):** `VideoPlayer.dc.html` hardcodes `W = 340` for a `412 px` frame; `ScaleSlider` stays responsive to the reference `424 dp` (`352 dp` scale width), still scoring `99.41% PASS`.
 3. **Real data only (no fake entries):** `Continue watching` in `VideoLibrary` appears only when a user has partially watched a real video. `PhotosAlbums` lists only real `MediaStore` buckets, favorites, and videos.
 4. **Unbacked mockup controls (marked `DECISION` in track report):** `Account` (`PhotosGrid`), `New album`, `Archive`, and `Locked folder` (`PhotosAlbums`), `Edit` and `Cast` (`PhotoView`), and `Cast` / `Subtitles` (`VideoPlayer`) render faithfully per mockup and show honest local notices instead of faking cloud/casting/encryption backends.
 5. **Real aspect ratios & video grid badges:** Live `PhotoView` displays each photo at its real oriented aspect ratio inside `ZoomablePhotoBox`; live `PhotosGrid` adds a small corner play glyph on video tiles so videos remain distinguishable from photos.
@@ -40,9 +40,9 @@ Every legacy RamsOS Paper/Ink surface and `Theme.RamsOS` reference was replaced 
 ## How to Build & Test
 
 ```bash
-# Build app and Robolectric test suite for macan
+# Build app and Robolectric test suite for target devices
 flock ~/.cache/vibeos/build.lock \
-  env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+  env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug \
   ./vos build RamsPhotos RamsPhotosRoboTests
 
 # Pure-JVM formatting, album, video, and zoom math unit tests
@@ -61,9 +61,9 @@ vendor/vibeos/tools/pixelmatch/score.sh \
   --out out/host/linux-x86/v5-scores/Photos
 ```
 
-## On-Phone Verification Checks (OnePlus 15R / `macan`)
+## On-Phone Verification Checks (target device)
 
-Agents have no physical device (`adb`) access. After flashing a `macan` build, verify on hardware:
+Agents have no physical device (`adb`) access. After flashing a device build, verify on hardware:
 1. **Role & permissions:** Confirm `ROLE_SYSTEM_GALLERY` (`cmd role get-role-holders android.app.role.SYSTEM_GALLERY` returns `org.vibeos.photos`) and zero `MediaProvider` `date_expires` rescan loops when deleting/restoring.
 2. **Dark OLED v5 chrome:** Cold-start `RamsPhotos` and verify pure `#000000` launch window (`Theme.VibeOS`, zero paper-white flash), crisp Inter 4.1 typography, cream outlines, and orange accents (`VideoProgressBar`, `ScaleSlider` needle, select badges).
 3. **`PhotosGrid`, `Albums`, and `Search`:** Verify real `MediaStore` buckets (`Camera`, `Screenshots`, custom folders) appear under `Albums`, `Search` filters live items, and long-press enters `Select` for batch `Delete` and `Share`.

@@ -3,7 +3,7 @@
 //
 // Host Robolectric Native Graphics (RNG) screenshot and interaction tests for RamsKeyboard.
 // Renders all VibeOS v5 keyboard mockup screens (KeyboardEnglish, KeyboardGreek, KeyboardSymbols)
-// and non-mockup IME states at exact OnePlus 15R (macan) geometry (424 x 933 dp, 1272 x 2800 px
+// and non-mockup IME states at exact reference phone geometry (424 x 933 dp, 1272 x 2800 px
 // @ 480 dpi) and verifies numeric/phone Keypad modes and gap-free touch routing.
 
 android_app {

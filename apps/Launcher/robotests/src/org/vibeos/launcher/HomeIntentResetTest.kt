@@ -132,7 +132,7 @@ class LauncherRootLayerResetTest {
         }
 
         // 1. Pulling down in the middle of Home opens SystemUI notifications shade
-        // (matching stock OnePlus OplusLauncher default slide-down behaviour).
+        // (matching VibeOS default Home slide-down behaviour).
         composeRule.onRoot().performTouchInput {
             down(Offset(centerX, height * 0.45f))
             moveTo(Offset(centerX, height * 0.65f))

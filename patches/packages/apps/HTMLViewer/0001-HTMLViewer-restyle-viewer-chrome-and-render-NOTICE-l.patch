@@ -14,11 +14,13 @@ Change-Id: I20639da37a0d5a3272548989f808e0024696edec
  res/drawable/vibe_circle_btn.xml              |  21 ++
  res/layout/main.xml                           |  90 ++++++---
  res/values/styles.xml                         |  21 ++
+ res/values/vibe_theme_colors.xml              |  17 ++
  .../htmlviewer/HTMLViewerActivity.java        | 190 ++++++++++++++++--
- 6 files changed, 295 insertions(+), 47 deletions(-)
+ 7 files changed, 312 insertions(+), 47 deletions(-)
  create mode 100644 res/drawable/ic_vibe_back.xml
  create mode 100644 res/drawable/vibe_circle_btn.xml
  create mode 100644 res/values/styles.xml
+ create mode 100644 res/values/vibe_theme_colors.xml
 
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
 index f6b8db3..0b8386b 100644
@@ -190,7 +192,7 @@ index 8a9f48a..1966008 100644
 +</LinearLayout>
 diff --git a/res/values/styles.xml b/res/values/styles.xml
 new file mode 100644
-index 0000000..24b28dc
+index 0000000..d8ac0f7
 --- /dev/null
 +++ b/res/values/styles.xml
 @@ -0,0 +1,21 @@
@@ -201,11 +203,11 @@ index 0000000..24b28dc
 +-->
 +<resources>
 +    <style name="Theme.HTMLViewer.Vibe" parent="@android:style/Theme.DeviceDefault.NoActionBar">
-+        <item name="android:windowBackground">#FF000000</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:statusBarColor">@android:color/transparent</item>
 +        <item name="android:navigationBarColor">@android:color/transparent</item>
 +        <item name="android:windowLightStatusBar">false</item>
@@ -214,6 +216,29 @@ index 0000000..24b28dc
 +        <item name="android:enforceNavigationBarContrast">false</item>
 +        <item name="android:forceDarkAllowed">false</item>
 +    </style>
++</resources>
+diff --git a/res/values/vibe_theme_colors.xml b/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 0000000..4ffed10
+--- /dev/null
++++ b/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
 +</resources>
 diff --git a/src/com/android/htmlviewer/HTMLViewerActivity.java b/src/com/android/htmlviewer/HTMLViewerActivity.java
 index ded052c..19367e2 100644

@@ -31,11 +31,13 @@ Change-Id: Ie40284dd834c9dd68928e0ef9b1cca5220dc522e
  java/res/values-night/colors.xml              |  4 +-
  java/res/values/colors.xml                    | 47 ++++++++++++-------
  java/res/values/styles.xml                    | 21 +++++----
+ java/res/values/vibe_theme_colors.xml         | 17 +++++++
  .../intentresolver/RamsAppTileDrawable.kt     | 24 +++++-----
  .../intentresolver/VibeIntentResolverTheme.kt | 47 +++++++++++++++++++
  .../ShareouselContentPreviewUi.kt             | 14 +-----
  .../ui/TapShareNotificationViewFactory.kt     | 14 +-----
- 13 files changed, 151 insertions(+), 89 deletions(-)
+ 14 files changed, 168 insertions(+), 89 deletions(-)
+ create mode 100644 java/res/values/vibe_theme_colors.xml
  create mode 100644 java/src/com/android/intentresolver/VibeIntentResolverTheme.kt
 
 diff --git a/Android.bp b/Android.bp
@@ -288,7 +290,7 @@ index 0f5d9769..a1a244b2 100644
 +    <color name="materialColorOutline">#FFF4ECDB</color>
  </resources>
 diff --git a/java/res/values/styles.xml b/java/res/values/styles.xml
-index 87ff79f9..6b8bb52f 100644
+index 87ff79f9..5b5139d2 100644
 --- a/java/res/values/styles.xml
 +++ b/java/res/values/styles.xml
 @@ -23,25 +23,28 @@
@@ -310,11 +312,11 @@ index 87ff79f9..6b8bb52f 100644
 -<!--        <item name="listPreferredItemPaddingStart">?attr/dialogPreferredPadding</item>-->
 -<!--        <item name="listPreferredItemPaddingEnd">?attr/dialogPreferredPadding</item>-->
          <item name="android:navigationBarColor">@android:color/transparent</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorBackgroundFloating">#FF000000</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
 +        <item name="android:forceDarkAllowed">false</item>
          <item name="*android:iconfactoryIconSize">@dimen/resolver_icon_size</item>
          <item name="*android:iconfactoryBadgeSize">@dimen/resolver_badge_size</item>
@@ -333,14 +335,37 @@ index 87ff79f9..6b8bb52f 100644
      <style name="TextAppearance.ChooserDefault"
 -            parent="@android:style/TextAppearance.DeviceDefault" />
 +            parent="@android:style/TextAppearance.DeviceDefault">
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +    </style>
  </resources>
+diff --git a/java/res/values/vibe_theme_colors.xml b/java/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 00000000..4ffed107
+--- /dev/null
++++ b/java/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
 diff --git a/java/src/com/android/intentresolver/RamsAppTileDrawable.kt b/java/src/com/android/intentresolver/RamsAppTileDrawable.kt
-index 2357eec0..5f1167db 100644
+index 3720ded3..241e77b3 100644
 --- a/java/src/com/android/intentresolver/RamsAppTileDrawable.kt
 +++ b/java/src/com/android/intentresolver/RamsAppTileDrawable.kt
-@@ -78,18 +78,18 @@ class RamsAppTileDrawable(
+@@ -82,18 +82,18 @@ class RamsAppTileDrawable(
  
          val side = minOf(w, h)
          val scale = side / GRID_UNITS
@@ -365,7 +390,7 @@ index 2357eec0..5f1167db 100644
  
          drawGlyph(canvas)
          canvas.restore()
-@@ -194,7 +194,7 @@ class RamsAppTileDrawable(
+@@ -198,7 +198,7 @@ class RamsAppTileDrawable(
                  canvas.drawPath(GlyphPaths.tray, strokePaint)
              }
              RamsGlyph.Monogram -> {
@@ -374,7 +399,7 @@ index 2357eec0..5f1167db 100644
                  textPaint.textSize = 26f
                  canvas.drawText(monogram.uppercase(), 32f, 41f, textPaint)
              }
-@@ -265,11 +265,11 @@ class RamsAppTileDrawable(
+@@ -269,11 +269,11 @@ class RamsAppTileDrawable(
  
      companion object {
          private const val GRID_UNITS = 64f

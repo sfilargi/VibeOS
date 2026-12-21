@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // RamsSettings: privileged RamsOS Settings app front-end covering all 7 storybook
-// screens plus native Internet, Bluetooth, and OnePlus 15R (macan) Hardware pages,
+// screens plus native Internet, Bluetooth, and dynamically discovered device Hardware pages,
 // while leaving AOSP com.android.settings installed headless for external
 // android.settings.* deep links, FallbackHome, and Gatekeeper credential enrollment.
 

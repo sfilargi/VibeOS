@@ -290,13 +290,8 @@ class SettingsActivity : ComponentActivity() {
                             },
                             onToggleMobileData = { on -> runAction { repo.setMobileDataEnabled(on) } },
                             onOpenEsimManager = { runAction(refresh = false) { repo.launchEsimManager() } },
-                            onOpenEsimSwitch = {
-                                runAction(refresh = false) {
-                                    repo.launchComponent(
-                                        MacanHardwareKeys.PKG_ESIM_SWITCH,
-                                        MacanHardwareKeys.ACT_ESIM_SWITCH,
-                                    )
-                                }
+                            onLaunchDeviceEntry = { entry ->
+                                runAction(refresh = false) { repo.launchDeviceSettingsEntry(entry) }
                             },
                         )
                         is SettingsRoute.WifiConnect -> SettingsWifiConnectScreen(
@@ -707,13 +702,8 @@ class SettingsActivity : ComponentActivity() {
                                 onOpenEsimManager = {
                                     runAction(refresh = false) { repo.launchEsimManager() }
                                 },
-                                onOpenEsimSwitch = {
-                                    runAction(refresh = false) {
-                                        repo.launchComponent(
-                                            MacanHardwareKeys.PKG_ESIM_SWITCH,
-                                            MacanHardwareKeys.ACT_ESIM_SWITCH,
-                                        )
-                                    }
+                                onLaunchDeviceEntry = { entry ->
+                                    runAction(refresh = false) { repo.launchDeviceSettingsEntry(entry) }
                                 },
                             )
                         }
@@ -953,10 +943,8 @@ class SettingsActivity : ComponentActivity() {
                                         repo.networkBackend.setLegacyPaymentService(svc.componentName)
                                     }
                                 },
-                                onOpenMacanNfcSe = {
-                                    runNetworkAction(refresh = false) {
-                                        repo.networkBackend.launchMacanNfcSe()
-                                    }
+                                onLaunchDeviceEntry = { entry ->
+                                    runAction(refresh = false) { repo.launchDeviceSettingsEntry(entry) }
                                 },
                             )
                         }
@@ -1886,7 +1874,7 @@ class SettingsActivity : ComponentActivity() {
                             onToggleBatterySaver = { on -> runAction { repo.setBatterySaver(on) } },
                             onToggleAdaptiveBattery = { on -> runAction { repo.setAdaptiveBattery(on) } },
                             onToggleBatteryPercentage = { on -> runAction { repo.setBatteryPercentage(on) } },
-                            onToggleAdaptiveCharging = { on -> runAction { repo.setChargeLimitOn(on) } },
+                            onToggleAdaptiveCharging = {},
                         )
                         SettingsRoute.BatteryUsage -> SetBatteryUsageScreen(
                             state = uiState.battery,
@@ -2024,6 +2012,16 @@ class SettingsActivity : ComponentActivity() {
                             },
                             onVibrateToggle = { on -> runAction { repo.setVibrateOn(on) } },
                             onTouchFeedbackToggle = { on -> runAction { repo.setTouchHapticsOn(on) } },
+                            onHapticIntensityChange = { level ->
+                                runSliderAction(
+                                    action = { repo.setHapticIntensity(level) },
+                                    optimistic = {
+                                        uiState = uiState.copy(
+                                            sound = uiState.sound.copy(hapticIntensity = level),
+                                        )
+                                    },
+                                )
+                            },
                             onDialPadTonesToggle = { on -> runAction { repo.setDialPadTones(on) } },
                             onScreenLockSoundToggle = { on -> runAction { repo.setScreenLockSound(on) } },
                             onChargingSoundsToggle = { on -> runAction { repo.setChargingSounds(on) } },
@@ -2223,7 +2221,19 @@ class SettingsActivity : ComponentActivity() {
                             onOpenNightLight = { navigateTo(SettingsRoute.NightLight) },
                             onOpenDisplayText = { navigateTo(SettingsRoute.DisplayText) },
                             onAdaptiveToneToggle = { on -> runAction { repo.setAdaptiveTone(on) } },
-                            onOpenColorTemperature = { navigateTo(SettingsRoute.ScreenColorTemp) },
+                            onCycleColorMode = {
+                                val next = AospDisplayColorContract.nextColorMode(
+                                    uiState.display.availableColorModes,
+                                    uiState.display.activeColorMode,
+                                )
+                                if (next != null) {
+                                    runAction { repo.setColorMode(next) }
+                                }
+                            },
+                            onDoubleTapToWakeToggle = { on -> runAction { repo.setDoubleTapWakeOn(on) } },
+                            onLaunchDisplayDeviceEntry = { entry ->
+                                runAction(refresh = false) { repo.launchDeviceSettingsEntry(entry) }
+                            },
                             onOpenLockScreen = { navigateTo(SettingsRoute.Lock) },
                             onCycleScreenTimeout = { navigateTo(SettingsRoute.ScreenTimeout) },
                             onTapToCheckToggle = { on -> runAction { repo.setTapToCheckOn(on) } },
@@ -2254,21 +2264,6 @@ class SettingsActivity : ComponentActivity() {
                                         nlState.maxTempKelvin,
                                     )
                                     runSystemAction { repo.systemBackend.setNightLightTemperature(kelvin) }
-                                },
-                            )
-                        }
-                        SettingsRoute.ScreenColorTemp -> {
-                            val cctState = remember(systemRevision, uiState.display) {
-                                repo.systemBackend.loadScreenColorTemp()
-                            }
-                            SetScreenColorTempScreen(
-                                state = cctState,
-                                onBack = { navigateBack() },
-                                onSelectPreset = { rgb, mode ->
-                                    runSystemAction { repo.systemBackend.applyScreenColorTempPreset(rgb, mode) }
-                                },
-                                onSliderChange = { pct ->
-                                    runSystemAction { repo.systemBackend.applyScreenColorTempSlider(pct) }
                                 },
                             )
                         }
@@ -3319,63 +3314,10 @@ class SettingsActivity : ComponentActivity() {
                             onOpenSystemNotices = { runAction(refresh = false) { repo.launchSystemLicenses() } },
                         )
                         SettingsRoute.Hardware -> SettingsHardwareScreen(
-                            state = uiState.hardware,
+                            entries = uiState.deviceHardwareEntries,
                             onBack = { navigateBack() },
-                            onToggleChargeLimit = { on -> runAction { repo.setChargeLimitOn(on) } },
-                            onToggleBypassCharging = { on -> runAction { repo.setBypassChargingOn(on) } },
-                            onToggleOtg = { on -> runAction { repo.setOtgOn(on) } },
-                            onOpenChargeSettings = {
-                                runAction(refresh = false) {
-                                    repo.launchComponent(
-                                        MacanHardwareKeys.PKG_CHARGING,
-                                        MacanHardwareKeys.ACT_CHARGE_SETTINGS,
-                                    )
-                                }
-                            },
-                            onOpenPlusKey = { runAction(refresh = false) { repo.launchPlusKeySettings() } },
-                            onToggleDoubleTapWake = { on -> runAction { repo.setDoubleTapWakeOn(on) } },
-                            onToggleGloveMode = { on -> runAction { repo.setGloveModeOn(on) } },
-                            onToggleRainTouch = { on -> runAction { repo.setRainTouchOn(on) } },
-                            onToggleRaiseToWake = { on -> runAction { repo.setRaiseToWakeOn(on) } },
-                            onToggleVolumeKeyCamera = { on -> runAction { repo.setVolumeKeyCameraOn(on) } },
-                            onToggleTouchHaptics = { on -> runAction { repo.setTouchHapticsOn(on) } },
-                            onTouchStrengthChange = { pct ->
-                                runSliderAction(
-                                    action = { repo.setTouchStrengthPercent(pct) },
-                                    optimistic = {
-                                        uiState = uiState.copy(
-                                            hardware = uiState.hardware.copy(touchStrengthPercent = pct),
-                                        )
-                                    },
-                                )
-                            },
-                            onToggleMultiSounds = { on -> runAction { repo.setMultiSoundsOn(on) } },
-                            onToggleRingBtOnly = { on -> runAction { repo.setRingBtOnlyOn(on) } },
-                            onToggleMuteOnCall = { on -> runAction { repo.setMuteOnCallOn(on) } },
-                            onOpenAudioSettings = {
-                                runAction(refresh = false) {
-                                    repo.launchComponent(
-                                        MacanHardwareKeys.PKG_AUDIO,
-                                        MacanHardwareKeys.ACT_AUDIO_SETTINGS,
-                                    )
-                                }
-                            },
-                            onChooseNfcSe = { se -> runAction { repo.setNfcActiveSe(se) } },
-                            onOpenNfcSeSettings = {
-                                runAction(refresh = false) {
-                                    repo.launchComponent(
-                                        MacanHardwareKeys.PKG_NFC_SE,
-                                        MacanHardwareKeys.ACT_NFC_SE_SETTINGS,
-                                    )
-                                }
-                            },
-                            onOpenEsimSwitch = {
-                                runAction(refresh = false) {
-                                    repo.launchComponent(
-                                        MacanHardwareKeys.PKG_ESIM_SWITCH,
-                                        MacanHardwareKeys.ACT_ESIM_SWITCH,
-                                    )
-                                }
+                            onLaunchEntry = { entry ->
+                                runAction(refresh = false) { repo.launchDeviceSettingsEntry(entry) }
                             },
                         )
                         SettingsRoute.Search -> SettingsSearchScreen(
@@ -4491,7 +4433,6 @@ class SettingsActivity : ComponentActivity() {
             SystemSettingsLogic.ResolvedSystemDestination.Sound -> SettingsRoute.Sound
             SystemSettingsLogic.ResolvedSystemDestination.Display -> SettingsRoute.Display
             SystemSettingsLogic.ResolvedSystemDestination.NightLight -> SettingsRoute.NightLight
-            SystemSettingsLogic.ResolvedSystemDestination.ScreenColorTemperature -> SettingsRoute.ScreenColorTemp
             SystemSettingsLogic.ResolvedSystemDestination.ScreenTimeout -> SettingsRoute.ScreenTimeout
             SystemSettingsLogic.ResolvedSystemDestination.SystemNavigation -> SettingsRoute.SystemNavigation
             SystemSettingsLogic.ResolvedSystemDestination.Accessibility -> SettingsRoute.Accessibility

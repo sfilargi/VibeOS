@@ -19,7 +19,12 @@ class RamsChooserSpecTest {
         assertEquals(RamsGlyph.Mail, RamsChooserSpec.resolveGlyph("org.vibeos.mail"))
         assertEquals(RamsGlyph.Notes, RamsChooserSpec.resolveGlyph("org.vibeos.notes"))
         assertEquals(RamsGlyph.Files, RamsChooserSpec.resolveGlyph("org.vibeos.files"))
-        assertEquals(RamsGlyph.Camera, RamsChooserSpec.resolveGlyph("com.oplus.camera"))
+        assertEquals(RamsGlyph.Camera, RamsChooserSpec.resolveGlyph("org.vibeos.camera"))
+        assertEquals(RamsGlyph.Camera, RamsChooserSpec.resolveGlyph("com.android.camera2"))
+        assertEquals(
+            RamsGlyph.Camera,
+            RamsChooserSpec.resolveGlyph("com.example.devicecamera", setOf("com.example.devicecamera")),
+        )
         assertEquals(RamsGlyph.Browser, RamsChooserSpec.resolveGlyph("org.vibeos.browser"))
         assertEquals(RamsGlyph.AppStore, RamsChooserSpec.resolveGlyph("org.fdroid.fdroid"))
         assertEquals(RamsGlyph.AppStore, RamsChooserSpec.resolveGlyph("org.vibeos.appstore"))

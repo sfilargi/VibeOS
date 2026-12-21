@@ -26,7 +26,7 @@ All overrides are pure scalar `<color>` resources (448 total, **zero `<style>` o
    - Paired with `frameworks/base` patch (`SettingsLib/Spa`: `MaterialColors.kt`, `BrowseActivity.kt`, `LottieColorUtils.kt`), which resolves `SettingsTheme`'s Material 3 `ColorScheme` on API 34+ through the host package's `m3_sys_color_dynamic_*` resources (defaulting to `@android:color/system_*` on stock AOSP) instead of directly reading `android.R.color.system_*`, and derives dark edge-to-edge system-bar contrast and Lottie color mapping from the resolved `surfaceContainer` luminance.
 3. **Biometric & credential SetupDesign/Glif flows (`res/values/colors.xml`, `res/values-night/colors.xml`)**
    - Overrides `sud_color_*`, `sud_system_*`, `sud_glif_*`, `biometric_enroll_*`, `fingerprint_enrollment_*`, `sfps_enrollment_*`, and `udfps_*` for `BiometricEnrollActivity` (`GlifTheme.Light`), `ChooseLockGeneric`, and expressive dialogs.
-4. **No collisions**: zero overlapping keys with `VibeOSMacanNfcSettingsRes` (`priority="950"`), `VibeOSMacanDisplaySettingsRes`, or `VibeOSMacanFaceRotateSettingsRes`.
+4. **No collisions**: zero overlapping keys with `device NFC settings overlays` (`priority="950"`), `device display overlays`, or `device face overlays`.
 5. **Launcher icon**: hiding AOSP `com.android.settings/.Settings`'s launcher alias is performed once per user by `RamsSettings`'s `SettingsLauncherMigrationReceiver`.
 
 ## AOSP references
@@ -44,7 +44,7 @@ All overrides are pure scalar `<color>` resources (448 total, **zero `<style>` o
 ## How it is built and tested
 
 ```bash
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug \
   ./vos build VibeOSRamsSettingsRes SpaLib Settings VibeOSRamsSettingsResRoboTests
 
 bash vendor/vibeos/ui/overlays/settings-res/robotests/run.sh

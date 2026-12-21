@@ -43,17 +43,19 @@ Change-Id: I3e1528d78af1b945553333313d019a6fb0219e90
  res/values-night/styles.xml                   |  26 +-
  res/values/colors.xml                         |  83 +++---
  res/values/styles.xml                         | 243 +++++++++++-------
+ res/values/vibe_theme_colors.xml              |  19 ++
  .../EmergencyCallbackModeExitDialog.java      |   6 +-
  src/com/android/phone/EmergencyDialer.java    |  15 +-
  .../android/phone/ErrorDialogActivity.java    |   3 +-
  src/com/android/phone/PhoneUtils.java         |   9 +-
  src/com/android/phone/VibeDialogStyler.java   |  56 ++++
- 32 files changed, 435 insertions(+), 217 deletions(-)
+ 33 files changed, 454 insertions(+), 217 deletions(-)
  create mode 100644 res/drawable/vibe_btn_filled.xml
  create mode 100644 res/drawable/vibe_btn_outlined.xml
  create mode 100644 res/drawable/vibe_dialog_bg.xml
  create mode 100644 res/drawable/vibe_divider.xml
  create mode 100644 res/drawable/vibe_input_bg.xml
+ create mode 100644 res/values/vibe_theme_colors.xml
  create mode 100644 src/com/android/phone/VibeDialogStyler.java
 
 diff --git a/Android.bp b/Android.bp
@@ -521,7 +523,7 @@ index fd7089ef7..499d3ad35 100644
 +    <color name="switch_thumb_off">#B3F4ECDB</color>
  </resources>
 diff --git a/res/values-night/styles.xml b/res/values-night/styles.xml
-index 5b557c147..f2f2abf09 100644
+index 5b557c147..5ea50dc55 100644
 --- a/res/values-night/styles.xml
 +++ b/res/values-night/styles.xml
 @@ -17,56 +17,60 @@
@@ -548,7 +550,7 @@ index 5b557c147..f2f2abf09 100644
      <style name="EmergencyInfoNameTextAppearance"
             parent="@android:style/TextAppearance.Material.Subhead">
 -        <item name="android:textColor">@android:color/white</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
          <item name="android:textSize">@dimen/emergency_info_name_text_size</item>
      </style>
@@ -556,27 +558,27 @@ index 5b557c147..f2f2abf09 100644
      <style name="EmergencyInfoHintTextAppearance"
             parent="@android:style/TextAppearance.Material.Subhead">
 -        <item name="android:textColor">@color/white_70_percent</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
          <item name="android:textSize">@dimen/emergency_info_hint_text_size</item>
      </style>
  
      <style name="EmergencyInfoTapHintTextAppearance"
             parent="@android:style/TextAppearance.Material.Subhead">
 -        <item name="android:textColor">@android:color/white</item>
-+        <item name="android:textColor">#FF000000</item>
++        <item name="android:textColor">@color/vibe_theme_black</item>
          <item name="android:textSize">@dimen/emergency_info_tap_hint_text_size</item>
      </style>
  
      <style name="ShortcutViewHintTextAppearance"
             parent="@android:style/TextAppearance.Material.Subhead">
 -        <item name="android:textColor">@android:color/white</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
      </style>
  
      <style name="PhoneNumberTextAppearance"
             parent="@android:style/TextAppearance.Material.Subhead">
 -        <item name="android:textColor">@android:color/white</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
          <item name="android:textSize">@dimen/emergency_shortcut_number_text_size</item>
      </style>
@@ -585,14 +587,14 @@ index 5b557c147..f2f2abf09 100644
 -        <item name="android:fontFamily">roboto</item>
 -        <item name="android:textColor">@color/white_70_percent</item>
 +        <item name="android:fontFamily">sans-serif</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
          <item name="android:textSize">@dimen/emergency_shortcut_type_text_size</item>
      </style>
  
      <style name="PhoneNumberTapHintAppearance"
             parent="@android:style/TextAppearance.Material.Subhead">
 -        <item name="android:textColor">@android:color/white</item>
-+        <item name="android:textColor">#FF000000</item>
++        <item name="android:textColor">@color/vibe_theme_black</item>
          <item name="android:textSize">@dimen/emergency_shortcut_tap_hint_text_size</item>
      </style>
  </resources>
@@ -705,7 +707,7 @@ index 32ea604cf..28971d982 100644
 +    <color name="switch_thumb_off">#B3F4ECDB</color>
  </resources>
 diff --git a/res/values/styles.xml b/res/values/styles.xml
-index d9ba6dc5c..d5aa631e2 100644
+index d9ba6dc5c..2162b7914 100644
 --- a/res/values/styles.xml
 +++ b/res/values/styles.xml
 @@ -15,11 +15,20 @@
@@ -719,12 +721,12 @@ index d9ba6dc5c..d5aa631e2 100644
 +    <style name="IccPanel" parent="@android:style/Theme.DeviceDefault.NoActionBar">
          <item name="android:windowFrame">@null</item>
          <item name="android:windowBackground">@drawable/grayBg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
 +        <item name="android:forceDarkAllowed">false</item>
@@ -751,7 +753,7 @@ index d9ba6dc5c..d5aa631e2 100644
      <style name="TextAppearance.info_label">
          <item name="android:textSize">14sp</item>
 -        <item name="android:textStyle">bold</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
 +        <item name="android:fontFamily">sans-serif</item>
      </style>
  
@@ -759,7 +761,7 @@ index d9ba6dc5c..d5aa631e2 100644
 -        <item name="android:textSize">14sp</item>
 -        <item name="android:textStyle">normal</item>
 +        <item name="android:textSize">15sp</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
      </style>
  
@@ -772,7 +774,7 @@ index d9ba6dc5c..d5aa631e2 100644
          <item name="android:layout_height">60dip</item>
          <item name="android:layout_width">match_parent</item>
 -        <item name="android:background">@android:drawable/bottom_bar</item>
-+        <item name="android:background">#FF000000</item>
++        <item name="android:background">@color/vibe_theme_black</item>
      </style>
  
      <style name="ccOtaButton">
@@ -805,7 +807,7 @@ index d9ba6dc5c..d5aa631e2 100644
 +        <item name="android:layout_width">1dp</item>
          <item name="android:layout_height">match_parent</item>
 -        <item name="android:background">@android:color/black</item>
-+        <item name="android:background">#59F4ECDB</item>
++        <item name="android:background">@color/vibe_theme_cream_35</item>
      </style>
  
 -    <!-- "End" button; similar to InCallButton. -->
@@ -837,7 +839,7 @@ index d9ba6dc5c..d5aa631e2 100644
 +    <style name="SettingsLight" parent="android:Theme.DeviceDefault">
 +        <item name="android:forceDarkAllowed">false</item>
          <item name="android:windowBackground">@color/phone_settings_background_color</item>
-+        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
          <item name="android:windowContentOverlay">@null</item>
          <item name="android:actionBarStyle">@style/DialtactsActionBarStyle</item>
          <item name="android:actionMenuTextColor">@color/phone_settings_actionbar_text_color</item>
@@ -845,14 +847,14 @@ index d9ba6dc5c..d5aa631e2 100644
          <item name="android:windowActionBarOverlay">false</item>
 -        <item name="android:colorPrimaryDark">@color/actionbar_background_color_dark</item>
 -        <!-- Setting text. -->
-+        <item name="android:colorPrimary">#FF000000</item>
-+        <item name="android:colorPrimaryDark">#FF000000</item>
++        <item name="android:colorPrimary">@color/vibe_theme_black</item>
++        <item name="android:colorPrimaryDark">@color/vibe_theme_black</item>
 +        <item name="android:colorAccent">@color/dialer_theme_color</item>
-+        <item name="android:colorControlActivated">#FFF26B1F</item>
-+        <item name="android:colorControlNormal">#FFF4ECDB</item>
-+        <item name="android:colorControlHighlight">#24F4ECDB</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="android:colorControlHighlight">@color/vibe_theme_cream_14</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
          <item name="android:textColorPrimary">@color/settings_text_color_primary</item>
@@ -905,16 +907,16 @@ index d9ba6dc5c..d5aa631e2 100644
 +        parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
 +        <item name="android:forceDarkAllowed">false</item>
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorBackgroundFloating">#FF000000</item>
-+        <item name="android:colorPrimary">#FFF4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:colorControlActivated">#FFF26B1F</item>
-+        <item name="android:colorControlNormal">#FFF4ECDB</item>
-+        <item name="android:colorControlHighlight">#24F4ECDB</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:textColorAlertDialogListItem">#FFF4ECDB</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="android:colorControlHighlight">@color/vibe_theme_cream_14</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:textColorAlertDialogListItem">@color/vibe_theme_cream</item>
 +        <item name="android:listDivider">@drawable/vibe_divider</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:backgroundDimAmount">0.6</item>
@@ -973,26 +975,26 @@ index d9ba6dc5c..d5aa631e2 100644
 -        <item name="android:colorPrimaryDark">?android:attr/colorPrimary</item>
 +    <style name="EmergencyDialerTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
 +        <item name="android:forceDarkAllowed">false</item>
-+        <item name="android:windowBackground">#FF000000</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorPrimary">#FF000000</item>
-+        <item name="android:colorPrimaryDark">#FF000000</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_black</item>
++        <item name="android:colorPrimaryDark">@color/vibe_theme_black</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
          <item name="android:colorBackgroundCacheHint">@null</item>
 -        <item name="android:windowShowWallpaper">true</item>
 -        <item name="android:statusBarColor">@android:color/transparent</item>
 -        <item name="android:navigationBarColor">@android:color/transparent</item>
 +        <item name="android:windowShowWallpaper">false</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
          <item name="android:homeAsUpIndicator">@drawable/ic_back_arrow</item>
 -        <item name="emergencyButtonBackgroundColor">#10ffffff</item>
-+        <item name="android:colorControlHighlight">#24F4ECDB</item>
-+        <item name="emergencyButtonBackgroundColor">#FF000000</item>
++        <item name="android:colorControlHighlight">@color/vibe_theme_cream_14</item>
++        <item name="emergencyButtonBackgroundColor">@color/vibe_theme_black</item>
          <item name="dialpadTheme">@style/Dialpad_DarkTransparent.Emergency</item>
 +        <item name="android:alertDialogTheme">@style/EmergencyDialerAlertDialogTheme</item>
      </style>
@@ -1012,13 +1014,13 @@ index d9ba6dc5c..d5aa631e2 100644
 +    <style name="Dialpad_LightTransparent.Emergency" parent="Dialpad_DarkTransparent.Emergency" />
  
      <style name="Dialpad_DarkTransparent.Emergency">
-+        <item name="dialpad_text_color">#FFF4ECDB</item>
-+        <item name="dialpad_text_color_primary">#FFF4ECDB</item>
-+        <item name="dialpad_text_color_secondary">#B3F4ECDB</item>
-+        <item name="dialpad_icon_tint">#FFF4ECDB</item>
-+        <item name="dialpad_voicemail_tint">#B3F4ECDB</item>
-+        <item name="dialpad_background">#FF000000</item>
-+        <item name="dialpad_separator_color">#59F4ECDB</item>
++        <item name="dialpad_text_color">@color/vibe_theme_cream</item>
++        <item name="dialpad_text_color_primary">@color/vibe_theme_cream</item>
++        <item name="dialpad_text_color_secondary">@color/vibe_theme_cream_70</item>
++        <item name="dialpad_icon_tint">@color/vibe_theme_cream</item>
++        <item name="dialpad_voicemail_tint">@color/vibe_theme_cream_70</item>
++        <item name="dialpad_background">@color/vibe_theme_black</item>
++        <item name="dialpad_separator_color">@color/vibe_theme_cream_35</item>
          <item name="dialpad_delete_padding">16dp</item>
      </style>
  
@@ -1027,7 +1029,7 @@ index d9ba6dc5c..d5aa631e2 100644
 -        <item name="android:forceDarkAllowed">true</item>
 -        <item name="android:textColor">?android:attr/textColorPrimary</item>
 +           parent="@style/DialerAlertDialogTheme">
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
      </style>
  
 -    <style name="SimImportTheme" parent="@android:style/Theme.Material.Light">
@@ -1035,7 +1037,7 @@ index d9ba6dc5c..d5aa631e2 100644
 +    <style name="SimImportTheme" parent="@style/DialerSettingsLight">
          <item name="android:actionBarStyle">@style/TelephonyActionBarStyle</item>
 -        <item name="android:colorPrimaryDark">@color/dialer_theme_color_dark</item>
-+        <item name="android:colorPrimaryDark">#FF000000</item>
++        <item name="android:colorPrimaryDark">@color/vibe_theme_black</item>
          <item name="android:homeAsUpIndicator">@drawable/ic_back_arrow</item>
          <item name="android:actionOverflowButtonStyle">@style/DialtactsActionBarOverflow</item>
      </style>
@@ -1044,7 +1046,7 @@ index d9ba6dc5c..d5aa631e2 100644
          <item name="android:maxLines">1</item>
          <item name="android:textSize">@dimen/dialpad_digits_text_size</item>
 -        <item name="android:textColor">?android:attr/textColorPrimary</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
          <item name="android:freezesText">true</item>
          <item name="android:editable">true</item>
@@ -1085,7 +1087,7 @@ index d9ba6dc5c..d5aa631e2 100644
      <style name="EmergencyInfoNameTextAppearance"
             parent="@android:style/TextAppearance.Material.Subhead">
 -        <item name="android:textColor">@color/primary_text_default_material_dark</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
          <item name="android:textSize">@dimen/emergency_info_name_text_size</item>
      </style>
@@ -1093,27 +1095,27 @@ index d9ba6dc5c..d5aa631e2 100644
      <style name="EmergencyInfoHintTextAppearance"
             parent="@android:style/TextAppearance.Material.Subhead">
 -        <item name="android:textColor">@color/secondary_text_default_material_dark</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
          <item name="android:textSize">@dimen/emergency_info_hint_text_size</item>
      </style>
  
      <style name="EmergencyInfoTapHintTextAppearance"
             parent="@android:style/TextAppearance.Material.Subhead">
 -        <item name="android:textColor">@android:color/white</item>
-+        <item name="android:textColor">#FF000000</item>
++        <item name="android:textColor">@color/vibe_theme_black</item>
          <item name="android:textSize">@dimen/emergency_info_tap_hint_text_size</item>
      </style>
  
      <style name="ShortcutViewHintTextAppearance"
             parent="@android:style/TextAppearance.Material.Subhead">
 -        <item name="android:textColor">@color/secondary_text_default_material_dark</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
      </style>
  
      <style name="PhoneNumberTextAppearance"
             parent="@android:style/TextAppearance.Material.Subhead">
 -        <item name="android:textColor">@color/primary_text_default_material_light</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
          <item name="android:textSize">@dimen/emergency_shortcut_number_text_size</item>
      </style>
@@ -1122,14 +1124,14 @@ index d9ba6dc5c..d5aa631e2 100644
 -        <item name="android:fontFamily">roboto</item>
 -        <item name="android:textColor">@color/secondary_text_default_material_light</item>
 +        <item name="android:fontFamily">sans-serif</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
          <item name="android:textSize">@dimen/emergency_shortcut_type_text_size</item>
      </style>
  
      <style name="PhoneNumberTapHintAppearance"
             parent="@android:style/TextAppearance.Material.Subhead">
 -        <item name="android:textColor">@android:color/white</item>
-+        <item name="android:textColor">#FF000000</item>
++        <item name="android:textColor">@color/vibe_theme_black</item>
          <item name="android:textSize">@dimen/emergency_shortcut_tap_hint_text_size</item>
      </style>
  
@@ -1137,15 +1139,15 @@ index d9ba6dc5c..d5aa631e2 100644
 -    <style name="RadioInfoTheme" parent="Theme.AppCompat.DayNight">
 +    <style name="RadioInfoTheme" parent="Theme.AppCompat">
 +        <item name="android:forceDarkAllowed">false</item>
-+        <item name="android:windowBackground">#FF000000</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="colorPrimary">#FF000000</item>
-+        <item name="colorPrimaryDark">#FF000000</item>
-+        <item name="colorAccent">#FFF26B1F</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="colorPrimary">@color/vibe_theme_black</item>
++        <item name="colorPrimaryDark">@color/vibe_theme_black</item>
++        <item name="colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
          <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
@@ -1155,20 +1157,45 @@ index d9ba6dc5c..d5aa631e2 100644
 -    <style name="PhoneInformationV2Theme" parent="Theme.AppCompat.DayNight.NoActionBar">
 +    <style name="PhoneInformationV2Theme" parent="Theme.AppCompat.NoActionBar">
 +        <item name="android:forceDarkAllowed">false</item>
-+        <item name="android:windowBackground">#FF000000</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="colorPrimary">#FF000000</item>
-+        <item name="colorPrimaryDark">#FF000000</item>
-+        <item name="colorAccent">#FFF26B1F</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="colorPrimary">@color/vibe_theme_black</item>
++        <item name="colorPrimaryDark">@color/vibe_theme_black</item>
++        <item name="colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
          <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
      </style>
  </resources>
+diff --git a/res/values/vibe_theme_colors.xml b/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 000000000..9b409c85f
+--- /dev/null
++++ b/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,19 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_14">#24F4ECDB</color>
++    <color name="vibe_theme_cream_35">#59F4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
 diff --git a/src/com/android/phone/EmergencyCallbackModeExitDialog.java b/src/com/android/phone/EmergencyCallbackModeExitDialog.java
 index a280ed3b4..a76849f61 100644
 --- a/src/com/android/phone/EmergencyCallbackModeExitDialog.java

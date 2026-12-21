@@ -24,7 +24,7 @@ class SettingsLogicTest {
     }
 
     @Test
-    fun steplessVolumeMathPreservesMacan160Steps() {
+    fun steplessVolumeMathPreservesFineStepRange() {
         assertEquals(0, SettingsLogic.percentToVolumeIndex(0, 0, 160))
         assertEquals(80, SettingsLogic.percentToVolumeIndex(50, 0, 160))
         assertEquals(160, SettingsLogic.percentToVolumeIndex(100, 0, 160))
@@ -70,17 +70,28 @@ class SettingsLogicTest {
     }
 
     @Test
-    fun macanHapticsStrengthAndMultiSeParsing() {
-        assertEquals(1200, MacanHardwareKeys.percentToTouchStrength(0))
-        assertEquals(2000, MacanHardwareKeys.percentToTouchStrength(67))
-        assertEquals(2400, MacanHardwareKeys.percentToTouchStrength(100))
-        assertEquals(0, MacanHardwareKeys.touchStrengthToPercent(1200))
-        assertEquals(100, MacanHardwareKeys.touchStrengthToPercent(2400))
+    fun aospHapticsIntensityAndDeviceHardwareDiscoverySorting() {
+        assertEquals(0, AospHapticsContract.percentToIntensity(0))
+        assertEquals(1, AospHapticsContract.percentToIntensity(33))
+        assertEquals(2, AospHapticsContract.percentToIntensity(67))
+        assertEquals(3, AospHapticsContract.percentToIntensity(100))
+        assertEquals(0, AospHapticsContract.intensityToPercent(0))
+        assertEquals(67, AospHapticsContract.intensityToPercent(2))
+        assertEquals(100, AospHapticsContract.intensityToPercent(3))
+        assertEquals("Medium", AospHapticsContract.intensityLabel(2))
 
-        assertEquals(listOf("HCE"), MacanHardwareKeys.parseSeList(null))
+        val entries = listOf(
+            DeviceSettingsEntry("org.example.b", ".ActB", "Zeta", order = 20),
+            DeviceSettingsEntry("org.example.a", ".ActA", "Alpha", order = 10),
+            DeviceSettingsEntry("org.example.a", ".ActA", "Alpha dup", order = 5),
+            DeviceSettingsEntry("org.example.c", ".ActC", "Beta", category = "network", order = 10),
+        )
+        val sorted = DeviceHardwareSettingsContract.sortEntries(entries)
+        assertEquals(listOf("Alpha", "Beta", "Zeta"), sorted.map { it.title })
+        assertEquals("Alpha, Beta, Zeta", DeviceHardwareSettingsContract.hardwareSummary(entries))
         assertEquals(
-            listOf("HCE", "Embedded SE", "SIM1"),
-            MacanHardwareKeys.parseSeList("HCE, Embedded SE, SIM1, HCE"),
+            listOf("Beta"),
+            DeviceHardwareSettingsContract.entriesForCategory(entries, "network").map { it.title },
         )
     }
 
@@ -141,82 +152,32 @@ class SettingsLogicTest {
     }
 
     @Test
-    fun oplusAdaptiveToneAndColorTemperatureSummaries() {
+    fun aospDisplayColorModeAndAdaptiveToneContracts() {
         assertEquals(
             "Adjusts warmth to the light around you",
-            OplusDisplayCctContract.adaptiveToneStateText(true),
+            AospDisplayColorContract.adaptiveToneStateText(true),
         )
         assertEquals(
-            "Set by hand",
-            OplusDisplayCctContract.adaptiveToneStateText(false),
+            "Off",
+            AospDisplayColorContract.adaptiveToneStateText(false),
+        )
+        assertEquals("Natural", AospDisplayColorContract.colorModeLabel(AospDisplayColorContract.COLOR_MODE_NATURAL))
+        assertEquals("Boosted", AospDisplayColorContract.colorModeLabel(AospDisplayColorContract.COLOR_MODE_BOOSTED))
+        assertEquals("Saturated", AospDisplayColorContract.colorModeLabel(AospDisplayColorContract.COLOR_MODE_SATURATED))
+        assertEquals("Adaptive", AospDisplayColorContract.colorModeLabel(AospDisplayColorContract.COLOR_MODE_AUTOMATIC))
+        assertEquals(
+            1,
+            AospDisplayColorContract.nextColorMode(listOf(0, 1, 2), 0),
         )
         assertEquals(
-            "Paused while Night Light is on",
-            OplusDisplayCctContract.colorTemperatureSummary(
-                nightLightOn = true,
-                adaptiveToneOn = true,
-                displayLevel = 0.17f,
-                eyeprotectRgb = "1000,1000,1000,1,1",
-            ),
+            0,
+            AospDisplayColorContract.nextColorMode(listOf(0, 1, 2), 2),
         )
-        assertEquals(
-            "Paused while Adaptive tone is on",
-            OplusDisplayCctContract.colorTemperatureSummary(
-                nightLightOn = false,
-                adaptiveToneOn = true,
-                displayLevel = 0.17f,
-                eyeprotectRgb = "1000,1000,1000,1,1",
-            ),
-        )
-        assertEquals(
-            "Cooler",
-            OplusDisplayCctContract.colorTemperatureSummary(
-                nightLightOn = false,
-                adaptiveToneOn = false,
-                displayLevel = 0.17f,
-                eyeprotectRgb = "944,984,1000,1,1",
-            ),
-        )
-        assertEquals(
-            "Default",
-            OplusDisplayCctContract.colorTemperatureSummary(
-                nightLightOn = false,
-                adaptiveToneOn = false,
-                displayLevel = 0.17f,
-                eyeprotectRgb = "1000,1000,1000,1,1",
-            ),
-        )
-        assertEquals(
-            "Warmer",
-            OplusDisplayCctContract.colorTemperatureSummary(
-                nightLightOn = false,
-                adaptiveToneOn = false,
-                displayLevel = 0.17f,
-                eyeprotectRgb = "1000,980,928,1,1",
-            ),
-        )
-        assertEquals(
-            "Custom",
-            OplusDisplayCctContract.colorTemperatureSummary(
-                nightLightOn = false,
-                adaptiveToneOn = false,
-                displayLevel = 0.25f,
-                eyeprotectRgb = "1000,1000,1000,1,1",
-            ),
-        )
+        assertNull(AospDisplayColorContract.nextColorMode(emptyList(), 0))
     }
 
     @Test
-    fun plusKeyAndCredentialProviderSummariesAndTargets() {
-        assertEquals("No action", MacanHardwareKeys.plusKeySummary(null, null))
-        assertEquals("No action", MacanHardwareKeys.plusKeySummary("nothing", null))
-        assertEquals("Sound and vibration", MacanHardwareKeys.plusKeySummary("ring_mode", null))
-        assertEquals("Do Not Disturb", MacanHardwareKeys.plusKeySummary("no_disturb", null))
-        assertEquals("Camera · Photo", MacanHardwareKeys.plusKeySummary("camera", null))
-        assertEquals("Camera · Selfie", MacanHardwareKeys.plusKeySummary("camera", "selfie"))
-        assertEquals("Camera · Video", MacanHardwareKeys.plusKeySummary("camera", "video"))
-        assertEquals("Flashlight", MacanHardwareKeys.plusKeySummary("flash_light", null))
-        assertEquals("Screenshot", MacanHardwareKeys.plusKeySummary("screen_shot", null))
+    fun credentialProviderSummariesAndTargets() {
 
         assertEquals(
             "org.stavkey.fido2",

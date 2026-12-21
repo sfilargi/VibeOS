@@ -29,7 +29,7 @@ import kotlin.math.abs
 
 /**
  * Captures all 17 VibeOS v5 Phone mockup screens through the production `RamsPhoneLib`
- * composables at OnePlus 15R (`macan`) resolution (`1272 x 2800 px` @ `480 dpi` / DPR 3)
+ * composables at reference phone resolution (`1272 x 2800 px` @ `480 dpi` / DPR 3)
  * for offline pixelmatch scoring against `design/mockups/<Name>.dc.html`.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -453,8 +453,8 @@ class PhoneScreenshotTest {
         for ((name, content) in selected) {
             screenshotRule.composeRule.mainClock.autoAdvance = false
             val bmp = screenshotRule.captureV5Screen(name = name, outputDir = outDir, content = content)
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             bmp.recycle()
             captured++
         }

@@ -22,7 +22,7 @@ class WorkspaceSpecTest {
         AppEntrySpec("org.vibeos.messages", ".MessagesActivity", 0L, "Messages", false),
         AppEntrySpec("org.vibeos.mail", ".MailActivity", 0L, "Mail", false),
         AppEntrySpec("org.vibeos.people", ".PeopleActivity", 0L, "Contacts", false),
-        AppEntrySpec("com.oplus.camera", ".CameraActivity", 0L, "Camera", false),
+        AppEntrySpec("org.vibeos.camera", ".CameraActivity", 0L, "Camera", false),
         AppEntrySpec("org.vibeos.photos", ".PhotosActivity", 0L, "Photos", false),
         AppEntrySpec("org.vibeos.listen", ".ListenActivity", 0L, "Listen", false),
         AppEntrySpec("org.vibeos.calendar", ".CalendarActivity", 0L, "Calendar", false),

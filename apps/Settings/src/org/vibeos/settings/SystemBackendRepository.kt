@@ -112,9 +112,6 @@ interface SystemPlatformBridge {
     fun setNightLightAutoMode(mode: Int): Boolean
     fun setNightLightCustomTime(isStart: Boolean, hour: Int, minute: Int): Boolean
     fun setNightLightTemperature(kelvin: Int): Boolean
-    fun loadScreenColorTemp(): ScreenColorTempUiState
-    fun applyScreenColorTempPreset(rgb: String, ballMode: Int): Boolean
-    fun applyScreenColorTempSlider(percent: Int): Boolean
     fun loadScreenTimeout(): ScreenTimeoutUiState
     fun setScreenTimeoutMs(millis: Long): Boolean
     fun loadSystemNavigation(): SystemNavigationUiState
@@ -691,7 +688,7 @@ class AndroidSystemPlatformBridge(private val context: Context) : SystemPlatform
         return true
     }
 
-    // --- Display & Navigation (`NightDisplaySettings`, `OplusScreenColorTemperatureFragment`, `ScreenTimeoutSettings`, `SystemNavigationGestureSettings`) ---
+    // --- Display & Navigation (`NightDisplaySettings`, `ScreenTimeoutSettings`, `SystemNavigationGestureSettings`) ---
 
     override fun loadNightLight(): NightLightUiState {
         val cdm = colorDisplayManager
@@ -740,69 +737,6 @@ class AndroidSystemPlatformBridge(private val context: Context) : SystemPlatform
     override fun setNightLightTemperature(kelvin: Int): Boolean {
         val cdm = colorDisplayManager ?: throw IllegalStateException("ColorDisplayManager unavailable")
         return cdm.setNightDisplayColorTemperature(kelvin)
-    }
-
-    override fun loadScreenColorTemp(): ScreenColorTempUiState {
-        val userId = myUserId()
-        val available = SystemProperties.getBoolean(OplusDisplayCctContract.PROP_OPLUS_CCT, false)
-        val nightOn = Settings.Secure.getIntForUser(
-            cr,
-            OplusDisplayCctContract.SECURE_NIGHT_DISPLAY_ACTIVATED,
-            0,
-            userId,
-        ) == 1
-        val adaptiveOn = Settings.System.getIntForUser(
-            cr,
-            OplusDisplayCctContract.SYS_ADAPTIVE_TONE,
-            1,
-            userId,
-        ) == 1
-        val level = Settings.System.getFloatForUser(
-            cr,
-            OplusDisplayCctContract.SYS_DISPLAY_LEVEL,
-            SystemSettingsLogic.OPLUS_LEVEL_DEFAULT,
-            userId,
-        )
-        val rgb = Settings.System.getStringForUser(cr, OplusDisplayCctContract.SYS_EYEPROTECT_RGB, userId)
-        return ScreenColorTempUiState(
-            featureAvailable = available,
-            nightLightOn = nightOn,
-            adaptiveToneOn = adaptiveOn,
-            presetMode = SystemSettingsLogic.detectOplusPresetMode(level, rgb),
-            sliderPercent = SystemSettingsLogic.oplusLevelToSliderPercent(level),
-        )
-    }
-
-    override fun applyScreenColorTempPreset(rgb: String, ballMode: Int): Boolean {
-        val userId = myUserId()
-        val ok1 = Settings.System.putStringForUser(cr, OplusDisplayCctContract.SYS_EYEPROTECT_RGB, rgb, userId)
-        val ok2 = Settings.System.putIntForUser(cr, "color_temperate_ball_mode", ballMode, userId)
-        val ok3 = Settings.System.putFloatForUser(
-            cr,
-            OplusDisplayCctContract.SYS_DISPLAY_LEVEL,
-            SystemSettingsLogic.OPLUS_LEVEL_DEFAULT,
-            userId,
-        )
-        return ok1 && ok2 && ok3
-    }
-
-    override fun applyScreenColorTempSlider(percent: Int): Boolean {
-        val userId = myUserId()
-        val level = SystemSettingsLogic.sliderPercentToOplusLevel(percent)
-        val mode = if (percent == 50) {
-            SystemSettingsLogic.OPLUS_BALL_MODE_DEFAULT
-        } else {
-            SystemSettingsLogic.OPLUS_BALL_MODE_CUSTOM
-        }
-        val ok1 = Settings.System.putFloatForUser(cr, OplusDisplayCctContract.SYS_DISPLAY_LEVEL, level, userId)
-        val ok2 = Settings.System.putStringForUser(
-            cr,
-            OplusDisplayCctContract.SYS_EYEPROTECT_RGB,
-            SystemSettingsLogic.OPLUS_PRESET_DEFAULT_RGB,
-            userId,
-        )
-        val ok3 = Settings.System.putIntForUser(cr, "color_temperate_ball_mode", mode, userId)
-        return ok1 && ok2 && ok3
     }
 
     override fun loadScreenTimeout(): ScreenTimeoutUiState {
@@ -2525,17 +2459,6 @@ class SystemBackendRepository(
     fun setNightLightTemperature(kelvin: Int): SettingsActionResult =
         runOp("Couldn’t change Night Light intensity", "setNightLightTemperature($kelvin)") {
             bridge.setNightLightTemperature(kelvin)
-        }
-
-    fun loadScreenColorTemp(): ScreenColorTempUiState = bridge.loadScreenColorTemp()
-    fun applyScreenColorTempPreset(rgb: String, ballMode: Int): SettingsActionResult =
-        runOp("Couldn’t change color temperature", "applyScreenColorTempPreset($ballMode)") {
-            bridge.applyScreenColorTempPreset(rgb, ballMode)
-        }
-
-    fun applyScreenColorTempSlider(percent: Int): SettingsActionResult =
-        runOp("Couldn’t change color temperature", "applyScreenColorTempSlider($percent)") {
-            bridge.applyScreenColorTempSlider(percent)
         }
 
     fun loadScreenTimeout(): ScreenTimeoutUiState = bridge.loadScreenTimeout()

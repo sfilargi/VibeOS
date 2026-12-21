@@ -136,7 +136,7 @@ object RamsKeyboardMetrics {
     val StripHeight: Dp = 42.dp
     val StripButtonHeight: Dp = 40.dp
     // +10 dp taller keys (+20.8% over 48 dp), delivering +10.2% live IME height (295 -> 325 dp)
-    // and +10.1% with macan's 24 dp gesture nav bar (297 -> 327 dp).
+    // and +10.1% with a 24 dp AOSP gesture nav bar (297 -> 327 dp).
     val KeyHeight: Dp = 58.dp
     val KeyGap: Dp = 3.dp
     val RowGap: Dp = 6.dp

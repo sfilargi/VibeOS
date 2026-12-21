@@ -839,7 +839,7 @@ class RamsKeyboardHitboxTest {
         val qHeightDp = composeRule.onNodeWithContentDescription("q").fetchSemanticsNode().boundsInRoot.height / densityPx
         assertEquals("Letter key height must be 58 dp", 58f, qHeightDp, 0.5f)
 
-        // With macan's 24 dp gesture navigation bar inset: previous height was 297 dp -> +10% = 326.7 dp.
+        // With a 24 dp gesture navigation bar inset: previous height was 297 dp -> +10% = 326.7 dp.
         val navPx = (24f * densityPx).toInt()
         composeRule.runOnIdle {
             val insets = AndroidWindowInsets.Builder()

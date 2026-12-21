@@ -70,7 +70,7 @@ class FreeHomeInteractionTest {
             Triple("org.vibeos.messages", ".MessagesActivity", "Messages"),
             Triple("org.vibeos.mail", ".MailActivity", "Mail"),
             Triple("org.vibeos.people", ".PeopleActivity", "Contacts"),
-            Triple("com.oplus.camera", ".CameraActivity", "Camera"),
+            Triple("org.vibeos.camera", ".CameraActivity", "Camera"),
             Triple("org.vibeos.photos", ".PhotosActivity", "Photos"),
             Triple("org.vibeos.listen", ".ListenActivity", "Listen"),
             Triple("org.vibeos.calendar", ".CalendarActivity", "Calendar"),
@@ -118,8 +118,8 @@ class FreeHomeInteractionTest {
                 onOpenSearch = { searchOpened = true },
             )
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+        assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithText("Mail").assertIsDisplayed().performClick()
@@ -189,7 +189,7 @@ class FreeHomeInteractionTest {
                 externalDrag = activeDrag,
             )
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithContentDescription("Remove").assertIsDisplayed()
@@ -245,7 +245,7 @@ class FreeHomeInteractionTest {
                 )
             }
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithContentDescription("Rename folder Productivity").assertIsDisplayed()
@@ -303,7 +303,7 @@ class FreeHomeInteractionTest {
                 onClose = {},
             )
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, pickerBmp.width)
+        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, pickerBmp.width)
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithText("World clock").assertIsDisplayed().performClick()
@@ -340,7 +340,7 @@ class FreeHomeInteractionTest {
                 onOpenSearch = {},
             )
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, widgetBmp.width)
+        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, widgetBmp.width)
         rule.onNodeWithText("World clock").assertIsDisplayed()
     }
 
@@ -367,7 +367,7 @@ class FreeHomeInteractionTest {
                 onDismiss = {},
             )
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithText("Widgets").assertIsDisplayed().performClick()
@@ -409,7 +409,7 @@ class FreeHomeInteractionTest {
                 initialKeyboardVisible = false,
             )
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithText("Apps").assertIsDisplayed()
@@ -417,7 +417,7 @@ class FreeHomeInteractionTest {
         rule.onNodeWithText("Settings").assertIsDisplayed()
 
         rule.onNodeWithText("Camera").assertIsDisplayed().performClick()
-        assertEquals("com.oplus.camera", launchedApp?.packageName)
+        assertEquals("org.vibeos.camera", launchedApp?.packageName)
 
         rule.onNodeWithContentDescription("Call Camille Laurent").assertIsDisplayed().performClick()
         assertEquals("Camille Laurent", calledContact?.name)

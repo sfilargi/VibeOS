@@ -13,11 +13,10 @@ import org.vibeos.rams.design.WallpaperTextPaletteSpec
  * in `RamsDesignSystem` so Home, Recents, Lockscreen, and StatusLine stay identical.
  *
  * References:
- *  - Stock OplusLauncher: `Themes.java:14-31, 53-69` (`HINT_SUPPORTS_DARK_TEXT`),
- *    `SystemUiController.java:11-55`, `OverviewState.java:200-202`, `Scrim.java:38, 43-45`,
- *    `oplauncher-res.txt:10942-10943, 12836-12839, 13172-13173, 13205-13208, 133645-133662`.
  *  - AOSP Launcher3: `Themes.java:45-60`, `SystemUiController.java:31-107`,
- *    `res/values/styles.xml:62-66, 111-116, 160-166, 397-407`, `res/values/colors.xml:50-51, 74`.
+ *    `OverviewState.java:171-172`, `res/values/styles.xml:62-66, 111-116, 160-166, 397-407`,
+ *    `res/values/colors.xml:50-51, 65, 74`.
+ *  - VibeOS v5 design system: pure-black (`#000000`) Recents scrim over wallpaper.
  */
 object WallpaperContrastSpec {
 
@@ -28,10 +27,10 @@ object WallpaperContrastSpec {
     const val HINT_SUPPORTS_DARK_THEME: Int = RamsWallpaperContrastSpec.HINT_SUPPORTS_DARK_THEME
 
     /**
-     * Stock OplusLauncher `OverviewState.java:201` (0.25f alpha) over `Scrim.java:38`
-     * (`wallpaper_popup_scrim` = `@android:color/system_neutral1_900` = `#1B1B1B`).
+     * VibeOS v5 Recents overview scrim over wallpaper (30% pure black `#000000`, matching
+     * AOSP Launcher3 `OverviewState.getWorkspaceScrimColor()` + `colors.xml:65` `#4D000000`).
      */
-    const val RECENTS_SCRIM_ARGB: Long = 0x401B1B1BL
+    const val RECENTS_SCRIM_ARGB: Long = 0x4D000000L
 
     /** Shadow blur radius in dp for light text over dark wallpapers (`styles.xml:402`). */
     const val TEXT_SHADOW_BLUR_DP: Float = RamsWallpaperContrastSpec.TEXT_SHADOW_BLUR_DP
@@ -60,7 +59,7 @@ data class SystemBarAppearance(
 
 /**
  * Pure-JVM 5-slot priority state machine mirroring AOSP Launcher3
- * `SystemUiController.java:31-107` and stock OplusLauncher `SystemUiController.java:11-55`.
+ * `SystemUiController.java:31-107`.
  */
 class SystemUiStateResolver(
     initialLightStatusBar: Boolean = false,

@@ -255,8 +255,7 @@ data class MobileSimsUi(
     val defaultSmsSubId: Int = -1,
     val smsAskEveryTimeSupported: Boolean = false,
     val hasEsimManager: Boolean = false,
-    val hasEsimSwitch: Boolean = false,
-    val esimSlotSummary: String = "",
+    val deviceEntries: List<DeviceSettingsEntry> = emptyList(),
 )
 
 data class ApnEntryUi(
@@ -354,6 +353,5 @@ data class NfcUi(
     val defaultPaymentLabel: String? = null,
     val hasPaymentApps: Boolean = false,
     val legacyPaymentServices: List<PaymentServiceItemUi> = emptyList(),
-    val hasMacanNfcSe: Boolean = false,
-    val macanNfcSeActive: String = "HCE",
+    val deviceEntries: List<DeviceSettingsEntry> = emptyList(),
 )

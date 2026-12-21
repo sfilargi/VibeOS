@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Named color resources for VibeOS v5 DocumentsUI RRO theme attributes so
+  TypedValue.resourceId is always non-zero.
+-->
+<resources>
+    <color name="vibe_theme_cream_14">#24F4ECDB</color>
+    <color name="vibe_theme_cream_35">#59F4ECDB</color>
+    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
+</resources>

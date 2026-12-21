@@ -29,7 +29,7 @@ import androidx.compose.ui.test.onNodeWithTag
 
 /**
  * Captures VibeOS v5.1 Launcher non-mockup surfaces (`AllAppsDrawer`, `AllAppsDrawerScrolled`,
- * `RecentsOverlay`) at exact OnePlus 15R (`macan`) resolution (`1272 x 2800 px` @ `480 dpi` / DPR 3).
+ * `RecentsOverlay`) at exact reference phone resolution (`1272 x 2800 px` @ `480 dpi` / DPR 3).
  *
  * The legacy `Home` and `Communication` HTML mockup captures were removed in v5.1 when Home moved
  * to the free-placement workspace with widgets/folders/dock/search and the Communication category
@@ -59,8 +59,8 @@ class LauncherV5ScreenshotTest {
                 onClose = {},
             )
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, drawerBmp.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, drawerBmp.height)
+        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, drawerBmp.width)
+        assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, drawerBmp.height)
         val searchBoundsBefore = screenshotRule.composeRule
             .onNodeWithTag(LAUNCHER_SEARCH_PILL_TAG)
             .fetchSemanticsNode().boundsInRoot
@@ -85,8 +85,8 @@ class LauncherV5ScreenshotTest {
                 onClose = {},
             )
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, scrolledDrawerBmp.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, scrolledDrawerBmp.height)
+        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, scrolledDrawerBmp.width)
+        assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, scrolledDrawerBmp.height)
         val searchBoundsAfter = screenshotRule.composeRule
             .onNodeWithTag(LAUNCHER_SEARCH_PILL_TAG)
             .fetchSemanticsNode().boundsInRoot
@@ -116,8 +116,8 @@ class LauncherV5ScreenshotTest {
                 transparentScrim = false,
             )
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, recentsBmp.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, recentsBmp.height)
+        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, recentsBmp.width)
+        assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, recentsBmp.height)
         recentsBmp.recycle()
 
         // HomeSearchScreen and WidgetPickerScreen also pin their search pills at headerHeight (104 dp) undimmed.
@@ -172,7 +172,7 @@ class LauncherV5ScreenshotTest {
         val specs = listOf(
             Triple("org.vibeos.calculator", ".CalculatorActivity", "Calculator"),
             Triple("org.vibeos.calendar", ".CalendarActivity", "Calendar"),
-            Triple("com.oplus.camera", ".CameraActivity", "Camera"),
+            Triple("org.vibeos.camera", ".CameraActivity", "Camera"),
             Triple("org.vibeos.clock", ".ClockActivity", "Clock"),
             Triple("org.fdroid.fdroid", ".Main", "F-Droid"),
             Triple("org.mozilla.fennec_fdroid", ".App", "Fennec"),

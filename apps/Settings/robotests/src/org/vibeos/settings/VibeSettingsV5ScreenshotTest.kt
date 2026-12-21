@@ -24,7 +24,7 @@ import kotlin.math.abs
 
 /**
  * Captures all 28 VibeOS v5 Settings mockup screens through the production `RamsSettingsLib`
- * composables at OnePlus 15R (`macan`) resolution (`1272 x 2800 px` @ `480 dpi` / DPR 3)
+ * composables at reference phone resolution (`1272 x 2800 px` @ `480 dpi` / DPR 3)
  * for offline pixelmatch scoring against `design/mockups/<Name>.dc.html`.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -63,7 +63,7 @@ class VibeSettingsV5ScreenshotTest {
             outlineButtonsOn = true,
             showOutlineButtonsRow = true,
             showAutoBrightness = true,
-            showOplusColorControls = false,
+            showDisplayWhiteBalance = false,
         ),
         sound = SoundState(
             mediaPercent = 60,
@@ -459,8 +459,8 @@ class VibeSettingsV5ScreenshotTest {
                     content()
                 }
             }
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             bmp.recycle()
             captured++
         }
@@ -869,8 +869,8 @@ class VibeSettingsV5ScreenshotTest {
                     content()
                 }
             }
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             assertEquals(Color.BLACK, bmp.getPixel(12, 1400))
             bmp.recycle()
         }
@@ -964,8 +964,8 @@ class VibeSettingsV5ScreenshotTest {
                     content()
                 }
             }
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             assertEquals(Color.BLACK, bmp.getPixel(12, 1400))
             bmp.recycle()
         }

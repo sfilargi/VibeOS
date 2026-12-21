@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: VibeOS <vibeos@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 00:00:00 +0000
-Subject: [PATCH 5/5] OpenEUICC: prefer IRadioSim on eUICCs, close ISD-R on
- switch, migrate MSS, and wire SM-DS default list
+Subject: [PATCH] OpenEUICC: prefer IRadioSim on eUICCs, close ISD-R on switch,
+ migrate MSS, and wire SM-DS default list
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -435,7 +435,7 @@ index 0000000..3d6d98a
 +}
 diff --git a/app-common/src/test/java/im/angry/openeuicc/util/EuiccChannelSelectionPolicyTest.kt b/app-common/src/test/java/im/angry/openeuicc/util/EuiccChannelSelectionPolicyTest.kt
 new file mode 100644
-index 0000000..7ea3b1b
+index 0000000..53456aa
 --- /dev/null
 +++ b/app-common/src/test/java/im/angry/openeuicc/util/EuiccChannelSelectionPolicyTest.kt
 @@ -0,0 +1,29 @@
@@ -453,7 +453,7 @@ index 0000000..7ea3b1b
 +
 +    @Test
 +    fun muxedRemovableEuiccUsesTelephonyManagerFirst() {
-+        // Hardware-muxed internal eUICCs (e.g. OnePlus 15R slot 1 muxed with pSIM2)
++        // Hardware-muxed internal eUICCs (e.g. internal eUICC muxed with a physical SIM slot)
 +        // report both isRemovable=true and isEuicc=true.
 +        assertFalse(EuiccChannelSelectionPolicy.shouldTryOmapiFirst(isRemovable = true, isEuicc = true))
 +    }

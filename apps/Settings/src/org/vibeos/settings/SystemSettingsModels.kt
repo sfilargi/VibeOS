@@ -83,16 +83,6 @@ data class NightLightUiState(
     val locationEnabled: Boolean = true,
 )
 
-data class ScreenColorTempUiState(
-    val featureAvailable: Boolean = true,
-    val nightLightOn: Boolean = false,
-    val adaptiveToneOn: Boolean = false,
-    val presetMode: Int = SystemSettingsLogic.OPLUS_BALL_MODE_DEFAULT,
-    val sliderPercent: Int = 50,
-) {
-    val controlsEnabled: Boolean get() = !nightLightOn && !adaptiveToneOn
-}
-
 data class ScreenTimeoutUiState(
     val currentTimeoutMs: Long = 60_000L,
     val maxAdminTimeoutMs: Long = Long.MAX_VALUE,

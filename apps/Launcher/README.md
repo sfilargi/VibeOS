@@ -32,7 +32,7 @@ Replaced the hardcoded four-row Home screen (`Communication`, `Entertainment`, `
   - Unchanged v5 dark styling, QuickStep gesture handling, and RegionSampling navbar contrast.
 - **Orange Notification Dots (`notifications/NotificationDotSpec.kt`, `notifications/LauncherNotificationListener.kt`, `notifications/NotificationDotUi.kt`):**
   - Ports AOSP Launcher3's `NotificationListener` + `DotInfo` + `FolderDotInfo` + `PopupDataProvider` + `DotRenderer` geometry and AOSP `BadgeExtractor` filtering rules (channel `canShowBadge`, DND `SUPPRESSED_EFFECT_BADGE`, suppressed bubbles, ongoing on `"miscellaneous"`, group summaries, empty title/text, profile scoping by user serial, excluding direct Settings shortcuts).
-  - Declared as `.notifications.LauncherNotificationListener` (`BIND_NOTIFICATION_LISTENER_SERVICE`) in `AndroidManifest.xml` and registered as a privileged system listener via `NotificationListenerService.registerAsSystemService` (authorized by `STATUS_BAR_SERVICE`, matching SystemUI and stock OnePlus `OplusLauncher`) so dots work immediately on clean install and OTA without `config_defaultListenerAccessPackages`.
+  - Declared as `.notifications.LauncherNotificationListener` (`BIND_NOTIFICATION_LISTENER_SERVICE`) in `AndroidManifest.xml` and registered as a privileged system listener via `NotificationListenerService.registerAsSystemService` (authorized by `STATUS_BAR_SERVICE`, matching AOSP SystemUI) so dots work immediately on clean install and OTA without `config_defaultListenerAccessPackages`.
   - Observes `Settings.Secure.NOTIFICATION_BADGING` ("Notification dots", default on `1`): toggling off immediately hides all dots and unregisters the listener; toggling back on re-registers and refreshes.
   - Renders v5 orange `AccentDot` (`VibeTheme.colors.accent` = `#F26B1F`, no numeric counts) with a `1.5 dp` black cutout ring at the 45° top-right perimeter of circular icons (mirrored in RTL) across every app icon surface: Home grid, fixed dock, closed folders (when any contained app has a dot), open folder cells, All apps drawer, and Home search results.
 
@@ -59,8 +59,8 @@ Replaced the hardcoded four-row Home screen (`Communication`, `Entertainment`, `
 ## How to Build & Test
 
 ```bash
-# Build for macan
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+# Build for target device
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug \
   ./vos build RamsLauncher RamsLauncherRoboTests
 
 # Host unit & policy tests
@@ -79,7 +79,7 @@ adb shell cmd role get-role-holders android.app.role.HOME
 adb shell dumpsys package org.vibeos.launcher | grep -E "BIND_APPWIDGET|READ_SEARCH_INDEXABLES|READ_CONTACTS"
 # Expected: Launcher3 absent; ROLE_HOME = org.vibeos.launcher; all three permissions granted=true.
 
-# 2. Interactive checks on OnePlus 15R (macan):
+# 2. Interactive checks on target device:
 # - First boot seeds 4-slot dock (Phone, Messages, Camera, Settings) and page 0 apps (no Communication screen).
 # - Long-press any icon: haptic fires, top floating "Remove" and "App info" pills appear above row 0;
 #   drag to reorder (other icons push aside), drag to right edge to create/flip to page 2, drop on "App info"

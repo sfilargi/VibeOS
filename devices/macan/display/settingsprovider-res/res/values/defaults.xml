@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- SPDX-License-Identifier: Apache-2.0 -->
-<resources>
-    <!-- Auto-brightness on for new installs, as stock (owner decision, 2026-12-14).
-         AOSP's default is off. Priority 990 keeps it above every other
-         SettingsProvider overlay, the RamsOS one (980) included. -->
-    <bool name="def_screen_brightness_automatic_mode">true</bool>
-</resources>

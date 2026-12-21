@@ -46,12 +46,13 @@ Change-Id: I06ab07a0e98a83df99c20b073215f9f682dd77c9
  PermissionController/res/values/colors.xml    |  14 +-
  PermissionController/res/values/styles.xml    |  88 ++++++-----
  PermissionController/res/values/themes.xml    | 139 +++++++++++++++---
+ .../res/values/vibe_theme_colors.xml          |  19 +++
  .../common/ui/SettingsActivity.java           |   4 +-
  .../GrantPermissionsViewHandlerImpl.kt        |   2 +-
  .../HandheldUnusedAppsWrapperFragment.kt      |   4 +
  ...missionsCollapsingToolbarBaseFragment.java |   4 +-
  .../v31/PermissionUsageGraphicPreference.java |  19 +--
- 38 files changed, 660 insertions(+), 398 deletions(-)
+ 39 files changed, 679 insertions(+), 398 deletions(-)
  create mode 100644 PermissionController/res/color/rams_permission_button_primary_text.xml
  create mode 100644 PermissionController/res/drawable/rams_permission_button_primary_bg.xml
  create mode 100644 PermissionController/res/drawable/vibe_card_subtle_bg.xml
@@ -60,6 +61,7 @@ Change-Id: I06ab07a0e98a83df99c20b073215f9f682dd77c9
  create mode 100644 PermissionController/res/drawable/vibe_divider.xml
  create mode 100644 PermissionController/res/drawable/vibe_radio.xml
  create mode 100644 PermissionController/res/drawable/vibe_row_bg.xml
+ create mode 100644 PermissionController/res/values/vibe_theme_colors.xml
 
 diff --git a/PermissionController/Android.bp b/PermissionController/Android.bp
 index b4361c88be..6681f5f450 100644
@@ -998,7 +1000,7 @@ index 2dcc99a58f..27ff4bfc68 100644
  </resources>
 \ No newline at end of file
 diff --git a/PermissionController/res/values-night-v34/themes.xml b/PermissionController/res/values-night-v34/themes.xml
-index 4d387b43d3..aecba47fbc 100644
+index 4d387b43d3..144e70b268 100644
 --- a/PermissionController/res/values-night-v34/themes.xml
 +++ b/PermissionController/res/values-night-v34/themes.xml
 @@ -18,6 +18,12 @@
@@ -1006,11 +1008,11 @@ index 4d387b43d3..aecba47fbc 100644
      <style name="Theme.PermissionRationaleDialog"
             parent="@android:style/Theme.DeviceDefault.Dialog">
 -        <item name="android:colorBackground">@color/google_grey_800</item>
-+        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:forceDarkAllowed">false</item>
      </style>
@@ -1028,7 +1030,7 @@ index 82d96ba05a..f07ff9b877 100644
 +    <color name="permission_rationale_overview_background">#FF000000</color>
  </resources>
 diff --git a/PermissionController/res/values-night/themes.xml b/PermissionController/res/values-night/themes.xml
-index 852d6f7de4..8e5ae5adc5 100644
+index 852d6f7de4..0667950ed5 100644
 --- a/PermissionController/res/values-night/themes.xml
 +++ b/PermissionController/res/values-night/themes.xml
 @@ -32,19 +32,46 @@
@@ -1037,11 +1039,11 @@ index 852d6f7de4..8e5ae5adc5 100644
             parent="@android:style/Theme.DeviceDefault.Dialog">
 -        <item name="android:colorBackground">@color/google_grey_800</item>
 -        <item name="android:divider">@drawable/list_divider</item>
-+        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:divider">@drawable/vibe_divider</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:forceDarkAllowed">false</item>
@@ -1050,10 +1052,10 @@ index 852d6f7de4..8e5ae5adc5 100644
      <style name="PermissionDialog"
             parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
 +        <item name="android:windowBackground">@android:color/transparent</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
@@ -1067,10 +1069,10 @@ index 852d6f7de4..8e5ae5adc5 100644
 -    <style name="Theme.DeviceDefault.Dialog.NoActionBar.DayNight" parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" />
 +    <style name="Theme.DeviceDefault.Dialog.NoActionBar.DayNight" parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:backgroundDimAmount">0.6</item>
@@ -1101,7 +1103,7 @@ index c8f194ef75..1f9b73b92e 100644
  </resources>
 \ No newline at end of file
 diff --git a/PermissionController/res/values-v31/themes.xml b/PermissionController/res/values-v31/themes.xml
-index de33d53af6..170dea26fd 100644
+index de33d53af6..b3a4cd2547 100644
 --- a/PermissionController/res/values-v31/themes.xml
 +++ b/PermissionController/res/values-v31/themes.xml
 @@ -17,5 +17,20 @@
@@ -1111,13 +1113,13 @@ index de33d53af6..170dea26fd 100644
 -    <style name="Settings" parent="Theme.SubSettingsBase" />
 +    <style name="Settings" parent="Theme.SubSettingsBase">
 +        <item name="preferenceCategoryTitleTextAppearance">@style/TextAppearance.CategoryTitle</item>
-+        <item name="android:windowBackground">#FF000000</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
 +        <item name="android:listDivider">@drawable/vibe_divider</item>
@@ -1199,7 +1201,7 @@ index 7440371906..336b00536f 100644
  </resources>
 \ No newline at end of file
 diff --git a/PermissionController/res/values-v34/styles.xml b/PermissionController/res/values-v34/styles.xml
-index e6cc4ba798..182feb601b 100644
+index e6cc4ba798..3fbadbb905 100644
 --- a/PermissionController/res/values-v34/styles.xml
 +++ b/PermissionController/res/values-v34/styles.xml
 @@ -72,8 +72,8 @@
@@ -1209,7 +1211,7 @@ index e6cc4ba798..182feb601b 100644
 -        <item name="android:fontFamily">google-sans</item>
 -        <item name="android:textColor">?android:attr/textColorPrimary</item>
 +        <item name="android:fontFamily">sans-serif-extralight</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
          <item name="android:textSize">24sp</item>
          <item name="android:lineHeight">32sp</item>
          <item name="android:gravity">center</item>
@@ -1226,8 +1228,8 @@ index e6cc4ba798..182feb601b 100644
 -        <item name="android:textColorLink">@color/permission_rationale_accent_primary_variant</item>
 -        <item name="android:textSize">14sp</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
-+        <item name="android:textColorLink">#FFF26B1F</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
++        <item name="android:textColorLink">@color/vibe_theme_orange</item>
 +        <item name="android:textSize">15sp</item>
          <item name="android:lineHeight">20sp</item>
          <item name="android:lineSpacingMultiplier">1.25</item>
@@ -1240,8 +1242,8 @@ index e6cc4ba798..182feb601b 100644
 -        <item name="android:textColor">?android:attr/textColorSecondary</item>
 -        <item name="android:textColorLink">@color/permission_rationale_accent_primary_variant</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
-+        <item name="android:textColorLink">#FFF26B1F</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
++        <item name="android:textColorLink">@color/vibe_theme_orange</item>
          <item name="android:textSize">14sp</item>
          <item name="android:lineHeight">20sp</item>
          <item name="android:lineSpacingMultiplier">1.25</item>
@@ -1268,18 +1270,18 @@ index e6cc4ba798..182feb601b 100644
 +        <item name="android:paddingStart">22dp</item>
 +        <item name="android:paddingEnd">22dp</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:textSize">16sp</item>
-+        <item name="backgroundTint">#FF000000</item>
-+        <item name="strokeColor">#FFF4ECDB</item>
++        <item name="backgroundTint">@color/vibe_theme_black</item>
++        <item name="strokeColor">@color/vibe_theme_cream</item>
 +        <item name="strokeWidth">1.5dp</item>
 +        <item name="cornerRadius">24dp</item>
-+        <item name="rippleColor">#24F4ECDB</item>
++        <item name="rippleColor">@color/vibe_theme_cream_14</item>
      </style>
  
      <!-- END PERMISSION RATIONALE DIALOG -->
 diff --git a/PermissionController/res/values-v34/themes.xml b/PermissionController/res/values-v34/themes.xml
-index 8c277a7e5c..eb67b90939 100644
+index 8c277a7e5c..7ade4a1097 100644
 --- a/PermissionController/res/values-v34/themes.xml
 +++ b/PermissionController/res/values-v34/themes.xml
 @@ -17,7 +17,14 @@
@@ -1288,11 +1290,11 @@ index 8c277a7e5c..eb67b90939 100644
      <style name="Theme.PermissionRationaleDialog"
 -           parent="@android:style/Theme.DeviceDefault.Light.Dialog">
 +           parent="@android:style/Theme.DeviceDefault.Dialog">
-+        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:forceDarkAllowed">false</item>
      </style>
@@ -1342,7 +1344,7 @@ index 89dbba692f..7a5f7fd3d4 100644
      <!-- END EXPRESSIVE ENHANCED CONFIRMATION DIALOG -->
  
 diff --git a/PermissionController/res/values-v37/styles.xml b/PermissionController/res/values-v37/styles.xml
-index f69c98ad5c..99a73325a5 100644
+index f69c98ad5c..d985d13e6c 100644
 --- a/PermissionController/res/values-v37/styles.xml
 +++ b/PermissionController/res/values-v37/styles.xml
 @@ -22,8 +22,8 @@
@@ -1352,7 +1354,7 @@ index f69c98ad5c..99a73325a5 100644
 -        <item name="android:paddingBottom">16dp</item>
 -        <item name="android:background">@color/settingslib_materialColorSurfaceContainerHigh</item>
 +        <item name="android:paddingBottom">20dp</item>
-+        <item name="android:background">#FF000000</item>
++        <item name="android:background">@color/vibe_theme_black</item>
      </style>
  
      <style name="RequestAppInteractionAccessDialogContent">
@@ -1403,7 +1405,7 @@ index f69c98ad5c..99a73325a5 100644
 +        <item name="android:paddingHorizontal">24dp</item>
 +        <item name="android:paddingTop">24dp</item>
 +        <item name="android:paddingBottom">20dp</item>
-+        <item name="android:background">#FF000000</item>
++        <item name="android:background">@color/vibe_theme_black</item>
      </style>
  
      <style name="RequestReadScreenContextDialogContent">
@@ -1465,7 +1467,7 @@ index f69c98ad5c..99a73325a5 100644
 +        <item name="android:paddingHorizontal">24dp</item>
 +        <item name="android:paddingTop">24dp</item>
 +        <item name="android:paddingBottom">20dp</item>
-+        <item name="android:background">#FF000000</item>
++        <item name="android:background">@color/vibe_theme_black</item>
      </style>
  
      <style name="RequestLocationButtonPermissionsDialogContent">
@@ -1474,7 +1476,7 @@ index f69c98ad5c..99a73325a5 100644
          <item name="android:layout_height">32dp</item>
          <item name="android:layout_marginBottom">12dp</item>
 -        <item name="android:tint">@android:color/system_accent1_600</item>
-+        <item name="android:tint">#FFF4ECDB</item>
++        <item name="android:tint">@color/vibe_theme_cream</item>
          <item name="android:scaleType">fitCenter</item>
      </style>
  
@@ -1554,7 +1556,7 @@ index b1d2851042..cb2752257b 100644
      <!-- Wear related colors -->
      <color name="wear_material_gray_600">#FF80868B</color>
 diff --git a/PermissionController/res/values/styles.xml b/PermissionController/res/values/styles.xml
-index ee65715a4c..12ae859b28 100644
+index ee65715a4c..b102436003 100644
 --- a/PermissionController/res/values/styles.xml
 +++ b/PermissionController/res/values/styles.xml
 @@ -455,8 +455,15 @@
@@ -1564,13 +1566,13 @@ index ee65715a4c..12ae859b28 100644
 -        <item name="android:layout_marginBottom">16dp</item>
 -        <item name="android:textAppearance">?android:attr/textAppearanceSmall</item>
 +        <item name="android:layout_marginBottom">24dp</item>
-+        <item name="android:textColor">#FF000000</item>
++        <item name="android:textColor">@color/vibe_theme_black</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">15sp</item>
 +        <item name="android:textAllCaps">false</item>
-+        <item name="backgroundTint">#FFF4ECDB</item>
-+        <item name="iconTint">#FF000000</item>
-+        <item name="rippleColor">#FFD8CEBC</item>
++        <item name="backgroundTint">@color/vibe_theme_cream</item>
++        <item name="iconTint">@color/vibe_theme_black</item>
++        <item name="rippleColor">@color/vibe_theme_cream_dim</item>
 +        <item name="elevation">0dp</item>
      </style>
  
@@ -1580,7 +1582,7 @@ index ee65715a4c..12ae859b28 100644
          <item name="android:layout_width">match_parent</item>
          <item name="android:layout_height">?android:attr/actionBarSize</item>
 -        <item name="android:background">?android:attr/colorSecondary</item>
-+        <item name="android:background">#FF000000</item>
++        <item name="android:background">@color/vibe_theme_black</item>
          <item name="android:gravity">center_vertical</item>
      </style>
  
@@ -1592,7 +1594,7 @@ index ee65715a4c..12ae859b28 100644
 +        <item name="android:layout_marginTop">10dp</item>
          <item name="android:gravity">center_horizontal</item>
 +        <item name="android:fontFamily">sans-serif-extralight</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:textSize">22sp</item>
      </style>
  
@@ -1619,7 +1621,7 @@ index ee65715a4c..12ae859b28 100644
 -        <item name="android:textColor">?android:textColorAlertDialogListItem</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">17sp</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
          <item name="android:singleLine">true</item>
          <item name="android:ellipsize">marquee</item>
      </style>
@@ -1631,7 +1633,7 @@ index ee65715a4c..12ae859b28 100644
 -        <item name="android:textColor">?android:textColorSecondary</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">14sp</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
      </style>
  
      <style name="RequestRoleItemRadioButton">
@@ -1678,7 +1680,7 @@ index ee65715a4c..12ae859b28 100644
 +        <item name="android:background">@null</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">15sp</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
      </style>
  
      <!-- END REQUEST ROLE VIEW -->
@@ -1709,7 +1711,7 @@ index ee65715a4c..12ae859b28 100644
          <item name="android:layout_height">32dp</item>
          <item name="android:scaleType">fitCenter</item>
 -        <item name="android:tint">?android:attr/colorAccent</item>
-+        <item name="android:tint">#FFF26B1F</item>
++        <item name="android:tint">@color/vibe_theme_orange</item>
          <item name="android:contentDescription">@null</item>
      </style>
  
@@ -1722,7 +1724,7 @@ index ee65715a4c..12ae859b28 100644
          <item name="android:gravity">center_horizontal</item>
 -        <item name="android:fontFamily">google-sans</item>
 +        <item name="android:fontFamily">sans-serif-extralight</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:textSize">22sp</item>
      </style>
  
@@ -1740,8 +1742,8 @@ index ee65715a4c..12ae859b28 100644
 -        <item name="android:textSize">14sp</item>
 -        <item name="android:lineSpacingMultiplier">1.2</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
-+        <item name="android:textColorLink">#FFF26B1F</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
++        <item name="android:textColorLink">@color/vibe_theme_orange</item>
 +        <item name="android:textSize">15sp</item>
 +        <item name="android:lineSpacingMultiplier">1.25</item>
      </style>
@@ -1763,7 +1765,7 @@ index ee65715a4c..12ae859b28 100644
      <!-- END ENHANCED CONFIRMATION DIALOG -->
  </resources>
 diff --git a/PermissionController/res/values/themes.xml b/PermissionController/res/values/themes.xml
-index 20686727c2..05b99a29be 100644
+index 20686727c2..b581b79c7d 100644
 --- a/PermissionController/res/values/themes.xml
 +++ b/PermissionController/res/values/themes.xml
 @@ -21,8 +21,65 @@
@@ -1772,11 +1774,11 @@ index 20686727c2..05b99a29be 100644
        -->
 +    <style name="VibeAlertDialogTheme" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:textColorAlertDialogListItem">#FFF4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:textColorAlertDialogListItem">@color/vibe_theme_cream</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:listDividerAlertDialog">@drawable/vibe_divider</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:backgroundDimEnabled">true</item>
@@ -1816,13 +1818,13 @@ index 20686727c2..05b99a29be 100644
 +
      <style name="Settings" parent="Theme.SubSettingsBase">
          <item name="preferenceCategoryTitleTextAppearance">@style/TextAppearance.CategoryTitle</item>
-+        <item name="android:windowBackground">#FF000000</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
 +        <item name="android:listDivider">@drawable/vibe_divider</item>
@@ -1843,7 +1845,7 @@ index 20686727c2..05b99a29be 100644
 -        <item name="android:letterSpacing">0.072727273</item>
 +           parent="@android:style/TextAppearance.DeviceDefault">
 +        <item name="android:fontFamily">sans-serif-light</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
 +        <item name="android:textAllCaps">false</item>
 +        <item name="android:textSize">13sp</item>
 +        <item name="android:letterSpacing">0.03</item>
@@ -1853,13 +1855,13 @@ index 20686727c2..05b99a29be 100644
             parent="@android:style/Theme.DeviceDefault.Settings">
          <item name="android:windowActionBar">false</item>
          <item name="android:windowNoTitle">true</item>
-+        <item name="android:windowBackground">#FF000000</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
 +        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
@@ -1898,11 +1900,11 @@ index 20686727c2..05b99a29be 100644
 -           parent="@android:style/Theme.DeviceDefault.Light.Dialog">
 -        <item name="android:divider">@drawable/list_divider</item>
 +           parent="@android:style/Theme.DeviceDefault.Dialog">
-+        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:divider">@drawable/vibe_divider</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:forceDarkAllowed">false</item>
@@ -1912,10 +1914,10 @@ index 20686727c2..05b99a29be 100644
 -           parent="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar">
 +           parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
 +        <item name="android:windowBackground">@android:color/transparent</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
@@ -1930,10 +1932,10 @@ index 20686727c2..05b99a29be 100644
 -    <style name="Theme.DeviceDefault.Dialog.NoActionBar.DayNight" parent="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar" />
 +    <style name="Theme.DeviceDefault.Dialog.NoActionBar.DayNight" parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:alertDialogTheme">@style/VibeAlertDialogTheme</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:backgroundDimAmount">0.6</item>
@@ -1971,6 +1973,31 @@ index 20686727c2..05b99a29be 100644
      </style>
  
      <!-- END ENHANCED CONFIRMATION DIALOG -->
+diff --git a/PermissionController/res/values/vibe_theme_colors.xml b/PermissionController/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 0000000000..98d1d54b15
+--- /dev/null
++++ b/PermissionController/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,19 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_14">#24F4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_cream_dim">#FFD8CEBC</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
 diff --git a/PermissionController/src/com/android/permissioncontroller/common/ui/SettingsActivity.java b/PermissionController/src/com/android/permissioncontroller/common/ui/SettingsActivity.java
 index 682834d691..04a794e63b 100644
 --- a/PermissionController/src/com/android/permissioncontroller/common/ui/SettingsActivity.java

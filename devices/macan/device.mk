@@ -33,7 +33,8 @@ PRODUCT_PACKAGES += vibeos_macan_product_compatibility_matrix
 # shipping API <= 34; the stock system_ext ships them, and so did the GSI.
 # Props OnePlus's init sets on stock (serial for the radio, boot/FTM mode).
 PRODUCT_COPY_FILES += \
-    vendor/vibeos/devices/macan/init.vibeos.macan.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.vibeos.macan.rc
+    vendor/vibeos/devices/macan/init.vibeos.macan.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.vibeos.macan.rc \
+    vendor/vibeos/devices/macan/ueventd.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/ueventd.rc
 
 PRODUCT_PACKAGES += \
     hwservicemanager \
@@ -115,7 +116,6 @@ PRODUCT_SYSTEM_EXT_PROPERTIES += persist.sys.horae.enable=1
 PRODUCT_PACKAGES += \
     display_port_147.xml \
     VibeOSMacanDisplayFrameworkRes \
-    VibeOSMacanDisplaySettingsProviderRes \
     VibeOSMacanDisplaySettingsRes
 PRODUCT_PRODUCT_PROPERTIES += \
     ro.vibeos.sf.vendor_render_intent_pairs=301:302:352,303:304:354,307:308:358,401:402:452,403:404:454,407:408:458 \

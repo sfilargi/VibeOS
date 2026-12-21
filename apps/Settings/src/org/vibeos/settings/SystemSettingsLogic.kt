@@ -105,7 +105,7 @@ object SystemSettingsLogic {
     fun bytesToRoundedGb(bytes: Long): Int =
         (bytes.coerceAtLeast(0L) / 1_000_000_000.0).roundToInt()
 
-    // --- Display: Night Light, Oplus Color Temp, Screen Timeout, System Navigation ---
+    // --- Display: Night Light, Screen Timeout, System Navigation ---
 
     const val NIGHT_AUTO_DISABLED = 0
     const val NIGHT_AUTO_CUSTOM_TIME = 1
@@ -134,45 +134,6 @@ object SystemSettingsLogic {
         return (maxKelvin - (p / 100f) * (maxKelvin - minKelvin))
             .roundToInt()
             .coerceIn(minKelvin, maxKelvin)
-    }
-
-    // Oplus Screen Color Temperature (`OplusScreenColorTemperatureFragment.java:56-248`)
-    const val OPLUS_BALL_MODE_WARMER = 1
-    const val OPLUS_BALL_MODE_DEFAULT = 2
-    const val OPLUS_BALL_MODE_COOLER = 3
-    const val OPLUS_BALL_MODE_CUSTOM = 4
-    const val OPLUS_PRESET_COOLER_RGB = "944,984,1000,1,1"
-    const val OPLUS_PRESET_DEFAULT_RGB = "1000,1000,1000,1,1"
-    const val OPLUS_PRESET_WARMER_RGB = "1000,980,928,1,1"
-    const val OPLUS_LEVEL_MAX = 0.34f
-    const val OPLUS_LEVEL_DEFAULT = 0.17f
-    const val OPLUS_LEVEL_EPSILON = 1e-3f
-
-    fun oplusLevelToSliderPercent(level: Float): Int {
-        val clamped = level.coerceIn(0f, OPLUS_LEVEL_MAX)
-        return ((clamped / OPLUS_LEVEL_MAX) * 100f).roundToInt().coerceIn(0, 100)
-    }
-
-    fun sliderPercentToOplusLevel(percent: Int): Float {
-        val p = percent.coerceIn(0, 100)
-        return ((p / 100f) * OPLUS_LEVEL_MAX).coerceIn(0f, OPLUS_LEVEL_MAX)
-    }
-
-    fun detectOplusPresetMode(displayLevel: Float, rgb: String?): Int {
-        if (!displayLevel.isNaN() && abs(displayLevel - OPLUS_LEVEL_DEFAULT) > OPLUS_LEVEL_EPSILON) {
-            return OPLUS_BALL_MODE_CUSTOM
-        }
-        val parts = rgb?.trim()?.split(',') ?: return OPLUS_BALL_MODE_DEFAULT
-        if (parts.size < 3) return OPLUS_BALL_MODE_DEFAULT
-        val r = parts[0].trim().toIntOrNull() ?: return OPLUS_BALL_MODE_DEFAULT
-        val g = parts[1].trim().toIntOrNull() ?: return OPLUS_BALL_MODE_DEFAULT
-        val b = parts[2].trim().toIntOrNull() ?: return OPLUS_BALL_MODE_DEFAULT
-        return when {
-            r == 944 && g == 984 && b == 1000 -> OPLUS_BALL_MODE_COOLER
-            r == 1000 && g == 980 && b == 928 -> OPLUS_BALL_MODE_WARMER
-            r == 1000 && g == 1000 && b == 1000 -> OPLUS_BALL_MODE_DEFAULT
-            else -> OPLUS_BALL_MODE_CUSTOM
-        }
     }
 
     // Screen timeout (`packages/apps/Settings/res/values/arrays.xml:22-48`)
@@ -508,7 +469,6 @@ object SystemSettingsLogic {
         data object Sound : ResolvedSystemDestination
         data object Display : ResolvedSystemDestination
         data object NightLight : ResolvedSystemDestination
-        data object ScreenColorTemperature : ResolvedSystemDestination
         data object ScreenTimeout : ResolvedSystemDestination
         data object SystemNavigation : ResolvedSystemDestination
         data object Accessibility : ResolvedSystemDestination
@@ -557,8 +517,6 @@ object SystemSettingsLogic {
         SettingsActions.ACTION_DISPLAY -> ResolvedSystemDestination.Display
         "android.settings.NIGHT_DISPLAY_SETTINGS",
         SettingsActions.ACTION_NIGHT_LIGHT -> ResolvedSystemDestination.NightLight
-        OplusDisplayCctContract.ACTION_SCREEN_COLOR_TEMPERATURE ->
-            ResolvedSystemDestination.ScreenColorTemperature
         "android.settings.SCREEN_TIMEOUT_SETTINGS",
         SettingsActions.ACTION_SCREEN_TIMEOUT -> ResolvedSystemDestination.ScreenTimeout
         "com.android.settings.NAVIGATION_MODE_SETTINGS",

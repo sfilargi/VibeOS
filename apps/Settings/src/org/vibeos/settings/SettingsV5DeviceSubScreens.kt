@@ -36,7 +36,6 @@ import com.vibeos.ui.theme.VibeTheme
  * - `SetBatterySaverScreen` (AOSP `BatterySaverSettings` + `BatterySaverScheduleSettings`)
  * - `SetStorageTrashScreen` (AOSP `EmptyTrashFragment`)
  * - `SetNightLightScreen` (AOSP `NightDisplaySettings`)
- * - `SetScreenColorTempScreen` (AOSP `OplusScreenColorTemperatureFragment`)
  * - `SetScreenTimeoutScreen` (AOSP `ScreenTimeoutSettings`)
  * - `SetSystemNavigationScreen` (AOSP `SystemNavigationGestureSettings`)
  * - `SetPowerButtonHoldScreen` (AOSP `PowerMenuPreferenceController`)
@@ -346,85 +345,7 @@ fun SetNightLightScreen(
     }
 }
 
-// ==================== 4. Screen Color Temperature (`OplusScreenColorTemperatureFragment`) ====================
-
-/** Settings › Display › Screen color temperature (AOSP patch 0004 `OplusScreenColorTemperatureFragment`). */
-@Composable
-fun SetScreenColorTempScreen(
-    state: ScreenColorTempUiState,
-    onBack: () -> Unit = {},
-    onSelectPreset: (rgb: String, ballMode: Int) -> Unit = { _, _ -> },
-    onSliderChange: (Int) -> Unit = {},
-) {
-    ListScreen(
-        header = {
-            ScreenHeader(
-                title = "Screen color temperature",
-                nav = HeaderNav.back(onBack),
-                titleStyle = VibeTheme.type.titleMedium,
-            )
-        },
-    ) {
-        if (state.nightLightOn) {
-            SettingsFootnote("Paused while Night Light is on. Turn off Night Light to adjust color temperature.")
-        } else if (state.adaptiveToneOn) {
-            SettingsFootnote("Paused while Adaptive tone is on. Turn off Adaptive tone to set color temperature manually.")
-        }
-
-        SectionLabel("Presets", top = 16.dp)
-        NetworkRadioRow(
-            title = "Cooler",
-            selected = state.presetMode == SystemSettingsLogic.OPLUS_BALL_MODE_COOLER,
-            enabled = state.controlsEnabled,
-            onClick = {
-                onSelectPreset(
-                    SystemSettingsLogic.OPLUS_PRESET_COOLER_RGB,
-                    SystemSettingsLogic.OPLUS_BALL_MODE_COOLER,
-                )
-            },
-        )
-        NetworkRadioRow(
-            title = "Default",
-            selected = state.presetMode == SystemSettingsLogic.OPLUS_BALL_MODE_DEFAULT,
-            enabled = state.controlsEnabled,
-            onClick = {
-                onSelectPreset(
-                    SystemSettingsLogic.OPLUS_PRESET_DEFAULT_RGB,
-                    SystemSettingsLogic.OPLUS_BALL_MODE_DEFAULT,
-                )
-            },
-        )
-        NetworkRadioRow(
-            title = "Warmer",
-            selected = state.presetMode == SystemSettingsLogic.OPLUS_BALL_MODE_WARMER,
-            enabled = state.controlsEnabled,
-            onClick = {
-                onSelectPreset(
-                    SystemSettingsLogic.OPLUS_PRESET_WARMER_RGB,
-                    SystemSettingsLogic.OPLUS_BALL_MODE_WARMER,
-                )
-            },
-        )
-
-        SectionLabel("Fine adjustment")
-        if (state.controlsEnabled) {
-            SettingsLevel(
-                label = "Cooler to warmer",
-                value = state.sliderPercent,
-                onValueChange = onSliderChange,
-            )
-        } else {
-            VibeText(
-                text = "Fine adjustment unavailable while paused",
-                style = VibeTheme.type.supporting,
-                alpha = VibeAlpha.Muted,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-    }
-}
-
-// ==================== 5. Screen Timeout (`ScreenTimeoutSettings`) ====================
+// ==================== 4. Screen Timeout (`ScreenTimeoutSettings`) ====================
 
 /** Settings › Display › Screen timeout (AOSP `ScreenTimeoutSettings`). */
 @Composable

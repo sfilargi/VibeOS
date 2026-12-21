@@ -10,7 +10,7 @@ Static product Runtime Resource Overlay (`org.vibeos.overlay.rams.openeuiccres`,
 
 ## Build
 ```sh
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build VibeOSRamsOpenEuiccRes
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug ./vos build VibeOSRamsOpenEuiccRes
 ```
 
 ## Wiring & Verification

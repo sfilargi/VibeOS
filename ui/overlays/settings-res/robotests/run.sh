@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Runs VibeOSRamsSettingsResRoboTests on the host using Robolectric (SDK 36).
 # Build first with:
-#   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+#   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug \
 #     ./vos build VibeOSRamsSettingsResRoboTests
 set -euo pipefail
 
@@ -13,7 +13,7 @@ android_all=$(ls "$top/out/host/linux-x86/testcases/android-all"/android-all-16-
 
 if [ ! -f "$tc/VibeOSRamsSettingsResRoboTests.jar" ] || [ -z "$android_all" ]; then
   echo "VibeOSRamsSettingsResRoboTests is not built yet. Run:" >&2
-  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build VibeOSRamsSettingsResRoboTests" >&2
+  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug ./vos build VibeOSRamsSettingsResRoboTests" >&2
   exit 1
 fi
 

@@ -70,13 +70,13 @@ class PlatformHandleLumaSampler(
 /**
  * Gesture navigation handle view and controller for phone mode.
  *
- * Visual geometry & colors follow stock OnePlus 15R (`CPH2771_17.0.1.200EX01`):
- *  - `OplusNavigationHandle.java:131-149, 548-558` (width 120dp portrait / 200dp landscape,
- *    height 4dp, radius 2dp, bottom offset 7dp)
- *  - `OplusLauncher.apk` `StashedHandleView.java:30-31, 70-83` & `SystemUI.apk`
- *    (`#E6FFFFFF` light handle on dark bg, `#80000000` dark handle on light bg, 120ms ARGB anim,
- *    `setForceDarkAllowed(false)`).
+ * Visual geometry follows AOSP Launcher3 / SystemUI:
+ *  - `packages/apps/Launcher3/quickstep/res/values/dimens.xml:396, 420` (width 108dp, height 4dp)
+ *  - `frameworks/base/packages/SystemUI/res/values/dimens.xml:31-34` (radius 2dp)
+ *  - `packages/apps/Launcher3/quickstep/src/com/android/launcher3/taskbar/StashedHandleViewController.java:168-179`
+ *    (vertically centered in the stashed gesture bar, 120ms ARGB color animation, `setForceDarkAllowed(false)`).
  *
+ * Colors use VibeOS v5 tokens (`navbar_handle_light_color` / `navbar_handle_dark_color`).
  * Sampling & visibility lifecycle follow AOSP Launcher3 `StashedHandleViewController.java:155-379`.
  */
 class GestureHandleView(
@@ -106,8 +106,6 @@ class GestureHandleView(
         resources.getDimensionPixelSize(R.dimen.navbar_handle_height)
     private val handleRadiusPx: Float =
         resources.getDimension(R.dimen.navbar_handle_radius)
-    private val handleBottomMarginPx: Int =
-        resources.getDimensionPixelSize(R.dimen.navbar_handle_bottom_margin)
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val handleBounds = Rect()
@@ -242,10 +240,12 @@ class GestureHandleView(
         val targetWidth = (if (isLandscape) handleWidthLandscapePx else handleWidthPortraitPx)
             .coerceAtMost(w)
         val centerX = w / 2
-        // Stock OnePlus OplusNavigationHandle.java:552-553:
-        // bottom = height - mHandleBottom, top = bottom - mHeight.
-        val bottomY = (h - handleBottomMarginPx).coerceIn(handleHeightPx, h)
-        val topY = (bottomY - handleHeightPx).coerceAtLeast(0)
+        // AOSP Launcher3 StashedHandleViewController.java:168-174: center the handle vertically
+        // in the stashed taskbar frame (for a 24dp bar with 4dp handle, 10dp above and below).
+        val centerY = h / 2
+        val halfHeight = handleHeightPx / 2
+        val topY = (centerY - halfHeight).coerceAtLeast(0)
+        val bottomY = (topY + handleHeightPx).coerceAtMost(h)
         handleBounds.set(
             centerX - targetWidth / 2,
             topY,

@@ -267,8 +267,17 @@ class EsimOpenEuiccConfigTest(unittest.TestCase):
             )
         ) as f:
             main_src = f.read()
-        self.assertIn('ro.vendor.oplus.esim.support', main_src)
+        self.assertNotIn("ro.vendor.oplus.esim.support", main_src)
+        self.assertIn("config_forceSingleEuiccSlot", main_src)
         self.assertIn("FEATURE_TELEPHONY_EUICC_MEP", main_src)
+
+        macan_cfg = os.path.join(
+            VIBEOS, "devices/macan/esim/overlay/res/values/config.xml"
+        )
+        with open(macan_cfg) as f:
+            self.assertIn(
+                '<bool name="config_forceSingleEuiccSlot">true</bool>', f.read()
+            )
 
         patch_path = os.path.join(
             VIBEOS,
@@ -276,7 +285,7 @@ class EsimOpenEuiccConfigTest(unittest.TestCase):
             "packages",
             "apps",
             "OpenEUICC",
-            "0001-OpenEUICC-fix-slot-switch-NPE-export-surface-and-mac.patch",
+            "0001-OpenEUICC-fix-slot-switch-NPE-export-surface-and-sin.patch",
         )
         self.assertTrue(os.path.isfile(patch_path), f"missing {patch_path}")
 

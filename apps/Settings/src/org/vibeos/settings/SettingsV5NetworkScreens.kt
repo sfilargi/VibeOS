@@ -870,7 +870,7 @@ fun SetMobileSimsScreen(
     onSetDefaultSms: (Int) -> Unit = {},
     onSetDefaultData: (Int) -> Unit = {},
     onOpenEsimManager: () -> Unit = {},
-    onOpenEsimSwitch: () -> Unit = {},
+    onLaunchDeviceEntry: (DeviceSettingsEntry) -> Unit = {},
 ) {
     val activeSims = remember(state.subscriptions) {
         state.subscriptions.filter { it.isActive }
@@ -950,7 +950,7 @@ fun SetMobileSimsScreen(
             )
         }
 
-        if (state.hasEsimManager || state.hasEsimSwitch) {
+        if (state.hasEsimManager || state.deviceEntries.isNotEmpty()) {
             SectionLabel("eSIM", top = 20.dp)
             if (state.hasEsimManager) {
                 SettingsEntryRow(
@@ -962,13 +962,13 @@ fun SetMobileSimsScreen(
                     ),
                 )
             }
-            if (state.hasEsimSwitch) {
+            state.deviceEntries.forEach { entry ->
                 SettingsEntryRow(
                     SettingsEntry(
                         VibeIcons.SimCard,
-                        "SIM 2 and eSIM switch",
-                        state.esimSlotSummary,
-                        onClick = onOpenEsimSwitch,
+                        entry.title,
+                        entry.summary.orEmpty(),
+                        onClick = { onLaunchDeviceEntry(entry) },
                     ),
                 )
             }
@@ -1845,7 +1845,7 @@ fun SetNfcScreen(
     onToggleSecureNfc: (Boolean) -> Unit = {},
     onOpenContactlessPayments: () -> Unit = {},
     onSelectLegacyPayment: (PaymentServiceItemUi) -> Unit = {},
-    onOpenMacanNfcSe: () -> Unit = {},
+    onLaunchDeviceEntry: (DeviceSettingsEntry) -> Unit = {},
 ) {
     var showLegacyPicker by remember { mutableStateOf(false) }
 
@@ -1907,12 +1907,12 @@ fun SetNfcScreen(
                     },
                 )
 
-                if (state.hasMacanNfcSe) {
+                state.deviceEntries.forEach { entry ->
                     ListRow(
-                        title = "Secure element and card routing",
-                        subtitle = "Active route: ${state.macanNfcSeActive}",
+                        title = entry.title,
+                        subtitle = entry.summary,
                         leading = { IconBadge(VibeIcons.Nfc) },
-                        onClick = onOpenMacanNfcSe,
+                        onClick = { onLaunchDeviceEntry(entry) },
                     )
                 }
             }

@@ -20,18 +20,18 @@ import org.vibeos.launcher.quickstep.NavBarMode
  *      - `packages/apps/Launcher3/quickstep/src/com/android/launcher3/taskbar/TaskbarStashController.java:391-395, 696-775`
  *      - `packages/apps/Launcher3/quickstep/src/com/android/launcher3/taskbar/NavbarButtonsViewController.java:370-374, 535-610, 703-752`
  *      - `packages/apps/Launcher3/quickstep/src/com/android/launcher3/taskbar/navbutton/{AbstractNavButtonLayoutter,PhonePortraitNavLayoutter,PhoneLandscapeNavLayoutter,PhoneSeascapeNavLayoutter}.kt`
- *  - Stock OnePlus 15R (`CPH2771_17.0.1.200EX01`):
- *      - `SystemUI.apk`: `OplusNavigationHandle.java:131-149, 548-558`
- *      - `oplus-framework-res.apk`: `dimen/navigation_gesture_view_width` (120dp), `dimen/navigation_gesture_view_landscape_width` (200dp)
- *      - `OplusLauncher.apk`: `StashedHandleView.java:30-31, 79`, `color/taskbar_stashed_handle_{light,dark}_color` (`#E6FFFFFF` / `#80000000`)
+ *  - AOSP Launcher3 & SystemUI gesture handle geometry:
+ *      - `packages/apps/Launcher3/quickstep/res/values/dimens.xml:396, 420` (`navigation_home_handle_width = 108dp`, `taskbar_stashed_handle_height = 4dp`)
+ *      - `packages/apps/Launcher3/quickstep/src/com/android/launcher3/taskbar/StashedHandleViewController.java:168-179` (vertically centered in stashed bar)
+ *      - `frameworks/base/packages/SystemUI/res/values/dimens.xml:31-34` (`navigation_handle_radius = 2dp`, `navigation_handle_bottom = 10dp`)
  */
 object NavBarStockConstants {
-    // Stock OnePlus 15R gesture handle geometry (dp).
-    const val HANDLE_WIDTH_PORTRAIT_DP = 120f
-    const val HANDLE_WIDTH_LANDSCAPE_DP = 200f
+    // AOSP Launcher3 / SystemUI gesture handle geometry (dp).
+    const val HANDLE_WIDTH_PORTRAIT_DP = 108f
+    const val HANDLE_WIDTH_LANDSCAPE_DP = 108f
     const val HANDLE_HEIGHT_DP = 4f
     const val HANDLE_RADIUS_DP = 2f
-    const val HANDLE_BOTTOM_MARGIN_DP = 7f
+    const val HANDLE_BOTTOM_MARGIN_DP = 10f
 
     // VibeOS v5 gesture handle colors (cream 60% matching HomeBar on dark, dark on light).
     const val HANDLE_LIGHT_COLOR_ARGB = 0x99F4ECDB.toInt()
@@ -83,7 +83,7 @@ data class NavBarEdgeInsets(
 /**
  * Resolved framework navigation bar pixel dimensions for a display/overlay state.
  *
- * On `macan` (480 dpi, density 3.0):
+ * Example at 480 dpi (density 3.0):
  *  - Gesture mode: `stashedHeightPx = 72` (24 dp), `navigationBarFrameHeightPx = 144` (48 dp),
  *    `navigationBarGestureHeightPx = 96` (32 dp).
  *  - 3-button mode: `stashedHeightPx = 72` (24 dp), `navigationBarFrameHeightPx = 144` (48 dp),

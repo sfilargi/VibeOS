@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:00:00 +0000
+Subject: [PATCH] ueventd: import optional /system_ext/etc/ueventd.rc
+
+Allow device layers on /system_ext to provide additional ueventd rules or
+device-specific imports (e.g. importing an odm ueventd fragment when /odm
+remains byte-identical to stock) without naming any vendor or device files
+in shared /system/etc/ueventd.rc. ImportParser skips missing imports cleanly,
+so devices without /system_ext/etc/ueventd.rc are unaffected.
+
+AOSP references:
+- system/core/init/ueventd.cpp:128-134
+- system/core/init/import_parser.cpp:47-53
+
+Change-Id: Iababf5ac12719777be2176c8dc271a57cac6dc65
+---
+ rootdir/ueventd.rc | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/rootdir/ueventd.rc b/rootdir/ueventd.rc
+index 510af972d..0fd4a5d1c 100644
+--- a/rootdir/ueventd.rc
++++ b/rootdir/ueventd.rc
+@@ -1,5 +1,7 @@
+ import /vendor/etc/ueventd.rc
+ import /odm/etc/ueventd.rc
++# VibeOS: optional device-layer ueventd configuration on /system_ext (skipped if absent).
++import /system_ext/etc/ueventd.rc
+ 
+ firmware_directories /etc/firmware/ /odm/firmware/ /vendor/firmware/ /firmware/image/
+ uevent_socket_rcvbuf_size 16M
+-- 
+2.47.3
+

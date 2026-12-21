@@ -75,13 +75,6 @@ class NativeSystemSettingsRoboTest {
             currentTempKelvin = 3190,
             locationEnabled = true,
         )
-        var colorTemp = ScreenColorTempUiState(
-            featureAvailable = true,
-            nightLightOn = false,
-            adaptiveToneOn = false,
-            presetMode = SystemSettingsLogic.OPLUS_BALL_MODE_DEFAULT,
-            sliderPercent = 50,
-        )
         var screenTimeout = ScreenTimeoutUiState(
             currentTimeoutMs = 60_000L,
             maxAdminTimeoutMs = 300_000L,
@@ -366,17 +359,6 @@ class NativeSystemSettingsRoboTest {
         override fun setNightLightTemperature(kelvin: Int): Boolean {
             checkThrow()
             nightLight = nightLight.copy(currentTempKelvin = kelvin)
-            return true
-        }
-        override fun loadScreenColorTemp() = colorTemp
-        override fun applyScreenColorTempPreset(rgb: String, ballMode: Int): Boolean {
-            checkThrow()
-            colorTemp = colorTemp.copy(presetMode = ballMode, sliderPercent = 50)
-            return true
-        }
-        override fun applyScreenColorTempSlider(percent: Int): Boolean {
-            checkThrow()
-            colorTemp = colorTemp.copy(sliderPercent = percent, presetMode = SystemSettingsLogic.OPLUS_BALL_MODE_CUSTOM)
             return true
         }
         override fun loadScreenTimeout() = screenTimeout
@@ -933,7 +915,6 @@ class NativeSystemSettingsRoboTest {
             "android.settings.DISPLAY_SETTINGS",
             "com.android.settings.DISPLAY_SETTINGS",
             "android.settings.NIGHT_DISPLAY_SETTINGS",
-            "org.vibeos.settings.OPLUS_SCREEN_COLOR_TEMPERATURE_SETTINGS",
             "android.settings.SCREEN_TIMEOUT_SETTINGS",
             "com.android.settings.NAVIGATION_MODE_SETTINGS",
             "android.settings.ACCESSIBILITY_SETTINGS",
@@ -975,7 +956,6 @@ class NativeSystemSettingsRoboTest {
             "NativeSystemBatterySaver" to { SetBatterySaverScreen(state = repo.loadBatterySaver()) },
             "NativeSystemStorageTrash" to { SetStorageTrashScreen(state = repo.loadStorageTrash()) },
             "NativeSystemNightLight" to { SetNightLightScreen(state = repo.loadNightLight()) },
-            "NativeSystemColorTemp" to { SetScreenColorTempScreen(state = repo.loadScreenColorTemp()) },
             "NativeSystemScreenTimeout" to { SetScreenTimeoutScreen(state = repo.loadScreenTimeout()) },
             "NativeSystemNavigation" to { SetSystemNavigationScreen(state = repo.loadSystemNavigation()) },
             "NativeSystemPowerButton" to { SetPowerButtonHoldScreen(state = repo.loadPowerButtonHold()) },
@@ -1028,8 +1008,8 @@ class NativeSystemSettingsRoboTest {
                     content()
                 }
             }
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             assertEquals(Color.BLACK, bmp.getPixel(12, 1400))
             bmp.recycle()
         }

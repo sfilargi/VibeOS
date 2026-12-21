@@ -32,8 +32,10 @@ Change-Id: I260b05fd2689266f1441243495e6a2761624dd59
  res/values-v31/colors.xml                     |  49 ++----
  res/values/colors.xml                         |  86 +++++------
  res/values/themes.xml                         |  41 +++--
+ res/values/vibe_theme_colors.xml              |  22 +++
  src/com/android/documentsui/BaseActivity.java |   5 +-
- 15 files changed, 282 insertions(+), 374 deletions(-)
+ 16 files changed, 304 insertions(+), 374 deletions(-)
+ create mode 100644 res/values/vibe_theme_colors.xml
 
 diff --git a/compose/src/com/android/documentsui/compose/Theme.kt b/compose/src/com/android/documentsui/compose/Theme.kt
 index 323e17279..6b125ef9f 100644
@@ -480,33 +482,33 @@ index 3db2315f5..71a7b9413 100644
    <color name="peek_circle_black">#99000000</color>
  </resources>
 diff --git a/res/flag(com.android.documentsui.flags.use_material3)/values/styles_m3.xml b/res/flag(com.android.documentsui.flags.use_material3)/values/styles_m3.xml
-index 3415fe093..6f59634c2 100644
+index 3415fe093..63db9c70b 100644
 --- a/res/flag(com.android.documentsui.flags.use_material3)/values/styles_m3.xml
 +++ b/res/flag(com.android.documentsui.flags.use_material3)/values/styles_m3.xml
 @@ -123,14 +123,27 @@
  
      <style name="MaterialButtonM3" parent="@style/Widget.Material3Expressive.Button">
          <item name="android:textAppearance">@style/MaterialButtonTextAppearanceM3</item>
-+        <item name="backgroundTint">#FFF4ECDB</item>
-+        <item name="android:textColor">#FF000000</item>
++        <item name="backgroundTint">@color/vibe_theme_cream</item>
++        <item name="android:textColor">@color/vibe_theme_black</item>
 +        <item name="cornerRadius">999dp</item>
      </style>
  
      <style name="MaterialTonalButton" parent="@style/Widget.Material3Expressive.Button.TonalButton">
          <item name="android:textAppearance">@style/MaterialButtonTextAppearanceM3</item>
-+        <item name="backgroundTint">#FF000000</item>
-+        <item name="strokeColor">#FFF4ECDB</item>
++        <item name="backgroundTint">@color/vibe_theme_black</item>
++        <item name="strokeColor">@color/vibe_theme_cream</item>
 +        <item name="strokeWidth">1.5dp</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="cornerRadius">999dp</item>
      </style>
  
      <style name="MaterialOutlinedButtonM3" parent="@style/Widget.Material3Expressive.Button.OutlinedButton">
          <item name="android:textAppearance">@style/MaterialButtonTextAppearanceM3</item>
-+        <item name="backgroundTint">#FF000000</item>
-+        <item name="strokeColor">#FFF4ECDB</item>
++        <item name="backgroundTint">@color/vibe_theme_black</item>
++        <item name="strokeColor">@color/vibe_theme_cream</item>
 +        <item name="strokeWidth">1.5dp</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="cornerRadius">999dp</item>
      </style>
  
@@ -522,7 +524,7 @@ index 3415fe093..6f59634c2 100644
  
      <style name="SearchOptionsTriggerStyle" parent="@style/SearchChipItemStyle">
 diff --git a/res/flag(com.android.documentsui.flags.use_material3)/values/themes_m3.xml b/res/flag(com.android.documentsui.flags.use_material3)/values/themes_m3.xml
-index 8c577a502..9762d7211 100644
+index 8c577a502..9c5b34487 100644
 --- a/res/flag(com.android.documentsui.flags.use_material3)/values/themes_m3.xml
 +++ b/res/flag(com.android.documentsui.flags.use_material3)/values/themes_m3.xml
 @@ -16,18 +16,21 @@
@@ -530,7 +532,7 @@ index 8c577a502..9762d7211 100644
  <resources>
      <style name="LauncherThemeM3" parent="DocumentsTheme">
 -        <item name="android:windowBackground">@drawable/launcher_screen_m3</item>
-+        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
      </style>
      <!-- DocumentsTheme is allow customize by run time overlay -->
      <style name="DocumentsThemeM3" parent="@android:style/Theme.DeviceDefault.DocumentsUI">
@@ -538,10 +540,10 @@ index 8c577a502..9762d7211 100644
          <!-- these system bar colors are required for SDK 30 -->
 -        <item name="android:statusBarColor">@color/app_background_color_m3</item>
 -        <item name="android:navigationBarColor">@color/app_background_color_m3</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
-+        <item name="android:windowBackground">#FF000000</item>
-+        <item name="android:colorBackground">#FF000000</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
  
 -        <item name="android:windowLightStatusBar">true</item>
 -        <item name="android:windowLightNavigationBar">true</item>
@@ -563,49 +565,49 @@ index 8c577a502..9762d7211 100644
 +        <item name="android:forceDarkAllowed">false</item>
 +
 +        <!-- VibeOS v5 palette: pure black surfaces, cream ink, orange live accent -->
-+        <item name="colorPrimary">#FFF4ECDB</item>
-+        <item name="colorOnPrimary">#FF000000</item>
-+        <item name="colorPrimaryContainer">#FF22211F</item>
-+        <item name="colorOnPrimaryContainer">#FFF4ECDB</item>
-+        <item name="colorSecondary">#FFF26B1F</item>
-+        <item name="colorOnSecondary">#FF000000</item>
-+        <item name="colorSecondaryContainer">#FF22211F</item>
-+        <item name="colorOnSecondaryContainer">#FFF4ECDB</item>
-+        <item name="colorTertiary">#FFF26B1F</item>
-+        <item name="colorOnTertiary">#FF000000</item>
-+        <item name="colorTertiaryContainer">#FF22211F</item>
-+        <item name="colorOnTertiaryContainer">#FFF4ECDB</item>
-+        <item name="colorAccent">#FFF26B1F</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="colorPrimary">@color/vibe_theme_cream</item>
++        <item name="colorOnPrimary">@color/vibe_theme_black</item>
++        <item name="colorPrimaryContainer">@color/vibe_theme_surface_elevated</item>
++        <item name="colorOnPrimaryContainer">@color/vibe_theme_cream</item>
++        <item name="colorSecondary">@color/vibe_theme_orange</item>
++        <item name="colorOnSecondary">@color/vibe_theme_black</item>
++        <item name="colorSecondaryContainer">@color/vibe_theme_surface_elevated</item>
++        <item name="colorOnSecondaryContainer">@color/vibe_theme_cream</item>
++        <item name="colorTertiary">@color/vibe_theme_orange</item>
++        <item name="colorOnTertiary">@color/vibe_theme_black</item>
++        <item name="colorTertiaryContainer">@color/vibe_theme_surface_elevated</item>
++        <item name="colorOnTertiaryContainer">@color/vibe_theme_cream</item>
++        <item name="colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="colorOnBackground">#FFF4ECDB</item>
-+        <item name="colorSurface">#FF000000</item>
-+        <item name="colorOnSurface">#FFF4ECDB</item>
-+        <item name="colorSurfaceVariant">#FF22211F</item>
-+        <item name="colorOnSurfaceVariant">#B3F4ECDB</item>
-+        <item name="colorSurfaceContainerLowest">#FF000000</item>
-+        <item name="colorSurfaceContainerLow">#FF000000</item>
-+        <item name="colorSurfaceContainer">#FF000000</item>
-+        <item name="colorSurfaceContainerHigh">#FF000000</item>
-+        <item name="colorSurfaceContainerHighest">#FF141311</item>
-+        <item name="colorSurfaceBright">#FF141311</item>
-+        <item name="colorSurfaceDim">#FF000000</item>
-+        <item name="colorSurfaceInverse">#FFF4ECDB</item>
-+        <item name="colorOnSurfaceInverse">#FF000000</item>
-+        <item name="colorPrimaryInverse">#FFF26B1F</item>
-+        <item name="colorOutline">#FFF4ECDB</item>
-+        <item name="colorOutlineVariant">#59F4ECDB</item>
-+        <item name="colorError">#FFF26B1F</item>
-+        <item name="colorOnError">#FF000000</item>
-+        <item name="colorErrorContainer">#FF22211F</item>
-+        <item name="colorOnErrorContainer">#FFF26B1F</item>
-+        <item name="colorControlHighlight">#24F4ECDB</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:textColorHint">#80F4ECDB</item>
-+        <item name="android:colorBackgroundFloating">#FF000000</item>
-+        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="colorOnBackground">@color/vibe_theme_cream</item>
++        <item name="colorSurface">@color/vibe_theme_black</item>
++        <item name="colorOnSurface">@color/vibe_theme_cream</item>
++        <item name="colorSurfaceVariant">@color/vibe_theme_surface_elevated</item>
++        <item name="colorOnSurfaceVariant">@color/vibe_theme_cream_70</item>
++        <item name="colorSurfaceContainerLowest">@color/vibe_theme_black</item>
++        <item name="colorSurfaceContainerLow">@color/vibe_theme_black</item>
++        <item name="colorSurfaceContainer">@color/vibe_theme_black</item>
++        <item name="colorSurfaceContainerHigh">@color/vibe_theme_black</item>
++        <item name="colorSurfaceContainerHighest">@color/vibe_theme_surface_dim</item>
++        <item name="colorSurfaceBright">@color/vibe_theme_surface_dim</item>
++        <item name="colorSurfaceDim">@color/vibe_theme_black</item>
++        <item name="colorSurfaceInverse">@color/vibe_theme_cream</item>
++        <item name="colorOnSurfaceInverse">@color/vibe_theme_black</item>
++        <item name="colorPrimaryInverse">@color/vibe_theme_orange</item>
++        <item name="colorOutline">@color/vibe_theme_cream</item>
++        <item name="colorOutlineVariant">@color/vibe_theme_cream_35</item>
++        <item name="colorError">@color/vibe_theme_orange</item>
++        <item name="colorOnError">@color/vibe_theme_black</item>
++        <item name="colorErrorContainer">@color/vibe_theme_surface_elevated</item>
++        <item name="colorOnErrorContainer">@color/vibe_theme_orange</item>
++        <item name="colorControlHighlight">@color/vibe_theme_cream_14</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:textColorHint">@color/vibe_theme_cream_50</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
  
          <!-- TODO need to solve the error handle in GridItemThumbnail -->
          <item name="gridItemTint">@color/item_doc_grid_tint_m3</item>
@@ -615,8 +617,8 @@ index 8c577a502..9762d7211 100644
          <!-- System bar colors. -->
 -        <item name="android:statusBarColor">?attr/colorSurfaceContainer</item>
 -        <item name="android:navigationBarColor">?attr/colorSurfaceContainer</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
      </style>
@@ -632,7 +634,7 @@ index 8c577a502..9762d7211 100644
 -        <item name="android:backgroundTint">
 -            ?attr/colorSurfaceContainerHigh
 -        </item>
-+        <item name="android:backgroundTint">#FF000000</item>
++        <item name="android:backgroundTint">@color/vibe_theme_black</item>
          <item name="android:background">
              @drawable/peek_metadata_sheet_background
          </item>
@@ -896,7 +898,7 @@ index 4ae5b2ce5..720f288fa 100644
 +  <color name="search_chip_text_selected_color">#FF000000</color>
  </resources>
 diff --git a/res/values/themes.xml b/res/values/themes.xml
-index 91b36526d..bbd32a5db 100644
+index 91b36526d..27283dc89 100644
 --- a/res/values/themes.xml
 +++ b/res/values/themes.xml
 @@ -26,22 +26,25 @@
@@ -911,16 +913,16 @@ index 91b36526d..bbd32a5db 100644
 -        <item name="android:colorPrimary">@color/primary</item>
 -        <item name="android:colorSecondary">@color/secondary</item>
 -        <item name="android:strokeColor">@color/hairline</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorBackgroundFloating">#FF000000</item>
-+        <item name="android:colorControlHighlight">#24F4ECDB</item>
-+        <item name="android:colorControlActivated">#FFF26B1F</item>
-+        <item name="android:colorPrimary">#FFF4ECDB</item>
-+        <item name="android:colorSecondary">#FF22211F</item>
-+        <item name="android:strokeColor">#59F4ECDB</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="android:colorControlHighlight">@color/vibe_theme_cream_14</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:colorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:colorSecondary">@color/vibe_theme_surface_elevated</item>
++        <item name="android:strokeColor">@color/vibe_theme_cream_35</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
  
          <!-- System | Widget section -->
          <item name="android:listDivider">@drawable/list_divider</item>
@@ -929,9 +931,9 @@ index 91b36526d..bbd32a5db 100644
 -        <item name="android:windowBackground">?android:colorBackground</item>
 -        <item name="android:windowLightStatusBar">true</item>
 -        <item name="android:windowLightNavigationBar">true</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
-+        <item name="android:windowBackground">#FF000000</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
 +        <item name="android:forceDarkAllowed">false</item>
@@ -944,19 +946,47 @@ index 91b36526d..bbd32a5db 100644
          <!-- For material design widget, chips, buttons, not support attr-->
 -        <item name="colorPrimary">@color/primary</item>
 -        <item name="colorAccent">@color/primary</item>
-+        <item name="colorPrimary">#FFF4ECDB</item>
-+        <item name="colorOnPrimary">#FF000000</item>
-+        <item name="colorSecondary">#FFF26B1F</item>
-+        <item name="colorOnSecondary">#FF000000</item>
-+        <item name="colorAccent">#FFF26B1F</item>
-+        <item name="colorSurface">#FF000000</item>
-+        <item name="colorOnSurface">#FFF4ECDB</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="colorOnBackground">#FFF4ECDB</item>
++        <item name="colorPrimary">@color/vibe_theme_cream</item>
++        <item name="colorOnPrimary">@color/vibe_theme_black</item>
++        <item name="colorSecondary">@color/vibe_theme_orange</item>
++        <item name="colorOnSecondary">@color/vibe_theme_black</item>
++        <item name="colorAccent">@color/vibe_theme_orange</item>
++        <item name="colorSurface">@color/vibe_theme_black</item>
++        <item name="colorOnSurface">@color/vibe_theme_cream</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="colorOnBackground">@color/vibe_theme_cream</item>
 +        <item name="android:forceDarkAllowed">false</item>
  
          <!-- TODO need to solve the error handle in GridItemThumbnail -->
          <item name="gridItemTint">@color/item_doc_grid_tint</item>
+diff --git a/res/values/vibe_theme_colors.xml b/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 000000000..463683763
+--- /dev/null
++++ b/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_14">#24F4ECDB</color>
++    <color name="vibe_theme_cream_35">#59F4ECDB</color>
++    <color name="vibe_theme_cream_50">#80F4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++    <color name="vibe_theme_surface_dim">#FF141311</color>
++    <color name="vibe_theme_surface_elevated">#FF22211F</color>
++</resources>
 diff --git a/src/com/android/documentsui/BaseActivity.java b/src/com/android/documentsui/BaseActivity.java
 index e99197a86..3efb9e3df 100644
 --- a/src/com/android/documentsui/BaseActivity.java

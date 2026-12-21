@@ -20,12 +20,14 @@ Change-Id: I479eb8b1c6b28e6bc99ae937f9808548e538eaf6
  TelecomUi/res/values/colors.xml               | 14 ++--
  TelecomUi/res/values/styles.xml               | 73 +++++++++++--------
  TelecomUi/res/values/themes.xml               | 20 ++++-
+ TelecomUi/res/values/vibe_theme_colors.xml    | 18 +++++
  .../call_redirection_button_ripple_effect.xml | 16 ++--
  .../call_redirection_dialog_background.xml    |  7 +-
  res/values/colors.xml                         | 15 ++--
- 9 files changed, 113 insertions(+), 89 deletions(-)
+ 10 files changed, 131 insertions(+), 89 deletions(-)
  create mode 100644 TelecomUi/res/drawable/vibe_dialog_bg.xml
  create mode 100644 TelecomUi/res/drawable/vibe_divider.xml
+ create mode 100644 TelecomUi/res/values/vibe_theme_colors.xml
 
 diff --git a/TelecomUi/res/drawable/vibe_dialog_bg.xml b/TelecomUi/res/drawable/vibe_dialog_bg.xml
 new file mode 100644
@@ -129,7 +131,7 @@ index 89cb72c42..56a556a17 100644
 +    <color name="blocked_numbers_secondary_text_color">#B3F4ECDB</color>
 +</resources>
 diff --git a/TelecomUi/res/values/styles.xml b/TelecomUi/res/values/styles.xml
-index 926bc11f7..9686febdd 100644
+index 926bc11f7..d587678bb 100644
 --- a/TelecomUi/res/values/styles.xml
 +++ b/TelecomUi/res/values/styles.xml
 @@ -16,8 +16,8 @@
@@ -157,16 +159,16 @@ index 926bc11f7..9686febdd 100644
 +
 +    <style name="Theme.Telecom.DialerSettings" parent="@android:style/Theme.DeviceDefault">
 +        <item name="android:forceDarkAllowed">false</item>
-+        <item name="android:windowBackground">#FF000000</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorPrimary">#FF000000</item>
-+        <item name="android:colorPrimaryDark">#FF000000</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:colorControlActivated">#FFF26B1F</item>
-+        <item name="android:colorControlNormal">#FFF4ECDB</item>
-+        <item name="android:colorControlHighlight">#24F4ECDB</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_black</item>
++        <item name="android:colorPrimaryDark">@color/vibe_theme_black</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="android:colorControlHighlight">@color/vibe_theme_cream_14</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
          <item name="android:actionBarStyle">@style/TelecomDialerSettingsActionBarStyle</item>
 -        <item name="android:navigationBarColor">@android:color/transparent</item>
 -        <item name="android:windowLightStatusBar">true</item>
@@ -175,8 +177,8 @@ index 926bc11f7..9686febdd 100644
 -        <!--
 -            TODO(b/309578419): Make activities handle insets properly and then remove this.
 -        -->
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
 +        <item name="android:listDivider">@drawable/vibe_divider</item>
@@ -190,7 +192,7 @@ index 926bc11f7..9686febdd 100644
      <style name="TelecomDialerSettingsActionBarStyle"
             parent="android:Widget.DeviceDefault.ActionBar">
 -        <item name="android:forceDarkAllowed">true</item>
-+        <item name="android:background">#FF000000</item>
++        <item name="android:background">@color/vibe_theme_black</item>
          <item name="android:titleTextStyle">@style/BlockedNumbersTextHead1</item>
 -        <item name="android:elevation">@dimen/dialer_settings_actionbar_elevation</item>
 -        <!-- Empty icon -->
@@ -203,12 +205,12 @@ index 926bc11f7..9686febdd 100644
 -        <item name="android:forceDarkAllowed">true</item>
 +           parent="@android:style/Widget.DeviceDefault.ActionButton.Overflow">
          <item name="android:src">@drawable/ic_more_vert_24dp</item>
-+        <item name="android:tint">#FFF4ECDB</item>
++        <item name="android:tint">@color/vibe_theme_cream</item>
      </style>
  
      <style name="BlockedNumbersButton" parent="BlockedNumbersTextPrimary2">
 -        <item name="android:textColor">#202124</item>
-+        <item name="android:textColor">#FFF26B1F</item>
++        <item name="android:textColor">@color/vibe_theme_orange</item>
      </style>
  
      <style name="BlockedNumbersTextHead1"
@@ -216,7 +218,7 @@ index 926bc11f7..9686febdd 100644
 -        <item name="android:forceDarkAllowed">true</item>
 -        <item name="android:textSize">@dimen/blocked_numbers_head1_font_size</item>
 -        <item name="android:fontFamily">sans-serif-regular</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:textSize">24sp</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
      </style>
@@ -243,7 +245,7 @@ index 926bc11f7..9686febdd 100644
          <item name="android:layout_gravity">center</item>
          <item name="android:scaleType">fitCenter</item>
 -        <item name="android:tint">@color/settingslib_materialColorPrimary</item>
-+        <item name="android:tint">#FFF26B1F</item>
++        <item name="android:tint">@color/vibe_theme_orange</item>
          <item name="android:contentDescription">@null</item>
      </style>
  
@@ -252,7 +254,7 @@ index 926bc11f7..9686febdd 100644
          <item name="android:gravity">center</item>
          <item name="android:textAppearance">@style/TextAppearance.SettingsLib.LabelLarge</item>
 -        <item name="android:textColor">@color/settingslib_materialColorOnSurfaceVariant</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
      </style>
  
      <style name="CallForwardingConfirmationDialogHeader">
@@ -261,7 +263,7 @@ index 926bc11f7..9686febdd 100644
          <item name="android:gravity">center</item>
          <item name="android:textAppearance">@style/TextAppearance.SettingsLib.HeadlineSmall</item>
 -        <item name="android:textColor">@color/settingslib_materialColorOnSurface</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
      </style>
  
      <style name="CallForwardingConfirmationDialogDescription">
@@ -270,7 +272,7 @@ index 926bc11f7..9686febdd 100644
          <item name="android:layout_marginBottom">@dimen/settingslib_expressive_space_extrasmall2</item>
          <item name="android:textAppearance">@style/TextAppearance.SettingsLib.BodyMedium</item>
 -        <item name="android:textColor">@color/settingslib_materialColorOnSurfaceVariant</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
      </style>
  
      <style name="CallForwardingConfirmationDialogGuideline">
@@ -279,7 +281,7 @@ index 926bc11f7..9686febdd 100644
          <item name="android:layout_marginEnd">@dimen/settingslib_expressive_space_small3</item>
          <item name="android:scaleType">fitCenter</item>
 -        <item name="android:tint">@color/settingslib_materialColorOnSurface</item>
-+        <item name="android:tint">#FFF4ECDB</item>
++        <item name="android:tint">@color/vibe_theme_cream</item>
      </style>
  
      <style name="CallForwardingConfirmationDialogGuidelineText">
@@ -287,12 +289,12 @@ index 926bc11f7..9686febdd 100644
          <item name="android:layout_height">wrap_content</item>
          <item name="android:textAppearance">@style/TextAppearance.SettingsLib.BodyLarge.Emphasized</item>
 -        <item name="android:textColor">@color/settingslib_materialColorOnSurface</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
      </style>
  
  </resources>
 diff --git a/TelecomUi/res/values/themes.xml b/TelecomUi/res/values/themes.xml
-index 7443aaa47..7cb38eaf6 100644
+index 7443aaa47..859f1abf1 100644
 --- a/TelecomUi/res/values/themes.xml
 +++ b/TelecomUi/res/values/themes.xml
 @@ -16,10 +16,26 @@
@@ -303,13 +305,13 @@ index 7443aaa47..7cb38eaf6 100644
 +           parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
 +        <item name="android:forceDarkAllowed">false</item>
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorBackgroundFloating">#FF000000</item>
-+        <item name="android:colorPrimary">#FFF4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:textColorAlertDialogListItem">#FFF4ECDB</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:textColorAlertDialogListItem">@color/vibe_theme_cream</item>
 +        <item name="android:listDivider">@drawable/vibe_divider</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:backgroundDimAmount">0.6</item>
@@ -324,6 +326,30 @@ index 7443aaa47..7cb38eaf6 100644
      </style>
  
      <!-- This is not overlayable -->
+diff --git a/TelecomUi/res/values/vibe_theme_colors.xml b/TelecomUi/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 000000000..7abd667aa
+--- /dev/null
++++ b/TelecomUi/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_14">#24F4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
 diff --git a/res/drawable/call_redirection_button_ripple_effect.xml b/res/drawable/call_redirection_button_ripple_effect.xml
 index 7fa7e7094..9362e750a 100644
 --- a/res/drawable/call_redirection_button_ripple_effect.xml

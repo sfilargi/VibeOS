@@ -206,8 +206,8 @@ class PhotosScreenshotTest {
         for ((name, content) in targets) {
             screenshotRule.composeRule.mainClock.autoAdvance = false
             val bmp = screenshotRule.captureV5Screen(name = name, outputDir = outDir, content = content)
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             bmp.recycle()
             captured++
         }
@@ -215,7 +215,7 @@ class PhotosScreenshotTest {
     }
 
     @Test
-    fun nativeNonMockupScreensRenderAtMacanResolution() {
+    fun nativeNonMockupScreensRenderAtReferenceResolution() {
         if (RamsScreenshotRule.requestedV5Screens() != null) return
 
         val sampleItems = photosGridGroups.first().items
@@ -289,8 +289,8 @@ class PhotosScreenshotTest {
 
         for ((name, content) in nativeScreens) {
             val bmp = screenshotRule.captureScreen(name = name, content = content)
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             bmp.recycle()
         }
     }

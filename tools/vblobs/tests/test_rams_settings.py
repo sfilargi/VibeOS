@@ -241,63 +241,22 @@ class RamsSettingsHostTests(unittest.TestCase):
             self.assertIsNotNone(accounts)
             self.assertEqual(accounts.attrib.get(f"{ANDROID_NS}exported"), "true")
 
-            # Screen color temperature activity exported (patch 0005 wrapping patch 0004 fragment)
-            cct_act = activities.get(".Settings$OplusScreenColorTemperatureActivity")
-            self.assertIsNotNone(cct_act)
-            self.assertEqual(cct_act.attrib.get(f"{ANDROID_NS}exported"), "true")
-            cct_actions = {
-                el.attrib.get(f"{ANDROID_NS}name")
-                for f in cct_act.findall("intent-filter")
-                for el in f.findall("action")
-            }
-            self.assertIn("org.vibeos.settings.OPLUS_SCREEN_COLOR_TEMPERATURE_SETTINGS", cct_actions)
-            cct_meta = {
-                m.attrib.get(f"{ANDROID_NS}name"): m.attrib.get(f"{ANDROID_NS}value")
-                for m in cct_act.findall("meta-data")
-            }
-            self.assertEqual(
-                cct_meta.get("com.android.settings.FRAGMENT_CLASS"),
-                "com.android.settings.display.OplusScreenColorTemperatureFragment",
-            )
-
-        # Verify PlusKey companion activity is exported and handles ACTION_SETTINGS
-        pluskey_manifest = REPO / "devices" / "macan" / "pluskey" / "AndroidManifest.xml"
-        if pluskey_manifest.is_file():
-            pk_root = ET.parse(pluskey_manifest).getroot()
-            self.assertEqual(pk_root.attrib.get("package"), "org.vibeos.macan.pluskey")
-            pk_acts = {
-                a.attrib.get(f"{ANDROID_NS}name"): a
-                for a in pk_root.find("application").findall("activity")
-            }
-            pk_act = pk_acts.get(".PlusKeySettingsActivity")
-            self.assertIsNotNone(pk_act)
-            self.assertEqual(pk_act.attrib.get(f"{ANDROID_NS}exported"), "true")
-            pk_actions = {
-                el.attrib.get(f"{ANDROID_NS}name")
-                for f in pk_act.findall("intent-filter")
-                for el in f.findall("action")
-            }
-            self.assertIn("org.vibeos.macan.pluskey.ACTION_SETTINGS", pk_actions)
-
-        # Verify exported patch 0005 exists in vendor/vibeos/patches/packages/apps/Settings/
-        patch_0005 = list(
-            (REPO / "patches" / "packages" / "apps" / "Settings").glob("0005-*.patch")
-        )
-        self.assertEqual(len(patch_0005), 1, "Expected 0005 Settings patch exporting OplusScreenColorTemperatureActivity")
-
-        # Verify RamsSettings wires Adaptive tone, Screen color temperature, Plus key,
-        # Passwords and passkeys, and More settings without hijacking android.settings.*.
+        # Verify RamsSettings wires Adaptive tone (AOSP DisplayWhiteBalance), Colors
+        # (ColorDisplayManager), dynamic Hardware discovery, Passwords and passkeys, and
+        # More settings without hardcoding any device-specific packages.
         screens = (SETTINGS_DIR / "src" / "org" / "vibeos" / "settings" / "SettingsScreens.kt").read_text(
             encoding="utf-8"
         )
         for label in (
             '"Adaptive tone"',
-            '"Screen color temperature"',
-            '"Plus key"',
+            '"Colors"',
+            '"Hardware"',
             '"Passwords and passkeys"',
             '"More settings"',
         ):
             self.assertIn(label, screens)
+        self.assertNotIn("MacanHardwareKeys", screens)
+        self.assertNotIn("OplusDisplayCctContract", screens)
 
         migration_src = (
             SETTINGS_DIR / "src" / "org" / "vibeos" / "settings" / "SettingsLauncherMigration.kt"
@@ -334,23 +293,9 @@ class RamsSettingsHostTests(unittest.TestCase):
         self.assertIn("confirmEraseLauncher.launch(", activity_src)
         self.assertIn("UserManager.DISALLOW_FACTORY_RESET", repo_src)
         self.assertIn("isAdminUser()", repo_src)
-
-        # A-12: OplusScreenColorTemperatureFragment finishes immediately when oplus_cct is disabled.
-        cct_frag = (
-            TOP
-            / "packages"
-            / "apps"
-            / "Settings"
-            / "src"
-            / "com"
-            / "android"
-            / "settings"
-            / "display"
-            / "OplusScreenColorTemperatureFragment.java"
-        )
-        if cct_frag.is_file():
-            frag_src = cct_frag.read_text(encoding="utf-8")
-            self.assertIn("OplusAdaptiveTonePreferenceController.isFeatureAvailable()", frag_src)
+        self.assertIn("ACTION_DEVICE_HARDWARE_SETTINGS", repo_src)
+        self.assertNotIn("OplusDisplayCctContract", repo_src)
+        self.assertNotIn("MacanHardwareKeys", repo_src)
 
     def test_open_source_licences_screen_mentions_browser_maps_and_copyleft_apps(self):
         screens_src = (

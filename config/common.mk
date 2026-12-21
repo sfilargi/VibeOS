@@ -40,3 +40,8 @@ $(call inherit-product, vendor/vibeos/third_party/grapheneos/gmscompat.mk)
 # StavMail, the owner's mail app (prebuilts/apks.txt, source stavstore): installed at first
 # boot as a user app by VibeOSPreinstall, on every VibeOS device, so StavStore updates it.
 PRODUCT_PACKAGES += preinstall_StavMail
+
+# BeaconDB network location provider (apps/NetworkLocation) and bounded AOSP
+# FusedLocation GPS fallback (patches/frameworks/base/0021) for all VibeOS devices.
+PRODUCT_PACKAGES += VibeOSNetworkLocation
+PRODUCT_PRODUCT_PROPERTIES += ro.vibeos.location.fused_gps_fallback=true

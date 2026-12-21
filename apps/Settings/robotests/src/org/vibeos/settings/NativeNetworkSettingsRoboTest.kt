@@ -58,7 +58,6 @@ class NativeNetworkSettingsRoboTest {
         var enterpriseWifiLaunched = false
         var certInstallerLaunched = false
         var walletRolePickerLaunched = false
-        var macanNfcSeLaunched = false
 
         val savedWifi = mutableListOf(
             WifiSavedNetworkUi(
@@ -302,8 +301,6 @@ class NativeNetworkSettingsRoboTest {
             usesWalletRole = true,
             defaultPaymentLabel = "Wallet",
             hasPaymentApps = true,
-            hasMacanNfcSe = true,
-            macanNfcSeActive = "HCE",
         )
 
         override fun myUserId(): Int = 0
@@ -481,8 +478,6 @@ class NativeNetworkSettingsRoboTest {
             defaultVoiceSubId = voiceSubId,
             defaultSmsSubId = smsSubId,
             hasEsimManager = true,
-            hasEsimSwitch = true,
-            esimSlotSummary = "eSIM active on slot 2",
         )
         override fun setDefaultDataSubId(subId: Int) {
             throwOnMobileOp?.let { throw it }
@@ -623,7 +618,6 @@ class NativeNetworkSettingsRoboTest {
         override fun setLegacyPaymentService(componentName: String) {
             throwOnNfcOp?.let { throw it }
         }
-        override fun launchMacanNfcSe() { macanNfcSeLaunched = true }
     }
 
     @Test
@@ -954,8 +948,8 @@ class NativeNetworkSettingsRoboTest {
                     content()
                 }
             }
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             assertEquals(Color.BLACK, bmp.getPixel(12, 1400))
             bmp.recycle()
         }

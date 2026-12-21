@@ -17,10 +17,12 @@ Change-Id: Ida202eb807f65cf4b9f7f589a8a5bd56d4b9a6ac
  .../res/layout/always_on_disconnected.xml     | 33 ++++----
  packages/VpnDialogs/res/layout/confirm.xml    | 39 ++++------
  packages/VpnDialogs/res/values/styles.xml     | 76 ++++++++++++++-----
- 7 files changed, 150 insertions(+), 66 deletions(-)
+ .../res/values/vibe_theme_colors.xml          | 17 +++++
+ 8 files changed, 167 insertions(+), 66 deletions(-)
  create mode 100644 packages/VpnDialogs/res/drawable/vibe_btn_filled.xml
  create mode 100644 packages/VpnDialogs/res/drawable/vibe_btn_outlined.xml
  create mode 100644 packages/VpnDialogs/res/drawable/vibe_dialog_bg.xml
+ create mode 100644 packages/VpnDialogs/res/values/vibe_theme_colors.xml
 
 diff --git a/packages/VpnDialogs/AndroidManifest.xml b/packages/VpnDialogs/AndroidManifest.xml
 index 6ccfaf3e0b66..f02e3002da2b 100644
@@ -234,7 +236,7 @@ index b245a100b0d3..92d184b842fa 100644
 +        android:paddingBottom="12dp" />
  </ScrollView>
 diff --git a/packages/VpnDialogs/res/values/styles.xml b/packages/VpnDialogs/res/values/styles.xml
-index 0dda67302c28..6398e12542e1 100644
+index 0dda67302c28..6805357e492c 100644
 --- a/packages/VpnDialogs/res/values/styles.xml
 +++ b/packages/VpnDialogs/res/values/styles.xml
 @@ -1,29 +1,67 @@
@@ -251,11 +253,11 @@ index 0dda67302c28..6398e12542e1 100644
 +<resources>
 +    <style name="Theme.VpnDialogs.Vibe" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:textColorLink">#FFF26B1F</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:textColorLink">@color/vibe_theme_orange</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:backgroundDimEnabled">true</item>
 +        <item name="android:backgroundDimAmount">0.6</item>
@@ -270,7 +272,7 @@ index 0dda67302c28..6398e12542e1 100644
 -          http://www.apache.org/licenses/LICENSE-2.0
 +    <style name="VibeDialogButtonPrimary" parent="@android:style/Widget.DeviceDefault.Button">
 +        <item name="android:background">@drawable/vibe_btn_filled</item>
-+        <item name="android:textColor">#FF000000</item>
++        <item name="android:textColor">@color/vibe_theme_black</item>
 +        <item name="android:textAllCaps">false</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">16sp</item>
@@ -289,7 +291,7 @@ index 0dda67302c28..6398e12542e1 100644
 --->
 +    <style name="VibeDialogButtonSecondary" parent="@android:style/Widget.DeviceDefault.Button">
 +        <item name="android:background">@drawable/vibe_btn_outlined</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:textAllCaps">false</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">16sp</item>
@@ -308,7 +310,7 @@ index 0dda67302c28..6398e12542e1 100644
 +        <item name="android:paddingEnd">16dp</item>
 +        <item name="android:paddingVertical">6dp</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
 +        <item name="android:textSize">14sp</item>
      </style>
  
@@ -320,10 +322,33 @@ index 0dda67302c28..6398e12542e1 100644
 +        <item name="android:paddingVertical">6dp</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:fontFeatureSettings">tnum</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:textSize">16sp</item>
      </style>
  </resources>
+diff --git a/packages/VpnDialogs/res/values/vibe_theme_colors.xml b/packages/VpnDialogs/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 000000000000..4ffed10736cc
+--- /dev/null
++++ b/packages/VpnDialogs/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
 -- 
 2.47.3
 

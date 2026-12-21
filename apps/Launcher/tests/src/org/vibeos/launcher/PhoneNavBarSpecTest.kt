@@ -20,12 +20,12 @@ import org.vibeos.launcher.quickstep.NavBarMode
 
 /**
  * Pure-JVM host unit tests for [PhoneNavBarLayoutSpec] and [NavBarVisibilityPolicy],
- * parameterized with OnePlus 15R (`macan`, 480 dpi, density 3.0) resolved dimensions.
+ * parameterized across 480 dpi (density 3.0) and 420 dpi (density 2.625) resolved dimensions.
  */
 class PhoneNavBarSpecTest {
 
-    // macan @ 480 dpi (density 3.0): 24 dp = 72 px, 48 dp = 144 px, 32 dp = 96 px.
-    private val macanGestureDims = NavBarDimensionsPx(
+    // 480 dpi (density 3.0): 24 dp = 72 px, 48 dp = 144 px, 32 dp = 96 px.
+    private val density3GestureDims = NavBarDimensionsPx(
         stashedHeightPx = 72,
         navigationBarFrameHeightPx = 144,
         navigationBarGestureHeightPx = 96,
@@ -33,7 +33,7 @@ class PhoneNavBarSpecTest {
         rightEdgeSensitivityPx = 72,
     )
 
-    private val macanThreeButtonDims = NavBarDimensionsPx(
+    private val density3ThreeButtonDims = NavBarDimensionsPx(
         stashedHeightPx = 72,
         navigationBarFrameHeightPx = 144,
         navigationBarGestureHeightPx = 144,
@@ -41,13 +41,22 @@ class PhoneNavBarSpecTest {
         rightEdgeSensitivityPx = 72,
     )
 
+    // 420 dpi (density 2.625): 24 dp = 63 px, 48 dp = 126 px, 32 dp = 84 px.
+    private val density2625GestureDims = NavBarDimensionsPx(
+        stashedHeightPx = 63,
+        navigationBarFrameHeightPx = 126,
+        navigationBarGestureHeightPx = 84,
+        leftEdgeSensitivityPx = 63,
+        rightEdgeSensitivityPx = 63,
+    )
+
     @Test
-    fun gestureMode_macanInsetsAndWindow_matchLauncher3AllRotations() {
+    fun gestureMode_density3InsetsAndWindow_matchLauncher3AllRotations() {
         for (rot in 0..3) {
             val win = PhoneNavBarLayoutSpec.windowSpecForRotation(
                 navBarMode = NavBarMode.GESTURAL,
                 rotation = rot,
-                dims = macanGestureDims,
+                dims = density3GestureDims,
             )
             assertEquals(NavBarStockConstants.MATCH_PARENT, win.widthPx)
             assertEquals(72, win.heightPx)
@@ -56,7 +65,7 @@ class PhoneNavBarSpecTest {
             val insets = PhoneNavBarLayoutSpec.insetsSpecForRotation(
                 navBarMode = NavBarMode.GESTURAL,
                 rotation = rot,
-                dims = macanGestureDims,
+                dims = density3GestureDims,
             )
             assertEquals(NavBarEdgeInsets(bottom = 72), insets.navigationBars)
             assertTrue(insets.navigationBarsSuppressScrim)
@@ -69,13 +78,30 @@ class PhoneNavBarSpecTest {
     }
 
     @Test
-    fun threeButtonMode_macanInsetsAndWindow_matchLauncher3PerRotation() {
+    fun gestureMode_density2625InsetsAndWindow_scaleWithResolvedDimensions() {
+        val win = PhoneNavBarLayoutSpec.windowSpecForRotation(
+            navBarMode = NavBarMode.GESTURAL,
+            rotation = NavBarStockConstants.ROTATION_0,
+            dims = density2625GestureDims,
+        )
+        assertEquals(63, win.heightPx)
+        val insets = PhoneNavBarLayoutSpec.insetsSpecForRotation(
+            navBarMode = NavBarMode.GESTURAL,
+            rotation = NavBarStockConstants.ROTATION_0,
+            dims = density2625GestureDims,
+        )
+        assertEquals(NavBarEdgeInsets(bottom = 63), insets.navigationBars)
+        assertEquals(NavBarEdgeInsets(bottom = 84), insets.mandatorySystemGestures)
+    }
+
+    @Test
+    fun threeButtonMode_density3InsetsAndWindow_matchLauncher3PerRotation() {
         // Portrait (ROTATION_0) and upside-down (ROTATION_180): bottom 48 dp = 144 px.
         for (rot in listOf(NavBarStockConstants.ROTATION_0, NavBarStockConstants.ROTATION_180)) {
             val win = PhoneNavBarLayoutSpec.windowSpecForRotation(
                 navBarMode = NavBarMode.THREE_BUTTON,
                 rotation = rot,
-                dims = macanThreeButtonDims,
+                dims = density3ThreeButtonDims,
             )
             assertEquals(NavBarStockConstants.MATCH_PARENT, win.widthPx)
             assertEquals(144, win.heightPx)
@@ -84,7 +110,7 @@ class PhoneNavBarSpecTest {
             val insets = PhoneNavBarLayoutSpec.insetsSpecForRotation(
                 navBarMode = NavBarMode.THREE_BUTTON,
                 rotation = rot,
-                dims = macanThreeButtonDims,
+                dims = density3ThreeButtonDims,
             )
             assertEquals(NavBarEdgeInsets(bottom = 144), insets.navigationBars)
             assertFalse(insets.navigationBarsSuppressScrim)
@@ -99,7 +125,7 @@ class PhoneNavBarSpecTest {
         val landWin = PhoneNavBarLayoutSpec.windowSpecForRotation(
             navBarMode = NavBarMode.THREE_BUTTON,
             rotation = NavBarStockConstants.ROTATION_90,
-            dims = macanThreeButtonDims,
+            dims = density3ThreeButtonDims,
         )
         assertEquals(144, landWin.widthPx)
         assertEquals(NavBarStockConstants.MATCH_PARENT, landWin.heightPx)
@@ -107,7 +133,7 @@ class PhoneNavBarSpecTest {
         val landInsets = PhoneNavBarLayoutSpec.insetsSpecForRotation(
             navBarMode = NavBarMode.THREE_BUTTON,
             rotation = NavBarStockConstants.ROTATION_90,
-            dims = macanThreeButtonDims,
+            dims = density3ThreeButtonDims,
         )
         assertEquals(NavBarEdgeInsets(right = 144), landInsets.navigationBars)
         assertEquals(NavBarEdgeInsets(right = 144), landInsets.tappableElement)
@@ -117,7 +143,7 @@ class PhoneNavBarSpecTest {
         val seaWin = PhoneNavBarLayoutSpec.windowSpecForRotation(
             navBarMode = NavBarMode.THREE_BUTTON,
             rotation = NavBarStockConstants.ROTATION_270,
-            dims = macanThreeButtonDims,
+            dims = density3ThreeButtonDims,
         )
         assertEquals(144, seaWin.widthPx)
         assertEquals(NavBarStockConstants.MATCH_PARENT, seaWin.heightPx)
@@ -125,7 +151,7 @@ class PhoneNavBarSpecTest {
         val seaInsets = PhoneNavBarLayoutSpec.insetsSpecForRotation(
             navBarMode = NavBarMode.THREE_BUTTON,
             rotation = NavBarStockConstants.ROTATION_270,
-            dims = macanThreeButtonDims,
+            dims = density3ThreeButtonDims,
         )
         assertEquals(NavBarEdgeInsets(left = 144), seaInsets.navigationBars)
         assertEquals(NavBarEdgeInsets(left = 144), seaInsets.tappableElement)
@@ -138,7 +164,7 @@ class PhoneNavBarSpecTest {
         val insets = PhoneNavBarLayoutSpec.insetsSpecForRotation(
             navBarMode = NavBarMode.THREE_BUTTON,
             rotation = NavBarStockConstants.ROTATION_270,
-            dims = macanThreeButtonDims,
+            dims = density3ThreeButtonDims,
             rotatedCutoutSafeInsets = cutout,
         )
         assertEquals(NavBarEdgeInsets(left = 180), insets.navigationBars)

@@ -412,7 +412,7 @@ fun WorkspaceHomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // No top grabber (owner, 2026-12-19): it sat on the front-camera hole, and pulling
-            // down anywhere on Home opens notifications, as on stock OplusLauncher.
+            // down anywhere on Home opens notifications.
             Spacer(Modifier.height(VibeTheme.dimens.headerHeight - 8.dp))
 
             HorizontalPager(

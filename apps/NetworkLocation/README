@@ -74,7 +74,7 @@ Deviations from stock
 ---------------------
 1. Replaces Google GMS / Qualcomm dead GTP network positioning with an optional,
    off-by-default, lookup-only BeaconDB provider (no IP fallback, no SSID upload,
-   no telemetry). See `devices/macan/location-fix/README`.
+   no telemetry). See `apps/NetworkLocation/README`.
 2. Pure-logic core implemented in Rust with `serde`/`serde_json` instead of hand-written
    Java JSON parsing/serialization.
 

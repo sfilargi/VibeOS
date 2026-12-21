@@ -158,7 +158,11 @@ private fun WidgetPickerCard(
     onAdd: () -> Unit,
 ) {
     val shape = RoundedCornerShape(18.dp)
-    val tool = LauncherCatalogSpec.resolveTool(item.provider.packageName)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cameraPackages = remember(context) {
+        org.vibeos.launcher.resolveSystemCameraPackages(context)
+    }
+    val tool = LauncherCatalogSpec.resolveTool(item.provider.packageName, cameraPackages)
     val icon = tool.toVibeIcon()
     val monogram = LauncherCatalogSpec.monogramChar(item.appLabel).toString()
     val themed = if (icon == null) rememberThemedIcon(item.provider.packageName, null, null, 18.dp) else null

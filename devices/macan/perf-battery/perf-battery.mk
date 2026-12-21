@@ -24,7 +24,6 @@
 # See perf-battery/README for details, deviations, and on-phone checks.
 
 PRODUCT_PACKAGES += \
-    VibeOSMacanPerfBatteryFrameworkRes \
     VibeOSMacanRamExpand \
     vibeos_zram_config
 

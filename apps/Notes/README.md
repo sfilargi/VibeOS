@@ -5,7 +5,7 @@ Standalone VibeOS v5 Notes application (`org.vibeos.notes`, `/product/app/RamsNo
 ## What Changed (VibeOS v5 Migration)
 
 - **Design system & theme:** Replaced all legacy RamsOS (`org.vibeos.rams.design.*`) composables, Paper/Ink tokens, and `Theme.RamsOS` with the VibeOS v5 design system (`RamsDesignSystem`, `com.vibeos.ui.*`, `Theme.VibeOS`, `VibeTheme`, `#000000` black / `#F4ECDB` cream / `#F26B1F` orange, Inter 4.1 ExtraLight & Light, zero Material dependencies) and dark edge-to-edge system bar icons (`SystemBarStyle.dark`).
-- **Mockup screens ported (`>= 99%` pixel match on `macan` `1272 × 2800` @ 480 dpi):**
+- **Mockup screens ported (`>= 99%` pixel match on target devices `1272 × 2800` @ 480 dpi):**
   - **`NotesList` (`NotesListContent`):** `ListScreen` with `ScreenHeader("Notes", HeaderNav.home)` + Search button, 2-column grid of outlined `20 dp` cards (`150 dp` min height, CSS border-box `16 dp + cssBorderInset()` padding, title / body snippet / relative or short date), and floating `"New note"` cream pill (`FloatingPillButton`). Shows a `Deleted` section & `ListRow` below the grid only when soft-deleted notes exist.
   - **`NoteEdit` (`NoteEditorContent`):** `VibeScreen` with `ScreenHeader("", HeaderNav.back)` and `Add checklist`, `Share`, and `More options` circular icon buttons; `30 sp` ExtraLight title, `13 sp` faint edited timestamp (`"Edited just now"`, `"Edited today at HH:mm"`, etc.), and `18 sp` / `1.55 em` body with orange caret and selection colors.
 - **Native non-mockup screens rebuilt on v5 components:**
@@ -29,9 +29,9 @@ Standalone VibeOS v5 Notes application (`org.vibeos.notes`, `/product/app/RamsNo
 
 ## How to Build & Test
 
-- **Build for `macan`:**
+- **Build for target devices:**
   ```bash
-  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug \
     ./vos build RamsNotes RamsNotesRoboTests
   ```
 - **Host unit + manifest/Soong tests (`./vos test`):**
@@ -50,7 +50,7 @@ Standalone VibeOS v5 Notes application (`org.vibeos.notes`, `/product/app/RamsNo
     --out out/host/linux-x86/v5-scores/Notes
   ```
 
-## On-Phone Verification Checks (OnePlus 15R / `macan`)
+## On-Phone Verification Checks (target device)
 
 1. Launch `Notes` from Launcher: verify pure `#000000` background, light status/navigation bar icons (`SystemBarStyle.dark`), Inter 4.1 typography, crisp `1.5 dp` cream card outlines, and no flash of light theme on cold start (`Theme.VibeOS`).
 2. Tap `"New note"`: confirm `RamsKeyboard` opens smoothly, `imePadding()` keeps the scrollable note body above the soft keyboard, typing in Title and pressing IME Next moves focus to Body, and backing out with empty fields discards the note cleanly.

@@ -10,7 +10,7 @@ Static product Runtime Resource Overlay (`product_specific: true`, `priority="98
 
 ## How to build
 ```bash
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug \
     ./vos build IntentResolver VibeOSRamsIntentResolverRes
 ```
 

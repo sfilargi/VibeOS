@@ -185,166 +185,138 @@ object RamsKeyboardSettingsContract {
 }
 
 /**
- * Exact stock OxygenOS / VibeOS Settings keys verified verbatim in
- * `vendor/vibeos/devices/macan/{charging,touch,haptics,audio,nfc-se,esim-switch,fingerprint-power}/`.
+ * Standard device-provided hardware settings discovery contract, modeled on AOSP SettingsLib
+ * `TileUtils` (`frameworks/base/packages/SettingsLib/Tile/src/com/android/settingslib/drawer/TileUtils.java`).
+ *
+ * Device layers (under `vendor/vibeos/devices/<device>/`) expose hardware-specific pages by
+ * declaring an activity with an `<intent-filter>` for [ACTION_DEVICE_HARDWARE_SETTINGS] and
+ * optional `<meta-data>` entries ([META_TITLE], [META_SUMMARY], [META_CATEGORY], [META_ORDER]).
+ * Shared Settings discovers only system-partition activities (`PackageManager.MATCH_SYSTEM_ONLY`)
+ * and renders whatever the device provides; devices with none show no Hardware category.
  */
-object MacanHardwareKeys {
-    // VibeOSMacanCharging (Settings.System user 0; OTG is Settings.Global)
-    const val PKG_CHARGING = "org.vibeos.macan.charging"
-    const val ACT_CHARGE_SETTINGS = "org.vibeos.macan.charging.ChargeSettingsActivity"
-    const val ACT_BATTERY_HEALTH = "org.vibeos.macan.charging.HealthActivity"
-    const val SYS_LIMIT_SWITCH = "regular_charge_protection_switch_state"
-    const val SYS_LIMIT_LEVEL = "regular_charge_protection_open_power_level"
-    const val SYS_BYPASS_STATE = "bypass_charge_state"
-    const val GLOBAL_OTG = "persist.sys.oplus.otg_support"
-    const val DEFAULT_CHARGE_LIMIT_LEVEL = 80
+data class DeviceSettingsEntry(
+    val packageName: String,
+    val className: String,
+    val title: String,
+    val summary: String? = null,
+    val category: String = DeviceHardwareSettingsContract.CATEGORY_HARDWARE,
+    val order: Int = DeviceHardwareSettingsContract.DEFAULT_ORDER,
+)
 
-    // VibeOSMacanTouch
-    const val PKG_TOUCH = "org.vibeos.macan.touch"
-    const val ACT_TOUCH_MODES = "org.vibeos.macan.touch.TouchModesActivity"
-    const val ACT_SCREEN_OFF_GESTURES = "org.vibeos.macan.touch.ScreenOffGesturesActivity"
-    const val SECURE_DOUBLE_TAP_TO_WAKE = "double_tap_to_wake"
-    const val SECURE_GLOVE_MODE = "oplus_glove_mode"
-    const val GLOBAL_RAINSTORM_SWITCH = "smart_touch_rainstorm_switch"
-    const val SECURE_WAKE_UP_AROUSE = "oplus_customize_gesture_wake_up_arouse"
+object DeviceHardwareSettingsContract {
+    const val ACTION_DEVICE_HARDWARE_SETTINGS = "org.vibeos.settings.action.DEVICE_HARDWARE_SETTINGS"
+    const val META_TITLE = "org.vibeos.settings.title"
+    const val META_SUMMARY = "org.vibeos.settings.summary"
+    const val META_CATEGORY = "org.vibeos.settings.category"
+    const val META_ORDER = "org.vibeos.settings.order"
 
-    // VibeOSMacanFingerprintPower
-    const val PKG_FP = "org.vibeos.macan.fp"
-    const val SECURE_VOLUME_KEY_CAMERA = "com.oplus.camera quick launch"
+    const val CATEGORY_HARDWARE = "hardware"
+    const val CATEGORY_DISPLAY = "display"
+    const val CATEGORY_NETWORK = "network"
+    const val CATEGORY_NFC = "nfc"
+    const val CATEGORY_SOUND = "sound"
 
-    // VibeOSMacanHaptics (HapticsPolicy)
-    const val PKG_HAPTICS = "org.vibeos.macan.haptics"
-    const val ACT_HAPTICS_SETTINGS = "org.vibeos.macan.haptics.HapticsSettingsActivity"
-    const val SYS_HAPTIC_FEEDBACK_ENABLED = "haptic_feedback_enabled"
-    const val SYS_TOUCH_STRENGTH = "touch_stepless_vibration_intensity"
-    const val HAPTICS_TOUCH_MIN = 1200
-    const val HAPTICS_STRENGTH_MAX = 2400
-    const val HAPTICS_STRENGTH_STEP = 100
-    const val HAPTICS_DEFAULT_TOUCH = 2000
+    const val DEFAULT_ORDER = 100
 
-    // VibeOSMacanAudio
-    const val PKG_AUDIO = "org.vibeos.macan.audio"
-    const val ACT_AUDIO_SETTINGS = "org.vibeos.macan.audio.AudioSettingsActivity"
-    const val SYS_MULTI_SOUNDS_PLAY = "multi_sounds_play"
-    const val GLOBAL_RING_BT_ONLY = "ring_not_duplicate_output"
-    const val SYS_MUTE_ON_CALL = "vibeos_audio_mute_on_call"
+    /** Deterministic ordering matching AOSP SettingsLib TileUtils (order asc, title asc, component asc). */
+    fun sortEntries(entries: List<DeviceSettingsEntry>): List<DeviceSettingsEntry> =
+        entries
+            .distinctBy { it.packageName to it.className }
+            .sortedWith(
+                compareBy<DeviceSettingsEntry> { it.order }
+                    .thenBy { it.title.lowercase() }
+                    .thenBy { it.packageName }
+                    .thenBy { it.className },
+            )
 
-    // VibeOSMacanNfcSe (MultiSeRouter)
-    const val PKG_NFC_SE = "org.vibeos.macan.nfcse"
-    const val ACT_NFC_SE_SETTINGS = "org.vibeos.macan.nfcse.NfcSeSettingsActivity"
-    const val GLOBAL_NFC_MULTISE_LIST = "nfc_multise_list"
-    const val GLOBAL_NFC_MULTISE_ACTIVE = "nfc_multise_active"
-    const val GLOBAL_NFC_MULTISE_ACTIVE_BY_USER = "nfc_multise_active_by_user"
-    const val SE_HCE = "HCE"
-    const val SE_ESE = "Embedded SE"
+    fun entriesForCategory(
+        entries: List<DeviceSettingsEntry>,
+        category: String,
+    ): List<DeviceSettingsEntry> =
+        sortEntries(entries.filter { it.category.equals(category, ignoreCase = true) })
 
-    // VibeOSMacanEsimSwitch (EsimSwitchContract)
-    const val PKG_ESIM_SWITCH = "org.vibeos.macan.esimswitch"
-    const val ACT_ESIM_SWITCH = "org.vibeos.macan.esimswitch.EsimSwitchActivity"
-    const val SYS_ESIM_SWITCH_STATUS = "esim_switch_status"
-    const val GPIO_PSIM2 = 0
-    const val GPIO_ESIM = 1
-
-    // VibeOSMacanPlusKey (r19-pluskey)
-    const val PKG_PLUS_KEY = "org.vibeos.macan.pluskey"
-    const val ACT_PLUS_KEY_SETTINGS = "org.vibeos.macan.pluskey.PlusKeySettingsActivity"
-    const val ACTION_PLUS_KEY_SETTINGS = "org.vibeos.macan.pluskey.ACTION_SETTINGS"
-    const val SYS_PLUS_KEY_STATE = "oplus_action_button_switch_state"
-    const val SYS_PLUS_KEY_CAMERA_MODE = "vibeos_action_button_camera_mode"
-
-    fun plusKeySummary(actionRaw: String?, cameraModeRaw: String? = null): String = when (actionRaw?.trim()) {
-        "ring_mode" -> "Sound and vibration"
-        "no_disturb" -> "Do Not Disturb"
-        "camera" -> when (cameraModeRaw?.trim()) {
-            "selfie" -> "Camera · Selfie"
-            "video" -> "Camera · Video"
-            else -> "Camera · Photo"
-        }
-        "flash_light" -> "Flashlight"
-        "screen_shot" -> "Screenshot"
-        else -> "No action"
-    }
-
-    /** Maps touch haptics strength [1200..2400] (step 100) to 0..100 Scale percent. */
-    fun touchStrengthToPercent(raw: Int): Int {
-        val clamped = raw.coerceIn(HAPTICS_TOUCH_MIN, HAPTICS_STRENGTH_MAX)
-        val frac = (clamped - HAPTICS_TOUCH_MIN).toFloat() /
-            (HAPTICS_STRENGTH_MAX - HAPTICS_TOUCH_MIN).toFloat()
-        return (frac * 100f).roundToInt().coerceIn(0, 100)
-    }
-
-    /** Maps 0..100 Scale percent to [1200..2400] snapped to 100-unit steps (HapticsPolicy). */
-    fun percentToTouchStrength(percent: Int): Int {
-        val p = percent.coerceIn(0, 100)
-        val raw = HAPTICS_TOUCH_MIN +
-            (p / 100f) * (HAPTICS_STRENGTH_MAX - HAPTICS_TOUCH_MIN)
-        val snapped = HAPTICS_TOUCH_MIN +
-            ((raw - HAPTICS_TOUCH_MIN) / HAPTICS_STRENGTH_STEP).roundToInt() * HAPTICS_STRENGTH_STEP
-        return snapped.coerceIn(HAPTICS_TOUCH_MIN, HAPTICS_STRENGTH_MAX)
-    }
-
-    /** Parses comma-separated `nfc_multise_list`, always returning at least `["HCE"]`. */
-    fun parseSeList(raw: String?): List<String> {
-        if (raw.isNullOrBlank()) return listOf(SE_HCE)
-        val out = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        return if (out.isEmpty()) listOf(SE_HCE) else out
+    /** Compact summary for the root Hardware row when one or more device pages are installed. */
+    fun hardwareSummary(entries: List<DeviceSettingsEntry>): String {
+        val sorted = sortEntries(entries)
+        if (sorted.isEmpty()) return ""
+        return sorted.take(3).joinToString(", ") { it.title }
     }
 }
 
 /**
- * Exact Oplus display CCT / Adaptive tone contract matching AOSP Settings patch 0004
- * (`OplusAdaptiveTonePreferenceController`, `OplusScreenColorTemperaturePreferenceController`)
- * and patch 0005 (`Settings$OplusScreenColorTemperatureActivity`).
+ * Standard AOSP Display Color Mode & Display White Balance helpers.
+ * References:
+ *  - `frameworks/base/core/java/android/hardware/display/ColorDisplayManager.java:256-357`
+ *  - `packages/apps/Settings/src/com/android/settings/display/ColorModePreferenceFragment.java`
  */
-object OplusDisplayCctContract {
-    const val PROP_OPLUS_CCT = "ro.vibeos.display.oplus_cct"
-    const val SYS_ADAPTIVE_TONE = "setting_enable_color_temperature_regulation"
-    const val SYS_EYEPROTECT_RGB = "eyeprotect_rgb"
-    const val SYS_DISPLAY_LEVEL = "oplus_customize_display_level"
+object AospDisplayColorContract {
     const val SECURE_NIGHT_DISPLAY_ACTIVATED = "night_display_activated"
+    const val SECURE_DISPLAY_WHITE_BALANCE_ENABLED = "display_white_balance_enabled"
 
-    const val LEVEL_DEFAULT = 0.17f
-    const val LEVEL_EPSILON = 1e-3f
-
-    const val ACTION_SCREEN_COLOR_TEMPERATURE =
-        "org.vibeos.settings.OPLUS_SCREEN_COLOR_TEMPERATURE_SETTINGS"
-    const val ACTIVITY_SCREEN_COLOR_TEMPERATURE =
-        "com.android.settings.Settings\$OplusScreenColorTemperatureActivity"
-    const val PREF_KEY_SCREEN_COLOR_TEMPERATURE = "oplus_screen_color_temperature"
+    // Standard ColorDisplayManager constants
+    const val COLOR_MODE_NATURAL = 0
+    const val COLOR_MODE_BOOSTED = 1
+    const val COLOR_MODE_SATURATED = 2
+    const val COLOR_MODE_AUTOMATIC = 3
 
     fun adaptiveToneStateText(enabled: Boolean): String =
-        if (enabled) "Adjusts warmth to the light around you" else "Set by hand"
+        if (enabled) "Adjusts warmth to the light around you" else "Off"
 
-    fun colorTemperatureSummary(
-        nightLightOn: Boolean,
-        adaptiveToneOn: Boolean,
-        displayLevel: Float,
-        eyeprotectRgb: String?,
-    ): String {
-        if (nightLightOn) return "Paused while Night Light is on"
-        if (adaptiveToneOn) return "Paused while Adaptive tone is on"
-        if (!displayLevel.isNaN() && kotlin.math.abs(displayLevel - LEVEL_DEFAULT) > LEVEL_EPSILON) {
-            return "Custom"
-        }
-        if (eyeprotectRgb.isNullOrBlank()) return "Default"
-        val parts = eyeprotectRgb.trim().split(',')
-        if (parts.size < 3) return "Default"
-        val r = parts[0].trim().toIntOrNull() ?: return "Default"
-        val g = parts[1].trim().toIntOrNull() ?: return "Default"
-        val b = parts[2].trim().toIntOrNull() ?: return "Default"
-        return when {
-            r == 1000 && g == 1000 && b == 1000 -> "Default"
-            r == 944 && g == 984 && b == 1000 -> "Cooler"
-            r == 1000 && g == 980 && b == 928 -> "Warmer"
-            else -> "Custom"
-        }
+    fun colorModeLabel(mode: Int): String = when (mode) {
+        COLOR_MODE_NATURAL -> "Natural"
+        COLOR_MODE_BOOSTED -> "Boosted"
+        COLOR_MODE_SATURATED -> "Saturated"
+        COLOR_MODE_AUTOMATIC -> "Adaptive"
+        else -> "Color mode $mode"
+    }
+
+    /** Returns the next color mode in [availableModes] after [currentMode]. */
+    fun nextColorMode(availableModes: List<Int>, currentMode: Int): Int? {
+        if (availableModes.isEmpty()) return null
+        val idx = availableModes.indexOf(currentMode)
+        return if (idx < 0) availableModes.first() else availableModes[(idx + 1) % availableModes.size]
+    }
+}
+
+/**
+ * Standard AOSP Haptics intensity helpers.
+ * References:
+ *  - `frameworks/base/core/java/android/os/Vibrator.java:148-174` (`VIBRATION_INTENSITY_*`)
+ *  - `frameworks/base/core/java/android/provider/Settings.java` (`HAPTIC_FEEDBACK_INTENSITY`)
+ */
+object AospHapticsContract {
+    const val SYS_HAPTIC_FEEDBACK_INTENSITY = "haptic_feedback_intensity"
+    const val INTENSITY_OFF = 0
+    const val INTENSITY_LOW = 1
+    const val INTENSITY_MEDIUM = 2
+    const val INTENSITY_HIGH = 3
+
+    fun intensityLabel(level: Int): String = when (level.coerceIn(INTENSITY_OFF, INTENSITY_HIGH)) {
+        INTENSITY_OFF -> "Off"
+        INTENSITY_LOW -> "Low"
+        INTENSITY_MEDIUM -> "Medium"
+        else -> "High"
+    }
+
+    fun intensityToPercent(level: Int): Int = when (level.coerceIn(INTENSITY_OFF, INTENSITY_HIGH)) {
+        INTENSITY_OFF -> 0
+        INTENSITY_LOW -> 33
+        INTENSITY_MEDIUM -> 67
+        else -> 100
+    }
+
+    fun percentToIntensity(percent: Int): Int = when (val p = percent.coerceIn(0, 100)) {
+        0 -> INTENSITY_OFF
+        in 1..49 -> INTENSITY_LOW
+        in 50..82 -> INTENSITY_MEDIUM
+        else -> INTENSITY_HIGH
     }
 }
 
 /**
  * Explicit AOSP `com.android.settings` targets reached from RamsSettings so external
- * AOSP Settings pages (homepage, Passwords & passkeys, Screen color temperature) are
- * always reachable without looping back to RamsSettings.
+ * AOSP Settings pages (homepage, Passwords & passkeys) are always reachable without
+ * looping back to RamsSettings.
  */
 object AospSettingsTargets {
     const val PKG_AOSP_SETTINGS = "com.android.settings"

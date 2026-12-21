@@ -996,17 +996,6 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".SystemColorTempAlias"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:targetActivity=".SettingsActivity">
-            <intent-filter android:priority="10">
-                <action android:name="org.vibeos.settings.OPLUS_SCREEN_COLOR_TEMPERATURE_SETTINGS" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
             android:name=".SystemScreenTimeoutAlias"
             android:exported="true"
             android:label="@string/app_name"

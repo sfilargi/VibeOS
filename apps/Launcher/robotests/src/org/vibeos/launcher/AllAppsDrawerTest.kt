@@ -63,7 +63,7 @@ class AllAppsDrawerTest {
             sampleApp("com.example.art", "Art", user, isWork = false),
             sampleApp("org.vibeos.calculator", "Calculator", user, isWork = false),
             sampleApp("org.vibeos.calendar", "Calendar", user, isWork = false),
-            sampleApp("com.oplus.camera", "Camera", user, isWork = false),
+            sampleApp("org.vibeos.camera", "Camera", user, isWork = false),
             sampleApp("org.fdroid.fdroid", "F-Droid", user, isWork = false),
             sampleApp("org.mozilla.fennec_fdroid", "Fennec", user, isWork = false),
             sampleApp("org.vibeos.mail", "Mail", user, isWork = true),
@@ -124,7 +124,7 @@ class AllAppsDrawerTest {
         val user = Process.myUserHandle()
         val apps = listOf(
             sampleApp("org.vibeos.calculator", "Calculator", user, isWork = false),
-            sampleApp("com.oplus.camera", "Camera", user, isWork = false),
+            sampleApp("org.vibeos.camera", "Camera", user, isWork = false),
         )
         var latestLayerState = LauncherLayerState()
         val allAppsTriggers = mutableIntStateOf(1)
@@ -172,7 +172,7 @@ class AllAppsDrawerTest {
         val user = Process.myUserHandle()
         val apps = listOf(
             sampleApp("org.vibeos.calculator", "Calculator", user, isWork = false),
-            sampleApp("com.oplus.camera", "Camera", user, isWork = false),
+            sampleApp("org.vibeos.camera", "Camera", user, isWork = false),
         )
         var launched: InstalledApp? = null
 

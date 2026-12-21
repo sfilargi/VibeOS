@@ -114,9 +114,8 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.attributes.layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-        // Show the status bar on Home like stock OnePlus OplusLauncher (kpa.java:18-127,
-        // Launcher.java:3382) so the first swipe from the top reaches SystemUI directly
-        // (left half -> Notifications shade, right half -> Control center).
+        // Show the status bar on Home so the first swipe from the top reaches SystemUI
+        // Dual Shade directly (left half -> Notifications shade, right half -> Control center).
         WindowCompat.getInsetsController(window, window.decorView).apply {
             show(WindowInsetsCompat.Type.statusBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT

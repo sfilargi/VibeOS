@@ -67,8 +67,7 @@ data class HomeSurfaceColors(
 /**
  * Tracks system wallpaper color hints via [WallpaperManager.getWallpaperColors] and
  * [WallpaperManager.OnColorsChangedListener], mirroring AOSP Launcher3
- * `WallpaperColorHints.kt:38-101` and stock OplusLauncher `BaseDraggingActivity.java:181-188,
- * 194-196, 252-262`.
+ * `WallpaperColorHints.kt:38-101`.
  */
 class LauncherWallpaperColorHints(
     context: Context,
@@ -144,8 +143,7 @@ class LauncherWallpaperColorHints(
 /**
  * Priority-ordered system bar icon contrast controller for `MainActivity` and `RecentsActivity`.
  *
- * Mirrors AOSP Launcher3 `SystemUiController.java:31-107` and stock OplusLauncher
- * `SystemUiController.java:11-55`.
+ * Mirrors AOSP Launcher3 `SystemUiController.java:31-107`.
  */
 class LauncherSystemUiController(private val window: Window) {
 

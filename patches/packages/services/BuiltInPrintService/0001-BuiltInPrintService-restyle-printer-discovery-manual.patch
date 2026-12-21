@@ -25,7 +25,8 @@ Change-Id: I0ead2343632ec9e4efe52f7f29f5d8c88d718d89
  res/layout/progress_preference.xml        |  44 +++---
  res/values/colors.xml                     |  26 ++--
  res/values/styles.xml                     |  87 ++++++++++++
- 16 files changed, 393 insertions(+), 247 deletions(-)
+ res/values/vibe_theme_colors.xml          |  14 ++
+ 17 files changed, 407 insertions(+), 247 deletions(-)
  create mode 100644 res/drawable/vibe_btn_filled.xml
  create mode 100644 res/drawable/vibe_btn_outlined.xml
  create mode 100644 res/drawable/vibe_dialog_bg.xml
@@ -33,6 +34,7 @@ Change-Id: I0ead2343632ec9e4efe52f7f29f5d8c88d718d89
  create mode 100644 res/drawable/vibe_edit_bg.xml
  create mode 100644 res/drawable/vibe_row_bg.xml
  create mode 100644 res/values/styles.xml
+ create mode 100644 res/values/vibe_theme_colors.xml
 
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
 index 2a1b2c9..5d8dba2 100644
@@ -925,7 +927,7 @@ index 4c566d2..08a8371 100644
  </resources>
 diff --git a/res/values/styles.xml b/res/values/styles.xml
 new file mode 100644
-index 0000000..d7f6cf2
+index 0000000..6247c60
 --- /dev/null
 +++ b/res/values/styles.xml
 @@ -0,0 +1,87 @@
@@ -940,7 +942,7 @@ index 0000000..d7f6cf2
 +        <item name="android:colorBackground">@color/vibe_black</item>
 +        <item name="android:textColorPrimary">@color/vibe_cream</item>
 +        <item name="android:textColorSecondary">@color/vibe_cream_muted</item>
-+        <item name="android:textColorHint">#80F4ECDB</item>
++        <item name="android:textColorHint">@color/vibe_theme_cream_50</item>
 +        <item name="android:colorAccent">@color/vibe_orange</item>
 +        <item name="android:colorControlNormal">@color/vibe_cream</item>
 +        <item name="android:colorControlActivated">@color/vibe_orange</item>
@@ -1015,6 +1017,26 @@ index 0000000..d7f6cf2
 +        <item name="android:elevation">0dp</item>
 +        <item name="android:stateListAnimator">@null</item>
 +    </style>
++</resources>
+diff --git a/res/values/vibe_theme_colors.xml b/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 0000000..507fe28
+--- /dev/null
++++ b/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_cream_50">#80F4ECDB</color>
 +</resources>
 -- 
 2.47.3

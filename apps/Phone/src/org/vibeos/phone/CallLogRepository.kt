@@ -448,7 +448,7 @@ class AndroidCallLogRepository(private val context: Context) : CallLogRepository
                 false
             }
             if (isEmergency) {
-                // Emergency calls always route through the stock EmergencyDialer path
+                // Emergency calls always route through the AOSP EmergencyDialer path
                 // (Intent.ACTION_DIAL_EMERGENCY = "com.android.phone.EmergencyDialer.DIAL").
                 val emergencyIntent = Intent(ACTION_DIAL_EMERGENCY, telUri)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

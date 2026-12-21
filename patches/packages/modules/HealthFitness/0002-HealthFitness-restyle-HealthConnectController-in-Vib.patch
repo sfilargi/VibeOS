@@ -1,0 +1,380 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 15:48:39 -0800
+Subject: [PATCH] HealthFitness: restyle HealthConnectController in VibeOS v5
+
+Style Base.Theme.HealthConnect, Theme.HealthConnect.Expressive (v35/v36),
+Theme.HealthConnect.Dialog.Alert, onboarding colors, and permission grant
+buttons with the VibeOS v5 OLED dark palette (#000000/#F4ECDB/#F26B1F)
+using @color/vibe_theme_* resources (no literal hex theme attributes).
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type,Dimens}.kt
+- packages/modules/HealthFitness/apk/res/values/themes.xml
+
+Change-Id: Icaff5b9321329a705c3a3fea6d7105581e63c567
+---
+ .../grant_permissions_buttons_bottom.xml      |  6 +--
+ .../grant_permissions_buttons_mid.xml         |  5 ++-
+ .../grant_permissions_buttons_top.xml         |  5 +--
+ apk/res/drawable/vibe_dialog_bg.xml           | 13 ++++++
+ apk/res/values-night/colors.xml               |  4 +-
+ apk/res/values-v35/themes.xml                 | 27 +++++++++++-
+ apk/res/values-v36/themes.xml                 | 40 +++++++++++++++++-
+ apk/res/values/colors.xml                     | 42 +++++++++----------
+ apk/res/values/styles.xml                     | 14 +++++--
+ apk/res/values/themes.xml                     | 33 ++++++++++++++-
+ apk/res/values/vibe_theme_colors.xml          | 14 +++++++
+ 11 files changed, 164 insertions(+), 39 deletions(-)
+ create mode 100644 apk/res/drawable/vibe_dialog_bg.xml
+ create mode 100644 apk/res/values/vibe_theme_colors.xml
+
+diff --git a/apk/res/drawable/grant_permissions_buttons_bottom.xml b/apk/res/drawable/grant_permissions_buttons_bottom.xml
+index badd223f8..2978b6fe0 100644
+--- a/apk/res/drawable/grant_permissions_buttons_bottom.xml
++++ b/apk/res/drawable/grant_permissions_buttons_bottom.xml
+@@ -16,7 +16,7 @@
+ -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="rectangle">
+-    <solid android:color="@android:color/system_accent1_100"/>
+-    <corners android:topLeftRadius="4dp" android:topRightRadius="4dp"
+-        android:bottomLeftRadius="12dp" android:bottomRightRadius="12dp"/>
++    <solid android:color="@color/vibe_theme_black"/>
++    <stroke android:width="1.5dp" android:color="@color/vibe_theme_cream"/>
++    <corners android:radius="999dp"/>
+ </shape>
+diff --git a/apk/res/drawable/grant_permissions_buttons_mid.xml b/apk/res/drawable/grant_permissions_buttons_mid.xml
+index 2ed27f823..f70414cad 100644
+--- a/apk/res/drawable/grant_permissions_buttons_mid.xml
++++ b/apk/res/drawable/grant_permissions_buttons_mid.xml
+@@ -16,6 +16,7 @@
+ -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="rectangle">
+-    <solid android:color="@android:color/system_accent1_100"/>
+-    <corners android:radius="4dp" />
++    <solid android:color="@color/vibe_theme_black"/>
++    <stroke android:width="1.5dp" android:color="@color/vibe_theme_cream"/>
++    <corners android:radius="999dp" />
+ </shape>
+diff --git a/apk/res/drawable/grant_permissions_buttons_top.xml b/apk/res/drawable/grant_permissions_buttons_top.xml
+index 2bcedaf9f..4ad01f8ff 100644
+--- a/apk/res/drawable/grant_permissions_buttons_top.xml
++++ b/apk/res/drawable/grant_permissions_buttons_top.xml
+@@ -16,7 +16,6 @@
+ -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="rectangle">
+-    <solid android:color="@android:color/system_accent1_100"/>
+-    <corners android:topLeftRadius="12dp" android:topRightRadius="12dp"
+-        android:bottomLeftRadius="4dp" android:bottomRightRadius="4dp"/>
++    <solid android:color="@color/vibe_theme_cream"/>
++    <corners android:radius="999dp"/>
+ </shape>
+diff --git a/apk/res/drawable/vibe_dialog_bg.xml b/apk/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 000000000..495bc3885
+--- /dev/null
++++ b/apk/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <solid android:color="@color/vibe_theme_black" />
++    <stroke
++        android:width="1.5dp"
++        android:color="@color/vibe_theme_cream" />
++    <corners android:radius="24dp" />
++</shape>
+diff --git a/apk/res/values-night/colors.xml b/apk/res/values-night/colors.xml
+index e6d49b7ca..e28acd5e5 100644
+--- a/apk/res/values-night/colors.xml
++++ b/apk/res/values-night/colors.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <color name="filter_chip_outline_color">@color/settingslib_colorAccentPrimary</color>
++    <color name="filter_chip_outline_color">@color/vibe_theme_cream_line</color>
+     <color name="filter_chip_selected_text_color">@color/filter_chip_text_color_night</color>
+-    <color name="filter_chip_selected_icon_color">?android:attr/textColorPrimaryInverse</color>
++    <color name="filter_chip_selected_icon_color">@color/vibe_theme_black</color>
+ </resources>
+\ No newline at end of file
+diff --git a/apk/res/values-v35/themes.xml b/apk/res/values-v35/themes.xml
+index a45087615..f766ef88a 100644
+--- a/apk/res/values-v35/themes.xml
++++ b/apk/res/values-v35/themes.xml
+@@ -21,8 +21,33 @@
+         <item name="headerSummary">@style/TextAppearance.SettingsLib.BodyLarge</item>
+         <item name="permissionHeaderTitle">@style/TextAppearance.HealthConnect.Expressive.PermissionHeading</item>
+         <item name="headerDetails">@style/TextAppearance.HealthConnect.Expressive.DetailedHeading</item>
+-        <item name="notConnectedAppTitleColor">@color/settingslib_materialColorPrimary</item>
++        <item name="notConnectedAppTitleColor">@color/vibe_theme_cream_muted</item>
+         <item name="recentAccessListItemPaddingVertical">@dimen/spacing_normal</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="colorSurface">@color/vibe_theme_black</item>
++        <item name="colorSurfaceContainerLowest">@color/vibe_theme_black</item>
++        <item name="colorSurfaceContainerLow">@color/vibe_theme_black</item>
++        <item name="colorSurfaceContainer">@color/vibe_theme_surface</item>
++        <item name="colorSurfaceContainerHigh">@color/vibe_theme_surface_elevated</item>
++        <item name="colorSurfaceContainerHighest">@color/vibe_theme_surface_elevated</item>
++        <item name="colorOnSurface">@color/vibe_theme_cream</item>
++        <item name="colorOnSurfaceVariant">@color/vibe_theme_cream_muted</item>
++        <item name="colorPrimary">@color/vibe_theme_cream</item>
++        <item name="colorOnPrimary">@color/vibe_theme_black</item>
++        <item name="colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorPrimaryInverse">@color/vibe_theme_black</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_muted</item>
++        <item name="android:colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+     <style name="Theme.HealthConnect.MatchMakingActivity.Expressive" parent="Theme.HealthConnect.Expressive">
+diff --git a/apk/res/values-v36/themes.xml b/apk/res/values-v36/themes.xml
+index 2a873bd6c..bda1cc347 100644
+--- a/apk/res/values-v36/themes.xml
++++ b/apk/res/values-v36/themes.xml
+@@ -17,10 +17,21 @@
+ 
+     <style name="Theme.HealthConnect" parent="Base.Theme.HealthConnect" />
+ 
+-    <style name="ThemeOverlay.HealthConnect.ActionBar" parent="@style/ThemeOverlay.AppCompat.DayNight.ActionBar" />
++    <style name="ThemeOverlay.HealthConnect.ActionBar" parent="@style/ThemeOverlay.AppCompat.Dark.ActionBar" />
+ 
+     <style name="SettingsLibTheme.CollapsingToolbar.Expressive" parent="@style/Theme.Settings.MaterialComponents.DayNight.FocusRings">
+         <item name="android:actionBarTheme">@style/ThemeOverlay.HealthConnect.ActionBar</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="colorSurface">@color/vibe_theme_black</item>
++        <item name="colorOnSurface">@color/vibe_theme_cream</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_muted</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+     <style name="Theme.HealthConnect.Expressive" parent="Theme.SubSettingsBase.Expressive">
+@@ -31,8 +42,33 @@
+         </item>
+         <item name="headerDetails">@style/TextAppearance.HealthConnect.Expressive.DetailedHeading
+         </item>
+-        <item name="notConnectedAppTitleColor">@color/settingslib_materialColorPrimary</item>
++        <item name="notConnectedAppTitleColor">@color/vibe_theme_cream_muted</item>
+         <item name="recentAccessListItemPaddingVertical">@dimen/spacing_normal</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="colorSurface">@color/vibe_theme_black</item>
++        <item name="colorSurfaceContainerLowest">@color/vibe_theme_black</item>
++        <item name="colorSurfaceContainerLow">@color/vibe_theme_black</item>
++        <item name="colorSurfaceContainer">@color/vibe_theme_surface</item>
++        <item name="colorSurfaceContainerHigh">@color/vibe_theme_surface_elevated</item>
++        <item name="colorSurfaceContainerHighest">@color/vibe_theme_surface_elevated</item>
++        <item name="colorOnSurface">@color/vibe_theme_cream</item>
++        <item name="colorOnSurfaceVariant">@color/vibe_theme_cream_muted</item>
++        <item name="colorPrimary">@color/vibe_theme_cream</item>
++        <item name="colorOnPrimary">@color/vibe_theme_black</item>
++        <item name="colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorPrimaryInverse">@color/vibe_theme_black</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_muted</item>
++        <item name="android:colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
+     </style>
+ 
+     <style name="Theme.HealthConnect.MatchMakingActivity.Expressive" parent="Theme.HealthConnect.Expressive">
+diff --git a/apk/res/values/colors.xml b/apk/res/values/colors.xml
+index 6eea2f939..58beebbe4 100644
+--- a/apk/res/values/colors.xml
++++ b/apk/res/values/colors.xml
+@@ -14,25 +14,25 @@
+   limitations under the License.
+ -->
+ <resources>
+-    <color name="onboarding_title_color">#1F1F1F</color>
+-    <color name="onboarding_description_color">#3C4043</color>
+-    <color name="onboarding_item_view_description_color">#444746</color>
+-    <color name="button_background_color_filled">?android:attr/colorAccent</color>
+-    <color name="filter_chip_outline_color">?android:attr/textColorPrimary</color>
+-    <color name="filter_chip_selected_text_color">@color/filter_chip_text_color</color>
+-    <color name="filter_chip_selected_icon_color">?android:attr/textColorPrimary</color>
+-    <color name="devices_icon_background_blue">@color/m3_ref_palette_blue_variant90</color>
+-    <color name="devices_icon_foreground_blue">@color/m3_ref_palette_blue_variant30</color>
+-    <color name="devices_icon_background_yellow">@color/m3_ref_palette_yellow95</color>
+-    <color name="devices_icon_foreground_yellow">@color/m3_ref_palette_yellow50</color>
+-    <color name="devices_icon_background_green">@color/m3_ref_palette_green95</color>
+-    <color name="devices_icon_foreground_green">@color/m3_ref_palette_green40</color>
+-    <color name="devices_icon_background_purple">@color/m3_ref_palette_purple90</color>
+-    <color name="devices_icon_foreground_purple">@color/m3_ref_palette_purple40</color>
+-    <color name="devices_icon_background_orange">@color/m3_ref_palette_orange90</color>
+-    <color name="devices_icon_foreground_orange">@color/m3_ref_palette_orange40</color>
+-    <color name="devices_icon_background_pink">@color/m3_ref_palette_pink90</color>
+-    <color name="devices_icon_foreground_pink">@color/m3_ref_palette_pink40</color>
+-    <color name="devices_icon_background_red">@color/m3_ref_palette_red90</color>
+-    <color name="devices_icon_foreground_red">@color/m3_ref_palette_red40</color>
++    <color name="onboarding_title_color">@color/vibe_theme_cream</color>
++    <color name="onboarding_description_color">@color/vibe_theme_cream_muted</color>
++    <color name="onboarding_item_view_description_color">@color/vibe_theme_cream_muted</color>
++    <color name="button_background_color_filled">@color/vibe_theme_cream</color>
++    <color name="filter_chip_outline_color">@color/vibe_theme_cream_line</color>
++    <color name="filter_chip_selected_text_color">@color/filter_chip_text_color_night</color>
++    <color name="filter_chip_selected_icon_color">@color/vibe_theme_black</color>
++    <color name="devices_icon_background_blue">@color/vibe_theme_surface_elevated</color>
++    <color name="devices_icon_foreground_blue">@color/vibe_theme_cream</color>
++    <color name="devices_icon_background_yellow">@color/vibe_theme_surface_elevated</color>
++    <color name="devices_icon_foreground_yellow">@color/vibe_theme_cream</color>
++    <color name="devices_icon_background_green">@color/vibe_theme_surface_elevated</color>
++    <color name="devices_icon_foreground_green">@color/vibe_theme_cream</color>
++    <color name="devices_icon_background_purple">@color/vibe_theme_surface_elevated</color>
++    <color name="devices_icon_foreground_purple">@color/vibe_theme_cream</color>
++    <color name="devices_icon_background_orange">@color/vibe_theme_surface_elevated</color>
++    <color name="devices_icon_foreground_orange">@color/vibe_theme_orange</color>
++    <color name="devices_icon_background_pink">@color/vibe_theme_surface_elevated</color>
++    <color name="devices_icon_foreground_pink">@color/vibe_theme_cream</color>
++    <color name="devices_icon_background_red">@color/vibe_theme_surface_elevated</color>
++    <color name="devices_icon_foreground_red">@color/vibe_theme_orange</color>
+ </resources>
+diff --git a/apk/res/values/styles.xml b/apk/res/values/styles.xml
+index 26e190b97..136b17eaa 100644
+--- a/apk/res/values/styles.xml
++++ b/apk/res/values/styles.xml
+@@ -205,7 +205,7 @@
+         <item name="android:layout_marginTop">2dp</item>
+         <item name="android:layout_marginBottom">2dp</item>
+         <item name="android:background">@drawable/grant_permissions_buttons_top</item>
+-        <item name="android:textColor">@android:color/system_neutral1_900</item>
++        <item name="android:textColor">@color/vibe_theme_black</item>
+         <item name="android:textAppearance">?attr/textAppearanceLabel</item>
+     </style>
+ 
+@@ -216,7 +216,7 @@
+         <item name="android:layout_marginTop">2dp</item>
+         <item name="android:layout_marginBottom">2dp</item>
+         <item name="android:background">@drawable/grant_permissions_buttons_mid</item>
+-        <item name="android:textColor">@android:color/system_neutral1_900</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
+         <item name="android:textAppearance">?attr/textAppearanceLabel</item>
+     </style>
+ 
+@@ -227,7 +227,7 @@
+         <item name="android:layout_marginTop">2dp</item>
+         <item name="android:layout_marginBottom">2dp</item>
+         <item name="android:textAppearance">?attr/textAppearanceLabel</item>
+-        <item name="android:textColor">@android:color/system_neutral1_900</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
+         <item name="android:background">@drawable/grant_permissions_buttons_bottom</item>
+     </style>
+ 
+@@ -235,6 +235,14 @@
+ 
+     <!-- REGION DIALOG -->
+     <style name="Theme.HealthConnect.Dialog.Alert" parent="@style/Theme.AlertDialog.SettingsLib">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_muted</item>
++        <item name="colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:forceDarkAllowed">false</item>
+         <item name="textAllCaps">false</item>
+         <item name="buttonBarPositiveButtonStyle">@style/Widget.HealthConnect.DialogButton.Full
+         </item>
+diff --git a/apk/res/values/themes.xml b/apk/res/values/themes.xml
+index e8ca1414f..40762aa8e 100644
+--- a/apk/res/values/themes.xml
++++ b/apk/res/values/themes.xml
+@@ -219,7 +219,7 @@
+         <!-- END REGION -->
+ 
+         <!-- Popup Menu -->
+-        <item name="android:itemBackground">@color/settingslib_dialog_background</item>
++        <item name="android:itemBackground">@color/vibe_theme_surface_elevated</item>
+         <item name="popupMenuStyle">@style/Widget.HealthConnect.PopUpMenu</item>
+         <!-- END REGION -->
+ 
+@@ -228,8 +228,37 @@
+         <item name="android:clipChildren">true</item>
+         <!-- END REGION -->
+ 
++        <!-- VibeOS v5 OLED dark palette -->
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="colorSurface">@color/vibe_theme_black</item>
++        <item name="colorSurfaceContainerLowest">@color/vibe_theme_black</item>
++        <item name="colorSurfaceContainerLow">@color/vibe_theme_black</item>
++        <item name="colorSurfaceContainer">@color/vibe_theme_surface</item>
++        <item name="colorSurfaceContainerHigh">@color/vibe_theme_surface_elevated</item>
++        <item name="colorSurfaceContainerHighest">@color/vibe_theme_surface_elevated</item>
++        <item name="colorOnSurface">@color/vibe_theme_cream</item>
++        <item name="colorOnSurfaceVariant">@color/vibe_theme_cream_muted</item>
++        <item name="colorPrimary">@color/vibe_theme_cream</item>
++        <item name="colorOnPrimary">@color/vibe_theme_black</item>
++        <item name="colorSecondary">@color/vibe_theme_orange</item>
++        <item name="colorOnSecondary">@color/vibe_theme_black</item>
++        <item name="colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorPrimaryInverse">@color/vibe_theme_black</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_muted</item>
++        <item name="android:colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++
+         <item name="notConnectedAppTitleColor">
+-            @color/settingslib_text_color_preference_category_title
++            @color/vibe_theme_cream_muted
+         </item>
+     </style>
+ 
+diff --git a/apk/res/values/vibe_theme_colors.xml b/apk/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 000000000..f33ae9018
+--- /dev/null
++++ b/apk/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_surface">#FF0C0B0A</color>
++    <color name="vibe_theme_surface_elevated">#FF1A1816</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_muted">#B3F4ECDB</color>
++    <color name="vibe_theme_cream_line">#59F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
+-- 
+2.47.3
+

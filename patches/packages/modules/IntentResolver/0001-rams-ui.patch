@@ -16,17 +16,17 @@ monogram tiles on flat Paper.
 Change-Id: I68633d2613e6fe44655306a2bcc9b2e00a5f5eee
 ---
  java/res/drawable/chooser_rams_row_bg.xml     |  26 ++
- java/res/layout/chooser_rams_row.xml          |  89 ++++++
+ java/res/layout/chooser_rams_row.xml          |  89 +++++
  java/res/values/config.xml                    |   3 +
  java/res/values/overlayable.xml               |   3 +
- .../intentresolver/ChooserActivity.java       |  53 +++-
- .../intentresolver/ChooserListAdapter.java    | 105 ++++++-
+ .../intentresolver/ChooserActivity.java       |  53 ++-
+ .../intentresolver/ChooserListAdapter.java    | 105 +++++-
  .../intentresolver/ChooserListController.java |  19 +-
- .../intentresolver/RamsAppTileDrawable.kt     | 283 ++++++++++++++++++
- .../android/intentresolver/RamsChooserSpec.kt | 179 +++++++++++
- .../RamsAlphabeticalResolverComparator.java   | 117 ++++++++
+ .../intentresolver/RamsAppTileDrawable.kt     | 316 ++++++++++++++++++
+ .../android/intentresolver/RamsChooserSpec.kt | 189 +++++++++++
+ .../RamsAlphabeticalResolverComparator.java   | 117 +++++++
  .../widget/ChooserTargetView.kt               |  10 +-
- 11 files changed, 879 insertions(+), 8 deletions(-)
+ 11 files changed, 922 insertions(+), 8 deletions(-)
  create mode 100644 java/res/drawable/chooser_rams_row_bg.xml
  create mode 100644 java/res/layout/chooser_rams_row.xml
  create mode 100644 java/src/com/android/intentresolver/RamsAppTileDrawable.kt
@@ -293,7 +293,7 @@ index e8d93fba..71f111b2 100644
                      this,
                      mRequest.getTargetIntent(),
 diff --git a/java/src/com/android/intentresolver/ChooserListAdapter.java b/java/src/com/android/intentresolver/ChooserListAdapter.java
-index 4c51ad11..e789a6c3 100644
+index 4c51ad11..c4ace9e7 100644
 --- a/java/src/com/android/intentresolver/ChooserListAdapter.java
 +++ b/java/src/com/android/intentresolver/ChooserListAdapter.java
 @@ -162,6 +162,8 @@ public class ChooserListAdapter extends ResolverListAdapter implements ChooserLi
@@ -396,7 +396,7 @@ index 4c51ad11..e789a6c3 100644
 +        final ComponentName component = info.getResolvedComponentName();
 +        final String packageName = component != null ? component.getPackageName() : null;
 +        final RamsAppTileDrawable tile =
-+                RamsAppTileDrawable.create(packageName, displayLabel, mRamsTileSizePx);
++                RamsAppTileDrawable.create(mContext, packageName, displayLabel, mRamsTileSizePx);
 +        tile.setAlpha(info.isSuspended() || !isEnabled ? 128 : 255);
 +        holder.icon.setImageDrawable(tile);
 +        holder.icon.setColorFilter(null);
@@ -570,10 +570,10 @@ index b779fb85..5c3d10fc 100644
          }
 diff --git a/java/src/com/android/intentresolver/RamsAppTileDrawable.kt b/java/src/com/android/intentresolver/RamsAppTileDrawable.kt
 new file mode 100644
-index 00000000..2357eec0
+index 00000000..3720ded3
 --- /dev/null
 +++ b/java/src/com/android/intentresolver/RamsAppTileDrawable.kt
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,316 @@
 +/*
 + * Copyright (C) 2026 The VibeOS Project
 + *
@@ -592,7 +592,11 @@ index 00000000..2357eec0
 +
 +package com.android.intentresolver
 +
++import android.content.Context
++import android.content.Intent
++import android.content.pm.PackageManager
 +import android.graphics.Canvas
++import android.provider.MediaStore
 +import android.graphics.ColorFilter
 +import android.graphics.Paint
 +import android.graphics.Path
@@ -855,14 +859,43 @@ index 00000000..2357eec0
 +                sizePx = sizePx,
 +            )
 +        }
++
++        @JvmStatic
++        fun create(
++            context: Context?,
++            packageName: String?,
++            label: CharSequence?,
++            sizePx: Int,
++        ): RamsAppTileDrawable {
++            val cameraPackages = resolveSystemCameraPackages(context)
++            return RamsAppTileDrawable(
++                glyph = RamsChooserSpec.resolveGlyph(packageName, cameraPackages),
++                monogram = RamsChooserSpec.monogramChar(label),
++                sizePx = sizePx,
++            )
++        }
++
++        private fun resolveSystemCameraPackages(context: Context?): Set<String> {
++            val pm = context?.packageManager ?: return emptySet()
++            val intent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
++            val systemMatches = runCatching {
++                pm.queryIntentActivities(intent, PackageManager.MATCH_SYSTEM_ONLY)
++            }.getOrDefault(emptyList())
++            val pkgs = systemMatches.mapNotNull { it.activityInfo?.packageName }.toMutableSet()
++            if (pkgs.isEmpty()) {
++                runCatching { pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) }
++                    .getOrNull()?.activityInfo?.packageName?.let { pkgs.add(it) }
++            }
++            return pkgs
++        }
 +    }
 +}
 diff --git a/java/src/com/android/intentresolver/RamsChooserSpec.kt b/java/src/com/android/intentresolver/RamsChooserSpec.kt
 new file mode 100644
-index 00000000..9b7e8b2c
+index 00000000..b92a294a
 --- /dev/null
 +++ b/java/src/com/android/intentresolver/RamsChooserSpec.kt
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,189 @@
 +/*
 + * Copyright (C) 2026 The VibeOS Project
 + *
@@ -927,7 +960,7 @@ index 00000000..9b7e8b2c
 +        "org.vibeos.people" to RamsGlyph.People,
 +        "com.android.contacts" to RamsGlyph.People,
 +        "org.vibeos.mail" to RamsGlyph.Mail,
-+        "com.oplus.camera" to RamsGlyph.Camera,
++        "org.vibeos.camera" to RamsGlyph.Camera,
 +        "com.android.camera2" to RamsGlyph.Camera,
 +        "org.vibeos.photos" to RamsGlyph.Photos,
 +        "com.android.gallery3d" to RamsGlyph.Photos,
@@ -963,8 +996,18 @@ index 00000000..9b7e8b2c
 +
 +    /** Maps a package name to its RamsOS [RamsGlyph], or [RamsGlyph.Monogram] for 3rd-party apps. */
 +    @JvmStatic
-+    fun resolveGlyph(packageName: String?): RamsGlyph =
-+        if (packageName == null) RamsGlyph.Monogram else PACKAGE_TO_GLYPH[packageName] ?: RamsGlyph.Monogram
++    fun resolveGlyph(packageName: String?): RamsGlyph = resolveGlyph(packageName, emptySet())
++
++    /**
++     * Maps a package name to its RamsOS [RamsGlyph], treating any package in [cameraPackages]
++     * (resolved via `MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA`) as [RamsGlyph.Camera].
++     */
++    @JvmStatic
++    fun resolveGlyph(packageName: String?, cameraPackages: Set<String>): RamsGlyph = when {
++        packageName == null -> RamsGlyph.Monogram
++        packageName in cameraPackages -> RamsGlyph.Camera
++        else -> PACKAGE_TO_GLYPH[packageName] ?: RamsGlyph.Monogram
++    }
 +
 +    /** Extracts a single uppercase monogram character from an app label. */
 +    @JvmStatic

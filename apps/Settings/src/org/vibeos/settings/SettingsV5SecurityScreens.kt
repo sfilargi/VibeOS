@@ -1168,7 +1168,7 @@ fun SetFingerprintSettingsScreen(
  * Settings › Security › Fingerprint › Enroll (`FingerprintEnrollIntroduction` /
  * `FingerprintEnrollFindSensor` / `FingerprintEnrollEnrolling` / `FingerprintEnrollFinish`).
  *
- * On UDFPS devices (macan ultrasonic), `FingerprintManager.enroll(..., ENROLL_ENROLL, ENROLL_REASON_SETTINGS)`
+ * On UDFPS devices, `FingerprintManager.enroll(..., ENROLL_ENROLL, ENROLL_REASON_SETTINGS)`
  * activates SystemUI's transparent `UdfpsTouchOverlay` (`UdfpsTouchOverlay.kt:23-26`) which
  * routes touches to the HAL and sends `onUdfpsOverlayShown` / `onUdfpsPointerDown` / `onUdfpsPointerUp`.
  * Just like AOSP `UdfpsEnrollEnrollingView.java:316-336`, this screen renders the v5 sensor

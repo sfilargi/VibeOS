@@ -27,7 +27,7 @@ This overlay:
 ## Build
 
 ```bash
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug \
   ./vos build VibeOSRamsDocumentsUIRes
 ```
 
@@ -46,4 +46,4 @@ Expected:
 
 ## Not Done Yet
 
-- On-device verification on `macan` (clean boot and Release 18 -> 19 OTA).
+- On-device verification on target devices (clean boot and Release 18 -> 19 OTA).

@@ -64,28 +64,12 @@ class SystemSettingsLogicTest {
     }
 
     @Test
-    fun displayNightLightOplusColorTempTimeoutAndNavigationMappings() {
+    fun displayNightLightTimeoutAndNavigationMappings() {
         // Night light intensity is inverted Kelvin: 100% = minK (warmest), 0% = maxK (coolest).
         assertEquals(100, SystemSettingsLogic.nightTempToIntensityPercent(2596, 2596, 4082))
         assertEquals(0, SystemSettingsLogic.nightTempToIntensityPercent(4082, 2596, 4082))
         assertEquals(2596, SystemSettingsLogic.intensityPercentToNightTemp(100, 2596, 4082))
         assertEquals(4082, SystemSettingsLogic.intensityPercentToNightTemp(0, 2596, 4082))
-
-        // Oplus color temp preset detection & slider mapping
-        assertEquals(
-            SystemSettingsLogic.OPLUS_BALL_MODE_COOLER,
-            SystemSettingsLogic.detectOplusPresetMode(0.17f, SystemSettingsLogic.OPLUS_PRESET_COOLER_RGB),
-        )
-        assertEquals(
-            SystemSettingsLogic.OPLUS_BALL_MODE_WARMER,
-            SystemSettingsLogic.detectOplusPresetMode(0.17f, SystemSettingsLogic.OPLUS_PRESET_WARMER_RGB),
-        )
-        assertEquals(
-            SystemSettingsLogic.OPLUS_BALL_MODE_CUSTOM,
-            SystemSettingsLogic.detectOplusPresetMode(0.25f, SystemSettingsLogic.OPLUS_PRESET_DEFAULT_RGB),
-        )
-        assertEquals(50, SystemSettingsLogic.oplusLevelToSliderPercent(0.17f))
-        assertEquals(0.34f, SystemSettingsLogic.sliderPercentToOplusLevel(100), 1e-4f)
 
         // Screen timeout & navigation sensitivity
         assertEquals("2 minutes", SystemSettingsLogic.screenTimeoutLabelForMs(120_000L))
@@ -194,10 +178,6 @@ class SystemSettingsLogicTest {
         assertEquals(
             SystemSettingsLogic.ResolvedSystemDestination.NightLight,
             SystemSettingsLogic.resolveSystemIntent("android.settings.NIGHT_DISPLAY_SETTINGS"),
-        )
-        assertEquals(
-            SystemSettingsLogic.ResolvedSystemDestination.ScreenColorTemperature,
-            SystemSettingsLogic.resolveSystemIntent(OplusDisplayCctContract.ACTION_SCREEN_COLOR_TEMPERATURE),
         )
         assertEquals(
             SystemSettingsLogic.ResolvedSystemDestination.ScreenTimeout,

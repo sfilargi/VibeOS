@@ -24,11 +24,13 @@ Change-Id: I06df35ad3e9e863f699e43a1f5adacca72bb56e8
  res/values-v31/themes.xml               | 46 ++++++++++++++--
  res/values/colors.xml                   | 44 ++++++++++++---
  res/values/themes.xml                   | 58 ++++++++++++++++----
- 10 files changed, 232 insertions(+), 67 deletions(-)
+ res/values/vibe_theme_colors.xml        | 17 ++++++
+ 11 files changed, 249 insertions(+), 67 deletions(-)
  create mode 100644 res/drawable/vibe_alert_dialog_bg.xml
  create mode 100644 res/drawable/vibe_btn_filled.xml
  create mode 100644 res/drawable/vibe_dialog_bg.xml
  create mode 100644 res/drawable/vibe_divider.xml
+ create mode 100644 res/values/vibe_theme_colors.xml
 
 diff --git a/res/drawable/vibe_alert_dialog_bg.xml b/res/drawable/vibe_alert_dialog_bg.xml
 new file mode 100644
@@ -323,7 +325,7 @@ index f36e59345..ffab182a5 100644
 +    <!-- Inherit VibeOS v5 dark definitions from values/themes.xml and values-v31/themes.xml -->
  </resources>
 diff --git a/res/values-v31/themes.xml b/res/values-v31/themes.xml
-index bba2add55..dc8e2ed19 100644
+index bba2add55..75b192f13 100644
 --- a/res/values-v31/themes.xml
 +++ b/res/values-v31/themes.xml
 @@ -19,18 +19,54 @@
@@ -335,12 +337,12 @@ index bba2add55..dc8e2ed19 100644
 +  <style name="CellBroadcastAlertTheme" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
 +    <item name="android:forceDarkAllowed">false</item>
 +    <item name="android:windowBackground">@drawable/vibe_alert_dialog_bg</item>
-+    <item name="android:colorBackground">#FF000000</item>
-+    <item name="android:colorBackgroundFloating">#FF000000</item>
-+    <item name="android:colorPrimary">#FFF4ECDB</item>
-+    <item name="android:colorAccent">#FFF26B1F</item>
-+    <item name="android:textColorPrimary">#FFF4ECDB</item>
-+    <item name="android:textColorSecondary">#B3F4ECDB</item>
++    <item name="android:colorBackground">@color/vibe_theme_black</item>
++    <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++    <item name="android:colorPrimary">@color/vibe_theme_cream</item>
++    <item name="android:colorAccent">@color/vibe_theme_orange</item>
++    <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++    <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
 +    <item name="android:windowElevation">0dp</item>
 +    <item name="android:backgroundDimAmount">0.7</item>
 +  </style>
@@ -357,21 +359,21 @@ index bba2add55..dc8e2ed19 100644
 -  <style name="CellBroadcastSettingsTheme" parent="@style/Theme.SubSettingsBase" />
 +  <style name="CellBroadcastSettingsTheme" parent="@style/Theme.SubSettingsBase">
 +    <item name="android:forceDarkAllowed">false</item>
-+    <item name="android:windowBackground">#FF000000</item>
-+    <item name="android:colorBackground">#FF000000</item>
-+    <item name="android:colorPrimary">#FF000000</item>
-+    <item name="android:colorPrimaryDark">#FF000000</item>
-+    <item name="android:colorAccent">#FFF26B1F</item>
-+    <item name="colorPrimary">#FFF4ECDB</item>
-+    <item name="colorOnPrimary">#FF000000</item>
-+    <item name="colorSecondary">#FFF26B1F</item>
-+    <item name="colorSurface">#FF000000</item>
-+    <item name="colorOnSurface">#FFF4ECDB</item>
-+    <item name="colorOnSurfaceVariant">#B3F4ECDB</item>
-+    <item name="android:textColorPrimary">#FFF4ECDB</item>
-+    <item name="android:textColorSecondary">#B3F4ECDB</item>
-+    <item name="android:statusBarColor">#FF000000</item>
-+    <item name="android:navigationBarColor">#FF000000</item>
++    <item name="android:windowBackground">@color/vibe_theme_black</item>
++    <item name="android:colorBackground">@color/vibe_theme_black</item>
++    <item name="android:colorPrimary">@color/vibe_theme_black</item>
++    <item name="android:colorPrimaryDark">@color/vibe_theme_black</item>
++    <item name="android:colorAccent">@color/vibe_theme_orange</item>
++    <item name="colorPrimary">@color/vibe_theme_cream</item>
++    <item name="colorOnPrimary">@color/vibe_theme_black</item>
++    <item name="colorSecondary">@color/vibe_theme_orange</item>
++    <item name="colorSurface">@color/vibe_theme_black</item>
++    <item name="colorOnSurface">@color/vibe_theme_cream</item>
++    <item name="colorOnSurfaceVariant">@color/vibe_theme_cream_70</item>
++    <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++    <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++    <item name="android:statusBarColor">@color/vibe_theme_black</item>
++    <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +    <item name="android:windowLightStatusBar">false</item>
 +    <item name="android:windowLightNavigationBar">false</item>
 +    <item name="android:alertDialogTheme">@style/CellBroadcastDialogTheme</item>
@@ -441,7 +443,7 @@ index 25c0362b8..af2e41385 100644
 +    <color name="settingslib_switch_thumb_off">#B3F4ECDB</color>
 +</resources>
 diff --git a/res/values/themes.xml b/res/values/themes.xml
-index a625185e9..b1eade51c 100644
+index a625185e9..ae9f1039c 100644
 --- a/res/values/themes.xml
 +++ b/res/values/themes.xml
 @@ -19,11 +19,39 @@
@@ -453,12 +455,12 @@ index a625185e9..b1eade51c 100644
 +    <style name="CellBroadcastAlertTheme" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
 +        <item name="android:forceDarkAllowed">false</item>
 +        <item name="android:windowBackground">@drawable/vibe_alert_dialog_bg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorBackgroundFloating">#FF000000</item>
-+        <item name="android:colorPrimary">#FFF4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:backgroundDimAmount">0.7</item>
 +    </style>
@@ -466,12 +468,12 @@ index a625185e9..b1eade51c 100644
 +    <style name="CellBroadcastDialogTheme" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
 +        <item name="android:forceDarkAllowed">false</item>
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorBackgroundFloating">#FF000000</item>
-+        <item name="android:colorPrimary">#FFF4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:backgroundDimAmount">0.6</item>
 +    </style>
@@ -495,15 +497,15 @@ index a625185e9..b1eade51c 100644
 -    <style name="CellBroadcastSettingsTheme" parent="@android:style/Theme.DeviceDefault.Settings" >
 +    <style name="CellBroadcastSettingsTheme" parent="@android:style/Theme.DeviceDefault">
 +        <item name="android:forceDarkAllowed">false</item>
-+        <item name="android:windowBackground">#FF000000</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorPrimary">#FF000000</item>
-+        <item name="android:colorPrimaryDark">#FF000000</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_black</item>
++        <item name="android:colorPrimaryDark">@color/vibe_theme_black</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
 +        <item name="android:listDivider">@drawable/vibe_divider</item>
@@ -531,6 +533,29 @@ index a625185e9..b1eade51c 100644
 +        <item name="alertDialogTheme">@style/CellBroadcastDialogTheme</item>
      </style>
  </resources>
+diff --git a/res/values/vibe_theme_colors.xml b/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 000000000..4ffed1073
+--- /dev/null
++++ b/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
 -- 
 2.47.3
 

@@ -4,29 +4,36 @@ Date: Mon, 14 Dec 2026 00:00:00 +0000
 Subject: [PATCH] Settings: support HAL-controlled face enrollment preview
  surface
 
-When FaceSensorPropertiesInternal.halControlsPreview is true (as reported by
-2D RGB face HALs such as OnePlus macan UFF IFace/default), the HAL opens the
-front camera itself and requires a valid Surface in FaceEnrollOptions.
-Unmodified AOSP Settings opens Camera2 directly in FaceEnrollPreviewFragment
-and passes previewSurface=null in FaceEnrollSidecar, causing HAL enrollment
-to fail immediately.
+When FaceSensorPropertiesInternal.supportsSelfIllumination (mapped from
+AIDL SensorProps.halControlsPreview in frameworks/base Face Sensor.java:211)
+is true, the face HAL opens the front camera itself and requires a valid
+Surface in FaceEnrollOptions. Unmodified AOSP Settings opens Camera2 directly
+in FaceEnrollPreviewFragment and passes previewSurface=null in
+FaceEnrollSidecar.
 
-Gate on props.halControlsPreview (zero change on other devices):
+Gate purely on standard AOSP FaceSensorPropertiesInternal.supportsSelfIllumination
+(zero change on devices where halControlsPreview is false):
 - Display a circular-clipped SurfaceView with keep-screen-on instead of
   opening Camera2 in FaceEnrollPreviewFragment, keeping the enrollment ring
-  animation intact.
+  animation intact and guarding attachPreviewFragment() against duplicate
+  attachment.
 - Pass SurfaceHolder.getSurface() through FaceEnrollSidecar to FaceUpdater.enroll.
-- Map stock Oplus HAL vendor acquired codes to clear guidance strings with a
-  2000 ms duplicate-message debounce and display clean percentage progress.
+- Rely on standard AOSP FaceManager.getEnrollHelpMessage() and
+  com.android.internal.R.array.face_acquired_vendor for acquired guidance
+  strings, debouncing repeated identical help messages over 2000 ms.
+
+AOSP references:
+- frameworks/base/services/core/java/com/android/server/biometrics/sensors/face/aidl/Sensor.java:211
+- frameworks/base/core/java/android/hardware/face/FaceManager.java:1342-1405
 
 Change-Id: I4110e578e8aca1ac2157e26f21f847fa5cc1e773
 ---
  res/layout/face_enroll_enrolling.xml          |   6 +
- res/values/strings.xml                        |  17 ++
- .../biometrics/face/FaceEnrollEnrolling.java  | 237 ++++++++++++++++--
+ res/values/strings.xml                        |   2 +
+ .../biometrics/face/FaceEnrollEnrolling.java  | 168 ++++++++++++++++--
  .../face/FaceEnrollPreviewFragment.java       |  16 +-
- .../biometrics/face/FaceEnrollSidecar.java    |  21 +-
- 5 files changed, 276 insertions(+), 21 deletions(-)
+ .../biometrics/face/FaceEnrollSidecar.java    |  21 ++-
+ 5 files changed, 194 insertions(+), 19 deletions(-)
 
 diff --git a/res/layout/face_enroll_enrolling.xml b/res/layout/face_enroll_enrolling.xml
 index 7e1863b8b6a..7581a3273c4 100644
@@ -46,38 +53,23 @@ index 7e1863b8b6a..7581a3273c4 100644
                      android:id="@+id/circle_view"
                      android:layout_width="match_parent"
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index 3eb8dbdb95f..dbc0366848f 100644
+index 3eb8dbdb95f..7667e4da27a 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -1018,6 +1018,23 @@
+@@ -1018,6 +1018,8 @@
      <string name="security_settings_face_enroll_error_generic_dialog_message">Face enrollment didn\'t work.</string>
      <!-- Message shown in face enrollment dialog once enrollment is completed -->
      <string name="security_settings_face_enroll_finish_title">All set. Looking good.</string>
-+    <!-- Guidance strings for HAL-controlled face enrollment preview (halControlsPreview=true). -->
++    <!-- Progress string for HAL-controlled face enrollment preview (halControlsPreview=true). -->
 +    <string name="vibeos_face_enroll_progress">Enrolling\u2026 <xliff:g id="percent" example="50">%1$d</xliff:g>%%</string>
-+    <string name="vibeos_face_enroll_help_blurry">Keep your phone steady</string>
-+    <string name="vibeos_face_enroll_help_too_bright">Too bright. Move to an area with softer light.</string>
-+    <string name="vibeos_face_enroll_help_too_dark">Too dark. Move to a brighter area.</string>
-+    <string name="vibeos_face_enroll_help_too_close">Move your phone slightly farther away</string>
-+    <string name="vibeos_face_enroll_help_too_far">Move your phone slightly closer</string>
-+    <string name="vibeos_face_enroll_help_move_down">Raise your phone slightly</string>
-+    <string name="vibeos_face_enroll_help_move_up">Lower your phone slightly</string>
-+    <string name="vibeos_face_enroll_help_move_left">Move your face slightly to the right</string>
-+    <string name="vibeos_face_enroll_help_move_right">Move your face slightly to the left</string>
-+    <string name="vibeos_face_enroll_help_no_face">Center your face in the circle</string>
-+    <string name="vibeos_face_enroll_help_hold_still">Hold still</string>
-+    <string name="vibeos_face_enroll_help_look_at_screen">Look directly at the screen</string>
-+    <string name="vibeos_face_enroll_help_uncover_face">Keep your face uncovered</string>
-+    <string name="vibeos_face_enroll_help_face_straight">Face the camera straight ahead</string>
-+    <string name="vibeos_face_enroll_help_already_exists">This face is already enrolled</string>
      <!-- Button text to exit face wizard after everything is done [CHAR LIMIT=15] -->
      <string name="security_settings_face_enroll_done">Done</string>
      <!-- Settings suggestion subtitle text for mandatory re-enrolling of a face. [CHAR LIMIT=40] -->
 diff --git a/src/com/android/settings/biometrics/face/FaceEnrollEnrolling.java b/src/com/android/settings/biometrics/face/FaceEnrollEnrolling.java
-index d520cd64f43..797429cef75 100644
+index d520cd64f43..764297971f3 100644
 --- a/src/com/android/settings/biometrics/face/FaceEnrollEnrolling.java
 +++ b/src/com/android/settings/biometrics/face/FaceEnrollEnrolling.java
-@@ -23,14 +23,27 @@ import static android.hardware.biometrics.BiometricFaceConstants.FEATURE_REQUIRE
+@@ -23,14 +23,26 @@ import static android.hardware.biometrics.BiometricFaceConstants.FEATURE_REQUIRE
  
  import android.app.settings.SettingsEnums;
  import android.content.Intent;
@@ -86,7 +78,6 @@ index d520cd64f43..797429cef75 100644
 +import android.hardware.face.FaceSensorPropertiesInternal;
  import android.os.Bundle;
 +import android.os.SystemClock;
-+import android.os.SystemProperties;
  import android.text.TextUtils;
  import android.util.Log;
 +import android.view.Surface;
@@ -105,11 +96,10 @@ index d520cd64f43..797429cef75 100644
  import com.android.settings.R;
  import com.android.settings.biometrics.BiometricEnrollBase;
  import com.android.settings.biometrics.BiometricEnrollSidecar;
-@@ -51,11 +64,20 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+@@ -51,11 +63,19 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
      private static final String TAG = "FaceEnrollEnrolling";
      private static final boolean DEBUG = false;
      private static final String TAG_FACE_PREVIEW = "tag_preview";
-+    private static final String PROP_OPLUS_HAL_COMPAT = "ro.vibeos.face.oplus_hal_compat";
 +    private static final long MIN_HELP_REPEAT_INTERVAL_MS = 2000L;
  
      private TextView mErrorText;
@@ -126,7 +116,7 @@ index d520cd64f43..797429cef75 100644
      private ArrayList<Integer> mDisabledFeatures = new ArrayList<>();
      private ParticleCollection.Listener mListener = new ParticleCollection.Listener() {
          @Override
-@@ -120,7 +142,101 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+@@ -120,7 +140,102 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
              mDisabledFeatures.add(FEATURE_REQUIRE_ATTENTION);
          }
  
@@ -140,9 +130,6 @@ index d520cd64f43..797429cef75 100644
 +    }
 +
 +    private boolean isHalControlsPreview() {
-+        if (!SystemProperties.getBoolean(PROP_OPLUS_HAL_COMPAT, false)) {
-+            return false;
-+        }
 +        final FaceManager faceManager = getSystemService(FaceManager.class);
 +        if (faceManager == null) {
 +            return false;
@@ -213,6 +200,10 @@ index d520cd64f43..797429cef75 100644
 +    }
 +
 +    private void attachPreviewFragment() {
++        if (mPreviewFragment != null) {
++            mPreviewFragment.setListener(mListener);
++            return;
++        }
 +        mPreviewFragment = (FaceEnrollPreviewFragment) getSupportFragmentManager()
 +                .findFragmentByTag(TAG_FACE_PREVIEW);
 +        if (mPreviewFragment == null) {
@@ -229,7 +220,7 @@ index d520cd64f43..797429cef75 100644
      }
  
      @Override
-@@ -145,14 +261,7 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+@@ -145,14 +260,7 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
      @Override
      protected void startEnrollmentInternal() {
          super.startEnrollmentInternal();
@@ -245,7 +236,7 @@ index d520cd64f43..797429cef75 100644
      }
  
      @Override
-@@ -167,7 +276,8 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+@@ -167,7 +275,8 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
              disabledFeatures[i] = mDisabledFeatures.get(i);
          }
  
@@ -255,26 +246,20 @@ index d520cd64f43..797429cef75 100644
      }
  
      @Override
-@@ -182,10 +292,94 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+@@ -182,10 +291,30 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
  
      @Override
      public void onEnrollmentHelp(int helpMsgId, CharSequence helpString) {
--        if (!TextUtils.isEmpty(helpString)) {
--            showError(helpString);
-+        CharSequence displayHelp = helpString;
-+        if (mHalControlsPreview) {
-+            if (isDuplicateHelpMsg(helpMsgId)) {
-+                return;
-+            }
-+            if (TextUtils.isEmpty(displayHelp)) {
-+                displayHelp = resolveHalEnrollHelpString(helpMsgId);
-+            }
++        if (mHalControlsPreview && !TextUtils.isEmpty(helpString)
++                && isDuplicateHelpMsg(helpMsgId)) {
++            return;
 +        }
-+        if (!TextUtils.isEmpty(displayHelp)) {
-+            showError(displayHelp);
-+        }
+         if (!TextUtils.isEmpty(helpString)) {
+             showError(helpString);
+         }
+-        mPreviewFragment.onEnrollmentHelp(helpMsgId, helpString);
 +        if (mPreviewFragment != null) {
-+            mPreviewFragment.onEnrollmentHelp(helpMsgId, displayHelp);
++            mPreviewFragment.onEnrollmentHelp(helpMsgId, helpString);
 +        }
 +    }
 +
@@ -287,73 +272,13 @@ index d520cd64f43..797429cef75 100644
 +        }
 +        if (now - mLastHelpMsgTimeMs < MIN_HELP_REPEAT_INTERVAL_MS) {
 +            return true;
-         }
--        mPreviewFragment.onEnrollmentHelp(helpMsgId, helpString);
++        }
 +        mLastHelpMsgTimeMs = now;
 +        return false;
-+    }
-+
-+    @Nullable
-+    private CharSequence resolveHalEnrollHelpString(int helpMsgId) {
-+        final int resId;
-+        switch (helpMsgId) {
-+            case 1:
-+            case 21:
-+                resId = R.string.vibeos_face_enroll_help_blurry;
-+                break;
-+            case 2:
-+                resId = R.string.vibeos_face_enroll_help_too_bright;
-+                break;
-+            case 3:
-+                resId = R.string.vibeos_face_enroll_help_too_dark;
-+                break;
-+            case 4:
-+                resId = R.string.vibeos_face_enroll_help_too_close;
-+                break;
-+            case 5:
-+                resId = R.string.vibeos_face_enroll_help_too_far;
-+                break;
-+            case 6:
-+                resId = R.string.vibeos_face_enroll_help_move_down;
-+                break;
-+            case 7:
-+                resId = R.string.vibeos_face_enroll_help_move_up;
-+                break;
-+            case 8:
-+                resId = R.string.vibeos_face_enroll_help_move_left;
-+                break;
-+            case 9:
-+                resId = R.string.vibeos_face_enroll_help_move_right;
-+                break;
-+            case 11:
-+            case 101:
-+            case 104:
-+                resId = R.string.vibeos_face_enroll_help_no_face;
-+                break;
-+            case 12:
-+                resId = R.string.vibeos_face_enroll_help_hold_still;
-+                break;
-+            case 112:
-+                resId = R.string.vibeos_face_enroll_help_look_at_screen;
-+                break;
-+            case 113:
-+            case 115:
-+                resId = R.string.vibeos_face_enroll_help_uncover_face;
-+                break;
-+            case 114:
-+                resId = R.string.vibeos_face_enroll_help_face_straight;
-+                break;
-+            case 119:
-+                resId = R.string.vibeos_face_enroll_help_already_exists;
-+                break;
-+            default:
-+                return null;
-+        }
-+        return getString(resId);
      }
  
      @Override
-@@ -199,7 +393,9 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+@@ -199,7 +328,9 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
                  msgId = R.string.security_settings_face_enroll_error_generic_dialog_message;
                  break;
          }
@@ -364,7 +289,7 @@ index d520cd64f43..797429cef75 100644
          showErrorDialog(getText(msgId), errMsgId);
      }
  
-@@ -208,10 +404,17 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
+@@ -208,10 +339,17 @@ public class FaceEnrollEnrolling extends BiometricsEnrollEnrolling {
          if (DEBUG) {
              Log.v(TAG, "Steps: " + steps + " Remaining: " + remaining);
          }

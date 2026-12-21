@@ -29,8 +29,9 @@ Change-Id: I5855740a873a4fc211d3156b2b9811fb9be8b6d8
  .../res/layout/radio_with_work_badge.xml      | 27 +++++-----
  .../res/layout/soundpicker_static_item.xml    | 17 +++++++
  packages/SoundPicker/res/values/styles.xml    | 15 +++++-
+ .../res/values/vibe_theme_colors.xml          | 17 +++++++
  .../soundpicker/RingtonePickerActivity.java   | 40 ++++++++++++++-
- 14 files changed, 239 insertions(+), 63 deletions(-)
+ 15 files changed, 256 insertions(+), 63 deletions(-)
  create mode 100644 packages/SoundPicker/res/drawable/soundpicker_add_badge_bg.xml
  create mode 100644 packages/SoundPicker/res/drawable/soundpicker_btn_filled.xml
  create mode 100644 packages/SoundPicker/res/drawable/soundpicker_btn_outlined.xml
@@ -39,6 +40,7 @@ Change-Id: I5855740a873a4fc211d3156b2b9811fb9be8b6d8
  create mode 100644 packages/SoundPicker/res/drawable/soundpicker_radio.xml
  create mode 100644 packages/SoundPicker/res/drawable/soundpicker_row_bg.xml
  create mode 100644 packages/SoundPicker/res/layout/soundpicker_static_item.xml
+ create mode 100644 packages/SoundPicker/res/values/vibe_theme_colors.xml
 
 diff --git a/packages/SoundPicker/Android.bp b/packages/SoundPicker/Android.bp
 index 2c89d6dbce56..8a3c7d71c053 100644
@@ -390,7 +392,7 @@ index 000000000000..79090731fbea
 +    android:ellipsize="marquee"
 +    android:maxLines="3" />
 diff --git a/packages/SoundPicker/res/values/styles.xml b/packages/SoundPicker/res/values/styles.xml
-index d22d9c43d0fb..d1cdb61821db 100644
+index d22d9c43d0fb..fedf43865f9b 100644
 --- a/packages/SoundPicker/res/values/styles.xml
 +++ b/packages/SoundPicker/res/values/styles.xml
 @@ -16,7 +16,20 @@
@@ -400,13 +402,13 @@ index d22d9c43d0fb..d1cdb61821db 100644
 -    <style name="PickerDialogTheme" parent="@*android:style/Theme.DeviceDefault.Settings.Dialog">
 +    <style name="PickerDialogTheme" parent="@*android:style/Theme.DeviceDefault.Dialog.Alert">
 +        <item name="android:windowBackground">@drawable/soundpicker_dialog_bg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorBackgroundFloating">#FF000000</item>
-+        <item name="android:colorPrimary">#FFF4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:textColorAlertDialogListItem">#FFF4ECDB</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:textColorAlertDialogListItem">@color/vibe_theme_cream</item>
 +        <item name="android:listDivider">@drawable/soundpicker_divider</item>
 +        <item name="android:listChoiceIndicatorSingle">@drawable/soundpicker_radio</item>
 +        <item name="android:windowElevation">0dp</item>
@@ -415,6 +417,29 @@ index d22d9c43d0fb..d1cdb61821db 100644
      </style>
  
  </resources>
+diff --git a/packages/SoundPicker/res/values/vibe_theme_colors.xml b/packages/SoundPicker/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 000000000000..4ffed10736cc
+--- /dev/null
++++ b/packages/SoundPicker/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
 diff --git a/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java b/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
 index 8c3cce4087c1..e1c31e05a02c 100644
 --- a/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java

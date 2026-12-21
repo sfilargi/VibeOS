@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: VibeOS <vibeos@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 00:00:00 +0000
-Subject: [PATCH 4/5] OpenEUICC: add ES10a addresses and SM-DS carrier eSIM
+Subject: [PATCH] OpenEUICC: add ES10a addresses and SM-DS carrier eSIM
  discovery
 
 Expose ES10a GetEuiccConfiguredAddresses (default SM-DP+ and root SM-DS) and ES11 SM-DS discovery (eventId + rspServerAddress records, stage callback cancellation, cleanup, and typed error codes) through lpac-jni.

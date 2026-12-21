@@ -21,8 +21,9 @@ Change-Id: I0549fd778bd1350f05c7974c9228b45c773c9bee
  res/layout/cert_chooser_header.xml            | 30 ++++----
  res/layout/cert_item.xml                      | 63 ++++++++---------
  res/values/styles.xml                         | 70 ++++++++++++++-----
+ res/values/vibe_theme_colors.xml              | 17 +++++
  .../android/keychain/KeyChainActivity.java    |  7 +-
- 11 files changed, 238 insertions(+), 70 deletions(-)
+ 12 files changed, 255 insertions(+), 70 deletions(-)
  create mode 100644 res/drawable/vibe_btn_filled.xml
  create mode 100644 res/drawable/vibe_btn_outlined.xml
  create mode 100644 res/drawable/vibe_dialog_bg.xml
@@ -30,6 +31,7 @@ Change-Id: I0549fd778bd1350f05c7974c9228b45c773c9bee
  create mode 100644 res/drawable/vibe_radio.xml
  create mode 100644 res/drawable/vibe_row_bg.xml
  create mode 100644 res/drawable/vibe_snackbar_bg.xml
+ create mode 100644 res/values/vibe_theme_colors.xml
 
 diff --git a/res/drawable/vibe_btn_filled.xml b/res/drawable/vibe_btn_filled.xml
 new file mode 100644
@@ -345,7 +347,7 @@ index 0f07cd5..5ef3e76 100644
      </RelativeLayout>
  </LinearLayout>
 diff --git a/res/values/styles.xml b/res/values/styles.xml
-index 6135255..a0c6311 100644
+index 6135255..2a22c98 100644
 --- a/res/values/styles.xml
 +++ b/res/values/styles.xml
 @@ -1,27 +1,63 @@
@@ -387,11 +389,11 @@ index 6135255..a0c6311 100644
 +
 +    <style name="VibeAlertDialogTheme" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:textColorAlertDialogListItem">#FFF4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:textColorAlertDialogListItem">@color/vibe_theme_cream</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:listDividerAlertDialog">@drawable/vibe_divider</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:backgroundDimEnabled">true</item>
@@ -406,7 +408,7 @@ index 6135255..a0c6311 100644
 +
 +    <style name="VibeDialogButtonPrimary" parent="@android:style/Widget.DeviceDefault.Button">
 +        <item name="android:background">@drawable/vibe_btn_filled</item>
-+        <item name="android:textColor">#FF000000</item>
++        <item name="android:textColor">@color/vibe_theme_black</item>
 +        <item name="android:textAllCaps">false</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">16sp</item>
@@ -419,7 +421,7 @@ index 6135255..a0c6311 100644
 +
 +    <style name="VibeDialogButtonSecondary" parent="@android:style/Widget.DeviceDefault.Button">
 +        <item name="android:background">@drawable/vibe_btn_outlined</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:textAllCaps">false</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">16sp</item>
@@ -429,6 +431,29 @@ index 6135255..a0c6311 100644
 +        <item name="android:stateListAnimator">@null</item>
      </style>
  </resources>
+diff --git a/res/values/vibe_theme_colors.xml b/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 0000000..4ffed10
+--- /dev/null
++++ b/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
 diff --git a/src/com/android/keychain/KeyChainActivity.java b/src/com/android/keychain/KeyChainActivity.java
 index 6cd700f..5545dc9 100644
 --- a/src/com/android/keychain/KeyChainActivity.java

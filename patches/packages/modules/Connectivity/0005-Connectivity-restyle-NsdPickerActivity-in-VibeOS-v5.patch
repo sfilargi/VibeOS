@@ -1,0 +1,213 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 15:48:39 -0800
+Subject: [PATCH] Connectivity: restyle NsdPickerActivity in VibeOS v5
+
+Style NsdPickerActivityTheme, title/progress header, and device picker
+rows in ServiceConnectivityResources with the VibeOS v5 OLED dark palette
+(#000000 surface, 1.5 dp #F4ECDB dialog border, #F26B1F progress tint)
+using @color/vibe_theme_* resources (no literal hex theme attributes).
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type,Dimens}.kt
+- packages/modules/Connectivity/service/ServiceConnectivityResources/res/values/styles.xml
+
+Change-Id: I0c4d23925ff030a5c5be08887ff38272dd1a813c
+---
+ .../res/drawable/vibe_btn_outline.xml         | 13 +++++++++
+ .../res/drawable/vibe_dialog_bg.xml           | 13 +++++++++
+ .../res/drawable/vibe_row_bg.xml              | 18 ++++++++++++
+ .../res/layout/nsd_picker_title.xml           |  2 ++
+ .../res/layout/nsd_service_list_item.xml      |  5 +++-
+ .../res/values/styles.xml                     | 28 +++++++++++++++----
+ .../res/values/vibe_theme_colors.xml          | 12 ++++++++
+ 7 files changed, 85 insertions(+), 6 deletions(-)
+ create mode 100644 service/ServiceConnectivityResources/res/drawable/vibe_btn_outline.xml
+ create mode 100644 service/ServiceConnectivityResources/res/drawable/vibe_dialog_bg.xml
+ create mode 100644 service/ServiceConnectivityResources/res/drawable/vibe_row_bg.xml
+ create mode 100644 service/ServiceConnectivityResources/res/values/vibe_theme_colors.xml
+
+diff --git a/service/ServiceConnectivityResources/res/drawable/vibe_btn_outline.xml b/service/ServiceConnectivityResources/res/drawable/vibe_btn_outline.xml
+new file mode 100644
+index 0000000000..f26b7bafc0
+--- /dev/null
++++ b/service/ServiceConnectivityResources/res/drawable/vibe_btn_outline.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <solid android:color="@color/vibe_theme_black" />
++    <stroke
++        android:width="1.5dp"
++        android:color="@color/vibe_theme_cream" />
++    <corners android:radius="999dp" />
++</shape>
+diff --git a/service/ServiceConnectivityResources/res/drawable/vibe_dialog_bg.xml b/service/ServiceConnectivityResources/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 0000000000..495bc3885a
+--- /dev/null
++++ b/service/ServiceConnectivityResources/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <solid android:color="@color/vibe_theme_black" />
++    <stroke
++        android:width="1.5dp"
++        android:color="@color/vibe_theme_cream" />
++    <corners android:radius="24dp" />
++</shape>
+diff --git a/service/ServiceConnectivityResources/res/drawable/vibe_row_bg.xml b/service/ServiceConnectivityResources/res/drawable/vibe_row_bg.xml
+new file mode 100644
+index 0000000000..6c39759e1f
+--- /dev/null
++++ b/service/ServiceConnectivityResources/res/drawable/vibe_row_bg.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#1AF4ECDB" />
++            <corners android:radius="14dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="@android:color/transparent" />
++        </shape>
++    </item>
++</selector>
+diff --git a/service/ServiceConnectivityResources/res/layout/nsd_picker_title.xml b/service/ServiceConnectivityResources/res/layout/nsd_picker_title.xml
+index 61dda352b4..551cc68318 100644
+--- a/service/ServiceConnectivityResources/res/layout/nsd_picker_title.xml
++++ b/service/ServiceConnectivityResources/res/layout/nsd_picker_title.xml
+@@ -38,6 +38,7 @@
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:paddingTop="@dimen/nsd_picker_summary_padding_top"
++            android:textColor="@color/vibe_theme_cream_muted"
+             android:textAppearance="?android:textAppearanceMedium"/>
+         <ProgressBar
+             android:id="@android:id/progress"
+@@ -46,6 +47,7 @@
+             android:layout_height="wrap_content"
+             android:paddingTop="@dimen/nsd_picker_progress_padding_top"
+             android:layout_gravity="center_horizontal"
++            android:indeterminateTint="@color/vibe_theme_orange"
+             android:text="@string/scanning_for_services_progress_description"/>
+     </LinearLayout>
+ </ScrollView>
+diff --git a/service/ServiceConnectivityResources/res/layout/nsd_service_list_item.xml b/service/ServiceConnectivityResources/res/layout/nsd_service_list_item.xml
+index b11d618b1e..93f0de1b7a 100644
+--- a/service/ServiceConnectivityResources/res/layout/nsd_service_list_item.xml
++++ b/service/ServiceConnectivityResources/res/layout/nsd_service_list_item.xml
+@@ -6,7 +6,7 @@
+     android:layout_height="wrap_content"
+     android:minHeight="?android:attr/listPreferredItemHeightSmall"
+     android:duplicateParentState="true"
+-    android:background="?android:attr/selectableItemBackground"
++    android:background="@drawable/vibe_row_bg"
+     android:paddingTop="10dp"
+     android:paddingBottom="10dp"
+     android:paddingStart="?android:attr/listPreferredItemPaddingStart"
+@@ -18,6 +18,7 @@
+         android:layout_height="24dp"
+         android:layout_gravity="center_vertical"
+         android:layout_marginEnd="24dp"
++        android:tint="@color/vibe_theme_cream"
+         android:duplicateParentState="true"
+         android:importantForAccessibility="no"/>
+     <!-- TODO: have an image content description once it is used to display different transports -->
+@@ -35,6 +36,7 @@
+             android:includeFontPadding="false"
+             android:maxLines="1"
+             android:duplicateParentState="true"
++            android:textColor="@color/vibe_theme_cream"
+             android:textAppearance="?android:attr/textAppearanceListItem"
+             android:ellipsize="marquee"
+             tools:text="Title"/>
+@@ -44,6 +46,7 @@
+             android:layout_height="wrap_content"
+             android:minHeight="16dp"
+             android:duplicateParentState="true"
++            android:textColor="@color/vibe_theme_cream_muted"
+             android:textAppearance="?android:attr/textAppearanceListItemSecondary"
+             android:maxLines="10"
+             tools:text="Summary"/>
+diff --git a/service/ServiceConnectivityResources/res/values/styles.xml b/service/ServiceConnectivityResources/res/values/styles.xml
+index da5390a7ca..c270680fa7 100644
+--- a/service/ServiceConnectivityResources/res/values/styles.xml
++++ b/service/ServiceConnectivityResources/res/values/styles.xml
+@@ -1,16 +1,34 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <style name="NsdPickerActivityTheme" parent="@style/Theme.AppCompat.DayNight.Dialog.Alert">
+-        <!-- Material3 corner radius -->
+-        <item name="dialogCornerRadius">28dp</item>
++    <style name="NsdPickerActivityTheme" parent="@style/Theme.AppCompat.Dialog.Alert">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="colorPrimary">@color/vibe_theme_cream</item>
++        <item name="colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_muted</item>
++        <item name="android:colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="dialogCornerRadius">24dp</item>
+         <item name="buttonBarButtonStyle">@style/Theme.AlertDialog.Buttons</item>
+     </style>
+     <style name="Theme.AlertDialog.Buttons" parent="@style/Widget.AppCompat.Button.ButtonBar.AlertDialog">
+         <item name="textAllCaps">false</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
++        <item name="android:background">@drawable/vibe_btn_outline</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:paddingStart">20dp</item>
++        <item name="android:paddingEnd">20dp</item>
+     </style>
+     <style name="NsdPickerTitleStyle">
+-        <item name="android:textSize">20sp</item>
+-        <item name="android:textStyle">bold</item>
++        <item name="android:textSize">22sp</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
+         <item name="android:visibility">visible</item>
+     </style>
+ </resources>
+diff --git a/service/ServiceConnectivityResources/res/values/vibe_theme_colors.xml b/service/ServiceConnectivityResources/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 0000000000..77a051d203
+--- /dev/null
++++ b/service/ServiceConnectivityResources/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_muted">#B3F4ECDB</color>
++    <color name="vibe_theme_cream_line">#59F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
+-- 
+2.47.3
+

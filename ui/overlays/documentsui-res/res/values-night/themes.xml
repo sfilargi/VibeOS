@@ -12,15 +12,15 @@
 
         <!-- Color section -->
         <item name="android:colorAccent">@color/primary</item>
-        <item name="android:colorBackground">#FF000000</item>
-        <item name="android:colorBackgroundFloating">#FF000000</item>
-        <item name="android:colorControlHighlight">#24F4ECDB</item>
+        <item name="android:colorBackground">@color/color_surface_header</item>
+        <item name="android:colorBackgroundFloating">@color/color_surface_header</item>
+        <item name="android:colorControlHighlight">@color/vibe_theme_cream_14</item>
         <item name="android:colorControlActivated">@color/primary</item>
         <item name="android:colorPrimary">@color/primary</item>
-        <item name="android:colorSecondary">#FF22211F</item>
-        <item name="android:strokeColor">#59F4ECDB</item>
-        <item name="android:textColorPrimary">#FFF4ECDB</item>
-        <item name="android:textColorSecondary">#B3F4ECDB</item>
+        <item name="android:colorSecondary">@color/list_item_selected_background_color</item>
+        <item name="android:strokeColor">@color/vibe_theme_cream_35</item>
+        <item name="android:textColorPrimary">@color/primary</item>
+        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
 
         <!-- System | Widget section -->
         <item name="android:listDivider">@*android:drawable/list_divider_material</item>

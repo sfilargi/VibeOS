@@ -16,14 +16,18 @@ Change-Id: I198d96edba343150e4b2cfefa0937bf457a30448
 ---
  OsuLogin/res/layout/osu_web_view.xml          | 22 +++++----
  OsuLogin/res/values/styles.xml                | 40 +++++++++++-----
+ OsuLogin/res/values/vibe_theme_colors.xml     | 17 +++++++
  WifiDialog/res/values/styles.xml              |  7 ++-
  .../res/color/wifi_aware_pin_box_bg_color.xml | 16 +------
  .../color/wifi_aware_pin_box_stroke_color.xml | 16 +------
  .../res/drawable/vibe_dialog_bg.xml           | 14 ++++++
  .../res/values-night/styles.xml               | 48 +------------------
  .../res/values/styles.xml                     | 43 ++++++++++++-----
- 8 files changed, 94 insertions(+), 112 deletions(-)
+ .../res/values/vibe_theme_colors.xml          | 18 +++++++
+ 10 files changed, 129 insertions(+), 112 deletions(-)
+ create mode 100644 OsuLogin/res/values/vibe_theme_colors.xml
  create mode 100644 service/ServiceWifiResources/res/drawable/vibe_dialog_bg.xml
+ create mode 100644 service/ServiceWifiResources/res/values/vibe_theme_colors.xml
 
 diff --git a/OsuLogin/res/layout/osu_web_view.xml b/OsuLogin/res/layout/osu_web_view.xml
 index 4436aab39e..fff7334cac 100644
@@ -76,14 +80,14 @@ index 4436aab39e..fff7334cac 100644
      </LinearLayout>
  </FrameLayout>
 diff --git a/OsuLogin/res/values/styles.xml b/OsuLogin/res/values/styles.xml
-index f6c233954b..e7b369ee91 100644
+index f6c233954b..4904a34bea 100644
 --- a/OsuLogin/res/values/styles.xml
 +++ b/OsuLogin/res/values/styles.xml
 @@ -1,19 +1,33 @@
 +<?xml version="1.0" encoding="utf-8"?>
  <resources>
 +    <style name="OsuActionBar" parent="@android:style/Widget.DeviceDefault.ActionBar">
-+        <item name="android:background">#FF000000</item>
++        <item name="android:background">@color/vibe_theme_black</item>
 +        <item name="android:elevation">0dp</item>
 +        <item name="android:titleTextStyle">@style/OsuActionBarTitle</item>
 +    </style>
@@ -100,7 +104,7 @@ index f6c233954b..e7b369ee91 100644
 -        -->
 +    <style name="OsuActionBarTitle"
 +           parent="@android:style/TextAppearance.DeviceDefault.Widget.ActionBar.Title">
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:textSize">20sp</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
      </style>
@@ -110,15 +114,15 @@ index f6c233954b..e7b369ee91 100644
 -        <!-- All customizations that are NOT specific to a particular API-level can go here. -->
 +    <style name="AppBaseTheme" parent="@android:style/Theme.DeviceDefault">
 +        <item name="android:forceDarkAllowed">false</item>
-+        <item name="android:windowBackground">#FF000000</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorPrimary">#FF000000</item>
-+        <item name="android:colorPrimaryDark">#FF000000</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_black</item>
++        <item name="android:colorPrimaryDark">@color/vibe_theme_black</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
 +        <item name="android:actionBarStyle">@style/OsuActionBar</item>
@@ -126,6 +130,29 @@ index f6c233954b..e7b369ee91 100644
 +
 +    <style name="AppTheme" parent="AppBaseTheme" />
  </resources>
+diff --git a/OsuLogin/res/values/vibe_theme_colors.xml b/OsuLogin/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 0000000000..4ffed10736
+--- /dev/null
++++ b/OsuLogin/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
 diff --git a/WifiDialog/res/values/styles.xml b/WifiDialog/res/values/styles.xml
 index b21e8d3590..1f8591aa55 100644
 --- a/WifiDialog/res/values/styles.xml
@@ -274,7 +301,7 @@ index 325ef71b77..005f5b9be7 100644
 +    <!-- Inherit VibeOS v5 dark definitions from values/styles.xml -->
  </resources>
 diff --git a/service/ServiceWifiResources/res/values/styles.xml b/service/ServiceWifiResources/res/values/styles.xml
-index e269c9b203..c5017a6a75 100644
+index e269c9b203..18b562dd0f 100644
 --- a/service/ServiceWifiResources/res/values/styles.xml
 +++ b/service/ServiceWifiResources/res/values/styles.xml
 @@ -14,6 +14,23 @@
@@ -285,15 +312,15 @@ index e269c9b203..c5017a6a75 100644
 +    <style name="vibe_wifi_alert_dialog" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
 +        <item name="android:forceDarkAllowed">false</item>
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorBackgroundFloating">#FF000000</item>
-+        <item name="android:colorPrimary">#FFF4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:colorControlActivated">#FFF26B1F</item>
-+        <item name="android:colorControlNormal">#FFF4ECDB</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:textColorAlertDialogListItem">#FFF4ECDB</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:textColorAlertDialogListItem">@color/vibe_theme_cream</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:backgroundDimAmount">0.6</item>
 +    </style>
@@ -305,14 +332,14 @@ index e269c9b203..c5017a6a75 100644
          <item name="android:layout_width">wrap_content</item>
          <item name="android:layout_height">wrap_content</item>
          <item name="android:textSize">14sp</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
      </style>
  
      <style name="wifi_item_content">
          <item name="android:layout_width">match_parent</item>
          <item name="android:layout_height">wrap_content</item>
          <item name="android:textSize">18sp</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
      </style>
  
      <style name="wifi_section">
@@ -332,7 +359,7 @@ index e269c9b203..c5017a6a75 100644
          <item name="android:maxLength">8</item>
          <item name="android:inputType">number</item>
 -        <item name="android:textColor">@android:color/primary_text_light</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
      </style>
  
 -    <style name="wifi_p2p_dialog2" parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert" />
@@ -349,14 +376,14 @@ index e269c9b203..c5017a6a75 100644
          <item name="android:layout_width">match_parent</item>
          <item name="android:layout_height">wrap_content</item>
 -        <item name="android:textColor">@android:color/secondary_text_light</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
          <item name="android:textSize">14sp</item>
      </style>
      <style name="wifi_p2p_dialog2_pin">
          <item name="android:layout_width">match_parent</item>
          <item name="android:layout_height">wrap_content</item>
 -        <item name="android:textColor">@android:color/primary_text_light</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
          <item name="android:textSize">18sp</item>
      </style>
  
@@ -365,7 +392,7 @@ index e269c9b203..c5017a6a75 100644
          <item name="android:layout_width">match_parent</item>
          <item name="android:layout_height">1dp</item>
 -        <item name="android:background">@android:drawable/divider_horizontal_bright</item>
-+        <item name="android:background">#59F4ECDB</item>
++        <item name="android:background">@color/vibe_theme_cream_35</item>
      </style>
  
      <style name="wifi_dialog_list_item_label">
@@ -374,7 +401,7 @@ index e269c9b203..c5017a6a75 100644
          <item name="android:layout_marginTop">14dp</item>
          <item name="android:textSize">18sp</item>
 -        <item name="android:textColor">@android:color/primary_text_light</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
      </style>
  
      <style name="wifi_dialog_list_item_content">
@@ -383,7 +410,7 @@ index e269c9b203..c5017a6a75 100644
          <item name="android:layout_marginRight">24dp</item>
          <item name="android:textSize">14sp</item>
 -        <item name="android:textColor">@android:color/secondary_text_light</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
      </style>
  
 -    <style name="wifi_aware_pairing_display_dialog" parent="@android:style/Theme.DeviceDefault.Light.Dialog.Alert" />
@@ -391,6 +418,30 @@ index e269c9b203..c5017a6a75 100644
 +    <style name="wifi_aware_pairing_display_dialog" parent="@style/vibe_wifi_alert_dialog" />
 +    <style name="wifi_aware_pairing_keypad_dialog" parent="@style/vibe_wifi_alert_dialog" />
  </resources>
+diff --git a/service/ServiceWifiResources/res/values/vibe_theme_colors.xml b/service/ServiceWifiResources/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 0000000000..4cabd3b7cb
+--- /dev/null
++++ b/service/ServiceWifiResources/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_35">#59F4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
 -- 
 2.47.3
 

@@ -12,12 +12,12 @@ instead of pinning sdk_version 28 to bypass overlayable enforcement.
  1 file changed, 160 insertions(+)
 
 diff --git a/app-common/src/main/res/values/overlayable.xml b/app-common/src/main/res/values/overlayable.xml
-index 733f039..d66f4ce 100644
+index 27cff19..4f8fa22 100644
 --- a/app-common/src/main/res/values/overlayable.xml
 +++ b/app-common/src/main/res/values/overlayable.xml
-@@ -4,6 +4,166 @@
-         <policy type="system|product|vendor">
+@@ -5,6 +5,166 @@
              <item type="integer" name="config_es10x_mss_default" />
+             <item type="bool" name="config_forceSingleEuiccSlot" />
              <item type="bool" name="config_force_light_mode" />
 +            <item type="color" name="m3_sys_color_dark_background" />
 +            <item type="color" name="m3_sys_color_dark_error" />

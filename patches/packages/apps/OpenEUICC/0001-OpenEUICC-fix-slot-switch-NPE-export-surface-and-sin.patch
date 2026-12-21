@@ -1,14 +1,14 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: VibeOS <vibeos@users.noreply.github.com>
 Date: Mon, 14 Dec 2026 00:00:00 +0000
-Subject: [PATCH 1/5] OpenEUICC: fix slot-switch NPE, export surface, and macan
- SEP slot mapping
+Subject: [PATCH] OpenEUICC: fix slot-switch NPE, export surface, and
+ single-eUICC slot overlay
 
 Evaluate hasInternalEuicc dynamically in OpenEuiccService.shouldIgnoreSlot()
 using a single uiccCardsInfoCompat snapshot and safe-call ?.isRemovable ?: true
-instead of force-unwrapping !! so switching slot 1 between eSIM and physical
-SIM 2 (or transient/absent slots) never throws NullPointerException or gets
-stuck on a stale lazy boolean (A-4).
+instead of force-unwrapping !! so switching a muxed slot between eSIM and
+physical SIM (or transient/absent slots) never throws NullPointerException or
+gets stuck on a stale lazy boolean (A-4).
 
 Unexport DownloadWizardActivity and DirectProfileDownloadActivity so external
 lpa: links always pass through DeepLinkConfirmationActivity (and system LUI
@@ -16,17 +16,19 @@ flows pass through BIND_EUICC_SERVICE-guarded LuiActivity), and guard
 LPAString.parse() in DownloadWizardActivity.handleDeepLink() with runCatching
 so malformed URIs finish cleanly instead of crashing (A-5).
 
-Disable android:allowBackup on the privileged platform-signed app and hide the
-3-arg SlotMappingFragment menu item on Oplus SEP hardware-muxed devices
-(ro.vendor.oplus.esim.support == "2" without MEP), remaining a no-op on other
-devices (A-9).
+Disable android:allowBackup on the privileged platform-signed app and replace
+vendor-property checks with an overlayable boolean config_forceSingleEuiccSlot
+(default false) to hide the 3-arg SlotMappingFragment menu item on hardware-
+muxed single-eUICC devices without MEP (A-9).
 ---
  app-common/src/main/AndroidManifest.xml       |  4 ++--
  .../ui/wizard/DownloadWizardActivity.kt       | 20 ++++++++++++++-----
+ app-common/src/main/res/values/config.xml     |  2 ++
+ .../src/main/res/values/overlayable.xml       |  1 +
  app/src/main/AndroidManifest.xml              |  2 +-
  .../openeuicc/service/OpenEuiccService.kt     | 15 +++++++-------
- .../openeuicc/ui/PrivilegedMainActivity.kt    |  7 ++++++-
- 5 files changed, 32 insertions(+), 16 deletions(-)
+ .../openeuicc/ui/PrivilegedMainActivity.kt    |  6 +++++-
+ 7 files changed, 34 insertions(+), 16 deletions(-)
 
 diff --git a/app-common/src/main/AndroidManifest.xml b/app-common/src/main/AndroidManifest.xml
 index 8128f52..b80e863 100644
@@ -101,6 +103,29 @@ index acd690b..d6f3869 100644
      }
  
      override fun onProvideAssistContent(outContent: AssistContent?) {
+diff --git a/app-common/src/main/res/values/config.xml b/app-common/src/main/res/values/config.xml
+index ff4cd2f..523b56f 100644
+--- a/app-common/src/main/res/values/config.xml
++++ b/app-common/src/main/res/values/config.xml
+@@ -6,4 +6,6 @@
+       for eUICCs that mishandle small LoadBPP STORE DATA chains.
+     -->
+     <integer name="config_es10x_mss_default">63</integer>
++    <!-- When overlaid to true by a device overlay on hardware-muxed SEP eUICC devices, hide the slot mapping dialog. -->
++    <bool name="config_forceSingleEuiccSlot">false</bool>
+ </resources>
+diff --git a/app-common/src/main/res/values/overlayable.xml b/app-common/src/main/res/values/overlayable.xml
+index 85d5fec..7b9f684 100644
+--- a/app-common/src/main/res/values/overlayable.xml
++++ b/app-common/src/main/res/values/overlayable.xml
+@@ -3,6 +3,7 @@
+     <overlayable name="OpenEUICC">
+         <policy type="system|product|vendor">
+             <item type="integer" name="config_es10x_mss_default" />
++            <item type="bool" name="config_forceSingleEuiccSlot" />
+         </policy>
+     </overlayable>
+ </resources>
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
 index b890eab..3ae1d23 100644
 --- a/app/src/main/AndroidManifest.xml
@@ -148,27 +173,25 @@ index df42e0f..4e2c5e5 100644
      private data class EuiccChannelManagerContext(
          val euiccChannelManagerService: EuiccChannelManagerService
 diff --git a/app/src/main/java/im/angry/openeuicc/ui/PrivilegedMainActivity.kt b/app/src/main/java/im/angry/openeuicc/ui/PrivilegedMainActivity.kt
-index 90956e1..0b07e5b 100644
+index 90956e1..44c1f71 100644
 --- a/app/src/main/java/im/angry/openeuicc/ui/PrivilegedMainActivity.kt
 +++ b/app/src/main/java/im/angry/openeuicc/ui/PrivilegedMainActivity.kt
-@@ -1,6 +1,8 @@
+@@ -1,5 +1,6 @@
  package im.angry.openeuicc.ui
  
 +import android.content.pm.PackageManager
  import android.os.Build
-+import android.os.SystemProperties
  import android.view.Menu
  import android.view.MenuItem
- import android.widget.Toast
-@@ -12,7 +14,10 @@ class PrivilegedMainActivity : MainActivity() {
+@@ -12,7 +13,10 @@ class PrivilegedMainActivity : MainActivity() {
          super.onCreateOptionsMenu(menu)
          menuInflater.inflate(R.menu.activity_main_privileged, menu)
  
 -        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-+        val isOplusMuxedSep =
-+            SystemProperties.get("ro.vendor.oplus.esim.support", "") == "2" &&
++        val forceSingleEuiccSlot =
++            resources.getBoolean(R.bool.config_forceSingleEuiccSlot) &&
 +                !packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_EUICC_MEP)
-+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || isOplusMuxedSep) {
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || forceSingleEuiccSlot) {
              menu.findItem(R.id.slot_mapping).isVisible = false
          }
  

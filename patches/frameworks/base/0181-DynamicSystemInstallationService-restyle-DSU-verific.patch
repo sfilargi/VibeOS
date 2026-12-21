@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 15:43:43 -0800
+Subject: [PATCH] DynamicSystemInstallationService: restyle DSU verification to
+ VibeOS v5
+
+Replace Theme.Material.Light.Dialog.NoActionBar on VerificationActivity with
+a dark transparent VibeOS v5 theme using @color/vibe_theme_* resources and
+recolor ic_system_update_googblue_24dp to VibeOS v5 cream (#F4ECDB).
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+- frameworks/base/core/res/res/values/themes_material.xml
+
+Change-Id: I2426d3debf0b16974ea669848b1b8809993a34a4
+---
+ .../AndroidManifest.xml                       |  2 +-
+ .../ic_system_update_googblue_24dp.xml        |  2 +-
+ .../res/values/themes.xml                     | 27 +++++++++++++++++++
+ .../res/values/vibe_theme_colors.xml          | 11 ++++++++
+ 4 files changed, 40 insertions(+), 2 deletions(-)
+ create mode 100644 packages/DynamicSystemInstallationService/res/values/themes.xml
+ create mode 100644 packages/DynamicSystemInstallationService/res/values/vibe_theme_colors.xml
+
+diff --git a/packages/DynamicSystemInstallationService/AndroidManifest.xml b/packages/DynamicSystemInstallationService/AndroidManifest.xml
+index 776bf2b761ce..8f1a9bcb63fe 100644
+--- a/packages/DynamicSystemInstallationService/AndroidManifest.xml
++++ b/packages/DynamicSystemInstallationService/AndroidManifest.xml
+@@ -26,7 +26,7 @@
+         <activity android:name=".VerificationActivity"
+             android:exported="true"
+             android:permission="android.permission.INSTALL_DYNAMIC_SYSTEM"
+-            android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar"
++            android:theme="@style/Theme.DynSystem.VibeTransparent"
+             android:process=":dynsystem">
+             <intent-filter>
+                 <action android:name="android.os.image.action.START_INSTALL" />
+diff --git a/packages/DynamicSystemInstallationService/res/drawable/ic_system_update_googblue_24dp.xml b/packages/DynamicSystemInstallationService/res/drawable/ic_system_update_googblue_24dp.xml
+index acf1567ab7fe..8d116a351928 100644
+--- a/packages/DynamicSystemInstallationService/res/drawable/ic_system_update_googblue_24dp.xml
++++ b/packages/DynamicSystemInstallationService/res/drawable/ic_system_update_googblue_24dp.xml
+@@ -5,5 +5,5 @@
+     android:viewportHeight="24">
+   <path
+       android:pathData="M17,1.01L7,1c-1.1,0 -2,0.9 -2,2v18c0,1.1 0.9,2 2,2h10c1.1,0 2,-0.9 2,-2L19,3c0,-1.1 -0.9,-1.99 -2,-1.99zM17,19L7,19L7,5h10v14zM16,13h-3L13,8h-2v5L8,13l4,4 4,-4z"
+-      android:fillColor="#4285F4"/>
++      android:fillColor="#FFF4ECDB"/>
+ </vector>
+diff --git a/packages/DynamicSystemInstallationService/res/values/themes.xml b/packages/DynamicSystemInstallationService/res/values/themes.xml
+new file mode 100644
+index 000000000000..3a74e7983882
+--- /dev/null
++++ b/packages/DynamicSystemInstallationService/res/values/themes.xml
+@@ -0,0 +1,27 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ VibeOS v5 dark transparent theme for DSU VerificationActivity so launching
++  ~ KeyguardManager credential confirmation never flashes a light Material dialog.
++  ~ References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
++  -->
++<resources>
++    <style name="Theme.DynSystem.VibeTransparent" parent="@android:style/Theme.DeviceDefault.NoActionBar">
++        <item name="android:windowBackground">@android:color/transparent</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundCacheHint">@null</item>
++        <item name="android:windowIsTranslucent">true</item>
++        <item name="android:windowNoTitle">true</item>
++        <item name="android:windowAnimationStyle">@null</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:statusBarColor">@android:color/transparent</item>
++        <item name="android:navigationBarColor">@android:color/transparent</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
++</resources>
+diff --git a/packages/DynamicSystemInstallationService/res/values/vibe_theme_colors.xml b/packages/DynamicSystemInstallationService/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 000000000000..ea42aaeff73c
+--- /dev/null
++++ b/packages/DynamicSystemInstallationService/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
+-- 
+2.47.3
+

@@ -218,7 +218,13 @@ private fun RecentsTaskCard(
     val dismissProgress = ((-dragOffsetY.value) / dismissThresholdPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
     val cardAlpha = (1f - dismissProgress * 0.55f).coerceIn(0.25f, 1f)
 
-    val tool = remember(task.packageName) { LauncherCatalogSpec.resolveTool(task.packageName) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cameraPackages = remember(context) {
+        org.vibeos.launcher.resolveSystemCameraPackages(context)
+    }
+    val tool = remember(task.packageName, cameraPackages) {
+        LauncherCatalogSpec.resolveTool(task.packageName, cameraPackages)
+    }
     val icon = remember(tool) { tool.toVibeIcon() }
     val monogram = remember(task.label) { LauncherCatalogSpec.monogramChar(task.label).toString() }
     val taskClass = remember(task.componentName) {

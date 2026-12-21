@@ -56,7 +56,7 @@ object PhotoZoomMath {
     }
 
     /**
-     * Maximum zoom scale matching stock photo viewers (at least [DEFAULT_MAX_SCALE], up to 2x
+     * Maximum zoom scale standard 2x double-tap zoom (at least [DEFAULT_MAX_SCALE], up to 2x
      * native 1:1 pixel zoom for high-resolution camera captures, capped at [HARD_MAX_SCALE]).
      */
     fun maxScaleFor(

@@ -23,7 +23,7 @@ class LauncherCatalogSpecTest {
             "org.vibeos.people" to KnownTool.People,
             "com.android.contacts" to KnownTool.People,
             "org.vibeos.mail" to KnownTool.Mail,
-            "com.oplus.camera" to KnownTool.Camera,
+            "org.vibeos.camera" to KnownTool.Camera,
             "com.android.camera2" to KnownTool.Camera,
             "org.vibeos.photos" to KnownTool.Photos,
             "com.android.gallery3d" to KnownTool.Photos,
@@ -48,6 +48,18 @@ class LauncherCatalogSpecTest {
         for ((pkg, tool) in expected) {
             assertEquals("Package $pkg should map to $tool", tool, LauncherCatalogSpec.resolveTool(pkg))
         }
+    }
+
+    @Test
+    fun dynamicStillImageCameraPackageMapsToCameraTool() {
+        assertEquals(KnownTool.Monogram, LauncherCatalogSpec.resolveTool("com.example.devicecamera"))
+        assertEquals(
+            KnownTool.Camera,
+            LauncherCatalogSpec.resolveTool(
+                packageName = "com.example.devicecamera",
+                cameraPackages = setOf("com.example.devicecamera"),
+            ),
+        )
     }
 
     @Test
@@ -80,7 +92,7 @@ class LauncherCatalogSpecTest {
             AppEntrySpec(LauncherCatalogSpec.LAUNCHER_PACKAGE, ".MainActivity", 0L, "RamsOS", false),
             AppEntrySpec("com.example.transit", ".Main", 0L, "Transit", false),
             AppEntrySpec("com.example.auth", ".Main", 0L, "authenticator", false),
-            AppEntrySpec("com.oplus.camera", ".Camera", 0L, "Camera", false),
+            AppEntrySpec("org.vibeos.camera", ".Camera", 0L, "Camera", false),
         )
         val sorted = LauncherCatalogSpec.sortAllApps(entries)
         assertEquals(listOf("authenticator", "Camera", "Transit"), sorted.map { it.label })
@@ -92,7 +104,7 @@ class LauncherCatalogSpecTest {
         val ramsPhone = AppEntrySpec("org.vibeos.phone", ".PhoneActivity", 0L, "Phone", false)
         val workPhone = AppEntrySpec("org.vibeos.phone", ".PhoneActivity", 10L, "Phone", true)
         val messages = AppEntrySpec("com.android.messaging", ".Main", 0L, "Messages", false)
-        val camera = AppEntrySpec("com.oplus.camera", ".Camera", 0L, "Camera", false)
+        val camera = AppEntrySpec("org.vibeos.camera", ".Camera", 0L, "Camera", false)
         val notes = AppEntrySpec("org.vibeos.notes", ".NotesActivity", 0L, "Notes", false)
         val maps = AppEntrySpec("org.vibeos.maps", ".MapsActivity", 0L, "Maps", false)
         val browser = AppEntrySpec("org.vibeos.browser", ".Main", 0L, "Browser", false)
@@ -113,7 +125,7 @@ class LauncherCatalogSpecTest {
     @Test
     fun customPrimaryToolsCodecAndResolutionPreserveUserOrder() {
         val browser = AppEntrySpec("org.vibeos.browser", ".Main", 0L, "Browser", false)
-        val camera = AppEntrySpec("com.oplus.camera", ".Camera", 0L, "Camera", false)
+        val camera = AppEntrySpec("org.vibeos.camera", ".Camera", 0L, "Camera", false)
         val bank = AppEntrySpec("com.example.bank", ".Main", 0L, "Bank", false)
 
         val encoded = LauncherCatalogSpec.encodePrimaryKeys(
@@ -179,7 +191,7 @@ class LauncherCatalogSpecTest {
                 AppEntrySpec("org.vibeos.browser", ".Main", 0L, "Browser", false),
                 AppEntrySpec("org.vibeos.calculator", ".Main", 0L, "Calculator", false),
                 AppEntrySpec("org.vibeos.calendar", ".Main", 0L, "Calendar", false),
-                AppEntrySpec("com.oplus.camera", ".Main", 0L, "Camera", false),
+                AppEntrySpec("org.vibeos.camera", ".Main", 0L, "Camera", false),
                 AppEntrySpec("com.example.art", ".Main", 0L, "Art", false),
                 AppEntrySpec("com.example.one", ".Main", 0L, "1Password", false),
             ),

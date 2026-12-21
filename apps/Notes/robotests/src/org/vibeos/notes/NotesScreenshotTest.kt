@@ -75,8 +75,8 @@ class NotesScreenshotTest {
                     )
                 }
             }
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             bmp.recycle()
         }
 
@@ -98,14 +98,14 @@ class NotesScreenshotTest {
                     )
                 }
             }
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             bmp.recycle()
         }
     }
 
     @Test
-    fun captureNativeV5ScreensAtMacanResolution() {
+    fun captureNativeV5ScreensAtReferenceResolution() {
         if (RamsScreenshotRule.requestedV5Screens() != null) return
 
         val notes = mockupNotes()
@@ -171,8 +171,8 @@ class NotesScreenshotTest {
 
         for ((name, content) in captures) {
             val bmp = screenshotRule.captureScreen(name, content)
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             bmp.recycle()
         }
     }

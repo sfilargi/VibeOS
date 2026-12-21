@@ -57,7 +57,7 @@ class HomeWallpaperWindowTest {
         val window = activity.window
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
 
-        // Home keeps the status bar visible (stock OxygenOS behaviour) so the first top-edge
+        // Home keeps the status bar visible (VibeOS Home behaviour) so the first top-edge
         // swipe reaches SystemUI directly instead of only revealing a hidden status bar.
         assertEquals(
             "MainActivity must keep status bars visible with BEHAVIOR_DEFAULT",

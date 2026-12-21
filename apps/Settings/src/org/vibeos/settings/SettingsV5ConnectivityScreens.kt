@@ -134,7 +134,7 @@ fun SetWifiScreen(
     onOpenCarrier: () -> Unit = {},
     onToggleMobileData: (Boolean) -> Unit = {},
     onOpenEsimManager: () -> Unit = {},
-    onOpenEsimSwitch: () -> Unit = {},
+    onLaunchDeviceEntry: (DeviceSettingsEntry) -> Unit = {},
 ) {
     ListScreen(
         header = {
@@ -217,15 +217,17 @@ fun SetWifiScreen(
                 ),
             )
         }
-        if (state.showProductionMobileRows && state.hasEsimSwitch) {
-            SettingsEntryRow(
-                SettingsEntry(
-                    VibeIcons.SimCard,
-                    "SIM 2 and eSIM switch",
-                    state.esimSlotSummary,
-                    onClick = onOpenEsimSwitch,
-                ),
-            )
+        if (state.showProductionMobileRows && state.networkDeviceEntries.isNotEmpty()) {
+            state.networkDeviceEntries.forEach { entry ->
+                SettingsEntryRow(
+                    SettingsEntry(
+                        VibeIcons.SimCard,
+                        entry.title,
+                        entry.summary.orEmpty(),
+                        onClick = { onLaunchDeviceEntry(entry) },
+                    ),
+                )
+            }
         }
     }
 }

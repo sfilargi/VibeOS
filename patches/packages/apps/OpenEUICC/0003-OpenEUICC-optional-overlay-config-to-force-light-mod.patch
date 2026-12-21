@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: VibeOS <vibeos@users.noreply.github.com>
 Date: Wed, 16 Dec 2026 00:00:00 +0000
-Subject: [PATCH 3/5] OpenEUICC: optional overlay config to force light mode
+Subject: [PATCH] OpenEUICC: optional overlay config to force light mode
 
 Add an overlayable config_force_light_mode boolean (default false) so a
 light-only system theme overlay can pin AppCompat to MODE_NIGHT_NO,
@@ -39,24 +39,24 @@ index 6cd22ce..540f1cd 100644
          DynamicColors.applyToActivitiesIfAvailable(this)
      }
 diff --git a/app-common/src/main/res/values/config.xml b/app-common/src/main/res/values/config.xml
-index ff4cd2f..0bba2b1 100644
+index 523b56f..04a758b 100644
 --- a/app-common/src/main/res/values/config.xml
 +++ b/app-common/src/main/res/values/config.xml
-@@ -6,4 +6,6 @@
-       for eUICCs that mishandle small LoadBPP STORE DATA chains.
-     -->
+@@ -8,4 +8,6 @@
      <integer name="config_es10x_mss_default">63</integer>
+     <!-- When overlaid to true by a device overlay on hardware-muxed SEP eUICC devices, hide the slot mapping dialog. -->
+     <bool name="config_forceSingleEuiccSlot">false</bool>
 +    <!-- When overlaid to true by a light-only system theme, force AppCompat night mode off. -->
 +    <bool name="config_force_light_mode">false</bool>
  </resources>
 diff --git a/app-common/src/main/res/values/overlayable.xml b/app-common/src/main/res/values/overlayable.xml
-index 85d5fec..733f039 100644
+index 7b9f684..27cff19 100644
 --- a/app-common/src/main/res/values/overlayable.xml
 +++ b/app-common/src/main/res/values/overlayable.xml
-@@ -3,6 +3,7 @@
-     <overlayable name="OpenEUICC">
+@@ -4,6 +4,7 @@
          <policy type="system|product|vendor">
              <item type="integer" name="config_es10x_mss_default" />
+             <item type="bool" name="config_forceSingleEuiccSlot" />
 +            <item type="bool" name="config_force_light_mode" />
          </policy>
      </overlayable>

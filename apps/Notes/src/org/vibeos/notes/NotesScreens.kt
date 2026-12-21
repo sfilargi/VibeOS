@@ -764,7 +764,7 @@ fun NoteEditorContent(
             title = "",
             nav = HeaderNav.back(onBack),
         ) {
-            // Done, as stock OnePlus Notes' tick (owner 2026-12-19: "It should mean done"): saves
+            // Done tick (owner 2026-12-19: "It should mean done"): saves
             // the note, puts the keyboard away and stops editing.
             CircleIconButton(
                 icon = VibeIcons.Check,

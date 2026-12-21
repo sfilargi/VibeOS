@@ -28,7 +28,7 @@ For each user-visible app under `vendor/vibeos/apps/<App>/`:
 
 ### On-phone verification
 
-After flashing a macan build:
+After flashing a device build:
 1. Open **Settings → Apps → See all apps** (including **Show system**) and verify every VibeOS app shows its black-and-cream v5 adaptive icon instead of the default green Android robot.
 2. Open **Settings → Apps → Default apps**, **App info**, a **Share sheet**, a **Permission dialog**, and **Recents** to confirm the adaptive icon renders cleanly at all system icon sizes and masks.
 3. Enable themed/monochrome icons (if enabled in wallpaper/style) and verify the `<monochrome>` layer tints cleanly.

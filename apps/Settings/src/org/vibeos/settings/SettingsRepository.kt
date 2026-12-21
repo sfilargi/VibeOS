@@ -30,6 +30,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.hardware.biometrics.BiometricManager
+import android.hardware.display.ColorDisplayManager
 import android.hardware.display.DisplayManager
 import android.hardware.fingerprint.FingerprintManager
 import android.icu.text.NumberingSystem
@@ -53,6 +54,7 @@ import android.os.LocaleList
 import android.os.PowerManager
 import android.os.ServiceManager
 import android.os.StatFs
+import android.os.Vibrator
 import android.os.SystemClock
 import android.os.SystemProperties
 import android.os.UserHandle
@@ -106,37 +108,10 @@ object SettingsIntents {
         .setPackage(AospSettingsTargets.PKG_AOSP_SETTINGS)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    fun screenColorTemperatureIntent(): Intent =
-        Intent(OplusDisplayCctContract.ACTION_SCREEN_COLOR_TEMPERATURE)
-            .setComponent(
-                ComponentName(
-                    AospSettingsTargets.PKG_AOSP_SETTINGS,
-                    OplusDisplayCctContract.ACTIVITY_SCREEN_COLOR_TEMPERATURE,
-                ),
-            )
+    fun deviceHardwareEntryIntent(entry: DeviceSettingsEntry): Intent =
+        Intent(DeviceHardwareSettingsContract.ACTION_DEVICE_HARDWARE_SETTINGS)
+            .setComponent(ComponentName(entry.packageName, entry.className))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
-    fun screenColorTemperatureFallbackIntent(): Intent =
-        Intent(AospSettingsTargets.ACTION_DISPLAY_SETTINGS)
-            .setPackage(AospSettingsTargets.PKG_AOSP_SETTINGS)
-            .putExtra(
-                AospSettingsTargets.EXTRA_FRAGMENT_ARG_KEY,
-                OplusDisplayCctContract.PREF_KEY_SCREEN_COLOR_TEMPERATURE,
-            )
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
-    fun plusKeyIntent(): Intent = Intent(MacanHardwareKeys.ACTION_PLUS_KEY_SETTINGS)
-        .setPackage(MacanHardwareKeys.PKG_PLUS_KEY)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
-    fun plusKeyFallbackIntent(): Intent = Intent()
-        .setComponent(
-            ComponentName(
-                MacanHardwareKeys.PKG_PLUS_KEY,
-                MacanHardwareKeys.ACT_PLUS_KEY_SETTINGS,
-            ),
-        )
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     fun credentialProviderSettingsIntent(): Intent = Intent()
         .setComponent(
@@ -162,9 +137,10 @@ object SettingsIntents {
  * Live Android platform controller backing [RamsSettings].
  *
  * Reads and writes real AOSP 17 system settings, hardware managers, RamsKeyboard
- * Settings.Secure sync keys, Do Not Disturb Modes policy/schedules, and OnePlus 15R (`macan`)
- * companion hardware keys. Every write or launch returns [SettingsActionResult] with its real
- * cause on failure — no silent swallowing, no retries, no fallbacks.
+ * Settings.Secure sync keys, Do Not Disturb Modes policy/schedules, and dynamically discovered
+ * device-provided hardware activities ([DeviceHardwareSettingsContract]). Every write or launch
+ * returns [SettingsActionResult] with its real cause on failure — no silent swallowing, no
+ * retries, no fallbacks.
  */
 class SettingsRepository(
     private val context: Context,
@@ -186,6 +162,10 @@ class SettingsRepository(
 
     private val displayManager: DisplayManager? =
         context.getSystemService(DisplayManager::class.java)
+    private val colorDisplayManager: ColorDisplayManager? =
+        context.getSystemService(ColorDisplayManager::class.java)
+    private val vibrator: Vibrator? =
+        context.getSystemService(Vibrator::class.java)
     private val audioManager: AudioManager? =
         context.getSystemService(AudioManager::class.java)
     private val connectivityManager: ConnectivityManager? =
@@ -280,9 +260,6 @@ class SettingsRepository(
     private fun isLinearBrightness(): Boolean =
         SystemProperties.getBoolean(SettingsLogic.PROP_BRIGHTNESS_LINEAR, false)
 
-    private fun isOplusCctEnabled(): Boolean =
-        SystemProperties.getBoolean(OplusDisplayCctContract.PROP_OPLUS_CCT, false)
-
     fun recordDiscoveredBluetoothDevice(device: BluetoothDevice) {
         val address = device.address ?: return
         @SuppressLint("MissingPermission")
@@ -336,37 +313,44 @@ class SettingsRepository(
             Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
             userId,
         ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
-        val hasOplusCct = isOplusCctEnabled()
-        // Owner decision (r19-display-cct): Adaptive tone defaults ON (1) when unset.
-        val adaptiveToneOn = Settings.System.getIntForUser(
+        val showDisplayWhiteBalance = runCatching {
+            ColorDisplayManager.isDisplayWhiteBalanceAvailable(context)
+        }.getOrDefault(false)
+        val adaptiveToneOn = if (showDisplayWhiteBalance) {
+            runCatching { colorDisplayManager?.isDisplayWhiteBalanceEnabled }
+                .getOrNull()
+                ?: (Settings.Secure.getIntForUser(
+                    cr,
+                    AospDisplayColorContract.SECURE_DISPLAY_WHITE_BALANCE_ENABLED,
+                    1,
+                    userId,
+                ) == 1)
+        } else {
+            false
+        }
+        val nightLightOn = runCatching {
+            colorDisplayManager?.isNightDisplayActivated
+        }.getOrNull() ?: (Settings.Secure.getIntForUser(
             cr,
-            OplusDisplayCctContract.SYS_ADAPTIVE_TONE,
-            1,
-            userId,
-        ) == 1
-        val nightLightOn = Settings.Secure.getIntForUser(
-            cr,
-            OplusDisplayCctContract.SECURE_NIGHT_DISPLAY_ACTIVATED,
+            AospDisplayColorContract.SECURE_NIGHT_DISPLAY_ACTIVATED,
             0,
             userId,
-        ) == 1
-        val displayLevel = Settings.System.getFloatForUser(
+        ) == 1)
+        val availableColorModes = runCatching {
+            context.resources.getIntArray(com.android.internal.R.array.config_availableColorModes).toList()
+        }.getOrDefault(emptyList())
+        val activeColorMode = runCatching {
+            colorDisplayManager?.colorMode
+        }.getOrNull() ?: availableColorModes.firstOrNull() ?: AospDisplayColorContract.COLOR_MODE_NATURAL
+        val doubleTapToWakeSupported = runCatching {
+            context.resources.getBoolean(com.android.internal.R.bool.config_supportDoubleTapWake)
+        }.getOrDefault(false)
+        val doubleTapToWakeOn = Settings.Secure.getIntForUser(
             cr,
-            OplusDisplayCctContract.SYS_DISPLAY_LEVEL,
-            OplusDisplayCctContract.LEVEL_DEFAULT,
+            Settings.Secure.DOUBLE_TAP_TO_WAKE,
+            if (doubleTapToWakeSupported) 1 else 0,
             userId,
-        )
-        val eyeprotectRgb = Settings.System.getStringForUser(
-            cr,
-            OplusDisplayCctContract.SYS_EYEPROTECT_RGB,
-            userId,
-        )
-        val colorTempSummary = OplusDisplayCctContract.colorTemperatureSummary(
-            nightLightOn = nightLightOn,
-            adaptiveToneOn = adaptiveToneOn,
-            displayLevel = displayLevel,
-            eyeprotectRgb = eyeprotectRgb,
-        )
+        ) != 0
         val screenOffMs = Settings.System.getIntForUser(
             cr,
             Settings.System.SCREEN_OFF_TIMEOUT,
@@ -450,6 +434,13 @@ class SettingsRepository(
             1,
             userId,
         ) != 0
+        val hasVibrator = runCatching { vibrator?.hasVibrator() == true }.getOrDefault(false)
+        val hapticIntensity = Settings.System.getIntForUser(
+            cr,
+            AospHapticsContract.SYS_HAPTIC_FEEDBACK_INTENSITY,
+            AospHapticsContract.INTENSITY_MEDIUM,
+            userId,
+        ).coerceIn(AospHapticsContract.INTENSITY_OFF, AospHapticsContract.INTENSITY_HIGH)
         val dialPadTonesOn = Settings.System.getIntForUser(
             cr,
             Settings.System.DTMF_TONE_WHEN_DIALING,
@@ -517,8 +508,16 @@ class SettingsRepository(
 
         // Domain readers
         val userName = readCurrentUserName()
-        val hardware = readMacanHardwareState(userId)
-        val internet = readInternetState(userId = userId, wifiScanning = wifiScanning, wifiError = wifiError)
+        val deviceHardwareEntries = queryDeviceSettingsEntries()
+        val internet = readInternetState(
+            userId = userId,
+            wifiScanning = wifiScanning,
+            wifiError = wifiError,
+            networkDeviceEntries = DeviceHardwareSettingsContract.entriesForCategory(
+                deviceHardwareEntries,
+                DeviceHardwareSettingsContract.CATEGORY_NETWORK,
+            ),
+        )
         val bluetooth = readBluetoothState(userId = userId)
         val launchableApps = queryLaunchableApps()
         val dndSummaries = dndBackend.loadOverviewSummaries(launchableApps)
@@ -528,7 +527,7 @@ class SettingsRepository(
         val safety = readSafetyState(userId, userName)
         val system = readSystemState(userId, userName)
         val about = readAboutState(safety.medicalInfoSummary ?: safety.emergencyContactsSummary)
-        val battery = readBatteryState(userId, hardware, powerSaveMode)
+        val battery = readBatteryState(userId, powerSaveMode)
         val storage = readStorageState(userId)
         val security = readSecurityState(userId, deviceSecure, lockKind, hasFp, fpCount, about.securityPatch, system.systemUpdateSummary)
         val location = readLocationState()
@@ -548,7 +547,16 @@ class SettingsRepository(
                 brightnessPercent = brightnessPercent,
                 autoBrightness = autoBrightness,
                 adaptiveToneOn = adaptiveToneOn,
-                colorTemperatureSummary = colorTempSummary,
+                showDisplayWhiteBalance = showDisplayWhiteBalance,
+                availableColorModes = availableColorModes,
+                activeColorMode = activeColorMode,
+                colorModeLabel = AospDisplayColorContract.colorModeLabel(activeColorMode),
+                doubleTapToWakeSupported = doubleTapToWakeSupported,
+                doubleTapToWakeOn = doubleTapToWakeOn,
+                displayDeviceEntries = DeviceHardwareSettingsContract.entriesForCategory(
+                    deviceHardwareEntries,
+                    DeviceHardwareSettingsContract.CATEGORY_DISPLAY,
+                ),
                 screenOffChoice = SettingsLogic.screenOffChoiceForTimeoutMs(screenOffMs),
                 textSizeChoice = SettingsLogic.textSizeChoiceForFontScale(fontScale),
                 fontSizePercent = SettingsLogic.fontScaleToPercent(fontScale),
@@ -571,7 +579,6 @@ class SettingsRepository(
                 outlineButtonsOn = true,
                 showOutlineButtonsRow = false,
                 showAutoBrightness = true,
-                showOplusColorControls = hasOplusCct,
             ),
             sound = SoundState(
                 ringingPercent = ringPct,
@@ -580,6 +587,8 @@ class SettingsRepository(
                 alarmsPercent = alarmPct,
                 vibrateOn = vibrateOn,
                 touchFeedbackOn = touchFeedbackOn,
+                hapticIntensity = hapticIntensity,
+                showHapticIntensity = hasVibrator,
                 dialPadTonesOn = dialPadTonesOn,
                 screenLockSoundOn = screenLockSoundOn,
                 chargingSoundsOn = chargingSoundsOn,
@@ -634,8 +643,8 @@ class SettingsRepository(
             languages = languages,
             dateTime = dateTime,
             system = system,
-            hardware = hardware,
-            showHardwareRow = hardware.available,
+            deviceHardwareEntries = deviceHardwareEntries,
+            showHardwareRow = deviceHardwareEntries.isNotEmpty(),
             showMoreSettingsRow = true,
             mainSubtitlesOverride = emptyMap(),
         )
@@ -695,16 +704,26 @@ class SettingsRepository(
 
     fun setAdaptiveTone(enabled: Boolean): SettingsActionResult =
         runWrite("Couldn’t change Adaptive tone", "setAdaptiveTone($enabled)") {
-            Settings.System.putIntForUser(
-                cr,
-                OplusDisplayCctContract.SYS_ADAPTIVE_TONE,
-                if (enabled) 1 else 0,
-                currentUserId(),
-            )
+            val cdm = colorDisplayManager
+            if (cdm != null) {
+                cdm.setDisplayWhiteBalanceEnabled(enabled)
+            } else {
+                Settings.Secure.putIntForUser(
+                    cr,
+                    AospDisplayColorContract.SECURE_DISPLAY_WHITE_BALANCE_ENABLED,
+                    if (enabled) 1 else 0,
+                    currentUserId(),
+                )
+            }
         }
 
-    fun launchScreenColorTemperature(): SettingsActionResult =
-        startActivityResult("Couldn’t open Screen color temperature", SettingsIntents.screenColorTemperatureIntent())
+    fun setColorMode(mode: Int): SettingsActionResult =
+        runWrite("Couldn’t change display colors", "setColorMode($mode)") {
+            val cdm = colorDisplayManager
+                ?: throw IllegalStateException("ColorDisplayManager unavailable")
+            cdm.setColorMode(mode)
+            true
+        }
 
     fun launchMoreSettings(): SettingsActionResult =
         startActivityResult("Couldn’t open Android settings", SettingsIntents.moreSettingsIntent())
@@ -712,8 +731,8 @@ class SettingsRepository(
     fun launchCredentialProviderSettings(): SettingsActionResult =
         startActivityResult("Couldn’t open Passwords and passkeys", SettingsIntents.credentialProviderSettingsIntent())
 
-    fun launchPlusKeySettings(): SettingsActionResult =
-        startActivityResult("Couldn’t open Plus key settings", SettingsIntents.plusKeyIntent())
+    fun launchDeviceSettingsEntry(entry: DeviceSettingsEntry): SettingsActionResult =
+        startActivityResult("Couldn’t open ${entry.title}", SettingsIntents.deviceHardwareEntryIntent(entry))
 
     fun setScreenOffChoice(choiceIndex: Int): SettingsActionResult =
         runWrite("Couldn’t change screen timeout", "setScreenOffChoice($choiceIndex)") {
@@ -1242,60 +1261,9 @@ class SettingsRepository(
         )
     }
 
-    // --- OnePlus 15R (macan) Hardware ---
+    // --- Standard AOSP Gestures, Haptics & Display Writers ---
 
-    private fun requireAdmin(actionLabel: String): SettingsActionResult? =
-        if (isAdminUser()) null else SettingsActionResult.failed(actionLabel, detail = "requires admin user")
-
-    fun setChargeLimitOn(enabled: Boolean): SettingsActionResult {
-        requireAdmin("Couldn’t change Charge limit")?.let { return it }
-        return runWrite("Couldn’t change Charge limit", "setChargeLimitOn($enabled)") {
-            val ok = Settings.System.putIntForUser(
-                cr,
-                MacanHardwareKeys.SYS_LIMIT_SWITCH,
-                if (enabled) 1 else 0,
-                UserHandle.USER_SYSTEM,
-            )
-            if (ok && enabled) {
-                val cur = Settings.System.getIntForUser(
-                    cr,
-                    MacanHardwareKeys.SYS_LIMIT_LEVEL,
-                    -1,
-                    UserHandle.USER_SYSTEM,
-                )
-                if (cur !in 50..100) {
-                    Settings.System.putIntForUser(
-                        cr,
-                        MacanHardwareKeys.SYS_LIMIT_LEVEL,
-                        MacanHardwareKeys.DEFAULT_CHARGE_LIMIT_LEVEL,
-                        UserHandle.USER_SYSTEM,
-                    )
-                }
-            }
-            ok
-        }
-    }
-
-    fun setBypassChargingOn(enabled: Boolean): SettingsActionResult {
-        requireAdmin("Couldn’t change Bypass charging")?.let { return it }
-        return runWrite("Couldn’t change Bypass charging", "setBypassChargingOn($enabled)") {
-            Settings.System.putIntForUser(
-                cr,
-                MacanHardwareKeys.SYS_BYPASS_STATE,
-                if (enabled) 1 else 0,
-                UserHandle.USER_SYSTEM,
-            )
-        }
-    }
-
-    fun setOtgOn(enabled: Boolean): SettingsActionResult {
-        requireAdmin("Couldn’t change OTG connection")?.let { return it }
-        return runWrite("Couldn’t change OTG connection", "setOtgOn($enabled)") {
-            Settings.Global.putInt(cr, MacanHardwareKeys.GLOBAL_OTG, if (enabled) 1 else 0)
-        }
-    }
-
-    /** Pixel's "Tap to check phone" (AOSP TapScreenGesturePreferenceController). */
+    /** Tap to check phone (AOSP TapScreenGesturePreferenceController). */
     fun setTapToCheckOn(enabled: Boolean): SettingsActionResult =
         runWrite("Couldn’t change Tap to check phone", "setTapToCheckOn($enabled)") {
             Settings.Secure.putIntForUser(
@@ -1306,117 +1274,39 @@ class SettingsRepository(
             )
         }
 
+    /** Double-tap to wake (AOSP DoubleTapScreenPreferenceController / Settings.Secure.DOUBLE_TAP_TO_WAKE). */
     fun setDoubleTapWakeOn(enabled: Boolean): SettingsActionResult =
-        runWrite("Couldn’t change Double tap to wake", "setDoubleTapWakeOn($enabled)") {
+        runWrite("Couldn’t change Double-tap to wake", "setDoubleTapWakeOn($enabled)") {
             Settings.Secure.putIntForUser(
                 cr,
-                MacanHardwareKeys.SECURE_DOUBLE_TAP_TO_WAKE,
+                Settings.Secure.DOUBLE_TAP_TO_WAKE,
                 if (enabled) 1 else 0,
                 currentUserId(),
             )
         }
 
-    fun setGloveModeOn(enabled: Boolean): SettingsActionResult =
-        runWrite("Couldn’t change Glove mode", "setGloveModeOn($enabled)") {
-            Settings.Secure.putIntForUser(
-                cr,
-                MacanHardwareKeys.SECURE_GLOVE_MODE,
-                if (enabled) 1 else 0,
-                currentUserId(),
-            )
-        }
-
-    fun setRainTouchOn(enabled: Boolean): SettingsActionResult {
-        requireAdmin("Couldn’t change Rain touch")?.let { return it }
-        return runWrite("Couldn’t change Rain touch", "setRainTouchOn($enabled)") {
-            Settings.Global.putInt(
-                cr,
-                MacanHardwareKeys.GLOBAL_RAINSTORM_SWITCH,
-                if (enabled) 1 else 0,
-            )
-        }
-    }
-
-    fun setRaiseToWakeOn(enabled: Boolean): SettingsActionResult =
-        runWrite("Couldn’t change Raise to wake", "setRaiseToWakeOn($enabled)") {
-            Settings.Secure.putIntForUser(
-                cr,
-                MacanHardwareKeys.SECURE_WAKE_UP_AROUSE,
-                if (enabled) 1 else 0,
-                currentUserId(),
-            )
-        }
-
-    fun setVolumeKeyCameraOn(enabled: Boolean): SettingsActionResult =
-        runWrite("Couldn’t change Volume-key camera", "setVolumeKeyCameraOn($enabled)") {
-            Settings.Secure.putIntForUser(
-                cr,
-                MacanHardwareKeys.SECURE_VOLUME_KEY_CAMERA,
-                if (enabled) 1 else 0,
-                currentUserId(),
-            )
-        }
-
+    /** Touch feedback haptics toggle (AOSP HapticFeedbackPreferenceController). */
     fun setTouchHapticsOn(enabled: Boolean): SettingsActionResult =
         runWrite("Couldn’t change Touch feedback", "setTouchHapticsOn($enabled)") {
             Settings.System.putIntForUser(
                 cr,
-                MacanHardwareKeys.SYS_HAPTIC_FEEDBACK_ENABLED,
+                Settings.System.HAPTIC_FEEDBACK_ENABLED,
                 if (enabled) 1 else 0,
                 currentUserId(),
             )
         }
 
-    fun setTouchStrengthPercent(percent: Int): SettingsActionResult =
-        runWrite("Couldn’t change Touch haptics strength", "setTouchStrengthPercent($percent)") {
-            val raw = MacanHardwareKeys.percentToTouchStrength(percent)
+    /** Standard AOSP haptic feedback intensity (0..3, Vibrator.VIBRATION_INTENSITY_*). */
+    fun setHapticIntensity(level: Int): SettingsActionResult =
+        runWrite("Couldn’t change Haptic intensity", "setHapticIntensity($level)") {
+            val clamped = level.coerceIn(AospHapticsContract.INTENSITY_OFF, AospHapticsContract.INTENSITY_HIGH)
             Settings.System.putIntForUser(
                 cr,
-                MacanHardwareKeys.SYS_TOUCH_STRENGTH,
-                raw,
+                AospHapticsContract.SYS_HAPTIC_FEEDBACK_INTENSITY,
+                clamped,
                 currentUserId(),
             )
         }
-
-    fun setMultiSoundsOn(enabled: Boolean): SettingsActionResult =
-        runWrite("Couldn’t change Multi-app sound", "setMultiSoundsOn($enabled)") {
-            Settings.System.putIntForUser(
-                cr,
-                MacanHardwareKeys.SYS_MULTI_SOUNDS_PLAY,
-                if (enabled) 1 else 0,
-                currentUserId(),
-            )
-        }
-
-    fun setRingBtOnlyOn(enabled: Boolean): SettingsActionResult {
-        requireAdmin("Couldn’t change Ring on Bluetooth only")?.let { return it }
-        return runWrite("Couldn’t change Ring on Bluetooth only", "setRingBtOnlyOn($enabled)") {
-            Settings.Global.putInt(
-                cr,
-                MacanHardwareKeys.GLOBAL_RING_BT_ONLY,
-                if (enabled) 1 else 0,
-            )
-        }
-    }
-
-    fun setMuteOnCallOn(enabled: Boolean): SettingsActionResult =
-        runWrite("Couldn’t change Mute media on call", "setMuteOnCallOn($enabled)") {
-            Settings.System.putIntForUser(
-                cr,
-                MacanHardwareKeys.SYS_MUTE_ON_CALL,
-                if (enabled) 1 else 0,
-                currentUserId(),
-            )
-        }
-
-    fun setNfcActiveSe(se: String): SettingsActionResult {
-        requireAdmin("Couldn’t change NFC payment route")?.let { return it }
-        return runWrite("Couldn’t change NFC payment route", "setNfcActiveSe($se)") {
-            val ok1 = Settings.Global.putInt(cr, MacanHardwareKeys.GLOBAL_NFC_MULTISE_ACTIVE_BY_USER, 1)
-            val ok2 = Settings.Global.putString(cr, MacanHardwareKeys.GLOBAL_NFC_MULTISE_ACTIVE, se)
-            ok1 && ok2
-        }
-    }
 
     fun launchComponent(pkg: String, cls: String): SettingsActionResult = startActivityResult(
         "Couldn’t open settings page",
@@ -1427,12 +1317,17 @@ class SettingsRepository(
 
     fun setNightLight(enabled: Boolean): SettingsActionResult =
         runWrite("Couldn’t change Night Light", "setNightLight($enabled)") {
-            Settings.Secure.putIntForUser(
-                cr,
-                OplusDisplayCctContract.SECURE_NIGHT_DISPLAY_ACTIVATED,
-                if (enabled) 1 else 0,
-                currentUserId(),
-            )
+            val cdm = colorDisplayManager
+            if (cdm != null) {
+                cdm.setNightDisplayActivated(enabled)
+            } else {
+                Settings.Secure.putIntForUser(
+                    cr,
+                    AospDisplayColorContract.SECURE_NIGHT_DISPLAY_ACTIVATED,
+                    if (enabled) 1 else 0,
+                    currentUserId(),
+                )
+            }
         }
 
     fun setAutoRotate(enabled: Boolean): SettingsActionResult =
@@ -2049,6 +1944,7 @@ class SettingsRepository(
         userId: Int,
         wifiScanning: Boolean,
         wifiError: String?,
+        networkDeviceEntries: List<DeviceSettingsEntry> = emptyList(),
     ): InternetState {
         val wm = wifiManager
         val wifiEnabled = try {
@@ -2157,8 +2053,6 @@ class SettingsRepository(
         }
         val simSummary = readSimSummary()
         val hasEsimManager = canResolve(Intent(EuiccManager.ACTION_MANAGE_EMBEDDED_SUBSCRIPTIONS))
-        val hasEsimSwitch = isPackageInstalled(MacanHardwareKeys.PKG_ESIM_SWITCH)
-        val esimSlotSummary = readEsimSlotSummary()
 
         val privateDnsMode = Settings.Global.getString(cr, "private_dns_mode")
         val privateDnsSpec = Settings.Global.getString(cr, "private_dns_specifier")
@@ -2180,8 +2074,7 @@ class SettingsRepository(
             // AOSP AdaptiveConnectivityPreferenceController.java:46-47 disables by default (config_show_adaptive_connectivity=false).
             adaptiveConnectivitySummary = null,
             hasEsimManager = hasEsimManager,
-            hasEsimSwitch = hasEsimSwitch,
-            esimSlotSummary = esimSlotSummary,
+            networkDeviceEntries = networkDeviceEntries,
             wifiError = wifiError,
             showProductionMobileRows = true,
         )
@@ -2209,20 +2102,6 @@ class SettingsRepository(
         } catch (e: Throwable) {
             Log.w(TAG, "Failed to read SIM summary", e)
             "Unknown"
-        }
-    }
-
-    private fun readEsimSlotSummary(): String {
-        val status = Settings.System.getIntForUser(
-            cr,
-            MacanHardwareKeys.SYS_ESIM_SWITCH_STATUS,
-            MacanHardwareKeys.GPIO_ESIM,
-            UserHandle.USER_SYSTEM,
-        )
-        return if (status == MacanHardwareKeys.GPIO_PSIM2) {
-            "Physical SIM 2 active on slot 2"
-        } else {
-            "eSIM active on slot 2"
         }
     }
 
@@ -2420,142 +2299,53 @@ class SettingsRepository(
         )
     }
 
-    private fun readMacanHardwareState(userId: Int): MacanHardwareState {
-        if (!isAdminUser()) return MacanHardwareState(available = false)
-        val hasCharging = isPackageInstalled(MacanHardwareKeys.PKG_CHARGING)
-        val hasTouch = isPackageInstalled(MacanHardwareKeys.PKG_TOUCH)
-        val hasFp = isPackageInstalled(MacanHardwareKeys.PKG_FP)
-        val hasHaptics = isPackageInstalled(MacanHardwareKeys.PKG_HAPTICS)
-        val hasAudio = isPackageInstalled(MacanHardwareKeys.PKG_AUDIO)
-        val hasNfcSe = isPackageInstalled(MacanHardwareKeys.PKG_NFC_SE)
-        val hasEsimSwitch = isPackageInstalled(MacanHardwareKeys.PKG_ESIM_SWITCH)
-        val hasPlusKey = isPackageInstalled(MacanHardwareKeys.PKG_PLUS_KEY)
-        val available = hasCharging || hasTouch || hasFp || hasHaptics ||
-            hasAudio || hasNfcSe || hasEsimSwitch || hasPlusKey
-        if (!available) return MacanHardwareState(available = false)
-
-        val limitOn = Settings.System.getIntForUser(
-            cr,
-            MacanHardwareKeys.SYS_LIMIT_SWITCH,
-            1,
-            UserHandle.USER_SYSTEM,
-        ) == 1
-        val limitLevel = Settings.System.getIntForUser(
-            cr,
-            MacanHardwareKeys.SYS_LIMIT_LEVEL,
-            MacanHardwareKeys.DEFAULT_CHARGE_LIMIT_LEVEL,
-            UserHandle.USER_SYSTEM,
-        ).coerceIn(50, 100)
-        val bypassOn = Settings.System.getIntForUser(
-            cr,
-            MacanHardwareKeys.SYS_BYPASS_STATE,
-            0,
-            UserHandle.USER_SYSTEM,
-        ) == 1
-        val otgOn = Settings.Global.getInt(cr, MacanHardwareKeys.GLOBAL_OTG, 0) == 1
-
-        val doubleTapOn = Settings.Secure.getIntForUser(
-            cr,
-            MacanHardwareKeys.SECURE_DOUBLE_TAP_TO_WAKE,
-            1,
-            userId,
-        ) != 0
-        val gloveOn = Settings.Secure.getIntForUser(
-            cr,
-            MacanHardwareKeys.SECURE_GLOVE_MODE,
-            0,
-            userId,
-        ) != 0
-        val rainOn = Settings.Global.getInt(cr, MacanHardwareKeys.GLOBAL_RAINSTORM_SWITCH, 0) != 0
-        val raiseOn = Settings.Secure.getIntForUser(
-            cr,
-            MacanHardwareKeys.SECURE_WAKE_UP_AROUSE,
-            0,
-            userId,
-        ) != 0
-        val volumeCamOn = Settings.Secure.getIntForUser(
-            cr,
-            MacanHardwareKeys.SECURE_VOLUME_KEY_CAMERA,
-            0,
-            userId,
-        ) != 0
-
-        val touchHapticsOn = Settings.System.getIntForUser(
-            cr,
-            MacanHardwareKeys.SYS_HAPTIC_FEEDBACK_ENABLED,
-            1,
-            userId,
-        ) != 0
-        val touchStrengthRaw = Settings.System.getIntForUser(
-            cr,
-            MacanHardwareKeys.SYS_TOUCH_STRENGTH,
-            MacanHardwareKeys.HAPTICS_DEFAULT_TOUCH,
-            userId,
-        )
-
-        val multiSoundsOn = Settings.System.getIntForUser(
-            cr,
-            MacanHardwareKeys.SYS_MULTI_SOUNDS_PLAY,
-            0,
-            userId,
-        ) != 0
-        val ringBtOnlyOn = Settings.Global.getInt(
-            cr,
-            MacanHardwareKeys.GLOBAL_RING_BT_ONLY,
-            0,
-        ) != 0
-        val muteOnCallOn = Settings.System.getIntForUser(
-            cr,
-            MacanHardwareKeys.SYS_MUTE_ON_CALL,
-            1,
-            userId,
-        ) != 0
-
-        val nfcList = MacanHardwareKeys.parseSeList(
-            Settings.Global.getString(cr, MacanHardwareKeys.GLOBAL_NFC_MULTISE_LIST),
-        )
-        val nfcActive = Settings.Global.getString(cr, MacanHardwareKeys.GLOBAL_NFC_MULTISE_ACTIVE)
-            ?.takeIf { it in nfcList } ?: nfcList.first()
-        val plusKeyState = Settings.System.getStringForUser(
-            cr,
-            MacanHardwareKeys.SYS_PLUS_KEY_STATE,
-            userId,
-        )
-        val plusKeyCameraMode = Settings.System.getStringForUser(
-            cr,
-            MacanHardwareKeys.SYS_PLUS_KEY_CAMERA_MODE,
-            userId,
-        )
-
-        return MacanHardwareState(
-            available = true,
-            hasCharging = hasCharging,
-            chargeLimitOn = limitOn,
-            chargeLimitLevel = limitLevel,
-            bypassChargingOn = bypassOn,
-            otgOn = otgOn,
-            hasTouch = hasTouch,
-            doubleTapWakeOn = doubleTapOn,
-            gloveModeOn = gloveOn,
-            rainTouchOn = rainOn,
-            raiseToWakeOn = raiseOn,
-            hasFingerprintPower = hasFp,
-            volumeKeyCameraOn = volumeCamOn,
-            hasHaptics = hasHaptics,
-            touchHapticsOn = touchHapticsOn,
-            touchStrengthPercent = MacanHardwareKeys.touchStrengthToPercent(touchStrengthRaw),
-            hasAudio = hasAudio,
-            multiSoundsOn = multiSoundsOn,
-            ringBtOnlyOn = ringBtOnlyOn,
-            muteOnCallOn = muteOnCallOn,
-            hasNfcSe = hasNfcSe,
-            nfcSeOptions = nfcList,
-            nfcActiveSe = nfcActive,
-            hasEsimSwitch = hasEsimSwitch,
-            esimSlotSummary = readEsimSlotSummary(),
-            hasPlusKey = hasPlusKey,
-            plusKeySummary = MacanHardwareKeys.plusKeySummary(plusKeyState, plusKeyCameraMode),
-        )
+    /**
+     * Dynamically discovers device-provided hardware settings activities using the standard
+     * [DeviceHardwareSettingsContract.ACTION_DEVICE_HARDWARE_SETTINGS] intent, modeled on
+     * AOSP SettingsLib `TileUtils` (`TileUtils.java:149-225`, `MATCH_SYSTEM_ONLY | GET_META_DATA`).
+     */
+    fun queryDeviceSettingsEntries(): List<DeviceSettingsEntry> {
+        if (!isAdminUser()) return emptyList()
+        val intent = Intent(DeviceHardwareSettingsContract.ACTION_DEVICE_HARDWARE_SETTINGS)
+        val matches = runCatching {
+            pm.queryIntentActivities(
+                intent,
+                PackageManager.GET_META_DATA or PackageManager.MATCH_SYSTEM_ONLY,
+            )
+        }.getOrDefault(emptyList())
+        val entries = matches.mapNotNull { info ->
+            val act = info.activityInfo ?: return@mapNotNull null
+            if (!act.enabled) return@mapNotNull null
+            val meta = act.metaData
+            val appRes = runCatching { pm.getResourcesForApplication(act.applicationInfo) }.getOrNull()
+            fun readMetaString(key: String): String? {
+                if (meta == null || !meta.containsKey(key)) return null
+                val resId = meta.getInt(key, 0)
+                if (resId != 0 && appRes != null) {
+                    return runCatching { appRes.getString(resId) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+                }
+                return meta.getString(key)?.trim()?.takeIf { it.isNotEmpty() }
+            }
+            val title = readMetaString(DeviceHardwareSettingsContract.META_TITLE)
+                ?: runCatching { info.loadLabel(pm)?.toString()?.trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
+                ?: return@mapNotNull null
+            val summary = readMetaString(DeviceHardwareSettingsContract.META_SUMMARY)
+            val category = readMetaString(DeviceHardwareSettingsContract.META_CATEGORY)
+                ?: DeviceHardwareSettingsContract.CATEGORY_HARDWARE
+            val order = meta?.getInt(
+                DeviceHardwareSettingsContract.META_ORDER,
+                DeviceHardwareSettingsContract.DEFAULT_ORDER,
+            ) ?: DeviceHardwareSettingsContract.DEFAULT_ORDER
+            DeviceSettingsEntry(
+                packageName = act.packageName,
+                className = act.name,
+                title = title,
+                summary = summary,
+                category = category,
+                order = order,
+            )
+        }
+        return DeviceHardwareSettingsContract.sortEntries(entries)
     }
 
     private fun readCredentialProviderSummary(userId: Int): String {
@@ -2665,7 +2455,6 @@ class SettingsRepository(
 
     private fun readBatteryState(
         userId: Int,
-        hardware: MacanHardwareState,
         powerSaveMode: Boolean,
     ): BatteryState {
         val sticky = try {
@@ -2724,9 +2513,9 @@ class SettingsRepository(
             batterySaverSubtitle = saverSub,
             adaptiveBatteryOn = adaptive,
             showPercentageInStatusBar = showPct,
-            adaptiveChargingOn = hardware.chargeLimitOn,
-            adaptiveChargingSubtitle = "Limit charge to ${hardware.chargeLimitLevel}%",
-            showAdaptiveChargingRow = hardware.hasCharging,
+            adaptiveChargingOn = false,
+            adaptiveChargingSubtitle = "Finish charging just before you wake up",
+            showAdaptiveChargingRow = false,
             usageEntries = appEntries,
             systemUsageEntries = sysEntries,
         )

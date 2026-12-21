@@ -19,9 +19,11 @@ Change-Id: Id0d22fc2ea3c4bacbfe93e38d6762709f7539e24
  .../res/drawable/vibe_url_pill.xml            |  9 +++
  .../layout/activity_captive_portal_login.xml  | 57 ++++++++++++-------
  .../CarrierDefaultApp/res/values/styles.xml   | 51 +++++++++++++----
- 6 files changed, 102 insertions(+), 31 deletions(-)
+ .../res/values/vibe_theme_colors.xml          | 17 ++++++
+ 7 files changed, 119 insertions(+), 31 deletions(-)
  create mode 100644 packages/CarrierDefaultApp/res/drawable/vibe_dialog_bg.xml
  create mode 100644 packages/CarrierDefaultApp/res/drawable/vibe_url_pill.xml
+ create mode 100644 packages/CarrierDefaultApp/res/values/vibe_theme_colors.xml
 
 diff --git a/packages/CarrierDefaultApp/Android.bp b/packages/CarrierDefaultApp/Android.bp
 index a21638180887..7131d8906fc1 100644
@@ -156,7 +158,7 @@ index 528576b57e5a..48c8cb72e67e 100644
 +    </LinearLayout>
  </FrameLayout>
 diff --git a/packages/CarrierDefaultApp/res/values/styles.xml b/packages/CarrierDefaultApp/res/values/styles.xml
-index 939c1aa4c5da..ac23c6df1621 100644
+index 939c1aa4c5da..7e50cb9c2d68 100644
 --- a/packages/CarrierDefaultApp/res/values/styles.xml
 +++ b/packages/CarrierDefaultApp/res/values/styles.xml
 @@ -1,16 +1,47 @@
@@ -169,13 +171,13 @@ index 939c1aa4c5da..ac23c6df1621 100644
 -            backward-compatibility can go here.
 -        -->
 +    <style name="CarrierActionBar" parent="@android:style/Widget.DeviceDefault.ActionBar">
-+        <item name="android:background">#FF000000</item>
++        <item name="android:background">@color/vibe_theme_black</item>
 +        <item name="android:elevation">0dp</item>
 +        <item name="android:titleTextStyle">@style/CarrierActionBarTitle</item>
 +    </style>
 +
 +    <style name="CarrierActionBarTitle" parent="@android:style/TextAppearance.DeviceDefault.Widget.ActionBar.Title">
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:textSize">22sp</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +    </style>
@@ -183,25 +185,25 @@ index 939c1aa4c5da..ac23c6df1621 100644
 +    <style name="CarrierAlertDialogTheme" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
 +        <item name="android:forceDarkAllowed">false</item>
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorBackgroundFloating">#FF000000</item>
-+        <item name="android:colorPrimary">#FFF4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
 +        <item name="android:windowElevation">0dp</item>
 +    </style>
 +
 +    <style name="AppBaseTheme" parent="@android:style/Theme.DeviceDefault">
 +        <item name="android:forceDarkAllowed">false</item>
-+        <item name="android:windowBackground">#FF000000</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorPrimary">#FF000000</item>
-+        <item name="android:colorPrimaryDark">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_black</item>
++        <item name="android:colorPrimaryDark">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
 +        <item name="android:actionBarStyle">@style/CarrierActionBar</item>
@@ -214,9 +216,32 @@ index 939c1aa4c5da..ac23c6df1621 100644
 -        <!-- All customizations that are NOT specific to a particular API-level can go here. -->
 -        <!-- Setting's theme's accent color makes ProgressBar useless, reset back. -->
 -        <item name="android:colorAccent">@*android:color/material_deep_teal_500</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
      </style>
  </resources>
+diff --git a/packages/CarrierDefaultApp/res/values/vibe_theme_colors.xml b/packages/CarrierDefaultApp/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 000000000000..4ffed10736cc
+--- /dev/null
++++ b/packages/CarrierDefaultApp/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
 -- 
 2.47.3
 

@@ -73,7 +73,7 @@ class NotificationDotsRoboTest {
         val entries = listOf(
             Triple("org.vibeos.calculator", ".CalculatorActivity", "Calculator"),
             Triple("org.vibeos.calendar", ".CalendarActivity", "Calendar"),
-            Triple("com.oplus.camera", ".CameraActivity", "Camera"),
+            Triple("org.vibeos.camera", ".CameraActivity", "Camera"),
             Triple("org.vibeos.clock", ".ClockActivity", "Clock"),
             Triple("org.fdroid.fdroid", ".Main", "F-Droid"),
             Triple("org.mozilla.fennec_fdroid", ".App", "Fennec"),
@@ -401,8 +401,8 @@ class NotificationDotsRoboTest {
                 onOpenSearch = {},
             )
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, homeBmp.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, homeBmp.height)
+        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, homeBmp.width)
+        assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, homeBmp.height)
 
         // Verify orange AccentDot pixels (#F26B1F) rendered inside home, dock, and folder dot bounds.
         for (tag in listOf(
@@ -433,8 +433,8 @@ class NotificationDotsRoboTest {
                 onClose = {},
             )
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, drawerBmp.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, drawerBmp.height)
+        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, drawerBmp.width)
+        assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, drawerBmp.height)
 
         for (tag in listOf(
             "notification-dot-drawer-org.vibeos.calendar-0",

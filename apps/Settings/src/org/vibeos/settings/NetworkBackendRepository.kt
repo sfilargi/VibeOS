@@ -211,7 +211,6 @@ interface NetworkPlatformBridge {
     fun setSecureNfcEnabled(enabled: Boolean)
     fun launchWalletRolePicker()
     fun setLegacyPaymentService(componentName: String)
-    fun launchMacanNfcSe()
 }
 
 /**
@@ -1391,16 +1390,6 @@ class AndroidNetworkPlatformBridge(
             Intent(EuiccManager.ACTION_MANAGE_EMBEDDED_SUBSCRIPTIONS),
             0,
         ) != null
-        val hasEsimSwitch = runCatching {
-            pm.getPackageInfo(MacanHardwareKeys.PKG_ESIM_SWITCH, 0)
-            true
-        }.getOrDefault(false)
-        val esimStatus = Settings.System.getIntForUser(
-            cr,
-            MacanHardwareKeys.SYS_ESIM_SWITCH_STATUS,
-            MacanHardwareKeys.GPIO_ESIM,
-            UserHandle.USER_SYSTEM,
-        )
         return MobileSimsUi(
             subscriptions = subs,
             defaultDataSubId = SubscriptionManager.getDefaultDataSubscriptionId(),
@@ -1410,12 +1399,6 @@ class AndroidNetworkPlatformBridge(
                 context.resources.getBoolean(com.android.internal.R.bool.config_sms_ask_every_time_support)
             }.getOrDefault(false),
             hasEsimManager = hasEsimManager,
-            hasEsimSwitch = hasEsimSwitch,
-            esimSlotSummary = if (esimStatus == MacanHardwareKeys.GPIO_PSIM2) {
-                "Physical SIM 2 active on slot 2"
-            } else {
-                "eSIM active on slot 2"
-            },
         )
     }
 
@@ -1941,15 +1924,6 @@ class AndroidNetworkPlatformBridge(
             }
         }
 
-        val hasMacanNfcSe = pm.resolveActivity(
-            Intent().setComponent(
-                ComponentName(MacanHardwareKeys.PKG_NFC_SE, MacanHardwareKeys.ACT_NFC_SE_SETTINGS),
-            ),
-            0,
-        ) != null
-        val macanActiveSe = Settings.Global.getString(cr, MacanHardwareKeys.GLOBAL_NFC_MULTISE_ACTIVE)
-            ?.takeIf { it.isNotBlank() } ?: MacanHardwareKeys.SE_HCE
-
         return NfcUi(
             supported = true,
             enabled = enabled,
@@ -1961,8 +1935,6 @@ class AndroidNetworkPlatformBridge(
             defaultPaymentLabel = defaultPaymentLabel,
             hasPaymentApps = hasPaymentApps,
             legacyPaymentServices = legacyServices,
-            hasMacanNfcSe = hasMacanNfcSe,
-            macanNfcSeActive = macanActiveSe,
         )
     }
 
@@ -1996,15 +1968,6 @@ class AndroidNetworkPlatformBridge(
             componentName,
             myUserId(),
         )
-    }
-
-    override fun launchMacanNfcSe() {
-        val intent = Intent()
-            .setComponent(
-                ComponentName(MacanHardwareKeys.PKG_NFC_SE, MacanHardwareKeys.ACT_NFC_SE_SETTINGS),
-            )
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
     }
 
     companion object {
@@ -2429,11 +2392,6 @@ class NetworkBackendRepository(
     fun setLegacyPaymentService(componentName: String): SettingsActionResult =
         runOp("Couldn’t update default payment app", "setLegacyPaymentService($componentName)") {
             bridge.setLegacyPaymentService(componentName)
-        }
-
-    fun launchMacanNfcSe(): SettingsActionResult =
-        runOp("Couldn’t open secure element settings", "launchMacanNfcSe") {
-            bridge.launchMacanNfcSe()
         }
 
     companion object {

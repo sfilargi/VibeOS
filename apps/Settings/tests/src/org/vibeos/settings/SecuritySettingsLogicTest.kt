@@ -201,7 +201,7 @@ class SecuritySettingsLogicTest {
 
     @Test
     fun udfpsEnrollStagesScalingAndSummariesMatchAosp() {
-        // Macan thresholds [0.25, 0.5, 0.75, 0.875] over 16 total steps
+        // Reference UDFPS thresholds [0.25, 0.5, 0.75, 0.875] over 16 total steps
         assertEquals(
             SecuritySettingsLogic.UdfpsEnrollStage.UNKNOWN,
             SecuritySettingsLogic.udfpsEnrollStage(-1, -1),

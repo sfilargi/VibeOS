@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Runs VibeOSNetworkLocationRoboTests on the host using Robolectric Native Graphics (SDK 36).
 # Build first with:
-#   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+#   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug \
 #     ./vos build VibeOSNetworkLocationRoboTests
 set -euo pipefail
 
@@ -13,7 +13,7 @@ android_all=$(ls "$top/out/host/linux-x86/testcases/android-all"/android-all-16-
 
 if [ ! -f "$tc/VibeOSNetworkLocationRoboTests.jar" ] || [ -z "$android_all" ]; then
   echo "VibeOSNetworkLocationRoboTests is not built yet. Run:" >&2
-  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build VibeOSNetworkLocationRoboTests" >&2
+  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug ./vos build VibeOSNetworkLocationRoboTests" >&2
   exit 1
 fi
 

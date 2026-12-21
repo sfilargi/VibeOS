@@ -138,7 +138,6 @@ sealed interface SettingsRoute {
     data object Display : SettingsRoute
     data object DisplayText : SettingsRoute
     data object NightLight : SettingsRoute
-    data object ScreenColorTemp : SettingsRoute
     data object ScreenTimeout : SettingsRoute
     data object Wallpaper : SettingsRoute
     data object Accessibility : SettingsRoute
@@ -300,7 +299,13 @@ data class DisplayState(
     val brightnessPercent: Int = 65,
     val autoBrightness: Boolean = false,
     val adaptiveToneOn: Boolean = true,
-    val colorTemperatureSummary: String = "Default",
+    val showDisplayWhiteBalance: Boolean = false,
+    val availableColorModes: List<Int> = emptyList(),
+    val activeColorMode: Int = AospDisplayColorContract.COLOR_MODE_NATURAL,
+    val colorModeLabel: String = AospDisplayColorContract.colorModeLabel(AospDisplayColorContract.COLOR_MODE_NATURAL),
+    val doubleTapToWakeSupported: Boolean = false,
+    val doubleTapToWakeOn: Boolean = false,
+    val displayDeviceEntries: List<DeviceSettingsEntry> = emptyList(),
     val screenOffChoice: Int = 1,
     val textSizeChoice: Int = 0,
     val fontSizePercent: Int = 40,
@@ -319,7 +324,6 @@ data class DisplayState(
     val outlineButtonsOn: Boolean = true,
     val showOutlineButtonsRow: Boolean = false,
     val showAutoBrightness: Boolean = true,
-    val showOplusColorControls: Boolean = false,
 )
 
 data class SoundState(
@@ -329,6 +333,8 @@ data class SoundState(
     val alarmsPercent: Int = 70,
     val vibrateOn: Boolean = true,
     val touchFeedbackOn: Boolean = true,
+    val hapticIntensity: Int = AospHapticsContract.INTENSITY_MEDIUM,
+    val showHapticIntensity: Boolean = false,
     val dialPadTonesOn: Boolean = true,
     val screenLockSoundOn: Boolean = false,
     val chargingSoundsOn: Boolean = true,
@@ -405,8 +411,7 @@ data class InternetState(
     val privateDnsSummary: String = "Automatic",
     val adaptiveConnectivitySummary: String? = null,
     val hasEsimManager: Boolean = false,
-    val hasEsimSwitch: Boolean = false,
-    val esimSlotSummary: String = "eSIM active on slot 2",
+    val networkDeviceEntries: List<DeviceSettingsEntry> = emptyList(),
     val wifiError: String? = null,
     /** Gates production-only Wi-Fi/SIM rows (Forget SSID, carrier title, eSIM) vs SetWifi mockup fixture. */
     val showProductionMobileRows: Boolean = true,
@@ -609,38 +614,6 @@ data class AccountBannerState(
     val subtitle: String = "No account configured",
 )
 
-data class MacanHardwareState(
-    val available: Boolean = false,
-    val hasCharging: Boolean = false,
-    val chargeLimitOn: Boolean = true,
-    val chargeLimitLevel: Int = MacanHardwareKeys.DEFAULT_CHARGE_LIMIT_LEVEL,
-    val bypassChargingOn: Boolean = false,
-    val otgOn: Boolean = false,
-    val hasTouch: Boolean = false,
-    val doubleTapWakeOn: Boolean = true,
-    val gloveModeOn: Boolean = false,
-    val rainTouchOn: Boolean = false,
-    val raiseToWakeOn: Boolean = false,
-    val hasFingerprintPower: Boolean = false,
-    val volumeKeyCameraOn: Boolean = false,
-    val hasHaptics: Boolean = false,
-    val touchHapticsOn: Boolean = true,
-    val touchStrengthPercent: Int = MacanHardwareKeys.touchStrengthToPercent(
-        MacanHardwareKeys.HAPTICS_DEFAULT_TOUCH,
-    ),
-    val hasAudio: Boolean = false,
-    val multiSoundsOn: Boolean = false,
-    val ringBtOnlyOn: Boolean = false,
-    val muteOnCallOn: Boolean = true,
-    val hasNfcSe: Boolean = false,
-    val nfcSeOptions: List<String> = listOf(MacanHardwareKeys.SE_HCE),
-    val nfcActiveSe: String = MacanHardwareKeys.SE_HCE,
-    val hasEsimSwitch: Boolean = false,
-    val esimSlotSummary: String = "eSIM active on slot 2",
-    val hasPlusKey: Boolean = false,
-    val plusKeySummary: String = "No action",
-)
-
 data class SettingsUiState(
     val silenceOn: Boolean = false,
     val flightModeOn: Boolean = false,
@@ -667,7 +640,7 @@ data class SettingsUiState(
     val languages: LanguagesState = LanguagesState(),
     val dateTime: DateTimeState = DateTimeState(),
     val system: SystemState = SystemState(),
-    val hardware: MacanHardwareState = MacanHardwareState(),
+    val deviceHardwareEntries: List<DeviceSettingsEntry> = emptyList(),
     val showHardwareRow: Boolean = false,
     val showMoreSettingsRow: Boolean = true,
     /** Test-only hook for `VibeSettingsV5ScreenshotTest` mockup category subtitles (always empty in production). */

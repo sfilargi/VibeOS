@@ -28,8 +28,10 @@ Change-Id: I5a19969079ed9c9d0ea62a24de9815865e0c67e0
  .../android/avatarpicker/ui/theme/Theme.kt    |  94 +++++--
  .../com/android/avatarpicker/ui/theme/Type.kt |  40 ++-
  src/main/res-export/values/themes.xml         |  12 +-
+ .../res-export/values/vibe_theme_colors.xml   |  14 +
  src/main/res/values/themes.xml                |  27 +-
- 11 files changed, 349 insertions(+), 223 deletions(-)
+ 12 files changed, 363 insertions(+), 223 deletions(-)
+ create mode 100644 src/main/res-export/values/vibe_theme_colors.xml
 
 diff --git a/Android.bp b/Android.bp
 index a2339f2..e696195 100644
@@ -832,7 +834,7 @@ index 2fe5a2b..3e424db 100644
 -}
 \ No newline at end of file
 diff --git a/src/main/res-export/values/themes.xml b/src/main/res-export/values/themes.xml
-index 4a89216..28ee915 100644
+index 4a89216..9b63dce 100644
 --- a/src/main/res-export/values/themes.xml
 +++ b/src/main/res-export/values/themes.xml
 @@ -16,6 +16,14 @@
@@ -841,8 +843,8 @@ index 4a89216..28ee915 100644
  
 -  <style name="Theme.AvatarPicker" parent="android:Theme.Material.Light.NoActionBar" />
 +  <style name="Theme.AvatarPicker" parent="android:Theme.Material.NoActionBar">
-+    <item name="android:windowBackground">#FF000000</item>
-+    <item name="android:colorBackground">#FF000000</item>
++    <item name="android:windowBackground">@color/vibe_theme_black</item>
++    <item name="android:colorBackground">@color/vibe_theme_black</item>
 +    <item name="android:statusBarColor">@android:color/transparent</item>
 +    <item name="android:navigationBarColor">@android:color/transparent</item>
 +    <item name="android:windowLightStatusBar">false</item>
@@ -853,8 +855,28 @@ index 4a89216..28ee915 100644
 -</resources>
 \ No newline at end of file
 +</resources>
+diff --git a/src/main/res-export/values/vibe_theme_colors.xml b/src/main/res-export/values/vibe_theme_colors.xml
+new file mode 100644
+index 0000000..22505f9
+--- /dev/null
++++ b/src/main/res-export/values/vibe_theme_colors.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++</resources>
 diff --git a/src/main/res/values/themes.xml b/src/main/res/values/themes.xml
-index c61eeb7..ae001bc 100644
+index c61eeb7..7adeda9 100644
 --- a/src/main/res/values/themes.xml
 +++ b/src/main/res/values/themes.xml
 @@ -16,8 +16,27 @@
@@ -865,8 +887,8 @@ index c61eeb7..ae001bc 100644
 -  <style name="Theme.AvatarPickerAppCompat" parent="Theme.AppCompat.DayNight.NoActionBar" />
 -  <style name="Theme.ComposeDialog" parent="android:Theme.Material.Dialog" />
 +  <style name="Theme.AvatarPicker" parent="android:Theme.Material.NoActionBar">
-+    <item name="android:windowBackground">#FF000000</item>
-+    <item name="android:colorBackground">#FF000000</item>
++    <item name="android:windowBackground">@color/vibe_theme_black</item>
++    <item name="android:colorBackground">@color/vibe_theme_black</item>
 +    <item name="android:statusBarColor">@android:color/transparent</item>
 +    <item name="android:navigationBarColor">@android:color/transparent</item>
 +    <item name="android:windowLightStatusBar">false</item>
@@ -874,8 +896,8 @@ index c61eeb7..ae001bc 100644
 +    <item name="android:forceDarkAllowed">false</item>
 +  </style>
 +  <style name="Theme.AvatarPickerAppCompat" parent="Theme.AppCompat.NoActionBar">
-+    <item name="android:windowBackground">#FF000000</item>
-+    <item name="android:colorBackground">#FF000000</item>
++    <item name="android:windowBackground">@color/vibe_theme_black</item>
++    <item name="android:colorBackground">@color/vibe_theme_black</item>
 +    <item name="android:statusBarColor">@android:color/transparent</item>
 +    <item name="android:navigationBarColor">@android:color/transparent</item>
 +    <item name="android:windowLightStatusBar">false</item>
@@ -883,7 +905,7 @@ index c61eeb7..ae001bc 100644
 +    <item name="android:forceDarkAllowed">false</item>
 +  </style>
 +  <style name="Theme.ComposeDialog" parent="android:Theme.Material.Dialog">
-+    <item name="android:windowBackground">#FF000000</item>
++    <item name="android:windowBackground">@color/vibe_theme_black</item>
 +    <item name="android:forceDarkAllowed">false</item>
 +  </style>
  

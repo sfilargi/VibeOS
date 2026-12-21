@@ -1,6 +1,6 @@
 # RamsPhone (`org.vibeos.phone`)
 
-Privileged VibeOS v5 phone, call-log, contacts, dialer, and `InCallService` application (`ROLE_DIALER`) for OnePlus 15R (`macan`, `1272 x 2800 px @ 480 dpi` = `424 x 933 dp`), built strictly on `RamsDesignSystem` (`VibeTheme` / `com.vibeos.ui.*`, zero Material dependencies, zero network access, keeping AOSP `TeleService` and `Telecom` untouched).
+Privileged VibeOS v5 phone, call-log, contacts, dialer, and `InCallService` application (`ROLE_DIALER`), built strictly on `RamsDesignSystem` (`VibeTheme` / `com.vibeos.ui.*`, zero Material dependencies, zero network access, keeping AOSP `TeleService` and `Telecom` untouched).
 
 ## What Changed (VibeOS v5 Migration)
 
@@ -32,14 +32,14 @@ Replaced the entire RamsOS UI layer with the VibeOS v5 dark palette (`#000000` b
 
 ## Deviations from the Mockups
 
-1. **Responsive `424 dp` layout on `macan` (vs `412 px` hardcoded mockup offsets):** `PhoneDialpad` (`Alignment.TopCenter` `60 dp` vs mockup hardcoded `left: 54px`) and `PhoneIncoming` (centered groove `166 dp` vs `left: 160px`, and right `Remind me` `end = 32.dp` vs `left: 284px`) stay responsive to `424 dp` per the 2026-12-18 settled rule.
+1. **Responsive `424 dp` layout on target devices (vs `412 px` hardcoded mockup offsets):** `PhoneDialpad` (`Alignment.TopCenter` `60 dp` vs mockup hardcoded `left: 54px`) and `PhoneIncoming` (centered groove `166 dp` vs `left: 160px`, and right `Remind me` `end = 32.dp` vs `left: 284px`) stay responsive to `424 dp` per the 2026-12-18 settled rule.
 2. **Real device data (no fake data):** Empty call logs, contacts, favorites, voicemails, and blocked lists show honest empty states rather than mockup sample entries (`Mom`, `Maya`, etc.).
 3. **Mockup features without OS backing:** `PhoneIncoming`'s `Remind me` silences the ringer (no call-reminder daemon); `PhoneSettings` rows `Assisted dialing`, `Caller ID and spam`, `Nearby places`, and `Advanced` surface honest unavailable notices; `PhoneVideoCall` renders the v5 video UI shell (no carrier ViLTE `VideoCall` surface binding yet); `PhoneDisplayOptions -> Theme` persists the choice while VibeOS v5 remains dark-only; `AndroidManifest.xml` retains `@style/Theme.RamsOS` (an alias to `@style/Theme.VibeOS`) to keep shared host test `test_rams_phone_host.py` passing.
 
 ## How to Build
 
 ```bash
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug \
   ./vos build RamsPhone RamsPhoneRoboTests
 ```
 
@@ -63,9 +63,9 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
     --out out/host/linux-x86/v5-scores/Phone
   ```
 
-## On-Phone Checks (Hardware Verification on `macan`)
+## On-Phone Checks (Hardware Verification on target devices)
 
-No `adb` / physical device access is available in the agent environment. After flashing a `macan` build, verify on hardware:
+No `adb` / physical device access is available in the agent environment. After flashing a device build, verify on hardware:
 
 1. **Default dialer & overlays:** `adb shell cmd role get-role-holders android.app.role.DIALER` -> `org.vibeos.phone`; `adb shell dumpsys telecom | grep -i -E 'SystemDialer|InCallService'` -> `org.vibeos.phone/org.vibeos.phone.incall.RamsInCallService`.
 2. **Dark v5 surfaces & zero light flash:** Cold-launch `PhoneActivity` and receive an incoming call over the lockscreen; verify `#000000` background, Inter 4.1 typography, cream outlines, and `#F26B1F` accents with no RamsOS paper flash.

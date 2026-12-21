@@ -164,7 +164,7 @@ class RamsBaseOverlaysTest(unittest.TestCase):
         self.assertEqual(overlay[("fraction", "def_window_animation_scale")], "100%")
         self.assertEqual(overlay[("fraction", "def_window_transition_scale")], "100%")
         self.assertEqual(overlay[("bool", "def_notification_bubbles")], "false")
-        self.assertNotIn(("bool", "def_screen_brightness_automatic_mode"), overlay)
+        self.assertEqual(overlay[("bool", "def_screen_brightness_automatic_mode")], "true")
         self.assertEqual(overlay[("bool", "def_haptic_feedback")], "true")
         self.assertIn(overlay[("integer", "def_heads_up_enabled")], ("0", "1"))
 

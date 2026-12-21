@@ -1,0 +1,271 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 15:43:44 -0800
+Subject: [PATCH] VirtualDeviceManager: restyle computer-control dialogs to
+ VibeOS v5
+
+Restyle RequestComputerControlAccessActivity and
+AutomatedAppLaunchWarningActivity dialogs in VibeOS v5 (#000000 surface with
+1.5 dp #F4ECDB border, filled cream primary and outlined cream secondary pills,
+#F26B1F accent, identical day and night) using named @color/vibe_theme_*
+resources.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+- frameworks/base/core/res/res/values/themes_material.xml
+
+Change-Id: I860e8b601b328ea7382d24fdafdda88d32f3f5c5
+---
+ .../res/drawable/button_background_filled.xml |  4 ++--
+ .../drawable/button_background_outline.xml    |  6 +++---
+ .../circular_double_icon_background.xml       |  2 ++
+ .../res/drawable/ic_automation.xml            |  2 +-
+ .../res/drawable/vibe_dialog_bg.xml           | 13 +++++++++++++
+ .../res/values-night/themes.xml               | 19 ++++++++++++++++++-
+ .../res/values/colors.xml                     |  2 +-
+ .../res/values/styles.xml                     | 17 +++++++++++------
+ .../res/values/themes.xml                     | 19 ++++++++++++++++++-
+ .../res/values/vibe_theme_colors.xml          | 13 +++++++++++++
+ 10 files changed, 82 insertions(+), 15 deletions(-)
+ create mode 100644 packages/VirtualDeviceManager/res/drawable/vibe_dialog_bg.xml
+ create mode 100644 packages/VirtualDeviceManager/res/values/vibe_theme_colors.xml
+
+diff --git a/packages/VirtualDeviceManager/res/drawable/button_background_filled.xml b/packages/VirtualDeviceManager/res/drawable/button_background_filled.xml
+index 328c95df5a0e..409dc0e18fe2 100644
+--- a/packages/VirtualDeviceManager/res/drawable/button_background_filled.xml
++++ b/packages/VirtualDeviceManager/res/drawable/button_background_filled.xml
+@@ -21,7 +21,7 @@
+     android:insetBottom="4dp">
+     <shape
+         android:shape="rectangle">
+-        <solid android:color="@color/settingslib_materialColorPrimary"/>
+-        <corners android:radius="@dimen/settingslib_expressive_radius_full"/>
++        <solid android:color="#FFF4ECDB"/>
++        <corners android:radius="999dp"/>
+     </shape>
+ </inset>
+\ No newline at end of file
+diff --git a/packages/VirtualDeviceManager/res/drawable/button_background_outline.xml b/packages/VirtualDeviceManager/res/drawable/button_background_outline.xml
+index c29ad8fe0aa7..eafc150e56dd 100644
+--- a/packages/VirtualDeviceManager/res/drawable/button_background_outline.xml
++++ b/packages/VirtualDeviceManager/res/drawable/button_background_outline.xml
+@@ -17,10 +17,10 @@
+     android:insetBottom="4dp"
+     android:insetTop="4dp">
+     <shape android:shape="rectangle">
+-        <corners android:radius="@dimen/settingslib_expressive_radius_full" />
++        <corners android:radius="999dp" />
+         <solid android:color="@android:color/transparent" />
+         <stroke
+-            android:width="1dp"
+-            android:color="@color/settingslib_materialColorOutlineVariant" />
++            android:width="1.5dp"
++            android:color="#FFF4ECDB" />
+     </shape>
+ </inset>
+\ No newline at end of file
+diff --git a/packages/VirtualDeviceManager/res/drawable/circular_double_icon_background.xml b/packages/VirtualDeviceManager/res/drawable/circular_double_icon_background.xml
+index f47bba6be885..bcc68e8dea27 100644
+--- a/packages/VirtualDeviceManager/res/drawable/circular_double_icon_background.xml
++++ b/packages/VirtualDeviceManager/res/drawable/circular_double_icon_background.xml
+@@ -22,6 +22,7 @@
+         android:gravity="start|center_vertical">
+         <shape android:shape="oval">
+             <solid android:color="@color/computer_control_double_icon_background_color" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
+         </shape>
+     </item>
+ 
+@@ -31,6 +32,7 @@
+         android:gravity="end|center_vertical">
+         <shape android:shape="oval">
+             <solid android:color="@color/computer_control_double_icon_background_color" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
+         </shape>
+     </item>
+ </layer-list>
+diff --git a/packages/VirtualDeviceManager/res/drawable/ic_automation.xml b/packages/VirtualDeviceManager/res/drawable/ic_automation.xml
+index 463bc997cb0b..f82843090b1e 100644
+--- a/packages/VirtualDeviceManager/res/drawable/ic_automation.xml
++++ b/packages/VirtualDeviceManager/res/drawable/ic_automation.xml
+@@ -21,6 +21,6 @@
+     android:viewportHeight="960"
+     android:viewportWidth="960">
+     <path
+-        android:fillColor="@color/settingslib_materialColorPrimary"
++        android:fillColor="#FFF4ECDB"
+         android:pathData="M296,690Q254,725 208.5,722Q163,719 129,691Q95,663 82.5,617.5Q70,572 99,524L174,400Q149,378 134.5,347Q120,316 120,280Q120,214 167,167Q214,120 280,120Q346,120 393,167Q440,214 440,280Q440,346 393,393Q346,440 280,440Q271,440 262,439Q253,438 245,436L168,566Q157,584 161,601.5Q165,619 178,630Q191,641 209,642.5Q227,644 244,630L664,269Q706,234 752,237.5Q798,241 832,269Q866,297 878,342.5Q890,388 861,436L786,560Q811,582 825.5,613Q840,644 840,680Q840,746 793,793Q746,840 680,840Q614,840 567,793Q520,746 520,680Q520,614 567,567Q614,520 680,520Q689,520 697.5,521Q706,522 714,524L792,394Q803,376 799,358.5Q795,341 782,330Q769,319 751,317.5Q733,316 716,330L296,690ZM336.5,336.5Q360,313 360,280Q360,247 336.5,223.5Q313,200 280,200Q247,200 223.5,223.5Q200,247 200,280Q200,313 223.5,336.5Q247,360 280,360Q313,360 336.5,336.5ZM736.5,736.5Q760,713 760,680Q760,647 736.5,623.5Q713,600 680,600Q647,600 623.5,623.5Q600,647 600,680Q600,713 623.5,736.5Q647,760 680,760Q713,760 736.5,736.5ZM280,280Q280,280 280,280Q280,280 280,280Q280,280 280,280Q280,280 280,280Q280,280 280,280Q280,280 280,280Q280,280 280,280Q280,280 280,280ZM680,680Q680,680 680,680Q680,680 680,680Q680,680 680,680Q680,680 680,680Q680,680 680,680Q680,680 680,680Q680,680 680,680Q680,680 680,680Z" />
+ </vector>
+\ No newline at end of file
+diff --git a/packages/VirtualDeviceManager/res/drawable/vibe_dialog_bg.xml b/packages/VirtualDeviceManager/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 000000000000..b322f0d88bb0
+--- /dev/null
++++ b/packages/VirtualDeviceManager/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  -->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <solid android:color="#FF000000" />
++    <stroke
++        android:width="1.5dp"
++        android:color="#FFF4ECDB" />
++    <corners android:radius="24dp" />
++</shape>
+diff --git a/packages/VirtualDeviceManager/res/values-night/themes.xml b/packages/VirtualDeviceManager/res/values-night/themes.xml
+index 4f04c3f05efc..ff0082bb8964 100644
+--- a/packages/VirtualDeviceManager/res/values-night/themes.xml
++++ b/packages/VirtualDeviceManager/res/values-night/themes.xml
+@@ -16,7 +16,24 @@
+   -->
+ 
+ <resources>
+-    <style name="Theme.DeviceDefault.Dialog.NoActionBar.DayNight" parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" />
++    <style name="Theme.DeviceDefault.Dialog.NoActionBar.DayNight" parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_black</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:colorControlHighlight">@color/vibe_theme_cream_14</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
+ </resources>
+ 
+ 
+diff --git a/packages/VirtualDeviceManager/res/values/colors.xml b/packages/VirtualDeviceManager/res/values/colors.xml
+index c7d34d34d43b..465c93b697e7 100644
+--- a/packages/VirtualDeviceManager/res/values/colors.xml
++++ b/packages/VirtualDeviceManager/res/values/colors.xml
+@@ -16,5 +16,5 @@
+   -->
+ 
+ <resources>
+-    <color name="computer_control_double_icon_background_color">@android:color/system_surface_dim_light</color>
++    <color name="computer_control_double_icon_background_color">#FF000000</color>
+ </resources>
+diff --git a/packages/VirtualDeviceManager/res/values/styles.xml b/packages/VirtualDeviceManager/res/values/styles.xml
+index 47ba302f8f9f..96be34ad183b 100644
+--- a/packages/VirtualDeviceManager/res/values/styles.xml
++++ b/packages/VirtualDeviceManager/res/values/styles.xml
+@@ -24,7 +24,7 @@
+         <item name="android:paddingHorizontal">24dp</item>
+         <item name="android:paddingTop">20dp</item>
+         <item name="android:paddingBottom">16dp</item>
+-        <item name="android:background">@color/settingslib_materialColorSurfaceContainerHigh</item>
++        <item name="android:background">@android:color/transparent</item>
+     </style>
+ 
+     <style name="RequestComputerControlAccessDialogContent">
+@@ -49,6 +49,8 @@
+         <item name="android:layout_marginBottom">16dp</item>
+         <item name="android:gravity">center_horizontal</item>
+         <item name="android:textAppearance">@style/TextAppearance.SettingsLib.HeadlineSmall</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
+     </style>
+ 
+     <style name="RequestComputerControlAccessDialogDescription">
+@@ -58,6 +60,7 @@
+         <item name="android:gravity">start</item>
+         <item name="android:lineSpacingMultiplier">1.2</item>
+         <item name="android:textAppearance">@style/TextAppearance.SettingsLib.BodyMedium</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
+         <item name="android:textSize">14sp</item>
+     </style>
+ 
+@@ -70,7 +73,10 @@
+         <item name="android:minHeight">@dimen/settingslib_expressive_space_medium4</item>
+         <item name="android:background">@drawable/button_background_filled</item>
+         <item name="android:textAppearance">@style/TextAppearance.SettingsLib.LabelLarge.Emphasized</item>
+-        <item name="android:textColor">@color/settingslib_materialColorOnPrimary</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:fontFamily">sans-serif-light</item>
++        <item name="android:textColor">@color/vibe_theme_black</item>
++        <item name="android:stateListAnimator">@null</item>
+     </style>
+ 
+     <!-- END REQUEST COMPUTER CONTROL ACCESS DIALOG -->
+@@ -96,14 +102,13 @@
+     </style>
+ 
+     <style name="AutomatedAppLaunchWarningDialogWaitButton" parent="@style/RequestComputerControlAccessDialogButton">
+-        <item name="android:textColor">@color/settingslib_materialColorPrimary</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
+         <item name="android:background">@drawable/button_background_outline</item>
+-        <item name="backgroundTint">@color/settingslib_materialColorOutlineVariant</item>
+     </style>
+ 
+     <style name="AutomatedAppLaunchWarningDialogStopButton" parent="@style/RequestComputerControlAccessDialogButton">
+-        <item name="android:textColor">@color/settingslib_materialColorPrimary</item>
+-        <item name="android:background">@android:color/transparent</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
++        <item name="android:background">@drawable/button_background_outline</item>
+     </style>
+ 
+     <!-- END AUTOMATED APP LAUNCH WARNING ACTIVITY DIALOG -->
+diff --git a/packages/VirtualDeviceManager/res/values/themes.xml b/packages/VirtualDeviceManager/res/values/themes.xml
+index 708a168494d8..9f6dc212f64e 100644
+--- a/packages/VirtualDeviceManager/res/values/themes.xml
++++ b/packages/VirtualDeviceManager/res/values/themes.xml
+@@ -17,7 +17,24 @@
+ 
+ <resources>
+ 
+-    <style name="Theme.DeviceDefault.Dialog.NoActionBar.DayNight" parent="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar" />
++    <style name="Theme.DeviceDefault.Dialog.NoActionBar.DayNight" parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_black</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:colorControlHighlight">@color/vibe_theme_cream_14</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:windowElevation">0dp</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:backgroundDimAmount">0.6</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
+ 
+     <style name="Theme.DeviceDefault.Settings.Transparent" parent="android:Theme.DeviceDefault.Settings">
+         <item name="android:colorBackgroundCacheHint">@null</item>
+diff --git a/packages/VirtualDeviceManager/res/values/vibe_theme_colors.xml b/packages/VirtualDeviceManager/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 000000000000..44183fea70d9
+--- /dev/null
++++ b/packages/VirtualDeviceManager/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_cream_35">#59F4ECDB</color>
++    <color name="vibe_theme_cream_14">#24F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
+-- 
+2.47.3
+

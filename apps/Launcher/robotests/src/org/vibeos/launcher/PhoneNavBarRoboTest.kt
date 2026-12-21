@@ -67,8 +67,8 @@ class PhoneNavBarRoboTest {
 
     private lateinit var context: Context
 
-    // macan @ 480 dpi (density 3.0): 24 dp = 72 px, 48 dp = 144 px, 32 dp = 96 px.
-    private val macanGestureDims = NavBarDimensionsPx(
+    // 480 dpi (density 3.0): 24 dp = 72 px, 48 dp = 144 px, 32 dp = 96 px.
+    private val density3GestureDims = NavBarDimensionsPx(
         stashedHeightPx = 72,
         navigationBarFrameHeightPx = 144,
         navigationBarGestureHeightPx = 96,
@@ -76,7 +76,7 @@ class PhoneNavBarRoboTest {
         rightEdgeSensitivityPx = 72,
     )
 
-    private val macanThreeButtonDims = NavBarDimensionsPx(
+    private val density3ThreeButtonDims = NavBarDimensionsPx(
         stashedHeightPx = 72,
         navigationBarFrameHeightPx = 144,
         navigationBarGestureHeightPx = 144,
@@ -96,7 +96,7 @@ class PhoneNavBarRoboTest {
             context = context,
             insetsOwner = owner,
             navBarMode = NavBarMode.GESTURAL,
-            dims = macanGestureDims,
+            dims = density3GestureDims,
             display = null,
             isRunningInTestHarness = false,
         )
@@ -162,14 +162,14 @@ class PhoneNavBarRoboTest {
             context = context,
             insetsOwner = owner,
             navBarMode = NavBarMode.GESTURAL,
-            dims = macanGestureDims,
+            dims = density3GestureDims,
             display = null,
         )
         val buttonLp = PhoneNavBarWindowParams.create(
             context = context,
             insetsOwner = owner,
             navBarMode = NavBarMode.THREE_BUTTON,
-            dims = macanThreeButtonDims,
+            dims = density3ThreeButtonDims,
             display = null,
         )
 
@@ -249,7 +249,7 @@ class PhoneNavBarRoboTest {
         assertEquals(TYPE_NAVIGATION_BAR, fakeHost.lastLayoutParams!!.type)
         assertTrue(fakeProxy.taskbarStatusCalls.contains(false to false))
 
-        // Gesture handle is attached with stock OnePlus 15R geometry (120dp x 4dp, 7dp bottom @ 480dpi).
+        // Gesture handle is attached with AOSP Launcher3 geometry (108dp x 4dp, vertically centered @ 480dpi).
         val handle = controller.getGestureHandleViewForTest()
         assertNotNull(handle)
         assertNull(controller.getThreeButtonNavViewForTest())
@@ -260,9 +260,9 @@ class PhoneNavBarRoboTest {
         handle.layout(0, 0, 1272, 72)
         val bounds = Rect()
         handle.getHandleBounds(bounds)
-        assertEquals(360, bounds.width()) // 120 dp * 3
+        assertEquals(324, bounds.width()) // 108 dp * 3
         assertEquals(12, bounds.height()) // 4 dp * 3
-        assertEquals(72 - 21, bounds.bottom) // 7 dp * 3 = 21 px from bottom
+        assertEquals(36 + 6, bounds.bottom) // vertically centered in 72 px stashed bar (10 dp from bottom)
 
         // Luma sampling lifecycle & color contrast switching (#E6FFFFFF / #80000000).
         val sampler = fakeSamplers.last()

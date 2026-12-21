@@ -851,7 +851,7 @@ class NativeSecuritySettingsRoboTest {
 
     @Test
     fun captureAllNativeSecurityV5Screens() {
-        val macanSensor = FingerprintSensorInfoUi(
+        val refSensor = FingerprintSensorInfoUi(
             sensorId = 1,
             isUdfps = true,
             isUltrasonic = true,
@@ -945,7 +945,7 @@ class NativeSecuritySettingsRoboTest {
                 SetFingerprintSettingsScreen(
                     state = FingerprintSettingsUiState(
                         hasHardware = true,
-                        sensor = macanSensor,
+                        sensor = refSensor,
                         fingerprints = listOf(
                             FingerprintEntryUi(1, 0, 100L, "Right thumb"),
                             FingerprintEntryUi(2, 0, 100L, "Left thumb"),
@@ -963,7 +963,7 @@ class NativeSecuritySettingsRoboTest {
                 SetFingerprintEnrollScreen(
                     state = FingerprintEnrollUiState(
                         step = FingerprintEnrollStep.INTRO,
-                        sensor = macanSensor,
+                        sensor = refSensor,
                     ),
                 )
             },
@@ -971,7 +971,7 @@ class NativeSecuritySettingsRoboTest {
                 SetFingerprintEnrollScreen(
                     state = FingerprintEnrollUiState(
                         step = FingerprintEnrollStep.FIND_SENSOR,
-                        sensor = macanSensor,
+                        sensor = refSensor,
                     ),
                 )
             },
@@ -979,7 +979,7 @@ class NativeSecuritySettingsRoboTest {
                 SetFingerprintEnrollScreen(
                     state = FingerprintEnrollUiState(
                         step = FingerprintEnrollStep.ENROLLING,
-                        sensor = macanSensor,
+                        sensor = refSensor,
                         totalSteps = 16,
                         remainingSteps = 8,
                         progressFraction = 0.53f,
@@ -999,8 +999,8 @@ class NativeSecuritySettingsRoboTest {
                     content()
                 }
             }
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             assertEquals(Color.BLACK, bmp.getPixel(12, 1400))
             bmp.recycle()
         }

@@ -582,7 +582,7 @@ object SecuritySettingsLogic {
 
     /**
      * Resolves the current UDFPS enrollment stage from total/remaining steps and device thresholds
-     * (`config_udfps_enroll_stage_thresholds`, `[0.25, 0.5, 0.75, 0.875]` on macan), matching
+     * (`config_udfps_enroll_stage_thresholds`, e.g. `[0.25, 0.5, 0.75, 0.875]`), matching
      * `FingerprintEnrollEnrolling.getCurrentStage` (`FingerprintEnrollEnrolling.java:773-787,813-825`).
      */
     fun udfpsEnrollStage(

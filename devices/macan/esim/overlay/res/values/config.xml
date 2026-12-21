@@ -11,4 +11,6 @@
 -->
 <resources>
     <integer name="config_es10x_mss_default">255</integer>
+    <!-- OnePlus 15R hardware-muxes slot 1 between pSIM2 and eUICC (SEP, no MEP): hide slot mapping UI. -->
+    <bool name="config_forceSingleEuiccSlot">true</bool>
 </resources>

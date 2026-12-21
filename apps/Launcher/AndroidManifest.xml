@@ -101,8 +101,8 @@
         <!--
           NotificationListenerService for v5 orange notification dots on app icons (matches
           packages/apps/Launcher3/AndroidManifest-common.xml:158-166). Also registered as a
-          privileged system listener via STATUS_BAR_SERVICE (matching SystemUI and stock
-          OplusLauncher) so dots work out of the box when Settings.Secure.NOTIFICATION_BADGING=1.
+          privileged system listener via STATUS_BAR_SERVICE (matching SystemUI) so dots work
+          out of the box when Settings.Secure.NOTIFICATION_BADGING=1.
         -->
         <service
             android:name=".notifications.LauncherNotificationListener"

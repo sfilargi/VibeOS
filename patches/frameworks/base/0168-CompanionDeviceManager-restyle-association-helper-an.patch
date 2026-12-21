@@ -77,11 +77,13 @@ Change-Id: I9ebbdd14883719281da17ee60a0174eb61ae9c89
  .../res/values/colors.xml                     |  28 ++---
  .../res/values/styles.xml                     | 111 +++++++++---------
  .../res/values/themes.xml                     |  31 +++--
+ .../res/values/vibe_theme_colors.xml          |  17 +++
  .../CompanionAssociationActivity.java         |   7 +-
  .../CompanionVendorHelperDialogFragment.java  |   2 +-
  .../android/companiondevicemanager/Utils.java |   8 +-
- 69 files changed, 338 insertions(+), 378 deletions(-)
+ 70 files changed, 355 insertions(+), 378 deletions(-)
  create mode 100644 packages/CompanionDeviceManager/res/drawable/vibe_row_bg.xml
+ create mode 100644 packages/CompanionDeviceManager/res/values/vibe_theme_colors.xml
 
 diff --git a/packages/CompanionDeviceManager/res/color/selector.xml b/packages/CompanionDeviceManager/res/color/selector.xml
 index aebc5d5adf6e..01823cc1ad00 100644
@@ -1280,7 +1282,7 @@ index d0ed17a5f70d..21fabc0d6f85 100644
  
      <ImageButton
 diff --git a/packages/CompanionDeviceManager/res/values-night/themes.xml b/packages/CompanionDeviceManager/res/values-night/themes.xml
-index f1d97a63324a..f8eb0dec89ab 100644
+index f1d97a63324a..8b2d6a6e0a8c 100644
 --- a/packages/CompanionDeviceManager/res/values-night/themes.xml
 +++ b/packages/CompanionDeviceManager/res/values-night/themes.xml
 @@ -1,28 +1,25 @@
@@ -1311,10 +1313,10 @@ index f1d97a63324a..f8eb0dec89ab 100644
          <item name="android:windowContentOverlay">@null</item>
          <item name="android:windowNoTitle">true</item>
          <item name="android:windowBackground">@android:color/transparent</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:backgroundDimEnabled">true</item>
 +        <item name="android:backgroundDimAmount">0.6</item>
@@ -1364,7 +1366,7 @@ index 8782250f3bba..2de1ccb90596 100644
 +    <color name="vibe_disabled">#59F4ECDB</color>
  </resources>
 diff --git a/packages/CompanionDeviceManager/res/values/styles.xml b/packages/CompanionDeviceManager/res/values/styles.xml
-index ac28b91845ef..b009ae3b3890 100644
+index ac28b91845ef..4955f282d854 100644
 --- a/packages/CompanionDeviceManager/res/values/styles.xml
 +++ b/packages/CompanionDeviceManager/res/values/styles.xml
 @@ -1,20 +1,8 @@
@@ -1408,7 +1410,7 @@ index ac28b91845ef..b009ae3b3890 100644
 -        <item name="android:textColor">?android:attr/textColorPrimary</item>
 +        <item name="android:fontFamily">sans-serif-extralight</item>
 +        <item name="android:textSize">22sp</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
      </style>
  
      <style name="DescriptionSummary"
@@ -1425,7 +1427,7 @@ index ac28b91845ef..b009ae3b3890 100644
 -        <item name="android:textColor">?android:attr/textColorSecondary</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">15sp</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
      </style>
  
      <style name="HorizontalProgressBar"
@@ -1461,7 +1463,7 @@ index ac28b91845ef..b009ae3b3890 100644
          <item name="android:textSize">14sp</item>
          <item name="android:lineSpacingExtra">2dp</item>
 -        <item name="android:textColor">?android:attr/textColorSecondary</item>
-+        <item name="android:textColor">#B3F4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream_70</item>
      </style>
  
      <style name="VendorHelperBackButton"
@@ -1477,7 +1479,7 @@ index ac28b91845ef..b009ae3b3890 100644
 -        <item name="android:textColor">@android:color/system_neutral1_900</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">16sp</item>
-+        <item name="android:textColor">#FF000000</item>
++        <item name="android:textColor">@color/vibe_theme_black</item>
          <item name="android:background">@drawable/helper_back_button</item>
 +        <item name="android:elevation">0dp</item>
 +        <item name="android:stateListAnimator">@null</item>
@@ -1499,7 +1501,7 @@ index ac28b91845ef..b009ae3b3890 100644
          <item name="android:layout_marginEnd">32dp</item>
 -        <item name="android:textColor">@android:color/system_neutral1_900</item>
 -        <item name="android:textAppearance">@android:style/TextAppearance.DeviceDefault.Medium</item>
-+        <item name="android:textColor">#FF000000</item>
++        <item name="android:textColor">@color/vibe_theme_black</item>
          <item name="android:background">@drawable/btn_positive_button</item>
 +        <item name="android:elevation">0dp</item>
 +        <item name="android:stateListAnimator">@null</item>
@@ -1522,7 +1524,7 @@ index ac28b91845ef..b009ae3b3890 100644
 -        <item name="android:textColor">@android:color/system_neutral1_900</item>
 -        <item name="android:layout_marginTop">4dp</item>
 -        <item name="android:textAppearance">@android:style/TextAppearance.DeviceDefault.Medium</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
          <item name="android:background">@drawable/btn_negative_top</item>
 +        <item name="android:elevation">0dp</item>
 +        <item name="android:stateListAnimator">@null</item>
@@ -1542,7 +1544,7 @@ index ac28b91845ef..b009ae3b3890 100644
 -        <item name="android:textSize">14sp</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">15sp</item>
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
          <item name="android:background">@drawable/btn_negative_multiple_devices</item>
 -        <item name="android:textAppearance">@android:style/TextAppearance.DeviceDefault.Medium</item>
 -        <item name="android:paddingStart">12dp</item>
@@ -1595,7 +1597,7 @@ index ac28b91845ef..b009ae3b3890 100644
 \ No newline at end of file
 +</resources>
 diff --git a/packages/CompanionDeviceManager/res/values/themes.xml b/packages/CompanionDeviceManager/res/values/themes.xml
-index b1745296f934..f8eb0dec89ab 100644
+index b1745296f934..8b2d6a6e0a8c 100644
 --- a/packages/CompanionDeviceManager/res/values/themes.xml
 +++ b/packages/CompanionDeviceManager/res/values/themes.xml
 @@ -1,28 +1,25 @@
@@ -1626,10 +1628,10 @@ index b1745296f934..f8eb0dec89ab 100644
          <item name="android:windowContentOverlay">@null</item>
          <item name="android:windowNoTitle">true</item>
          <item name="android:windowBackground">@android:color/transparent</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:backgroundDimEnabled">true</item>
 +        <item name="android:backgroundDimAmount">0.6</item>
@@ -1641,6 +1643,29 @@ index b1745296f934..f8eb0dec89ab 100644
      </style>
 -
  </resources>
+diff --git a/packages/CompanionDeviceManager/res/values/vibe_theme_colors.xml b/packages/CompanionDeviceManager/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 000000000000..4ffed10736cc
+--- /dev/null
++++ b/packages/CompanionDeviceManager/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
 diff --git a/packages/CompanionDeviceManager/src/com/android/companiondevicemanager/CompanionAssociationActivity.java b/packages/CompanionDeviceManager/src/com/android/companiondevicemanager/CompanionAssociationActivity.java
 index 17193ac36009..13d60b4155ae 100644
 --- a/packages/CompanionDeviceManager/src/com/android/companiondevicemanager/CompanionAssociationActivity.java

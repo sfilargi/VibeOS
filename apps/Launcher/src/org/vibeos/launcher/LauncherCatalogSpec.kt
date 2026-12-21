@@ -100,8 +100,9 @@ object LauncherCatalogSpec {
         "com.android.contacts" to KnownTool.People,
         // Mail
         "org.vibeos.mail" to KnownTool.Mail,
-        // Camera (OnePlus 15R macan ODM package com.oplus.camera + AOSP fallback)
-        "com.oplus.camera" to KnownTool.Camera,
+        // Camera (VibeOS Camera + AOSP Camera2; any system camera resolved via
+        // MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA is also mapped in resolveTool)
+        "org.vibeos.camera" to KnownTool.Camera,
         "com.android.camera2" to KnownTool.Camera,
         // Photos / Gallery
         "org.vibeos.photos" to KnownTool.Photos,
@@ -146,9 +147,18 @@ object LauncherCatalogSpec {
         KnownTool.Maps,
     )
 
-    /** Resolves a package name to its RamsOS [KnownTool], or [KnownTool.Monogram] for 3rd-party apps. */
-    fun resolveTool(packageName: String): KnownTool =
-        PACKAGE_TO_TOOL[packageName] ?: KnownTool.Monogram
+    /**
+     * Resolves a package name to its RamsOS [KnownTool], or [KnownTool.Monogram] for 3rd-party apps.
+     * Any package listed in [cameraPackages] (resolved dynamically via
+     * `MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA`) maps to [KnownTool.Camera].
+     */
+    fun resolveTool(
+        packageName: String,
+        cameraPackages: Set<String> = emptySet(),
+    ): KnownTool = when {
+        packageName in cameraPackages -> KnownTool.Camera
+        else -> PACKAGE_TO_TOOL[packageName] ?: KnownTool.Monogram
+    }
 
     /** Extracts a single uppercase monogram character from an app's display label. */
     fun monogramChar(label: String): Char {

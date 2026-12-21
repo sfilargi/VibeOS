@@ -12,6 +12,7 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
 import android.content.pm.UserProperties
 import android.database.ContentObserver
 import android.graphics.Rect
@@ -21,6 +22,7 @@ import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
 import androidx.compose.runtime.Immutable
@@ -99,6 +101,25 @@ data class LauncherCatalogData(
 )
 
 /**
+ * Resolves the device's system camera package(s) via the standard AOSP still-image camera intent
+ * ([MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA], ref: AOSP
+ * `frameworks/base/packages/SystemUI/src/com/android/systemui/camera/CameraIntents.kt`).
+ */
+internal fun resolveSystemCameraPackages(context: Context): Set<String> {
+    val pm = runCatching { context.packageManager }.getOrNull() ?: return emptySet()
+    val intent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+    val systemMatches = runCatching {
+        pm.queryIntentActivities(intent, PackageManager.MATCH_SYSTEM_ONLY)
+    }.getOrDefault(emptyList())
+    val pkgs = systemMatches.mapNotNull { it.activityInfo?.packageName }.toMutableSet()
+    if (pkgs.isEmpty()) {
+        runCatching { pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) }
+            .getOrNull()?.activityInfo?.packageName?.let { pkgs.add(it) }
+    }
+    return pkgs
+}
+
+/**
  * Abstraction over [LauncherApps] and [UserManager] so [InstalledAppsRepository] runs real
  * query, callback, and launch logic on device and in Robolectric tests alike.
  */
@@ -152,6 +173,8 @@ class SystemLauncherAppsSource(
         var privateSpaceState: PrivateSpaceState? = null
         val entries = mutableListOf<InstalledApp>()
 
+        val cameraPackages = resolveSystemCameraPackages(context)
+
         for (profile in profiles) {
             val userInfo = runCatching { launcherApps.getLauncherUserInfo(profile) }.getOrNull()
             val userType = userInfo?.userType
@@ -198,7 +221,10 @@ class SystemLauncherAppsSource(
                 if (component.packageName == LauncherCatalogSpec.LAUNCHER_PACKAGE) continue
                 val label = info.label?.toString()?.trim()?.takeIf { it.isNotEmpty() }
                     ?: component.packageName
-                val tool = LauncherCatalogSpec.resolveTool(component.packageName)
+                val tool = LauncherCatalogSpec.resolveTool(
+                    packageName = component.packageName,
+                    cameraPackages = cameraPackages,
+                )
                 entries.add(
                     InstalledApp(
                         componentName = component,

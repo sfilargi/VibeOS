@@ -243,7 +243,8 @@ data class GestureReleaseInput(
 )
 
 /**
- * Classifies a bottom-edge gesture on release, matching stock OxygenOS / AOSP QuickStep behavior:
+ * Classifies a bottom-edge gesture on release, matching AOSP QuickStep behavior
+ * (`packages/apps/Launcher3/quickstep/src/com/android/quickstep/inputconsumers/OtherActivityInputConsumer.java`):
  *  - From APP:
  *      - Horizontal swipe along bottom bar (<= 15 deg from horizontal, or horizontal fling) -> Quick-switch
  *      - Swipe up and hold (motion pause) -> Recents

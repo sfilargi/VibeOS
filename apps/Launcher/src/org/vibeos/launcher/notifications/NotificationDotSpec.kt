@@ -78,8 +78,6 @@ data class DotInfo(
  *   (`packages/apps/Launcher3/src/com/android/launcher3/notification/NotificationListener.java:309-332`)
  * - AOSP `NotificationManagerService` `BadgeExtractor.process`
  *   (`frameworks/base/services/core/java/com/android/server/notification/BadgeExtractor.java:47-76`)
- * - Stock OnePlus `OplusLauncher` `NotificationListener.notificationIsValidForUI`
- *   (`com/android/launcher3/notification/NotificationListener.java:217-277`)
  */
 object NotificationDotFilter {
     /** Matches `NotificationChannel.DEFAULT_CHANNEL_ID`. */
@@ -134,9 +132,9 @@ data class NotificationDotState(
     }
 
     /**
-     * True when any app inside [folder] has a dot, matching Launcher3's `FolderIcon.updateDotInfo`
-     * (`packages/apps/Launcher3/src/com/android/launcher3/folder/FolderIcon.java:529`) and
-     * stock `OplusLauncher`'s `FolderDotInfo.hasDot` (`com/android/launcher3/dot/FolderDotInfo.java:33`).
+     * True when any app inside [folder] has a dot, matching AOSP Launcher3's
+     * `FolderIcon.updateDotInfo` (`packages/apps/Launcher3/src/com/android/launcher3/folder/FolderIcon.java:529`)
+     * and `FolderDotInfo.hasDot` (`packages/apps/Launcher3/src/com/android/launcher3/dot/FolderDotInfo.java:35`).
      */
     fun hasFolderDot(folder: WorkspaceItem.Folder): Boolean {
         if (!badgingEnabled) return false

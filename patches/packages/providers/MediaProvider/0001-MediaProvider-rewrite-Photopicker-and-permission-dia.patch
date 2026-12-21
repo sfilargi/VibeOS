@@ -37,7 +37,9 @@ Change-Id: I73f68baea922704f7e687324b9c22b3e136fd175
  res/values/colors.xml                         |  24 +--
  res/values/media_provider_styles.xml          |  12 +-
  res/values/photopicker_styles.xml             |  60 ++++---
- 17 files changed, 315 insertions(+), 199 deletions(-)
+ res/values/vibe_theme_colors.xml              |  20 +++
+ 18 files changed, 335 insertions(+), 199 deletions(-)
+ create mode 100644 res/values/vibe_theme_colors.xml
 
 diff --git a/photopicker/res/values/styles.xml b/photopicker/res/values/styles.xml
 index 543d377a3..72c8682ed 100644
@@ -446,7 +448,7 @@ index a9e43f7e5..f4f56eabf 100644
 +    <color name="picker_background_color">#FF000000</color>
  </resources>
 diff --git a/res/values-night-v31/styles.xml b/res/values-night-v31/styles.xml
-index 8e58ad7ab..6eb9d2f42 100644
+index 8e58ad7ab..50b7aa3ed 100644
 --- a/res/values-night-v31/styles.xml
 +++ b/res/values-night-v31/styles.xml
 @@ -17,32 +17,41 @@
@@ -455,16 +457,16 @@ index 8e58ad7ab..6eb9d2f42 100644
  
 -    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.DayNight.NoActionBar">
 +    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.Dark.NoActionBar">
-+        <item name="colorPrimary">#FFF4ECDB</item>
-+        <item name="colorOnPrimary">#FF000000</item>
-+        <item name="colorSecondary">#FFF26B1F</item>
-+        <item name="colorOnSecondary">#FF000000</item>
-+        <item name="colorSurface">#FF000000</item>
-+        <item name="colorOnSurface">#FFF4ECDB</item>
-+        <item name="colorSurfaceVariant">#FF22211F</item>
-+        <item name="colorOnSurfaceVariant">#B3F4ECDB</item>
-+        <item name="colorOutline">#FFF4ECDB</item>
-+        <item name="colorOutlineVariant">#59F4ECDB</item>
++        <item name="colorPrimary">@color/vibe_theme_cream</item>
++        <item name="colorOnPrimary">@color/vibe_theme_black</item>
++        <item name="colorSecondary">@color/vibe_theme_orange</item>
++        <item name="colorOnSecondary">@color/vibe_theme_black</item>
++        <item name="colorSurface">@color/vibe_theme_black</item>
++        <item name="colorOnSurface">@color/vibe_theme_cream</item>
++        <item name="colorSurfaceVariant">@color/vibe_theme_surface_elevated</item>
++        <item name="colorOnSurfaceVariant">@color/vibe_theme_cream_70</item>
++        <item name="colorOutline">@color/vibe_theme_cream</item>
++        <item name="colorOutlineVariant">@color/vibe_theme_cream_35</item>
          <item name="materialAlertDialogTheme">@style/ProfileDialogTheme</item>
 -        <item name="pickerDragBarColor">@android:color/system_neutral1_700</item>
 -        <item name="pickerHighlightColor">@android:color/system_accent1_100</item>
@@ -490,29 +492,29 @@ index 8e58ad7ab..6eb9d2f42 100644
 -        <item name="pickerBannerButtonTextColor">@android:color/system_accent1_300</item>
 -        <item name="categoryDefaultThumbnailColor">?attr/colorOnSurfaceVariant</item>
 -        <item name="categoryDefaultThumbnailCircleColor">?attr/colorSurfaceVariant</item>
-+        <item name="pickerDragBarColor">#99F4ECDB</item>
-+        <item name="pickerHighlightColor">#FFF4ECDB</item>
-+        <item name="pickerHighlightTextColor">#FF000000</item>
-+        <item name="pickerProfileButtonColor">#FF000000</item>
-+        <item name="pickerDisabledProfileButtonColor">#FF000000</item>
-+        <item name="pickerProfileButtonTextColor">#FFF4ECDB</item>
-+        <item name="pickerDisabledProfileButtonTextColor">#59F4ECDB</item>
-+        <item name="pickerSelectedTabBackgroundColor">#FFF4ECDB</item>
-+        <item name="pickerSelectedTabTextColor">#FF000000</item>
++        <item name="pickerDragBarColor">@color/vibe_theme_cream_60</item>
++        <item name="pickerHighlightColor">@color/vibe_theme_cream</item>
++        <item name="pickerHighlightTextColor">@color/vibe_theme_black</item>
++        <item name="pickerProfileButtonColor">@color/vibe_theme_black</item>
++        <item name="pickerDisabledProfileButtonColor">@color/vibe_theme_black</item>
++        <item name="pickerProfileButtonTextColor">@color/vibe_theme_cream</item>
++        <item name="pickerDisabledProfileButtonTextColor">@color/vibe_theme_cream_35</item>
++        <item name="pickerSelectedTabBackgroundColor">@color/vibe_theme_cream</item>
++        <item name="pickerSelectedTabTextColor">@color/vibe_theme_black</item>
 +        <item name="pickerTabBackgroundColor">@color/picker_background_color</item>
-+        <item name="pickerTextColor">#FFF4ECDB</item>
-+        <item name="pickerSelectedColor">#FFF26B1F</item>
-+        <item name="pickerProfileDialogButtonAndIconColor">#FFF26B1F</item>
-+        <item name="pickerProfileDialogTitleColor">#FFF4ECDB</item>
-+        <item name="pickerProfileDialogBodyColor">#B3F4ECDB</item>
-+        <item name="pickerProfileDialogBackgroundColor">#FF000000</item>
++        <item name="pickerTextColor">@color/vibe_theme_cream</item>
++        <item name="pickerSelectedColor">@color/vibe_theme_orange</item>
++        <item name="pickerProfileDialogButtonAndIconColor">@color/vibe_theme_orange</item>
++        <item name="pickerProfileDialogTitleColor">@color/vibe_theme_cream</item>
++        <item name="pickerProfileDialogBodyColor">@color/vibe_theme_cream_70</item>
++        <item name="pickerProfileDialogBackgroundColor">@color/vibe_theme_black</item>
 +        <item name="pickerBannerBackgroundColor">@color/picker_background_color</item>
-+        <item name="pickerBannerStrokeColor">#FFF4ECDB</item>
-+        <item name="pickerBannerPrimaryTextColor">#B3F4ECDB</item>
-+        <item name="pickerBannerSecondaryTextColor">#FFF4ECDB</item>
-+        <item name="pickerBannerButtonTextColor">#FFF26B1F</item>
-+        <item name="categoryDefaultThumbnailColor">#FFF4ECDB</item>
-+        <item name="categoryDefaultThumbnailCircleColor">#FF22211F</item>
++        <item name="pickerBannerStrokeColor">@color/vibe_theme_cream</item>
++        <item name="pickerBannerPrimaryTextColor">@color/vibe_theme_cream_70</item>
++        <item name="pickerBannerSecondaryTextColor">@color/vibe_theme_cream</item>
++        <item name="pickerBannerButtonTextColor">@color/vibe_theme_orange</item>
++        <item name="categoryDefaultThumbnailColor">@color/vibe_theme_cream</item>
++        <item name="categoryDefaultThumbnailCircleColor">@color/vibe_theme_surface_elevated</item>
      </style>
  
  </resources>
@@ -538,7 +540,7 @@ index a9516140d..3a19fd40d 100644
 +    <color name="picker_settings_background_color">#FF000000</color>
  </resources>
 diff --git a/res/values-night/styles.xml b/res/values-night/styles.xml
-index dc109d152..d3e557e13 100644
+index dc109d152..6e9934fbb 100644
 --- a/res/values-night/styles.xml
 +++ b/res/values-night/styles.xml
 @@ -21,10 +21,13 @@
@@ -565,16 +567,16 @@ index dc109d152..d3e557e13 100644
  
 -    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.DayNight.NoActionBar">
 +    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.Dark.NoActionBar">
-+        <item name="colorPrimary">#FFF4ECDB</item>
-+        <item name="colorOnPrimary">#FF000000</item>
-+        <item name="colorSecondary">#FFF26B1F</item>
-+        <item name="colorOnSecondary">#FF000000</item>
-+        <item name="colorSurface">#FF000000</item>
-+        <item name="colorOnSurface">#FFF4ECDB</item>
-+        <item name="colorSurfaceVariant">#FF22211F</item>
-+        <item name="colorOnSurfaceVariant">#B3F4ECDB</item>
-+        <item name="colorOutline">#FFF4ECDB</item>
-+        <item name="colorOutlineVariant">#59F4ECDB</item>
++        <item name="colorPrimary">@color/vibe_theme_cream</item>
++        <item name="colorOnPrimary">@color/vibe_theme_black</item>
++        <item name="colorSecondary">@color/vibe_theme_orange</item>
++        <item name="colorOnSecondary">@color/vibe_theme_black</item>
++        <item name="colorSurface">@color/vibe_theme_black</item>
++        <item name="colorOnSurface">@color/vibe_theme_cream</item>
++        <item name="colorSurfaceVariant">@color/vibe_theme_surface_elevated</item>
++        <item name="colorOnSurfaceVariant">@color/vibe_theme_cream_70</item>
++        <item name="colorOutline">@color/vibe_theme_cream</item>
++        <item name="colorOutlineVariant">@color/vibe_theme_cream_35</item>
          <item name="materialAlertDialogTheme">@style/ProfileDialogTheme</item>
 -        <item name="pickerDragBarColor">#686868</item>
 -        <item name="pickerHighlightColor">?android:attr/colorAccent</item>
@@ -585,15 +587,15 @@ index dc109d152..d3e557e13 100644
 -        <item name="pickerDisabledProfileButtonTextColor">#428F8F8F</item>
 -        <item name="pickerSelectedTabBackgroundColor">#3D8AB4F8</item>
 -        <item name="pickerSelectedTabTextColor">#8AB4F8</item>
-+        <item name="pickerDragBarColor">#99F4ECDB</item>
-+        <item name="pickerHighlightColor">#FFF4ECDB</item>
-+        <item name="pickerHighlightTextColor">#FF000000</item>
-+        <item name="pickerProfileButtonColor">#FF000000</item>
-+        <item name="pickerDisabledProfileButtonColor">#FF000000</item>
-+        <item name="pickerProfileButtonTextColor">#FFF4ECDB</item>
-+        <item name="pickerDisabledProfileButtonTextColor">#59F4ECDB</item>
-+        <item name="pickerSelectedTabBackgroundColor">#FFF4ECDB</item>
-+        <item name="pickerSelectedTabTextColor">#FF000000</item>
++        <item name="pickerDragBarColor">@color/vibe_theme_cream_60</item>
++        <item name="pickerHighlightColor">@color/vibe_theme_cream</item>
++        <item name="pickerHighlightTextColor">@color/vibe_theme_black</item>
++        <item name="pickerProfileButtonColor">@color/vibe_theme_black</item>
++        <item name="pickerDisabledProfileButtonColor">@color/vibe_theme_black</item>
++        <item name="pickerProfileButtonTextColor">@color/vibe_theme_cream</item>
++        <item name="pickerDisabledProfileButtonTextColor">@color/vibe_theme_cream_35</item>
++        <item name="pickerSelectedTabBackgroundColor">@color/vibe_theme_cream</item>
++        <item name="pickerSelectedTabTextColor">@color/vibe_theme_black</item>
          <item name="pickerTabBackgroundColor">@color/picker_background_color</item>
 -        <item name="pickerTextColor">?android:attr/textColorSecondary</item>
 -        <item name="pickerSelectedColor">?android:attr/colorAccent</item>
@@ -601,12 +603,12 @@ index dc109d152..d3e557e13 100644
 -        <item name="pickerProfileDialogTitleColor">#F1F3F4</item>
 -        <item name="pickerProfileDialogBodyColor">#DADCE0</item>
 -        <item name="pickerProfileDialogBackgroundColor">@android:color/black</item>
-+        <item name="pickerTextColor">#FFF4ECDB</item>
-+        <item name="pickerSelectedColor">#FFF26B1F</item>
-+        <item name="pickerProfileDialogButtonAndIconColor">#FFF26B1F</item>
-+        <item name="pickerProfileDialogTitleColor">#FFF4ECDB</item>
-+        <item name="pickerProfileDialogBodyColor">#B3F4ECDB</item>
-+        <item name="pickerProfileDialogBackgroundColor">#FF000000</item>
++        <item name="pickerTextColor">@color/vibe_theme_cream</item>
++        <item name="pickerSelectedColor">@color/vibe_theme_orange</item>
++        <item name="pickerProfileDialogButtonAndIconColor">@color/vibe_theme_orange</item>
++        <item name="pickerProfileDialogTitleColor">@color/vibe_theme_cream</item>
++        <item name="pickerProfileDialogBodyColor">@color/vibe_theme_cream_70</item>
++        <item name="pickerProfileDialogBackgroundColor">@color/vibe_theme_black</item>
          <item name="pickerBannerBackgroundColor">@color/picker_background_color</item>
 -        <item name="pickerBannerStrokeColor">#444746</item>
 -        <item name="pickerBannerPrimaryTextColor">?android:attr/textColorSecondary</item>
@@ -614,12 +616,12 @@ index dc109d152..d3e557e13 100644
 -        <item name="pickerBannerButtonTextColor">?android:attr/colorAccent</item>
 -        <item name="categoryDefaultThumbnailColor">?attr/colorOnSurfaceVariant</item>
 -        <item name="categoryDefaultThumbnailCircleColor">?attr/colorSurfaceVariant</item>
-+        <item name="pickerBannerStrokeColor">#FFF4ECDB</item>
-+        <item name="pickerBannerPrimaryTextColor">#B3F4ECDB</item>
-+        <item name="pickerBannerSecondaryTextColor">#FFF4ECDB</item>
-+        <item name="pickerBannerButtonTextColor">#FFF26B1F</item>
-+        <item name="categoryDefaultThumbnailColor">#FFF4ECDB</item>
-+        <item name="categoryDefaultThumbnailCircleColor">#FF22211F</item>
++        <item name="pickerBannerStrokeColor">@color/vibe_theme_cream</item>
++        <item name="pickerBannerPrimaryTextColor">@color/vibe_theme_cream_70</item>
++        <item name="pickerBannerSecondaryTextColor">@color/vibe_theme_cream</item>
++        <item name="pickerBannerButtonTextColor">@color/vibe_theme_orange</item>
++        <item name="categoryDefaultThumbnailColor">@color/vibe_theme_cream</item>
++        <item name="categoryDefaultThumbnailCircleColor">@color/vibe_theme_surface_elevated</item>
      </style>
  
  </resources>
@@ -646,7 +648,7 @@ index 53fac06ed..b372d7d29 100644
 +    <color name="preview_highlight_color">#FFF26B1F</color>
  </resources>
 diff --git a/res/values-v31/styles.xml b/res/values-v31/styles.xml
-index 3992eba97..6eb9d2f42 100644
+index 3992eba97..50b7aa3ed 100644
 --- a/res/values-v31/styles.xml
 +++ b/res/values-v31/styles.xml
 @@ -17,32 +17,41 @@
@@ -655,16 +657,16 @@ index 3992eba97..6eb9d2f42 100644
  
 -    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.DayNight.NoActionBar">
 +    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.Dark.NoActionBar">
-+        <item name="colorPrimary">#FFF4ECDB</item>
-+        <item name="colorOnPrimary">#FF000000</item>
-+        <item name="colorSecondary">#FFF26B1F</item>
-+        <item name="colorOnSecondary">#FF000000</item>
-+        <item name="colorSurface">#FF000000</item>
-+        <item name="colorOnSurface">#FFF4ECDB</item>
-+        <item name="colorSurfaceVariant">#FF22211F</item>
-+        <item name="colorOnSurfaceVariant">#B3F4ECDB</item>
-+        <item name="colorOutline">#FFF4ECDB</item>
-+        <item name="colorOutlineVariant">#59F4ECDB</item>
++        <item name="colorPrimary">@color/vibe_theme_cream</item>
++        <item name="colorOnPrimary">@color/vibe_theme_black</item>
++        <item name="colorSecondary">@color/vibe_theme_orange</item>
++        <item name="colorOnSecondary">@color/vibe_theme_black</item>
++        <item name="colorSurface">@color/vibe_theme_black</item>
++        <item name="colorOnSurface">@color/vibe_theme_cream</item>
++        <item name="colorSurfaceVariant">@color/vibe_theme_surface_elevated</item>
++        <item name="colorOnSurfaceVariant">@color/vibe_theme_cream_70</item>
++        <item name="colorOutline">@color/vibe_theme_cream</item>
++        <item name="colorOutlineVariant">@color/vibe_theme_cream_35</item>
          <item name="materialAlertDialogTheme">@style/ProfileDialogTheme</item>
 -        <item name="pickerDragBarColor">@android:color/system_neutral2_100</item>
 -        <item name="pickerHighlightColor">@android:color/system_accent1_100</item>
@@ -690,29 +692,29 @@ index 3992eba97..6eb9d2f42 100644
 -        <item name="pickerBannerButtonTextColor">@android:color/system_accent1_600</item>
 -        <item name="categoryDefaultThumbnailColor">?attr/colorOnSurfaceVariant</item>
 -        <item name="categoryDefaultThumbnailCircleColor">?attr/colorSurfaceVariant</item>
-+        <item name="pickerDragBarColor">#99F4ECDB</item>
-+        <item name="pickerHighlightColor">#FFF4ECDB</item>
-+        <item name="pickerHighlightTextColor">#FF000000</item>
-+        <item name="pickerProfileButtonColor">#FF000000</item>
-+        <item name="pickerDisabledProfileButtonColor">#FF000000</item>
-+        <item name="pickerProfileButtonTextColor">#FFF4ECDB</item>
-+        <item name="pickerDisabledProfileButtonTextColor">#59F4ECDB</item>
-+        <item name="pickerSelectedTabBackgroundColor">#FFF4ECDB</item>
-+        <item name="pickerSelectedTabTextColor">#FF000000</item>
++        <item name="pickerDragBarColor">@color/vibe_theme_cream_60</item>
++        <item name="pickerHighlightColor">@color/vibe_theme_cream</item>
++        <item name="pickerHighlightTextColor">@color/vibe_theme_black</item>
++        <item name="pickerProfileButtonColor">@color/vibe_theme_black</item>
++        <item name="pickerDisabledProfileButtonColor">@color/vibe_theme_black</item>
++        <item name="pickerProfileButtonTextColor">@color/vibe_theme_cream</item>
++        <item name="pickerDisabledProfileButtonTextColor">@color/vibe_theme_cream_35</item>
++        <item name="pickerSelectedTabBackgroundColor">@color/vibe_theme_cream</item>
++        <item name="pickerSelectedTabTextColor">@color/vibe_theme_black</item>
 +        <item name="pickerTabBackgroundColor">@color/picker_background_color</item>
-+        <item name="pickerTextColor">#FFF4ECDB</item>
-+        <item name="pickerSelectedColor">#FFF26B1F</item>
-+        <item name="pickerProfileDialogButtonAndIconColor">#FFF26B1F</item>
-+        <item name="pickerProfileDialogTitleColor">#FFF4ECDB</item>
-+        <item name="pickerProfileDialogBodyColor">#B3F4ECDB</item>
-+        <item name="pickerProfileDialogBackgroundColor">#FF000000</item>
++        <item name="pickerTextColor">@color/vibe_theme_cream</item>
++        <item name="pickerSelectedColor">@color/vibe_theme_orange</item>
++        <item name="pickerProfileDialogButtonAndIconColor">@color/vibe_theme_orange</item>
++        <item name="pickerProfileDialogTitleColor">@color/vibe_theme_cream</item>
++        <item name="pickerProfileDialogBodyColor">@color/vibe_theme_cream_70</item>
++        <item name="pickerProfileDialogBackgroundColor">@color/vibe_theme_black</item>
 +        <item name="pickerBannerBackgroundColor">@color/picker_background_color</item>
-+        <item name="pickerBannerStrokeColor">#FFF4ECDB</item>
-+        <item name="pickerBannerPrimaryTextColor">#B3F4ECDB</item>
-+        <item name="pickerBannerSecondaryTextColor">#FFF4ECDB</item>
-+        <item name="pickerBannerButtonTextColor">#FFF26B1F</item>
-+        <item name="categoryDefaultThumbnailColor">#FFF4ECDB</item>
-+        <item name="categoryDefaultThumbnailCircleColor">#FF22211F</item>
++        <item name="pickerBannerStrokeColor">@color/vibe_theme_cream</item>
++        <item name="pickerBannerPrimaryTextColor">@color/vibe_theme_cream_70</item>
++        <item name="pickerBannerSecondaryTextColor">@color/vibe_theme_cream</item>
++        <item name="pickerBannerButtonTextColor">@color/vibe_theme_orange</item>
++        <item name="categoryDefaultThumbnailColor">@color/vibe_theme_cream</item>
++        <item name="categoryDefaultThumbnailCircleColor">@color/vibe_theme_surface_elevated</item>
      </style>
  
  </resources>
@@ -800,7 +802,7 @@ index cbd7afd72..a6329549a 100644
 \ No newline at end of file
 +</resources>
 diff --git a/res/values/photopicker_styles.xml b/res/values/photopicker_styles.xml
-index 5bfab7bd4..54f8ef827 100644
+index 5bfab7bd4..3391cff13 100644
 --- a/res/values/photopicker_styles.xml
 +++ b/res/values/photopicker_styles.xml
 @@ -20,7 +20,7 @@
@@ -828,16 +830,16 @@ index 5bfab7bd4..54f8ef827 100644
      <!-- Defines the theme of the PhotoPickerActivity -->
 -    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.DayNight.NoActionBar">
 +    <style name="PickerMaterialTheme" parent="@style/Theme.Material3.Dark.NoActionBar">
-+        <item name="colorPrimary">#FFF4ECDB</item>
-+        <item name="colorOnPrimary">#FF000000</item>
-+        <item name="colorSecondary">#FFF26B1F</item>
-+        <item name="colorOnSecondary">#FF000000</item>
-+        <item name="colorSurface">#FF000000</item>
-+        <item name="colorOnSurface">#FFF4ECDB</item>
-+        <item name="colorSurfaceVariant">#FF22211F</item>
-+        <item name="colorOnSurfaceVariant">#B3F4ECDB</item>
-+        <item name="colorOutline">#FFF4ECDB</item>
-+        <item name="colorOutlineVariant">#59F4ECDB</item>
++        <item name="colorPrimary">@color/vibe_theme_cream</item>
++        <item name="colorOnPrimary">@color/vibe_theme_black</item>
++        <item name="colorSecondary">@color/vibe_theme_orange</item>
++        <item name="colorOnSecondary">@color/vibe_theme_black</item>
++        <item name="colorSurface">@color/vibe_theme_black</item>
++        <item name="colorOnSurface">@color/vibe_theme_cream</item>
++        <item name="colorSurfaceVariant">@color/vibe_theme_surface_elevated</item>
++        <item name="colorOnSurfaceVariant">@color/vibe_theme_cream_70</item>
++        <item name="colorOutline">@color/vibe_theme_cream</item>
++        <item name="colorOutlineVariant">@color/vibe_theme_cream_35</item>
          <item name="materialAlertDialogTheme">@style/ProfileDialogTheme</item>
 -        <item name="pickerDragBarColor">#DADCE0</item>
 -        <item name="pickerHighlightColor">?android:attr/colorAccent</item>
@@ -848,15 +850,15 @@ index 5bfab7bd4..54f8ef827 100644
 -        <item name="pickerDisabledProfileButtonTextColor">#42757575</item>
 -        <item name="pickerSelectedTabBackgroundColor">#E8F0FE</item>
 -        <item name="pickerSelectedTabTextColor">#185ABC</item>
-+        <item name="pickerDragBarColor">#99F4ECDB</item>
-+        <item name="pickerHighlightColor">#FFF4ECDB</item>
-+        <item name="pickerHighlightTextColor">#FF000000</item>
-+        <item name="pickerProfileButtonColor">#FF000000</item>
-+        <item name="pickerDisabledProfileButtonColor">#FF000000</item>
-+        <item name="pickerProfileButtonTextColor">#FFF4ECDB</item>
-+        <item name="pickerDisabledProfileButtonTextColor">#59F4ECDB</item>
-+        <item name="pickerSelectedTabBackgroundColor">#FFF4ECDB</item>
-+        <item name="pickerSelectedTabTextColor">#FF000000</item>
++        <item name="pickerDragBarColor">@color/vibe_theme_cream_60</item>
++        <item name="pickerHighlightColor">@color/vibe_theme_cream</item>
++        <item name="pickerHighlightTextColor">@color/vibe_theme_black</item>
++        <item name="pickerProfileButtonColor">@color/vibe_theme_black</item>
++        <item name="pickerDisabledProfileButtonColor">@color/vibe_theme_black</item>
++        <item name="pickerProfileButtonTextColor">@color/vibe_theme_cream</item>
++        <item name="pickerDisabledProfileButtonTextColor">@color/vibe_theme_cream_35</item>
++        <item name="pickerSelectedTabBackgroundColor">@color/vibe_theme_cream</item>
++        <item name="pickerSelectedTabTextColor">@color/vibe_theme_black</item>
          <item name="pickerTabBackgroundColor">@color/picker_background_color</item>
 -        <item name="pickerTextColor">?android:attr/textColorPrimary</item>
 -        <item name="pickerSelectedColor">?android:attr/colorAccent</item>
@@ -865,12 +867,12 @@ index 5bfab7bd4..54f8ef827 100644
 -        <item name="pickerProfileDialogBodyColor">#5F6368</item>
 -        <item name="pickerProfileDialogBackgroundColor">@android:color/white</item>
 -        <!-- TODO(b/195009152): Final banner colors to be updated once received -->
-+        <item name="pickerTextColor">#FFF4ECDB</item>
-+        <item name="pickerSelectedColor">#FFF26B1F</item>
-+        <item name="pickerProfileDialogButtonAndIconColor">#FFF26B1F</item>
-+        <item name="pickerProfileDialogTitleColor">#FFF4ECDB</item>
-+        <item name="pickerProfileDialogBodyColor">#B3F4ECDB</item>
-+        <item name="pickerProfileDialogBackgroundColor">#FF000000</item>
++        <item name="pickerTextColor">@color/vibe_theme_cream</item>
++        <item name="pickerSelectedColor">@color/vibe_theme_orange</item>
++        <item name="pickerProfileDialogButtonAndIconColor">@color/vibe_theme_orange</item>
++        <item name="pickerProfileDialogTitleColor">@color/vibe_theme_cream</item>
++        <item name="pickerProfileDialogBodyColor">@color/vibe_theme_cream_70</item>
++        <item name="pickerProfileDialogBackgroundColor">@color/vibe_theme_black</item>
          <item name="pickerBannerBackgroundColor">@color/picker_background_color</item>
 -        <item name="pickerBannerStrokeColor">@android:color/white</item>
 -        <item name="pickerBannerPrimaryTextColor">?android:attr/textColorSecondary</item>
@@ -878,15 +880,41 @@ index 5bfab7bd4..54f8ef827 100644
 -        <item name="pickerBannerButtonTextColor">?android:attr/colorAccent</item>
 -        <item name="categoryDefaultThumbnailColor">?attr/colorOnSurfaceVariant</item>
 -        <item name="categoryDefaultThumbnailCircleColor">?attr/colorSurfaceVariant</item>
-+        <item name="pickerBannerStrokeColor">#FFF4ECDB</item>
-+        <item name="pickerBannerPrimaryTextColor">#B3F4ECDB</item>
-+        <item name="pickerBannerSecondaryTextColor">#FFF4ECDB</item>
-+        <item name="pickerBannerButtonTextColor">#FFF26B1F</item>
-+        <item name="categoryDefaultThumbnailColor">#FFF4ECDB</item>
-+        <item name="categoryDefaultThumbnailCircleColor">#FF22211F</item>
++        <item name="pickerBannerStrokeColor">@color/vibe_theme_cream</item>
++        <item name="pickerBannerPrimaryTextColor">@color/vibe_theme_cream_70</item>
++        <item name="pickerBannerSecondaryTextColor">@color/vibe_theme_cream</item>
++        <item name="pickerBannerButtonTextColor">@color/vibe_theme_orange</item>
++        <item name="categoryDefaultThumbnailColor">@color/vibe_theme_cream</item>
++        <item name="categoryDefaultThumbnailCircleColor">@color/vibe_theme_surface_elevated</item>
      </style>
  
      <!-- Sets the style of the 'view selected' button in the picker bottom bar and the
+diff --git a/res/values/vibe_theme_colors.xml b/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 000000000..ca3512a6e
+--- /dev/null
++++ b/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,20 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_35">#59F4ECDB</color>
++    <color name="vibe_theme_cream_60">#99F4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++    <color name="vibe_theme_surface_elevated">#FF22211F</color>
++</resources>
 -- 
 2.47.3
 

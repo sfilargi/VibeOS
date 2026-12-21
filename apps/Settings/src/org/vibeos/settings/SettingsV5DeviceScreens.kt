@@ -541,6 +541,7 @@ fun SetSoundScreen(
     onPickAlarmSound: () -> Unit = onOpenSoundPicker,
     onVibrateToggle: (Boolean) -> Unit = {},
     onTouchFeedbackToggle: (Boolean) -> Unit = {},
+    onHapticIntensityChange: (Int) -> Unit = {},
     onDialPadTonesToggle: (Boolean) -> Unit = {},
     onScreenLockSoundToggle: (Boolean) -> Unit = {},
     onChargingSoundsToggle: (Boolean) -> Unit = {},
@@ -581,6 +582,15 @@ fun SetSoundScreen(
             checked = state.touchFeedbackOn,
             onCheckedChange = onTouchFeedbackToggle,
         )
+        if (state.showHapticIntensity) {
+            SettingsLevel(
+                label = "Haptic intensity (${AospHapticsContract.intensityLabel(state.hapticIntensity)})",
+                value = AospHapticsContract.intensityToPercent(state.hapticIntensity),
+                onValueChange = { pct ->
+                    onHapticIntensityChange(AospHapticsContract.percentToIntensity(pct))
+                },
+            )
+        }
 
         SectionLabel("Other sounds")
         SettingsSwitchRow(

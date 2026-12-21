@@ -1,0 +1,168 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 15:43:44 -0800
+Subject: [PATCH] ImsServiceEntitlement: restyle Wi-Fi Calling activation UI to
+ VibeOS v5
+
+Apply VibeOS v5 dark palette (#000000 / #F4ECDB / #F26B1F / #59F4ECDB) via
+named @color/vibe_theme_* resources to WfcActivationActivity (manifest theme
+plus VibeImsEntitlementOverlay applied after SetupDesign ThemeResolver),
+WebView container, progress indicator, hairlines, and error text.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+- vendor/vibeos/patches/packages/apps/ManagedProvisioning/0001-ManagedProvisioning-restyle-work-profile-and-device-.patch
+
+Change-Id: If6e39c2cbc683af8dbaa8fd06c8dc3f3ac076d59
+---
+ AndroidManifest.xml                           |  2 +-
+ res/drawable/stroke.xml                       |  2 +-
+ res/layout/fragment_webview.xml               |  5 ++-
+ res/values/styles.xml                         | 38 ++++++++++++++++++-
+ res/values/vibe_theme_colors.xml              | 13 +++++++
+ .../WfcActivationActivity.java                |  1 +
+ 6 files changed, 57 insertions(+), 4 deletions(-)
+ create mode 100644 res/values/vibe_theme_colors.xml
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 5bc6ada..cd6728c 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -36,7 +36,7 @@
+             android:name=".WfcActivationActivity"
+             android:exported="true"
+             android:screenOrientation="nosensor"
+-            android:theme="@style/SudThemeGlif.Light">
++            android:theme="@style/Theme.ImsEntitlement.Vibe">
+         </activity>
+ 
+         <activity
+diff --git a/res/drawable/stroke.xml b/res/drawable/stroke.xml
+index 964acc7..ab2fc22 100644
+--- a/res/drawable/stroke.xml
++++ b/res/drawable/stroke.xml
+@@ -19,7 +19,7 @@
+        android:shape="rectangle" >
+ 
+     <solid
+-        android:color="#1f000000"/>
++        android:color="#59F4ECDB"/>
+ 
+     <size
+         android:width="720dp"
+diff --git a/res/layout/fragment_webview.xml b/res/layout/fragment_webview.xml
+index d797d6e..78de72e 100644
+--- a/res/layout/fragment_webview.xml
++++ b/res/layout/fragment_webview.xml
+@@ -19,17 +19,20 @@
+ <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+                 android:layout_width="match_parent"
+                 android:layout_height="match_parent"
++                android:background="@color/vibe_theme_black"
+                 android:fitsSystemWindows="true">
+ 
+     <WebView
+         android:id="@+id/webview"
+         android:layout_width="match_parent"
+-        android:layout_height="match_parent" />
++        android:layout_height="match_parent"
++        android:background="@color/vibe_theme_black" />
+ 
+     <ProgressBar
+         android:id="@+id/loadingbar"
+         android:layout_width="wrap_content"
+         android:layout_height="wrap_content"
++        android:indeterminateTint="@color/vibe_theme_orange"
+         android:layout_centerHorizontal="true"
+         android:layout_centerVertical="true"
+         android:layout_centerInParent="true" />
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index 70e998e..26da074 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -17,6 +17,42 @@
+ 
+ <resources>
+ 
++    <style name="Theme.ImsEntitlement.Vibe" parent="@style/SudThemeGlifV3">
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:colorPrimaryDark">@color/vibe_theme_black</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:colorControlHighlight">@color/vibe_theme_cream_14</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
++
++    <style name="VibeImsEntitlementOverlay">
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:colorPrimaryDark">@color/vibe_theme_black</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:colorControlHighlight">@color/vibe_theme_cream_14</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++        <item name="android:forceDarkAllowed">false</item>
++    </style>
++
+     <style name="SetupWizardContentFrame" parent="@style/SudContentFrame">
+         <item name="android:paddingEnd">0dp</item>
+     </style>
+@@ -43,7 +79,7 @@
+     </style>
+ 
+     <style name="SetupWizardText.Error1" parent="@style/SetupWizardText.Body1">
+-        <item name="android:textColor">#f00</item>
++        <item name="android:textColor">@color/vibe_theme_orange</item>
+     </style>
+ 
+     <style name="SetupWizardText.Address1" parent="@android:style/TextAppearance.Material.Subhead">
+diff --git a/res/values/vibe_theme_colors.xml b/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 0000000..44183fe
+--- /dev/null
++++ b/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_cream_35">#59F4ECDB</color>
++    <color name="vibe_theme_cream_14">#24F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
+diff --git a/src/com/android/imsserviceentitlement/WfcActivationActivity.java b/src/com/android/imsserviceentitlement/WfcActivationActivity.java
+index aadf999..45844d9 100644
+--- a/src/com/android/imsserviceentitlement/WfcActivationActivity.java
++++ b/src/com/android/imsserviceentitlement/WfcActivationActivity.java
+@@ -144,6 +144,7 @@ public class WfcActivationActivity extends FragmentActivity implements WfcActiva
+         setTheme(themeResolver.resolve(
+                 SystemProperties.get("setupwizard.theme", "SudThemeGlifV3_DayNight"),
+                 /* suppressDayNight= */ !ThemeHelper.isSetupWizardDayNightEnabled(this)));
++        getTheme().applyStyle(R.style.VibeImsEntitlementOverlay, /* force= */ true);
+     }
+ 
+     private void createDependeny() {
+-- 
+2.47.3
+

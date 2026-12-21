@@ -160,7 +160,7 @@ object HomeSearchSpec {
             id = "android:about",
             title = "About phone",
             subtitle = "Device name, version, legal",
-            keywords = "model build version os macan",
+            keywords = "model build version os device",
             intentAction = "android.settings.DEVICE_INFO_SETTINGS",
         ),
     )

@@ -24,6 +24,9 @@
         <item>inter</item>
     </string-array>
 
+    <!-- Enable standard AOSP Doze / auto power modes across all VibeOS devices. -->
+    <bool name="config_enableAutoPowerModes">true</bool>
+
     <!-- Owner decision (2026-12-20): disable toasts everywhere, system toasts included. -->
     <bool name="config_enableToasts">false</bool>
 

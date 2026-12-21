@@ -11,7 +11,7 @@ AOSP 17 `SettingsProvider` has no `def_input_method` or `def_enabled_input_metho
 
 ## How to build
 ```sh
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build VibeOSRamsSettingsProviderRes
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug ./vos build VibeOSRamsSettingsProviderRes
 ```
 
 ## How to use

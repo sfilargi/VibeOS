@@ -52,7 +52,7 @@ class WorkspaceRepositoryTest {
             Triple("org.vibeos.messages", ".MessagesActivity", "Messages"),
             Triple("org.vibeos.mail", ".MailActivity", "Mail"),
             Triple("org.vibeos.people", ".PeopleActivity", "Contacts"),
-            Triple("com.oplus.camera", ".CameraActivity", "Camera"),
+            Triple("org.vibeos.camera", ".CameraActivity", "Camera"),
             Triple("org.vibeos.photos", ".PhotosActivity", "Photos"),
             Triple("org.vibeos.listen", ".ListenActivity", "Listen"),
             Triple("org.vibeos.calendar", ".CalendarActivity", "Calendar"),

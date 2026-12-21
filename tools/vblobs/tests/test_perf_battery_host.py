@@ -21,7 +21,7 @@ class PerfBatteryHostTests(unittest.TestCase):
         self.assertIn("0 failed", r.stdout)
 
     def test_framework_overlay_enables_auto_power_modes(self):
-        cfg = os.path.join(PERF_DIR, "framework-res/res/values/config.xml")
+        cfg = os.path.join(TOP, "vendor/vibeos/ui/overlays/framework-res/res/values/config.xml")
         root = ET.parse(cfg).getroot()
         vals = {el.attrib["name"]: (el.text or "").strip()
                 for el in root.findall("bool")}
@@ -31,7 +31,6 @@ class PerfBatteryHostTests(unittest.TestCase):
         with open(os.path.join(PERF_DIR, "perf-battery.mk"), "r", encoding="utf-8") as f:
             mk = f.read()
         for expected in [
-            "VibeOSMacanPerfBatteryFrameworkRes",
             "VibeOSMacanRamExpand",
             "vibeos_zram_config",
             "mmd.zram.enabled=true",

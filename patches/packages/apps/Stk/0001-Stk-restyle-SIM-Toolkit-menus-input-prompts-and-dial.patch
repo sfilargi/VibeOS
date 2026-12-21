@@ -26,14 +26,16 @@ Change-Id: Id517cb4cc6e1144dbfd0cf82839895e4d3f2400e
  res/layout/stk_menu_item.xml           | 44 ++++++++-------
  res/values/colors.xml                  |  4 +-
  res/values/styles.xml                  | 74 +++++++++++++++++++++++++-
+ res/values/vibe_theme_colors.xml       | 19 +++++++
  src/com/android/stk/StkAppService.java |  4 +-
- 13 files changed, 247 insertions(+), 51 deletions(-)
+ 14 files changed, 266 insertions(+), 51 deletions(-)
  create mode 100644 res/drawable/vibe_btn_filled.xml
  create mode 100644 res/drawable/vibe_btn_outlined.xml
  create mode 100644 res/drawable/vibe_dialog_bg.xml
  create mode 100644 res/drawable/vibe_divider.xml
  create mode 100644 res/drawable/vibe_input_bg.xml
  create mode 100644 res/drawable/vibe_row_bg.xml
+ create mode 100644 res/values/vibe_theme_colors.xml
 
 diff --git a/Android.bp b/Android.bp
 index 2dd7aa9..c5d89e3 100644
@@ -426,7 +428,7 @@ index 9c0b498..e60c313 100644
 +    <color name="bright_foreground_dark">#FFF4ECDB</color>
  </resources>
 diff --git a/res/values/styles.xml b/res/values/styles.xml
-index 7d43798..3c4afe6 100644
+index 7d43798..e5b786e 100644
 --- a/res/values/styles.xml
 +++ b/res/values/styles.xml
 @@ -15,7 +15,77 @@
@@ -435,31 +437,31 @@ index 7d43798..3c4afe6 100644
  <resources>
 -    <style name="Transparent" parent="@android:style/Theme.DeviceDefault.DayNight">
 +    <style name="StkActionBar" parent="@android:style/Widget.DeviceDefault.ActionBar">
-+        <item name="android:background">#FF000000</item>
++        <item name="android:background">@color/vibe_theme_black</item>
 +        <item name="android:elevation">0dp</item>
 +        <item name="android:titleTextStyle">@style/StkActionBarTitle</item>
 +    </style>
 +
 +    <style name="StkActionBarTitle" parent="@android:style/TextAppearance.DeviceDefault.Widget.ActionBar.Title">
-+        <item name="android:textColor">#FFF4ECDB</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
 +        <item name="android:textSize">24sp</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +    </style>
 +
 +    <style name="StkTheme" parent="@android:style/Theme.DeviceDefault">
 +        <item name="android:forceDarkAllowed">false</item>
-+        <item name="android:windowBackground">#FF000000</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorPrimary">#FF000000</item>
-+        <item name="android:colorPrimaryDark">#FF000000</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:colorControlNormal">#FFF4ECDB</item>
-+        <item name="android:colorControlActivated">#FFF26B1F</item>
-+        <item name="android:colorControlHighlight">#24F4ECDB</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_black</item>
++        <item name="android:colorPrimaryDark">@color/vibe_theme_black</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:colorControlHighlight">@color/vibe_theme_cream_14</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
 +        <item name="android:actionBarStyle">@style/StkActionBar</item>
@@ -470,19 +472,19 @@ index 7d43798..3c4afe6 100644
 +
 +    <style name="StkInputTheme" parent="Theme.AppCompat.NoActionBar">
 +        <item name="android:forceDarkAllowed">false</item>
-+        <item name="android:windowBackground">#FF000000</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="colorPrimary">#FF000000</item>
-+        <item name="colorPrimaryDark">#FF000000</item>
-+        <item name="colorAccent">#FFF26B1F</item>
-+        <item name="colorControlNormal">#FFF4ECDB</item>
-+        <item name="colorControlActivated">#FFF26B1F</item>
-+        <item name="colorControlHighlight">#24F4ECDB</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:textColorHint">#80F4ECDB</item>
-+        <item name="android:statusBarColor">#FF000000</item>
-+        <item name="android:navigationBarColor">#FF000000</item>
++        <item name="android:windowBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="colorPrimary">@color/vibe_theme_black</item>
++        <item name="colorPrimaryDark">@color/vibe_theme_black</item>
++        <item name="colorAccent">@color/vibe_theme_orange</item>
++        <item name="colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="colorControlHighlight">@color/vibe_theme_cream_14</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:textColorHint">@color/vibe_theme_cream_50</item>
++        <item name="android:statusBarColor">@color/vibe_theme_black</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_black</item>
 +        <item name="android:windowLightStatusBar">false</item>
 +        <item name="android:windowLightNavigationBar">false</item>
 +        <item name="android:alertDialogTheme">@style/StkAlertDialogTheme</item>
@@ -491,13 +493,13 @@ index 7d43798..3c4afe6 100644
 +    <style name="StkAlertDialogTheme" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
 +        <item name="android:forceDarkAllowed">false</item>
 +        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
-+        <item name="android:colorBackground">#FF000000</item>
-+        <item name="android:colorBackgroundFloating">#FF000000</item>
-+        <item name="android:colorPrimary">#FFF4ECDB</item>
-+        <item name="android:colorAccent">#FFF26B1F</item>
-+        <item name="android:textColorPrimary">#FFF4ECDB</item>
-+        <item name="android:textColorSecondary">#B3F4ECDB</item>
-+        <item name="android:textColorAlertDialogListItem">#FFF4ECDB</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorBackgroundFloating">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:textColorAlertDialogListItem">@color/vibe_theme_cream</item>
 +        <item name="android:listDivider">@drawable/vibe_divider</item>
 +        <item name="android:windowElevation">0dp</item>
 +        <item name="android:backgroundDimAmount">0.6</item>
@@ -516,6 +518,31 @@ index 7d43798..3c4afe6 100644
 +        <item name="android:dialogTheme">@style/StkAlertDialogTheme</item>
      </style>
  </resources>
+diff --git a/res/values/vibe_theme_colors.xml b/res/values/vibe_theme_colors.xml
+new file mode 100644
+index 0000000..a0089bc
+--- /dev/null
++++ b/res/values/vibe_theme_colors.xml
+@@ -0,0 +1,19 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 theme attributes. AOSP code such as
++  ~ PermissionController Utils.applyTint() resolves theme attributes via
++  ~ context.getColor(typedValue.resourceId), which throws NotFoundException
++  ~ when a theme <item> holds a literal #hex color (resourceId == 0).
++  ~ Reference: frameworks/base/core/res/res/values/themes_material.xml
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_14">#24F4ECDB</color>
++    <color name="vibe_theme_cream_50">#80F4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++</resources>
 diff --git a/src/com/android/stk/StkAppService.java b/src/com/android/stk/StkAppService.java
 index 6fb440e..b5d8820 100644
 --- a/src/com/android/stk/StkAppService.java

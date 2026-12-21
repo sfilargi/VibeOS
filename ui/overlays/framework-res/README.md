@@ -8,11 +8,11 @@ Static product Runtime Resource Overlay (RRO) targeting `android` (`framework-re
 - Replaces Material/Monet pastel accents with neutral **Ink** (`#262626`), secondary text with **QuietInk** (`#6B6B6B`), dividers with **Hairline** (`#D2D2D0`), filled containers with **LightTone** (`#DBDBD9`), and error/warning colour with Braun signal **Red** (`#B43619`; `#A33015` for red text on `LightTone` containers).
 - Sets `config_dialogCornerRadius = 10dp`, `config_bottomDialogCornerRadius = 10dp`, `config_buttonCornerRadius = 24dp` (round-ended), `config_buttonTextAllCaps = false`, `android:windowElevation = 0dp`, and `android:forceDarkAllowed = false`.
 - Maps `-night` colour and theme resources (`values-night/colors.xml`, `values-night/themes.xml`) to the identical Paper palette so `adb shell cmd uimode night yes` never darkens system surfaces or dialogs.
-- Leaves all `macan` hardware config resources (`rounded_corner_radius`, `config_mainBuiltInDisplayCutout`, `config_udfps_sensor_props`, brightness curves, display colour modes) untouched so hardware overlays at priorities `900`–`970` remain intact.
+- Leaves all device hardware config resources (`rounded_corner_radius`, `config_mainBuiltInDisplayCutout`, `config_udfps_sensor_props`, brightness curves, display colour modes) untouched so hardware overlays at priorities `900`–`970` remain intact.
 
 ## How it is built
 ```sh
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build VibeOSRamsFrameworkRes
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug ./vos build VibeOSRamsFrameworkRes
 ```
 
 ## How to use it
@@ -22,7 +22,7 @@ Not yet wired into product makefiles. Task **P1.6** will add `VibeOSRamsFramewor
 ```sh
 ./vos test
 ```
-Covered by `vendor/vibeos/tools/vblobs/tests/test_rams_framework_overlay.py`, which verifies RRO manifest/Soong metadata, `#F2F2F0` background and `forceDarkAllowed=false`, day/night parity, target schema existence in `frameworks/base/core/res/res/`, and zero key collision with all `macan` hardware overlays targeting `android`.
+Covered by `vendor/vibeos/tools/vblobs/tests/test_rams_framework_overlay.py`, which verifies RRO manifest/Soong metadata, `#F2F2F0` background and `forceDarkAllowed=false`, day/night parity, target schema existence in `frameworks/base/core/res/res/`, and zero key collision with all device hardware overlays targeting `android`.
 
 ## What is not done yet
 - Wiring into `vendor/vibeos/ui/rams.mk` (deferred to **P1.6**).

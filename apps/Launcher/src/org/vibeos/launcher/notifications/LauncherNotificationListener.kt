@@ -97,9 +97,8 @@ class NotificationDotRepository {
  * - Declared in `AndroidManifest.xml` with `BIND_NOTIFICATION_LISTENER_SERVICE`
  *   (`packages/apps/Launcher3/AndroidManifest-common.xml:158-166`).
  * - Also supports privileged `registerAsSystemService` registration used by AOSP SystemUI
- *   (`frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/NotificationListener.java:264-272`)
- *   and stock OnePlus `OplusLauncher` (`defpackage/zf0.java:78-84`), authorized via
- *   `STATUS_BAR_SERVICE` in `NotificationManagerService.registerListener`
+ *   (`frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/NotificationListener.java:264-272`),
+ *   authorized via `STATUS_BAR_SERVICE` in `NotificationManagerService.registerListener`
  *   (`NotificationManagerService.java:6522-6525,7426-7430`).
  */
 class LauncherNotificationListener(
@@ -238,7 +237,7 @@ interface NotificationListenerRegistrar {
 
 /**
  * Production registrar using `NotificationListenerService.registerAsSystemService` (matching
- * SystemUI `NotificationListener.java:264-272` and stock OnePlus `OplusLauncher` `zf0.java:78-84`).
+ * AOSP SystemUI `NotificationListener.java:264-272`).
  *
  * Authorized by `RamsLauncher`'s platform-signed `android.permission.STATUS_BAR_SERVICE`
  * (`NotificationManagerService.java:6522-6525,7426-7430`), so dots work immediately on clean
