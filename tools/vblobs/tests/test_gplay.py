@@ -11,6 +11,19 @@ from apks import __main__ as apks  # noqa: E402
 
 
 class TestSandboxedGooglePlay(unittest.TestCase):
+    def test_package_parser_cache_disabled_like_grapheneos(self):
+        # GrapheneOS f55e5c3438 "disable package parser cache". PackageExt (GmsCompat
+        # packageId) is not stored in package_cache entries: a cached boot left Play
+        # services with packageId UNKNOWN, GmsCompat off and Play services crashing.
+        patches = VDIR / "patches" / "frameworks" / "base"
+        self.assertTrue((patches / "0185-disable-package-parser-cache.patch").is_file())
+        top = VDIR.parents[1]
+        utils = top / "frameworks/base/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java"
+        if utils.is_file():
+            src = utils.read_text()
+            self.assertIn("DEFAULT_PACKAGE_PARSER_CACHE_ENABLED = false;", src)
+            self.assertIn("FileUtils.deleteContentsAndDir(cacheBaseDir);", src)
+
     def test_apks_txt_pins_gmscore_and_playstore_without_gsf(self):
         rows = apks.parse((VDIR / "prebuilts" / "apks.txt").read_text())
         by_mod = {}

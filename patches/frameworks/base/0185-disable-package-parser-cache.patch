@@ -1,0 +1,125 @@
+From a04b2e35b943d8519482bb22b6fb582258d3f901 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 14:53:43 -0800
+Subject: [PATCH] disable package parser cache
+
+This is needed for properly verifying updates of system packages.
+
+VibeOS: it is also what keeps sandboxed Google Play working across
+reboots. GrapheneOS's package ext (PackageExtInit: packageId from the
+package name and signing certificate) is set only when a package is
+parsed and is not written into package_cache entries. On a boot that
+loaded com.google.android.gms from the cache its packageId was UNKNOWN,
+GmsCompat.isEnabledFor() returned false, the GmsCompat helper never
+started, and Play services crashed (broadcast as user -1 without
+INTERACT_ACROSS_USERS; SingletonComponentRouterProvider FLAG_SINGLE_USER).
+Verified on macan 2026-12-21: no such crashes after clearing the cache,
+the crashes back on the next cached boot.
+
+Ported from GrapheneOS/platform_frameworks_base (branch 17-qpr2, commit
+f55e5c3438aacfcd289668ab4028c58ab59195c5, Dmitry Muhomor). The ported
+PackageManagerServiceUtils.java and PackageCacher.java match the 17-qpr2
+branch head byte for byte.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: Ib1112e624aa2af85038eb70e36871af01044cbea
+---
+ .../android/server/pm/PackageManagerService.java   | 14 ++++++++++++--
+ .../server/pm/PackageManagerServiceUtils.java      | 12 +++++++++---
+ .../android/server/pm/parsing/PackageCacher.java   |  2 +-
+ 3 files changed, 22 insertions(+), 6 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
+index 9058fda4561c..0d2418b70bb5 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerService.java
++++ b/services/core/java/com/android/server/pm/PackageManagerService.java
+@@ -1903,7 +1903,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+                         () -> LocalServices.getService(UserManagerInternal.class)),
+                 (i, pm) -> new DisplayMetrics(),
+                 (i, pm) -> new PackageParser2(pm.mSeparateProcesses, i.getDisplayMetrics(),
+-                        new PackageCacher(pm.mCacheDir, pm.mPackageParserCallback),
++                        pm.hasCacheDir() ? new PackageCacher(pm.mCacheDir, pm.mPackageParserCallback) : null,
+                         pm.mPackageParserCallback) /* scanningCachingPackageParserProducer */,
+                 (i, pm) -> new PackageParser2(pm.mSeparateProcesses, i.getDisplayMetrics(), null,
+                         pm.mPackageParserCallback) /* scanningPackageParserProducer */,
+@@ -2486,8 +2486,14 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+                 t.traceEnd();
+             }
+ 
+-            mCacheDir = PackageManagerServiceUtils.preparePackageParserCache(
++            File cacheDir = PackageManagerServiceUtils.preparePackageParserCache(
+                     mIsEngBuild, mIsUserDebugBuild, mIncrementalVersion);
++            if (cacheDir == null) {
++                // several places don't expect mCacheDir to be null, despite it being nullable
++                // upstream
++                cacheDir = new File("/dev/null");
++            }
++            mCacheDir = cacheDir;
+ 
+             mInitialNonStoppedSystemPackages = mInjector.getSystemConfig()
+                     .getInitialNonStoppedSystemPackages();
+@@ -8957,6 +8963,10 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+         return mCacheDir;
+     }
+ 
++    boolean hasCacheDir() {
++        return !"/dev/null".equals(mCacheDir.getPath());
++    }
++
+     PackageProperty getPackageProperty() {
+         return mPackageProperty;
+     }
+diff --git a/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java b/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java
+index 9bf522a39177..4248eb83daf0 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java
++++ b/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java
+@@ -171,7 +171,7 @@ public class PackageManagerServiceUtils {
+     /**
+      * The initial enabled state of the cache before other checks are done.
+      */
+-    private static final boolean DEFAULT_PACKAGE_PARSER_CACHE_ENABLED = true;
++    private static final boolean DEFAULT_PACKAGE_PARSER_CACHE_ENABLED = false;
+ 
+     /**
+      * Whether to skip all other checks and force the cache to be enabled.
+@@ -1267,6 +1267,13 @@ public class PackageManagerServiceUtils {
+ 
+     public static @Nullable File preparePackageParserCache(boolean forEngBuild,
+             boolean isUserDebugBuild, String incrementalVersion) {
++        // The base directory for the package parser cache lives under /data/system/.
++        final File cacheBaseDir = Environment.getPackageCacheDirectory();
++        if (true) {
++            FileUtils.deleteContentsAndDir(cacheBaseDir);
++            return null;
++        }
++
+         if (!FORCE_PACKAGE_PARSED_CACHE_ENABLED) {
+             if (!DEFAULT_PACKAGE_PARSER_CACHE_ENABLED) {
+                 return null;
+@@ -1283,8 +1290,7 @@ public class PackageManagerServiceUtils {
+             }
+         }
+ 
+-        // The base directory for the package parser cache lives under /data/system/.
+-        final File cacheBaseDir = Environment.getPackageCacheDirectory();
++
+         if (!FileUtils.createDir(cacheBaseDir)) {
+             return null;
+         }
+diff --git a/services/core/java/com/android/server/pm/parsing/PackageCacher.java b/services/core/java/com/android/server/pm/parsing/PackageCacher.java
+index f5db9e6bf9d4..e9ab0a9ddb2f 100644
+--- a/services/core/java/com/android/server/pm/parsing/PackageCacher.java
++++ b/services/core/java/com/android/server/pm/parsing/PackageCacher.java
+@@ -65,7 +65,7 @@ public class PackageCacher implements IPackageCacher {
+     }
+ 
+     public PackageCacher(File cacheDir, @Nullable PackageParser2.Callback callback) {
+-        this.mCacheDir = cacheDir;
++        this.mCacheDir = java.util.Objects.requireNonNull(cacheDir);
+         this.mCallback = callback;
+     }
+ 
+-- 
+2.47.3
+
