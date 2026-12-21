@@ -5,4 +5,4 @@
 # the copy from dev1 must match it, and the signed copy must carry the pinned signer.
 #
 # <versionName> <versionCode> <dev1 path of the input APK> <input sha256> <signer cert sha256>
-160.0.8195.35 819503514 /scratch/idium/apks/14-browser-v5-tabcard/ChromePublic.apk 4e7027f2e94820a914d382962b2bc114b8525c5a759d7d9e202e1a6a96016fef a12debcb46d249f7aaa669c9417ebf6d260044c23953d53f86e852490ca50ddd
+160.0.8195.35 819503515 /scratch/idium/apks/15-browser-v5-nohalo/ChromePublic.apk 9b2cf17c040bdd40fc679e0fd10eedb960a457fa3310b6317a39c421e31621bc a12debcb46d249f7aaa669c9417ebf6d260044c23953d53f86e852490ca50ddd
