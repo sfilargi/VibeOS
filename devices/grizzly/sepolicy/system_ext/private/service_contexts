@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Source: AOSP device/google/gs-common/audio/sepolicy/aidl/service_contexts:3
+# (ref-pixel/device_google_gs-common/audio/sepolicy/aidl/service_contexts;
+# verified against stock CP4A.261205.008.B2 system_ext/etc/selinux/system_ext_service_contexts:2).
+
+android.media.audio.IHalAdapterVendorExtension/default               u:object_r:hal_audio_parameter_parser_service:s0

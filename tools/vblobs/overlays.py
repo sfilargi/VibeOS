@@ -14,6 +14,9 @@ devices/<dev>/device.json under the ``overlays`` object:
   - ``prefix``: module name prefix (default ``VibeOS<Codename>``)
   - ``sources``: list of ``[partition, path_in_image]`` pairs, ordered lowest to
     highest priority
+  - ``target_map``: optional ``{stock_target: aosp_target}`` map for stock RROs
+    targeting Google-signed Mainline APEX package names (e.g.
+    ``com.google.android.wifi.resources`` -> ``com.android.wifi.resources``)
   - ``names``: optional ``{target_package: suffix_or_full_name}`` overrides
 
 Which keys are carried is explicit: devices/<dev>/overlay-keys.txt lists every
@@ -45,6 +48,10 @@ DEFAULT_TARGET_SUFFIXES = {
     "com.android.server.telecom.resources": "TelecomRes",
     "com.android.systemui": "SystemUIRes",
     "com.android.networkstack.tethering": "TetheringRes",
+    "com.android.connectivity.resources": "ConnectivityRes",
+    "com.android.networkstack": "NetworkStackRes",
+    "com.android.providers.settings": "SettingsProviderRes",
+    "com.android.settings": "SettingsRes",
 }
 
 PSEUDO = re.compile(r"(^|-)(en-rXA|ar-rXB)(-|$)")
@@ -66,6 +73,11 @@ def overlay_sources(dev: Device) -> list[tuple[str, str]]:
     if not raw:
         raise SystemExit(f"vblobs: {dev.codename}: device.json has no overlays.sources")
     return [(part, path) for part, path in raw]
+
+
+def overlay_target_map(dev: Device) -> dict[str, str]:
+    """Optional stock-target -> AOSP-target remap (no-op when omitted)."""
+    return dict(overlay_cfg(dev).get("target_map") or {})
 
 
 def overlay_name_and_suffix(dev: Device, target: str) -> tuple[str, str]:
@@ -162,6 +174,11 @@ def value_xml(rtype: str, name: str, raw: str) -> str:
         return f'    <string name="{name}" translatable="false">{raw}</string>'   # a reference
     if rtype == "string":
         return f'    <string name="{name}" translatable="false">{_str(raw)}</string>'
+    if rtype == "dimen" and re.fullmatch(r"-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", raw):
+        # Unitless float dimen (e.g. config_keyboardHapticFeedbackFixedAmplitude,
+        # frameworks/base/core/res/res/values/config.xml:4701): aapt2 requires
+        # <item format="float" type="dimen"> rather than <dimen>.
+        return f'    <item name="{name}" format="float" type="dimen">{raw}</item>'
     if rtype in ("bool", "integer", "dimen", "fraction", "color"):
         return f'    <{rtype} name="{name}">{raw}</{rtype}>'
     raise SystemExit(f"vblobs: resource type {rtype} ({name}) not handled")
@@ -189,9 +206,13 @@ def read_keys(path: str) -> tuple[set[str], dict[str, str]]:
 def collect(dev: Device) -> tuple[dict, dict]:
     """{target: {type/name: {config: (value, source)}}}, {target: targetName}."""
     imgs = dev.path("unpacked", "IMAGES")
-    with open(dev.path("unpacked", "META", "props.txt")) as f:
-        stock_props = dict(l.rstrip("\n").split("=", 1) for l in f if "=" in l)
+    props_path = dev.path("unpacked", "META", "props.txt")
+    stock_props = None
+    if os.path.exists(props_path):
+        with open(props_path) as f:
+            stock_props = dict(l.rstrip("\n").split("=", 1) for l in f if "=" in l)
     res, meta = {}, {}
+    target_map = overlay_target_map(dev)
     with tempfile.TemporaryDirectory() as tmp:
         for part, path in overlay_sources(dev):
             apk = os.path.join(tmp, os.path.basename(path))
@@ -199,10 +220,13 @@ def collect(dev: Device) -> tuple[dict, dict]:
             man = subprocess.run([tool("aapt2"), "dump", "xmltree", "--file", "AndroidManifest.xml", apk],
                                  check=True, capture_output=True, text=True).stdout
             target = re.search(r'targetPackage\([^)]*\)="([^"]+)"', man).group(1)
+            target = target_map.get(target, target)
             # Conditional overlays (requiredSystemPropertyName/Value) apply only
             # where the stock phone's property matches.
             cond = re.search(r'requiredSystemPropertyName\([^)]*\)="([^"]+)"', man)
             if cond:
+                if stock_props is None:
+                    raise SystemExit(f"vblobs: {part}{path} requires {cond.group(1)} but {props_path} is missing")
                 want = re.search(r'requiredSystemPropertyValue\([^)]*\)="([^"]*)"', man).group(1)
                 have = stock_props.get(cond.group(1))
                 if have != want:

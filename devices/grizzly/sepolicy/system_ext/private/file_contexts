@@ -5,6 +5,11 @@
 # Platform watchdogd
 /system_ext/bin/gs_watchdogd            u:object_r:gs_watchdogd_exec:s0
 
+# Audio HAL vendor parameter parser service
+# Source: ref-pixel/device_google_gs-common/audio/sepolicy/aidl/file_contexts:3
+# (verified against stock system_ext/etc/selinux/system_ext_file_contexts:4).
+/system_ext/bin/hw/vendor\.google\.whitechapel\.audio\.hal\.parserservice   u:object_r:hal_audio_parameter_parser_exec:s0
+
 # Tensor watchdog character devices (/dev/watchdog0..9; AOSP plat_file_contexts
 # only labels /dev/watchdog without a trailing digit)
 /dev/watchdog[0-9]                      u:object_r:watchdog_device:s0

@@ -38,6 +38,31 @@
     "vendor_dlkm/build.prop", "vendor_dlkm/etc/build.prop", "vendor_dlkm/etc/fs_config_dirs",
     "vendor_dlkm/etc/fs_config_files", "vendor_dlkm/lib/modules/modules.*"
   ],
+  "overlays": {
+    "prefix": "VibeOSGrizzly",
+    "target_map": {
+      "com.google.android.wifi.resources": "com.android.wifi.resources",
+      "com.google.android.networkstack.tethering": "com.android.networkstack.tethering",
+      "com.google.android.connectivity.resources": "com.android.connectivity.resources",
+      "com.google.android.networkstack": "com.android.networkstack",
+      "com.google.android.nfc": "com.android.nfc"
+    },
+    "sources": [
+      ["product", "/overlay/framework-res__grizzly__auto_generated_rro_product.apk"],
+      ["product", "/overlay/SystemUIGoogle__grizzly__auto_generated_rro_product.apk"],
+      ["product", "/overlay/SettingsProvider__grizzly__auto_generated_rro_product.apk"],
+      ["product", "/overlay/SettingsGoogle__grizzly__auto_generated_rro_product.apk"],
+      ["product", "/overlay/TeleService__grizzly__auto_generated_rro_product.apk"],
+      ["product", "/overlay/WifiOverlay2026/PixelWifiOverlay2026.apk"],
+      ["product", "/overlay/PixelTetheringOverlay2021.apk"],
+      ["product", "/overlay/PixelConnectivityOverlay2026.apk"],
+      ["product", "/overlay/NetworkStackOverlay.apk"],
+      ["vendor", "/overlay/PixelNfcOverlayCommon.apk"]
+    ]
+  },
+  "ports": {
+    "namespace": true
+  },
   "release": {
     "_comment": "vibeos_grizzly releases: stock images shipped byte-identical; vbmeta and vbmeta_system are ours. Layout mirrors the stock CP4A.261205.008.B2 vbmeta chain.",
     "stock_dynamic": ["vendor", "vendor_dlkm", "system_dlkm"],

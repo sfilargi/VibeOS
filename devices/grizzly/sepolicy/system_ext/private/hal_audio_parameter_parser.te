@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+# Source: AOSP device/google/gs-common/audio/sepolicy/aidl/parser_service.te:1-14
+# (ref-pixel/device_google_gs-common/audio/sepolicy/aidl/parser_service.te;
+# verified against stock CP4A.261205.008.B2 system_ext_sepolicy.cil:5097-5102,5360-5374).
+
+# Define the AIDL Audio HAL vendor parameter parser service
+type hal_audio_parameter_parser, coredomain, domain;
+type hal_audio_parameter_parser_exec, system_file_type, file_type, exec_type;
+init_daemon_domain(hal_audio_parameter_parser)
+
+# Serve android.media.audio.IHalAdapterVendorExtension/default to audioserver
+binder_service(hal_audio_parameter_parser)
+
+add_service(hal_audio_parameter_parser, hal_audio_parameter_parser_service)
+
+binder_call(audioserver, hal_audio_parameter_parser)
+binder_call(hal_audio_parameter_parser, servicemanager)
+
+allow audioserver hal_audio_parameter_parser_service:service_manager find;

@@ -1,0 +1,64 @@
+# Pixel 11 Pro (grizzly) Display Pipeline & `malibu-plugin-provider.jar` Audit
+
+## Panel & Composer Pipeline
+- Stock immutable `/vendor/etc/displayconfig/display_port_0.xml` supplies the
+  full AOSP `DisplayDeviceConfig` for the `PCDA-A0E-00` (`google-cgyda`) OLED
+  panel: 1080x2410 / 1280x2856 120 Hz LTPO VRR/ARR modes, `screenBrightnessMap`
+  (0.5 -> 1450 -> 2450 nits), Even Dimmer (`0.24..36.7 nits`), HBM timing,
+  HDR brightness config, adaptive lux throttling, and thermal power-quota
+  throttling.
+- Backlight flows over standard `SurfaceControl` -> `SurfaceFlinger` -> stock
+  `android.hardware.composer.drm-hwc3-service` (`IComposer/default` v5).
+- Hardware `framework-res` product overlay keys (`VibeOSGrizzlyFrameworkRes`):
+  `config_nightDisplayColorTemperatureCoefficients`, `config_evenDimmerEnabled`,
+  `config_refreshRateSynchronizationEnabled`, and `config_externalDisplayPeak*`
+  (3840x2160 @ 61 Hz for DP Alt Mode `a2b4000.dwc_dptx`).
+
+## `malibu-plugin-provider.jar` Decompilation Audit (`CP4A.261205.008.B2`)
+- Stock file: `system_ext:/framework/malibu-plugin-provider.jar`
+  (`sha256 218a39ec7da7f5fa42a23be72086437648a5bd17fa471bcdf6d92d82403a7d90`,
+  2,195,902 bytes, DEX 041, 2,469 classes — 2,382 bundled Guava/annotations/AIDL
+  classes + 87 `com.android.server.display.*` / `com.android.pixeldisplayplugin.*`
+  / `vendor.google.battery_mitigation.*` classes).
+- Loaded dynamically into `system_server` by AOSP
+  `frameworks/base/services/core/java/com/android/server/display/plugin/PluginManager.java:145-166`
+  via stock `/vendor/overlay/framework-res__grizzly__auto_generated_rro_vendor.apk`:
+  - `bool/config_highBrightnessModeControllerOverridden = true`
+  - `string/config_pluginsProviderJarPath = "/system_ext/framework/malibu-plugin-provider.jar"`
+  Both vendor overlay keys are intentionally left un-neutralized (per lead decision).
+- Ported via `devices/grizzly/ports.txt` (`dex_import`, verified by `vblobs ports`
+  and `vblobs ports-check`), same mechanism as `macan`'s ported jars.
+
+### Decompiled Entry Point & Sub-Plugins (`dexdump -d`)
+- `com.android.server.display.plugin.PluginsProviderImpl.getPlugins(...)`:
+  when `PluginType.MAX_BRIGHTNESS_CAP_OVERRIDE` is enabled (true in AOSP 17 CP4A),
+  returns `[new MaxBrightnessCapPlugin(context, storage, dependencies)]`.
+- `com.android.pixeldisplayplugin.flags.Flags`:
+  - `enableBatteryThrottling()` returns `true`
+  - `enableThermalThrottling()` returns `false`
+- Active hardware sub-plugins inside `MaxBrightnessCapPlugin`:
+  1. `HighBrightnessModePlugin` + `HbmPluginLutMapper`: reads immutable stock
+     `/vendor/etc/display/hbm_lookup_tables.xml` (`OprBvnLut`, 101x20 BVN/OPR LUT)
+     and listens to ambient light (`SensorManager`) + `IThermalService` to cap HBM.
+  2. `BrownoutMitigationPlugin`: binds stock
+     `vendor.google.battery_mitigation.IBatteryMitigation/default` and registers
+     `IBatteryMitigationEventCallback` for hardware brownout brightness clamping
+     (uses built-in default points when `brownout_mitigation_config.xml` is absent,
+     matching stock `/vendor/etc/`). SELinux access is already granted to
+     `system_server_202604` in stock `vendor_sepolicy.cil:9814-9832`.
+  3. `CameraBrightnessClampingPlugin`: checks optional
+     `camera_brightness_clamping_config.xml` (absent on stock -> inert).
+  4. `BrightnessThermalThrottlePlugin`: disabled by `Flags.enableThermalThrottling() == false`.
+  5. `MaxBrightnessCapStatsUtils`: optionally reports vendor atoms to
+     `android.frameworks.stats.IStats/default` (`pixelstats_vendor`, already
+     allowed for `system_server_202604` in stock `vendor_sepolicy.cil:6359-6365`);
+     handles absent `IStats` cleanly without throwing.
+
+### Linkage Audit Against Built AOSP 17 `vibeos_grizzly`
+- All 63 external class references and all 139 non-`java.*` external method
+  invocations (including all 8 `com.android.server.display.*` framework hooks:
+  `DisplayDeviceConfig.{getBacklightFromNits,getBrightnessFromBacklight,getHighBrightnessModeData,getNits}`,
+  `Plugin.onBootCompleted`, `PluginProviderDependencies.getDisplayDeviceConfigs`,
+  `PluginStorage.updateValue`, `MaxBrightnessCapOverride.<init>`) resolve against
+  built AOSP 17 `system/framework/{framework,services}.jar` and ART libcore with
+  **0 missing classes and 0 missing methods**.

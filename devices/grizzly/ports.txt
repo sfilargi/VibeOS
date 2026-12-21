@@ -1,0 +1,24 @@
+# Stock system-side files ported to VibeOS for Pixel 11 Pro (grizzly) from
+# CP4A.261205.008.B2 (vblobs ports).
+# <image>:<path>  <sha256 of the stock file>  <kind> [key=value ...]
+
+# --- Display HBM / brownout brightness plugin (display/README) ---
+# Loaded by AOSP system_server PluginManager.java:145 via stock vendor overlay
+# string/config_pluginsProviderJarPath="/system_ext/framework/malibu-plugin-provider.jar"
+# when bool/config_highBrightnessModeControllerOverridden=true.
+# Decompiled & audited (dexdump -d): 0 missing classes/methods against AOSP 17
+# system_server; drives hardware OPR/BVN HBM LUT (/vendor/etc/display/hbm_lookup_tables.xml)
+# and brownout display clamping (vendor.google.battery_mitigation.IBatteryMitigation/default,
+# already allowed for system_server_202604 in stock vendor_sepolicy.cil:9814-9832).
+system_ext:/framework/malibu-plugin-provider.jar  218a39ec7da7f5fa42a23be72086437648a5bd17fa471bcdf6d92d82403a7d90  jar
+
+# --- Audio HAL parameter parser service (IHalAdapterVendorExtension/default) ---
+# Translates vendor.pixel.* AudioManager parameters for AOSP audioserver talking
+# to the stock AIDL v4 audio HAL in /vendor/apex/com.google.pixel.audio.hal.apex.
+# All 9 DT_NEEDED shared libraries are standard AOSP 17 system/bionic libs.
+# Enabled via ro.audio.ihaladaptervendorextension_enabled=true (device.mk).
+# Policy: sepolicy/system_ext/private/{hal_audio_parameter_parser.te,service.te,file_contexts,service_contexts}.
+# Ref: ref-pixel/device_google_gs-common/audio/aidl.mk:7,30-31;
+#      frameworks/av/media/libaudiohal/impl/HalAdapterVendorExtensionWrapper.cpp:52-66.
+system_ext:/bin/hw/vendor.google.whitechapel.audio.hal.parserservice  3020fdd3bac97428c79623d322b461e5177f80d967718d5ce8e2cd447ae2fa1f  bin
+system_ext:/etc/init/vendor.google.whitechapel.audio.hal.parserservice.rc  45cd3c8fb81239e4343c51aaa9bec64395ecf64c5972dc9f77db0980bb7f7818  etc

@@ -1,0 +1,23 @@
+# Copyright (C) 2026 The VibeOS Project
+# SPDX-License-Identifier: Apache-2.0
+#
+# Hardware Bluetooth properties from verified stock CP4A.261205.008.B2
+# product/etc/build.prop:63-79 (stock device/google/spacecraft/bluetooth/bluetooth.prop).
+# Loaded via TARGET_PRODUCT_PROP in BoardConfig.mk (build/make/core/config.mk:1291,
+# soong_config.mk:379) so spaces inside LE Audio allowlist device names
+# ("LinkBuds Fit", "LinkBuds Open") are preserved verbatim.
+# Google Voice Assistant Profile (bluetooth.profile.vap.server.enabled) is dropped.
+
+# Enable libbluetooth_hal
+persist.vendor.bluetooth.bluetooth_hal.enabled=true
+# Increase Bluetooth timeouts
+bluetooth.hardware.degraded_performance_mode.enabled=true
+# The HCI command timeout value for BT stack
+bluetooth.hci.timeout_milliseconds=5000
+# Increase FW dump time on accelerated reset failure
+persist.bluetooth.extended_dump_on_fail.enabled=true
+# LE Audio Unicast Allowlist
+persist.bluetooth.leaudio.allow_list=SM-R510,WF-1000XM5,SM-R630,WH-1000XM6,880066-0100,G4,G5,AG4,AG5,LinkBuds Fit,WF-1000XM6
+persist.bluetooth.leaudio.allow_list_extend=LinkBuds Open,YY3005,YY3006,SM-R640,R4,R5,890101-0100,895491-0100
+# Enable LE_Get_Controller_Activity_Energy_Info trigger BQR energy event
+persist.bluetooth.send_energy_info_parameter=true

@@ -1,0 +1,20 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Neutralizes Google/Pixel-app keys baked into immutable stock
+// /vendor/overlay/framework-res__grizzly__auto_generated_rro_vendor.apk
+// (CP4A.261205.008.B2). Priority 950 beats vendor (0) and generated stock
+// product overlays (900), while staying strictly below VibeOS v5 UI overlays
+// (ui/overlays/*, priority 980).
+//
+// Per lead decision, config_highBrightnessModeControllerOverridden and
+// config_pluginsProviderJarPath are intentionally NOT neutralized because
+// malibu-plugin-provider.jar is ported via devices/grizzly/ports.txt.
+// Ref: review/grizzly-platform-spec-2026-12-20.md §1.2.1C,
+//      review/r37-track-reviews.md (v38-spec-platform).
+
+runtime_resource_overlay {
+    name: "VibeOSGrizzlyVendorFixupFrameworkRes",
+    product_specific: true,
+    certificate: "platform",
+}

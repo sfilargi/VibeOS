@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+
+     Stock /vendor/overlay/SystemUIGoogle__grizzly__auto_generated_rro_vendor.apk
+     sets config_cameraProtectionExcludedPackages="com.google.android.as"
+     (Android System Intelligence, not shipped in VibeOS). Reset to empty string
+     matching AOSP frameworks/base/packages/SystemUI/res/values/config.xml:652.
+-->
+<resources>
+    <string name="config_cameraProtectionExcludedPackages" translatable="false"></string>
+</resources>

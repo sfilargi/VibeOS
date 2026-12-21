@@ -53,6 +53,16 @@ class Ports(unittest.TestCase):
         with self.assertRaises(SystemExit):
             module({"image": "system_ext", "path": "/usr/x.conf", "kind": "etc"})
 
+    def test_module_bin_subdir(self):
+        e = parse("system_ext:/bin/hw/vendor.google.whitechapel.audio.hal.parserservice ab bin\n")[0]
+        self.assertEqual(installed_path(e), "/bin/hw/vendor.google.whitechapel.audio.hal.parserservice")
+        name, bp = module(e)
+        self.assertEqual(name, "vendor.google.whitechapel.audio.hal.parserservice")
+        self.assertIn("cc_prebuilt_binary", bp)
+        self.assertIn('relative_install_path: "hw"', bp)
+        self.assertIn("system_ext_specific: true", bp)
+        self.assertNotIn("stem:", bp)
+
     def test_system_lib_to_system_ext(self):
         e = parse("system:/lib64/android.hardware.health-V1-ndk.so ab lib to=system_ext "
                   "name=port_android.hardware.health-V1-ndk\n")[0]
@@ -191,6 +201,36 @@ class Overlays(unittest.TestCase):
         self.assertEqual(value_xml("string", "s", "@string/x"),
                          '    <string name="s" translatable="false">@string/x</string>')
         self.assertIn("<integer-array", value_xml("array", "i", "[1, -2]"))
+
+    def test_unitless_float_dimen_and_unit_dimen(self):
+        self.assertEqual(
+            value_xml("dimen", "config_keyboardHapticFeedbackFixedAmplitude", "0.62"),
+            '    <item name="config_keyboardHapticFeedbackFixedAmplitude" format="float" type="dimen">0.62</item>',
+        )
+        self.assertEqual(
+            value_xml("dimen", "rounded_corner_radius", "157px"),
+            '    <dimen name="rounded_corner_radius">157px</dimen>',
+        )
+
+    def test_overlay_target_map(self):
+        from vblobs.config import Device
+        from vblobs.overlays import overlay_target_map
+        dev_no_map = Device({"codename": "macan", "oem": "oneplus", "overlays": {"sources": []}}, "/tmp")
+        self.assertEqual(overlay_target_map(dev_no_map), {})
+        dev_mapped = Device(
+            {
+                "codename": "grizzly",
+                "oem": "google",
+                "overlays": {
+                    "target_map": {"com.google.android.wifi.resources": "com.android.wifi.resources"},
+                },
+            },
+            "/tmp",
+        )
+        self.assertEqual(
+            overlay_target_map(dev_mapped),
+            {"com.google.android.wifi.resources": "com.android.wifi.resources"},
+        )
 
 
 class PortsCheckListing(unittest.TestCase):

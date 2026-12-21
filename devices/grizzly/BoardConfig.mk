@@ -125,3 +125,8 @@ BOARD_AVB_PRODUCT_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
 SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += vendor/vibeos/sepolicy/private
 SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS += vendor/vibeos/devices/grizzly/sepolicy/system_ext/public
 SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += vendor/vibeos/devices/grizzly/sepolicy/system_ext/private
+
+# --- Product prop files (space-preserving LE Audio allowlists from stock) ----
+# Ref: build/make/core/config.mk:1291, soong_config.mk:379;
+#      stock product/etc/build.prop:63-79 (device/google/spacecraft/bluetooth/bluetooth.prop).
+TARGET_PRODUCT_PROP += vendor/vibeos/devices/grizzly/connectivity/bluetooth.prop

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+
+     Neutralizes non-hardware / Google-app keys baked into immutable stock
+     /vendor/overlay/framework-res__grizzly__auto_generated_rro_vendor.apk
+     (CP4A.261205.008.B2). All 17 keys verified against AOSP 17
+     frameworks/base/core/res/res/values/{config,config_telephony}.xml.
+
+     NOTE: config_highBrightnessModeControllerOverridden and
+     config_pluginsProviderJarPath are intentionally left at stock vendor
+     values so PluginManager loads ported /system_ext/framework/malibu-plugin-provider.jar.
+-->
+<resources>
+    <!-- Stock vendor pins SystemUIGoogle.apk; VibeOS ships AOSP SystemUI.apk. -->
+    <string-array name="config_defaultPinnerServiceFiles" translatable="false">
+        <item>/apex/com.android.art/javalib/core-oj.jar</item>
+        <item>/apex/com.android.art/javalib/core-libart.jar</item>
+        <item>/system/framework/framework.jar</item>
+        <item>/system/framework/services.jar</item>
+        <item>/system/bin/surfaceflinger</item>
+        <item>/system_ext/priv-app/SystemUI/SystemUI.apk</item>
+    </string-array>
+
+    <!-- Google apps not shipped in VibeOS. -->
+    <string name="config_defaultWearableSensingService" translatable="false"></string>
+    <string-array name="config_biometric_protected_package_names" translatable="false" />
+    <string-array name="config_pr_dexopt_sync_forced_packages" translatable="false" />
+
+    <!-- Pixel branding / audio-intelligence UX. -->
+    <string name="config_lockscreenLockoutShortlink" translatable="false"></string>
+    <bool name="config_speechCompassAvailable">false</bool>
+
+    <!-- Google satellite SOS apps (stargate/scone/satellite) not shipped. -->
+    <string-array name="config_oem_enabled_satellite_country_codes" translatable="false" />
+    <string name="config_oem_enabled_satellite_sos_handover_app" translatable="false"></string>
+    <string name="config_pointing_ui_class" translatable="false"></string>
+    <string name="config_pointing_ui_package" translatable="false"></string>
+    <string name="config_satellite_carrier_roaming_esos_provisioned_class" translatable="false"></string>
+    <string name="config_satellite_carrier_roaming_non_emergency_session_class" translatable="false"></string>
+    <string name="config_satellite_demo_mode_sos_intent_action" translatable="false"></string>
+    <string name="config_satellite_emergency_handover_intent_action" translatable="false"></string>
+    <string name="config_satellite_gateway_service_package" translatable="false"></string>
+    <string name="config_satellite_service_package" translatable="false"></string>
+    <string name="config_satellite_test_with_esp_replies_intent_action" translatable="false"></string>
+</resources>

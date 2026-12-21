@@ -1,0 +1,239 @@
+# Stock overlay keys carried into VibeOS for Pixel 11 Pro (grizzly) from
+# CP4A.261205.008.B2 (vblobs overlays). Every stock key from overlays.sources
+# is explicitly listed:
+#   accept <target>:<type>/<name>
+#   deny   <target>:<type>/<name> <reason>
+# A stock key in neither list, or a listed key gone from stock, fails the step.
+# Ref: review/grizzly-platform-spec-2026-12-20.md §1.2,
+#      devices/macan/overlay-keys.txt,
+#      ref-pixel/device_google_caimito/rro_overlays/,
+#      ref-pixel/device_google_zumapro/rro_overlays/.
+
+# --- android (product/overlay/framework-res__grizzly__auto_generated_rro_product.apk) ---
+accept android:array/config_angleAllowList
+accept android:array/config_angleDenyList
+deny android:array/config_availableEMValueOptions Pixel display UX option
+deny android:array/config_defaultFirstUserRestrictions sets no_oem_unlock; never lock OEM unlocking
+deny android:array/config_keep_warming_services names GoogleCamera prewarm service, not shipped
+deny android:array/config_locationExtraPackageNames names com.google.android.gms, not shipped
+deny android:array/config_locationProviderPackageNames names com.google.android.gms; VibeOS ships VibeOSNetworkLocation
+accept android:array/config_nightDisplayColorTemperatureCoefficients
+deny android:array/config_notificationPriorityLightColorsMap Pixel HiLight notification UX
+deny android:array/config_notificationVibrationPatternToMetricIdMapping Pixel telemetry IDs for Google sound-picker patterns
+deny android:array/config_ringtoneVibrationPatternToMetricIdMapping Pixel telemetry IDs for Google sound-picker patterns
+accept android:array/config_serviceStateLocationAllowedPackages
+deny android:bool/config_allowDisablingAssistDisclosure Google assistant UX
+deny android:bool/config_cv_available Pixel Comfort View (PixelDisplayService), not shipped
+deny android:bool/config_enableFusedLocationOverlay GMS location overlay, not shipped
+deny android:bool/config_enableGeocoderOverlay GMS geocoder overlay, not shipped
+deny android:bool/config_enableGeofenceOverlay GMS geofence overlay, not shipped
+deny android:bool/config_enableNetworkLocationOverlay GMS network location overlay; VibeOS ships VibeOSNetworkLocation
+accept android:bool/config_evenDimmerEnabled
+accept android:bool/config_fingerprintSupportsGestures
+accept android:bool/config_honor_data_retry_timer_for_emergency_network
+accept android:bool/config_keyboardVibrationSettingsIntensitySupported
+accept android:bool/config_keyboardVibrationSettingsSupported
+accept android:bool/config_refreshRateSynchronizationEnabled
+deny android:bool/config_repairModeSupported Pixel repair mode UX
+accept android:bool/config_ringtoneVibrationSettingsSupported
+accept android:bool/config_smma_notification_supported_over_ims
+accept android:bool/config_smppsim_response_via_ims
+accept android:bool/config_stk_sms_send_support
+accept android:bool/config_stk_sms_tp_mr_handling
+deny android:bool/config_useRoundIcon VibeOS v5 UI controls icon shape
+deny android:color/config_notificationPriorityLightColorDefault Pixel HiLight notification UX
+accept android:dimen/config_keyboardHapticFeedbackFixedAmplitude
+accept android:integer/config_esim_bootstrap_data_limit_bytes
+accept android:integer/config_externalDisplayPeakHeight
+accept android:integer/config_externalDisplayPeakRefreshRate
+accept android:integer/config_externalDisplayPeakWidth
+accept android:integer/config_fingerprintMaxTemplatesPerUser
+accept android:integer/config_maxDesktopWindowingActiveTasks
+deny android:integer/config_screenTimeoutOverride Pixel UX timeout override; keep AOSP/v5 default
+deny android:string/config_deviceProvisioningPackage names com.google.android.apps.work.oobconfig, not shipped
+deny android:string/config_fingerprintFrrTargetComponent names SettingsGoogle-only biometric activity, not shipped
+deny android:string/config_qualified_networks_service_package stock names Pixel QNS com.android.qns; AOSP QualifiedNetworksService is com.android.telephony.qns (telephony track)
+deny android:string/config_wallpaperCropperPackage names com.google.android.apps.wallpaper, not shipped
+deny android:string/default_wallpaper_component names Pixel live wallpaper com.breel.wallpapers20a, not shipped
+
+# --- com.android.connectivity.resources (product/overlay/PixelConnectivityOverlay2026.apk) ---
+accept com.android.connectivity.resources:integer/config_networkWakeupPacketMark
+accept com.android.connectivity.resources:integer/config_networkWakeupPacketMask
+
+# --- com.android.networkstack (product/overlay/NetworkStackOverlay.apk) ---
+accept com.android.networkstack:bool/config_dhcp_client_hostname
+deny com.android.networkstack:bool/config_force_enable_apfv6_nd_offload absent from AOSP 17 NetworkStack overlayable.xml (Google Mainline only)
+
+# --- com.android.networkstack.tethering (product/overlay/PixelTetheringOverlay2021.apk) ---
+deny com.android.networkstack.tethering:array/config_mobile_hotspot_provision_app names Google tetheringentitlement, not shipped
+accept com.android.networkstack.tethering:array/config_tether_ncm_regexs
+accept com.android.networkstack.tethering:array/config_tether_usb_regexs
+accept com.android.networkstack.tethering:array/config_tether_wifi_p2p_regexs
+accept com.android.networkstack.tethering:integer/config_tether_usb_functions
+deny com.android.networkstack.tethering:string/config_mobile_hotspot_provision_app_no_ui names Google carrierentitlement, not shipped
+deny com.android.networkstack.tethering:string/config_mobile_hotspot_provision_response names Google carrierentitlement, not shipped
+
+# --- com.android.nfc (vendor/overlay/PixelNfcOverlayCommon.apk; NfcOverlayGrizzlyGsi.apk already targets com.android.nfc on /vendor) ---
+deny com.android.nfc:bool/enable_nfc_url_open_dialog Verizon-only UX, absent from AOSP 17 NfcNci overlayable.xml
+accept com.android.nfc:bool/nfc_proprietary_getcaps_supported
+
+# --- com.android.phone (product/overlay/TeleService__grizzly__auto_generated_rro_product.apk) ---
+# Accepting config_ims_mmtel_package, config_ims_rcs_package, and config_gba_package
+# overrides immutable vendor/overlay/TeleService__grizzly__auto_generated_rro_vendor.apk's
+# stale com.shannon.{ims,rcs}service values to AOSP com.android.imsstack / com.android.gbaservice.
+deny com.android.phone:array/config_countries_to_enable_shortcut_view Google/Pixel UX shortcut list
+deny com.android.phone:array/thermal_mitigation_allowlisted_packages names com.google.android.connectivitythermalpowermanager, not shipped
+accept com.android.phone:bool/config_support_simless_emergency_rtt
+accept com.android.phone:bool/hac_enabled
+deny com.android.phone:bool/vvm3_enabled absent from AOSP 17 packages/services/Telephony
+accept com.android.phone:integer/config_gba_release_time
+accept com.android.phone:string/config_gba_package
+accept com.android.phone:string/config_ims_mmtel_package
+accept com.android.phone:string/config_ims_rcs_package
+deny com.android.phone:string/dialer_default_class names Google Dialer, not shipped
+deny com.android.phone:string/incall_error_promote_wfc carrier-localized Telekom WFC branding string
+deny com.android.phone:string/platform_carrier_config_package names com.google.android.carrier; VibeOS uses unchanged AOSP com.android.carrierconfig
+deny com.android.phone:string/platform_number_verification_package names com.google.android.gms, not shipped
+deny com.android.phone:string/status_hint_label_incoming_wifi_call carrier-localized Telekom WFC branding string
+deny com.android.phone:string/status_hint_label_wifi_call carrier-localized Telekom WFC branding string
+deny com.android.phone:string/wifi_calling carrier-localized Telekom WFC branding string
+deny com.android.phone:string/wifi_calling_settings_title carrier-localized Telekom WFC branding string
+
+# --- com.android.providers.settings (product/overlay/SettingsProvider__grizzly__auto_generated_rro_product.apk) ---
+accept com.android.providers.settings:bool/def_double_tap_to_sleep
+deny com.android.providers.settings:bool/def_screen_brightness_automatic_mode already set by shared ui/overlays/settingsprovider-res (prio 980)
+deny com.android.providers.settings:bool/def_vibrate_when_ringing keep AOSP/v5 default UX
+deny com.android.providers.settings:integer/def_screen_off_timeout keep AOSP/v5 default UX
+deny com.android.providers.settings:string/def_backup_transport names com.google.android.gms, not shipped
+deny com.android.providers.settings:string/def_wireless_charging_started_sound Pixel sound UX; keep AOSP default
+
+# --- com.android.settings (product/overlay/SettingsGoogle__grizzly__auto_generated_rro_product.apk) ---
+deny com.android.settings:array/config_carrier_for_mobile_network_toggle_disable carrier UI toggle restriction
+deny com.android.settings:array/config_carrier_for_wifi_scorer_toggle_off carrier UI toggle restriction
+deny com.android.settings:array/config_carrier_use_rac carrier UI restriction
+deny com.android.settings:array/config_settings_slices_accessibility_components names Google TalkBack, not shipped
+deny com.android.settings:array/datausage_hiding_carrier_service_carrier_id Verizon carrier UX
+deny com.android.settings:array/datausage_hiding_carrier_service_package_names Verizon carrier packages, not shipped
+accept com.android.settings:array/enabled_networks_except_gsm_values
+accept com.android.settings:array/enabled_networks_values
+deny com.android.settings:array/slice_allowlist_package_names names com.google.android.gms and googlequicksearchbox, not shipped
+deny com.android.settings:array/slice_allowlist_package_names_for_dev names Google assistant devapp, not shipped
+deny com.android.settings:array/sp_config_001_first_party_hals SettingsGoogle-only screen protector detector, absent from AOSP Settings
+deny com.android.settings:array/sp_config_001_ui_model_names SettingsGoogle-only screen protector detector, absent from AOSP Settings
+deny com.android.settings:bool/config_adaptive_touch_sensitivity_enabled SettingsGoogle-only, absent from AOSP Settings
+accept com.android.settings:bool/config_hspa_data_distinguishable
+deny com.android.settings:bool/config_init_fingerprint_enroll_remaining SettingsGoogle ultrasonic progress UX
+deny com.android.settings:bool/config_screen_protector_notification_v2 SettingsGoogle-only, absent from AOSP Settings
+deny com.android.settings:color/icon_accent VibeOS v5 UI controls accent color
+deny com.android.settings:integer/init_fingerprint_enroll_remaining SettingsGoogle ultrasonic progress UX
+deny com.android.settings:string/config_avatar_picker_package names com.google.android.avatarpicker, not shipped
+deny com.android.settings:string/data_connection_5g_plus carrier branding string (5G UC)
+deny com.android.settings:string/display_white_balance_summary Pixel Adaptive tone branding copy
+deny com.android.settings:string/display_white_balance_title Pixel Adaptive tone branding copy
+deny com.android.settings:string/fingerprint_unlock_set_unlock_password Pixel Imprint branding
+deny com.android.settings:string/fingerprint_unlock_set_unlock_pattern Pixel Imprint branding
+deny com.android.settings:string/fingerprint_unlock_set_unlock_pin Pixel Imprint branding
+deny com.android.settings:string/fingerprint_unlock_skip_fingerprint Pixel Imprint branding
+deny com.android.settings:string/fingerprint_unlock_title Pixel Imprint branding, absent from AOSP Settings
+deny com.android.settings:string/keywords_wifi_calling carrier-localized Telekom WFC search keywords
+deny com.android.settings:string/security_settings_fingerprint_enroll_consent_introduction_title Pixel Imprint branding
+deny com.android.settings:string/security_settings_fingerprint_enroll_introduction_message_unlock_disabled Pixel Imprint branding, absent from AOSP Settings
+deny com.android.settings:string/security_settings_fingerprint_enroll_introduction_title Pixel Imprint branding
+deny com.android.settings:string/security_settings_fingerprint_enroll_introduction_title_unlock_disabled Pixel Imprint branding
+deny com.android.settings:string/security_settings_fingerprint_preference_title Pixel Imprint branding
+deny com.android.settings:string/suggested_fingerprint_lock_settings_summary Pixel Imprint branding, absent from AOSP Settings
+deny com.android.settings:string/wfc_disclaimer_emergency_limitation_desc_text carrier-localized Telekom WFC branding string
+deny com.android.settings:string/wifi_calling_not_supported carrier-localized Telekom WFC branding string, absent from AOSP Settings
+deny com.android.settings:string/wifi_calling_off_explanation carrier-localized Telekom WFC branding string
+deny com.android.settings:string/wifi_calling_off_explanation_2 carrier-localized Telekom WFC branding string
+deny com.android.settings:string/wifi_calling_settings_activation_instructions carrier-localized Telekom WFC branding string
+deny com.android.settings:string/wifi_calling_settings_title carrier-localized Telekom WFC branding string
+deny com.android.settings:string/wifi_calling_suggestion_summary carrier-localized Telekom WFC branding string
+deny com.android.settings:string/wifi_calling_turn_on carrier-localized Telekom WFC branding string
+
+# --- com.android.systemui (product/overlay/SystemUIGoogle__grizzly__auto_generated_rro_product.apk) ---
+deny com.android.systemui:array/config_controlsPreferredPackages names com.google.android.apps.chromecast.app, not shipped
+deny com.android.systemui:array/config_pluginAllowlist names Google SystemUI plugins, not shipped
+deny com.android.systemui:array/nits SystemUIGoogle-only, absent from AOSP SystemUI
+deny com.android.systemui:array/nits_to_brightness_curve SystemUIGoogle-only, absent from AOSP SystemUI
+deny com.android.systemui:bool/config_adaptive_touch_sensitivity_enabled SystemUIGoogle-only, absent from AOSP SystemUI
+accept com.android.systemui:bool/config_hspa_data_distinguishable
+deny com.android.systemui:bool/config_minmode_enabled Pixel MinMode (PixelDisplayService), not shipped
+deny com.android.systemui:bool/config_screen_protector_notification_enabled SystemUIGoogle-only, absent from AOSP SystemUI
+deny com.android.systemui:bool/config_screen_protector_notification_v2 SystemUIGoogle-only, absent from AOSP SystemUI
+deny com.android.systemui:bool/config_screen_protector_notification_v2_1 SystemUIGoogle-only, absent from AOSP SystemUI
+deny com.android.systemui:bool/config_touch_context_enabled SystemUIGoogle-only, absent from AOSP SystemUI
+accept com.android.systemui:bool/config_vibrateOnIconAnimation
+accept com.android.systemui:integer/config_showTemperatureWarning
+accept com.android.systemui:integer/config_showUsbPortAlarm
+deny com.android.systemui:string/ambientcue_first_time_edu_text Pixel Magic Cue AI feature, not shipped
+deny com.android.systemui:string/branded_monitoring_description_app_personal Google VPN branding, absent from AOSP SystemUI
+deny com.android.systemui:string/branded_vpn_footer Google VPN branding, absent from AOSP SystemUI
+deny com.android.systemui:string/config_autofillRemoteAppOriginPackage names com.google.android.as.oss, not shipped
+deny com.android.systemui:string/config_avatar_picker_package names com.google.android.avatarpicker, not shipped
+deny com.android.systemui:string/config_preferredScreenshotEditor names Google creativeassistant, not shipped
+deny com.android.systemui:string/config_remoteCopyPackage names com.google.android.gms, not shipped
+deny com.android.systemui:string/config_screenshotEditor names com.google.android.markup, not shipped
+deny com.android.systemui:string/config_screenshotFilesApp names Google Files, not shipped
+deny com.android.systemui:string/data_connection_5g_plus carrier branding string (5G UC)
+
+# --- com.android.wifi.resources (product/overlay/WifiOverlay2026/PixelWifiOverlay2026.apk) ---
+accept com.android.wifi.resources:array/config_wifiRssiLevelThresholds
+accept com.android.wifi.resources:array/config_wifi_fatal_firmware_alert_error_code_list
+accept com.android.wifi.resources:bool/config_wifi11axSupportOverride
+accept com.android.wifi.resources:bool/config_wifi5ghzSupport
+accept com.android.wifi.resources:bool/config_wifi6ghzSupport
+accept com.android.wifi.resources:bool/config_wifiAdjustPollRssiIntervalEnabled
+accept com.android.wifi.resources:bool/config_wifiAllowNonPersistentMacRandomizationOnOpenSsids
+accept com.android.wifi.resources:bool/config_wifiBridgedSoftApSupported
+accept com.android.wifi.resources:bool/config_wifiChannelUtilizationOverrideEnabled
+accept com.android.wifi.resources:bool/config_wifiCoexForGpsL1
+accept com.android.wifi.resources:bool/config_wifiDefaultCoexAlgorithmEnabled
+deny com.android.wifi.resources:bool/config_wifiDisableFirmwareRoamingInIdleMode absent from AOSP 17 ServiceWifiResources overlayable.xml (Google Mainline only)
+accept com.android.wifi.resources:bool/config_wifiDriverSupportedNl80211RegChangedEvent
+accept com.android.wifi.resources:bool/config_wifiDtimMultiplierConfigEnabled
+accept com.android.wifi.resources:bool/config_wifiEnablePartialInitialScan
+accept com.android.wifi.resources:bool/config_wifiEnableStaDfsChannelForPeerNetwork
+accept com.android.wifi.resources:bool/config_wifiEnableStaIndoorChannelForPeerNetwork
+accept com.android.wifi.resources:bool/config_wifiFrameworkSoftApDisableBridgedModeShutdownIdleInstanceWhenCharging
+accept com.android.wifi.resources:bool/config_wifiLinkLayerAllRadiosStatsAggregationEnabled
+accept com.android.wifi.resources:bool/config_wifiMainlineSupplicantEnabled
+accept com.android.wifi.resources:bool/config_wifiMinConfirmationDurationSendNetworkScoreEnabled
+accept com.android.wifi.resources:bool/config_wifiMultiStaLocalOnlyConcurrencyEnabled
+accept com.android.wifi.resources:bool/config_wifiSaeH2eSupported
+accept com.android.wifi.resources:bool/config_wifiSaeUpgradeEnabled
+accept com.android.wifi.resources:bool/config_wifiSaeUpgradeOffloadEnabled
+accept com.android.wifi.resources:bool/config_wifiSoftap6ghzSupported
+accept com.android.wifi.resources:bool/config_wifiSoftapIeee80211axSupported
+accept com.android.wifi.resources:bool/config_wifiStaWithBridgedSoftApConcurrencySupported
+accept com.android.wifi.resources:bool/config_wifiTwtSupported
+accept com.android.wifi.resources:bool/config_wifiUpdateCountryCodeFromScanResultGeneric
+deny com.android.wifi.resources:bool/config_wifiUpdateCountryCodeFromScanResultSetupWizard Google SetupWizard only, absent from AOSP 17 ServiceWifiResources overlayable.xml
+accept com.android.wifi.resources:bool/config_wifiUseHalApiToDisableFwRoaming
+accept com.android.wifi.resources:bool/config_wifiVoipDetectionEnabled
+accept com.android.wifi.resources:bool/config_wifiWaitForDestroyedListeners
+accept com.android.wifi.resources:bool/config_wifi_ap_mac_randomization_supported
+accept com.android.wifi.resources:bool/config_wifi_background_scan_support
+accept com.android.wifi.resources:bool/config_wifi_connected_mac_randomization_supported
+accept com.android.wifi.resources:bool/config_wifi_diagnostics_bugreport_enabled
+accept com.android.wifi.resources:bool/config_wifi_fast_bss_transition_enabled
+accept com.android.wifi.resources:bool/config_wifi_link_probing_supported
+accept com.android.wifi.resources:bool/config_wifi_p2p_mac_randomization_supported
+accept com.android.wifi.resources:bool/config_wifi_revert_country_code_on_cellular_loss
+accept com.android.wifi.resources:bool/config_wifi_softap_acs_supported
+accept com.android.wifi.resources:bool/config_wifi_softap_ieee80211ac_supported
+accept com.android.wifi.resources:bool/config_wifi_softap_sae_supported
+accept com.android.wifi.resources:bool/config_wifi_subsystem_restart_bugreport_enabled
+accept com.android.wifi.resources:bool/config_wifi_turn_off_during_emergency_call
+accept com.android.wifi.resources:integer/config_wifiCoexGpsL1ThresholdKhz
+accept com.android.wifi.resources:integer/config_wifiHardwareSoftapMaxClientCount
+accept com.android.wifi.resources:integer/config_wifiInitialPartialScanMaxNewChannelsPerNetwork
+accept com.android.wifi.resources:integer/config_wifiMaxNativeFailureSelfRecoveryPerHour
+accept com.android.wifi.resources:integer/config_wifiVerboseLoggingAlwaysOnLevel
+accept com.android.wifi.resources:integer/config_wifi_framework_recovery_timeout_delay
+accept com.android.wifi.resources:integer/config_wifi_framework_wifi_score_bad_rssi_threshold_24GHz
+accept com.android.wifi.resources:integer/config_wifi_framework_wifi_score_bad_rssi_threshold_5GHz
+accept com.android.wifi.resources:integer/config_wifi_framework_wifi_score_entry_rssi_threshold_24GHz
+accept com.android.wifi.resources:integer/config_wifi_framework_wifi_score_entry_rssi_threshold_5GHz
+accept com.android.wifi.resources:string/config_wifi_tcp_buffers
+deny com.android.wifi.resources:string/wifi_tether_configure_ssid_default Pixel branding ("Pixel"); keep AOSP/VibeOS default
