@@ -1,0 +1,14 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Hardware biometric permission XML placed in /product/etc/permissions/
+// matching stock CP4A.261205.008.B2 product/etc/permissions/android.hardware.biometrics.face.xml
+// (byte-identical to AOSP frameworks/native/data/etc/android.hardware.biometrics.face.xml).
+
+prebuilt_etc {
+    name: "vibeos-grizzly-biometrics-face.xml",
+    src: "android.hardware.biometrics.face.xml",
+    filename: "android.hardware.biometrics.face.xml",
+    product_specific: true,
+    relative_install_path: "permissions",
+}

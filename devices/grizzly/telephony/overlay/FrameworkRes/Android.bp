@@ -1,0 +1,14 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Static product RRO setting framework telephony/IMS/QNS/STK keys for grizzly.
+// Priority 950 ensures config_qualified_networks_service_package resolves to
+// AOSP QualifiedNetworksService ("com.android.telephony.qns") rather than
+// stock's closed PixelQualifiedNetworksService ("com.android.qns"), while
+// staying below VibeOS v5 UI theme overlays (980).
+
+runtime_resource_overlay {
+    name: "VibeOSGrizzlyTelephonyFrameworkRes",
+    product_specific: true,
+    certificate: "platform",
+}

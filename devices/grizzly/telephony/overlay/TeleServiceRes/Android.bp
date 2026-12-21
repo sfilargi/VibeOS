@@ -1,0 +1,15 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Static product RRO overriding stock vendor/overlay/TeleService__grizzly__auto_generated_rro_vendor.apk
+// (which still carries stale com.shannon.{ims,rcs}service defaults) to the AOSP
+// open-source IMS/GBA packages, plus hardware telephony keys from stock
+// product/overlay/TeleService__grizzly__auto_generated_rro_product.apk.
+// Priority 950 beats stock vendor RRO (priority 0) and base generated overlays (900)
+// while staying below VibeOS v5 UI theme overlays (980).
+
+runtime_resource_overlay {
+    name: "VibeOSGrizzlyTelephonyTeleServiceRes",
+    product_specific: true,
+    certificate: "platform",
+}

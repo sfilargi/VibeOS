@@ -77,9 +77,13 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     dev = load_device(args.device)
     for step in ALL if args.step == "all" else [args.step]:
+        fn = CORE_STEPS.get(step) or vendors.step_for_device(dev, step)
+        if fn is None:
+            vendor = dev.raw.get("vblobs_vendor") or dev.oem
+            raise SystemExit(f"vblobs: step {step!r} is not available for {dev.codename} (vendor={vendor})")
         if step not in ("firmware", "list"):
             print(f"== {step} {dev.codename}", flush=True)
-        if steps[step](dev, *args.args) is False:
+        if fn(dev, *args.args) is False:
             return 1
     return 0
 

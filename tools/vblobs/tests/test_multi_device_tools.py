@@ -152,11 +152,22 @@ class TestMockGrizzlyTools(unittest.TestCase):
             grizzly = Device(_mock_grizzly_json(), tmp)
             self.assertEqual(release.ours_dynamic(grizzly), [])
             self.assertIsNone(vendors.partition_builder(grizzly, "my_product"))
-            self.assertIsNone(vendors.vendor_for_device(grizzly))
+            self.assertIsNotNone(vendors.vendor_for_device(grizzly))
+            self.assertIsNotNone(vendors.step_for_device(grizzly, "carrierconfig"))
 
-            # Meanwhile macan discovers the moved oplus vendor plugin dynamically.
+            # Unknown OEM still yields no vendor plugin.
+            unknown = Device({**_mock_grizzly_json(), "oem": "acme"}, tmp)
+            self.assertIsNone(vendors.vendor_for_device(unknown))
+            self.assertIsNone(vendors.step_for_device(unknown, "carrierconfig"))
+
+            # Meanwhile macan discovers the moved oplus vendor plugin dynamically,
+            # and dispatches carrierconfig to oplus rather than google.
             macan = load_device("macan")
             self.assertIsNotNone(vendors.partition_builder(macan, "my_product"))
+            self.assertNotEqual(
+                vendors.step_for_device(macan, "carrierconfig"),
+                vendors.step_for_device(grizzly, "carrierconfig"),
+            )
             self.assertIn("carrierconfig", vendors.all_steps())
             self.assertIn("displayconfig", vendors.all_steps())
 

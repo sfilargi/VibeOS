@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Maps AOSP packages/modules/ImsStack (com.android.imsstack, sharedUserId=android.uid.phone)
+# to imsstack_app so stock vendor imsmediahaldaemon can access its RTP/RTCP UDP sockets.
+# Source: stock CP4A.261205.008.B2 system_ext/etc/selinux/system_ext_seapp_contexts:6.
+user=radio isPrivApp=true seinfo=platform name=com.android.imsstack domain=imsstack_app type=app_data_file levelFrom=all

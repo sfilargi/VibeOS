@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+     Sources:
+       - AOSP packages/services/QualifiedNetworksService/AndroidManifest.xml:19
+         (package com.android.telephony.qns, replacing stock PixelQualifiedNetworksService com.android.qns)
+       - stock CP4A.261205.008.B2 product/overlay/framework-res__grizzly__auto_generated_rro_product.apk
+         (IMS/SMS/STK/emergency retry/eSIM bootstrap hardware keys)
+     Note: config_wlan_data_service_package and config_wlan_network_service_package are
+     already set to "com.google.android.iwlan" by stock immutable
+     vendor/overlay/framework-res__grizzly__auto_generated_rro_vendor.apk, matching AOSP
+     packages/services/Iwlan/AndroidManifest.xml:5. -->
+<resources>
+    <string name="config_qualified_networks_service_package" translatable="false">com.android.telephony.qns</string>
+    <string-array name="config_serviceStateLocationAllowedPackages" translatable="false">
+        <item>com.android.phone</item>
+        <item>com.android.imsstack</item>
+    </string-array>
+    <bool name="config_honor_data_retry_timer_for_emergency_network">true</bool>
+    <bool name="config_smma_notification_supported_over_ims">true</bool>
+    <bool name="config_smppsim_response_via_ims">true</bool>
+    <bool name="config_stk_sms_send_support">true</bool>
+    <bool name="config_stk_sms_tp_mr_handling">true</bool>
+    <integer name="config_esim_bootstrap_data_limit_bytes">235929600</integer>
+</resources>

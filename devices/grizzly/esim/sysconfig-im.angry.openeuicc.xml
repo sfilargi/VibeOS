@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+     Exempt OpenEUICC from AOSP 17's config_stopSystemPackagesByDefault and from
+     Doze power-save while servicing background EuiccService operations.
+     Modelled on vendor/vibeos/devices/macan/esim/sysconfig-im.angry.openeuicc.xml. -->
+<config>
+    <initial-package-state package="im.angry.openeuicc" stopped="false" />
+    <allow-in-power-save package="im.angry.openeuicc" />
+</config>

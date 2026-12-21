@@ -1,0 +1,12 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Static product RRO mirroring stock CP4A.261205.008.B2
+// product/overlay/ImsStack__grizzly__auto_generated_rro_product.apk
+// (maps grizzly -> pixel2026 device family in AOSP packages/modules/ImsStack).
+
+runtime_resource_overlay {
+    name: "VibeOSGrizzlyImsStackRes",
+    product_specific: true,
+    certificate: "platform",
+}

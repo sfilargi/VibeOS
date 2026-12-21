@@ -93,6 +93,11 @@ PRODUCT_PRODUCT_PROPERTIES += \
     persist.arm64.memtag.system_server=off \
     ro.odm.build.media_performance_class=37
 
+# Telephony (MediaTek T900 + AOSP open-source IMS/IWLAN/QNS/GBA + CarrierConfig RRO
+# + biometrics.face feature XML) and eSIM (OpenEUICC + MEP feature XMLs).
+$(call inherit-product, vendor/vibeos/devices/grizzly/telephony/telephony.mk)
+$(call inherit-product, vendor/vibeos/devices/grizzly/esim/esim.mk)
+
 # Shared VibeOS system components (identical to devices/macan/device.mk).
 PRODUCT_PACKAGES += \
     VibeOSUpdater \

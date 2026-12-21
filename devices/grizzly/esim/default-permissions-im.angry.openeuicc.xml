@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+     Default runtime permissions for OpenEUICC (im.angry.openeuicc), modelled on
+     vendor/vibeos/devices/macan/esim/default-permissions-im.angry.openeuicc.xml. -->
+<exceptions>
+    <exception package="im.angry.openeuicc">
+        <permission name="android.permission.READ_PHONE_STATE" fixed="false" />
+        <permission name="android.permission.POST_NOTIFICATIONS" fixed="false" />
+        <permission name="android.permission.CAMERA" fixed="false" />
+    </exception>
+</exceptions>

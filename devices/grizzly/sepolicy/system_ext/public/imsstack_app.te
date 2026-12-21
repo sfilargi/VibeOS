@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# SELinux domain for AOSP packages/modules/ImsStack (com.android.imsstack).
+# Declared in system_ext/public so Soong's 202604 mapping emits
+# (typeattributeset imsstack_app_202604 (imsstack_app)), matching stock
+# CP4A.261205.008.B2 vendor_sepolicy.cil:553,10400,10402,10408,13255,13258
+# where imsmediahaldaemon and radio use imsstack_app's RTP/RTCP UDP sockets.
+type imsstack_app, domain;

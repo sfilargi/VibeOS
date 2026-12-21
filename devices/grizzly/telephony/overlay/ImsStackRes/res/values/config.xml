@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+     Source: stock CP4A.261205.008.B2
+       product/overlay/ImsStack__grizzly__auto_generated_rro_product.apk
+     Target: packages/modules/ImsStack/java/res/values/config.xml:56 -->
+<resources>
+    <string-array name="config_carrier_config_device_to_device_family_map" translatable="false">
+        <item>cubs:pixel2026</item>
+        <item>grizzly:pixel2026</item>
+        <item>kodiak:pixel2026</item>
+        <item>yogi:pixel2026</item>
+        <item>spacecraft:pixel2026</item>
+    </string-array>
+</resources>

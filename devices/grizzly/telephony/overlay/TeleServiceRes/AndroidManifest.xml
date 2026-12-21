@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+     Overrides stock vendor/overlay/TeleService__grizzly__auto_generated_rro_vendor.apk
+     com.shannon.* keys to AOSP ImsStack/GbaService, matching stock
+     product/overlay/TeleService__grizzly__auto_generated_rro_product.apk. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.vibeos.overlay.grizzly.telephony.teleservice">
+    <overlay android:targetPackage="com.android.phone"
+        android:isStatic="true"
+        android:priority="950" />
+    <application android:hasCode="false" />
+</manifest>

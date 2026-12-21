@@ -41,6 +41,14 @@ def vendor_for_device(dev: Device) -> ModuleType | None:
     return load_vendor_module(name)
 
 
+def step_for_device(dev: Device, name: str) -> Callable | None:
+    """Return the vendor-specific step ``name`` for ``dev``, or None."""
+    mod = vendor_for_device(dev)
+    if mod is None:
+        return None
+    return getattr(mod, "STEPS", {}).get(name)
+
+
 def all_steps() -> dict[str, Callable]:
     steps: dict[str, Callable] = {}
     for name in _vendor_names():

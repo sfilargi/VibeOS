@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+# Private SELinux policy for AOSP packages/modules/ImsStack (com.android.imsstack).
+# Mirrors stock CP4A.261205.008.B2 system_ext_sepolicy.cil:5480-5526 and
+# ref-pixel/device_google_zumapro-sepolicy/radio/vendor_ims_app.te:2-25.
+
+typeattribute imsstack_app coredomain;
+
+app_domain(imsstack_app)
+net_domain(imsstack_app)
+
+allow imsstack_app app_api_service:service_manager find;
+allow imsstack_app radio_service:service_manager find;
+allow imsstack_app cameraserver_service:service_manager find;
+
+set_prop(imsstack_app, ims_prop)

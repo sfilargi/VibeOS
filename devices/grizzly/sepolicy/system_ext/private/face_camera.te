@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# Shared memfd access between cameraserver and Tuscany Face HAL
+# (com.google.android.hardware.biometrics.face.apex, front camera ID 7 SECURE_IMAGE_DATA).
+# Source: stock CP4A.261205.008.B2 system_ext/etc/selinux/system_ext_sepolicy.cil:5527-5528.
+
+allow cameraserver hal_face:memfd_file { read write getattr map };
+allow hal_face cameraserver:memfd_file { read write getattr map };

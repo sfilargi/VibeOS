@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+     Telephony/IMS/QNS framework-res overlay for Pixel 11 Pro (grizzly). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.vibeos.overlay.grizzly.telephony.frameworkres">
+    <overlay android:targetPackage="android"
+        android:isStatic="true"
+        android:priority="950" />
+    <application android:hasCode="false" />
+</manifest>

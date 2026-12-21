@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+     Source: stock CP4A.261205.008.B2
+       - product/overlay/TeleService__grizzly__auto_generated_rro_product.apk
+         (overrides vendor/overlay/TeleService__grizzly__auto_generated_rro_vendor.apk
+          which sets com.shannon.imsservice / com.shannon.rcsservice)
+     Intentionally omits platform_carrier_config_package (keeps unchanged AOSP
+     com.android.carrierconfig), dialer_default_class, platform_number_verification_package,
+     and thermal_mitigation_allowlisted_packages (Google-only). -->
+<resources>
+    <string name="config_ims_mmtel_package" translatable="false">com.android.imsstack</string>
+    <string name="config_ims_rcs_package" translatable="false">com.android.imsstack</string>
+    <string name="config_gba_package" translatable="false">com.android.gbaservice</string>
+    <integer name="config_gba_release_time">70000</integer>
+    <bool name="config_support_simless_emergency_rtt">true</bool>
+    <bool name="hac_enabled">true</bool>
+    <bool name="vvm3_enabled">true</bool>
+</resources>
