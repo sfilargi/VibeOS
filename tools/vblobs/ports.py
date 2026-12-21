@@ -4,8 +4,8 @@
 The stock vendor side serves HALs whose stock clients live on stock's system,
 system_ext and product partitions, which VibeOS replaces: the QTI IMS stack
 (the platform-signed org.codeaurora.ims app and its libraries; without it no
-ImsService, no VoLTE) and OnePlus's thermal daemon horae (it computes the
-shell temperature the vendor charger, touch and display HALs read).
+ImsService, no VoLTE) and OEM thermal daemons whose output vendor charger,
+touch, and display HALs read directly.
 
 devices/<dev>/ports.txt lists each file: `<image>:<path> <sha256> <kind>
 [key=value ...]`. This step reads them out of the verified stock images,

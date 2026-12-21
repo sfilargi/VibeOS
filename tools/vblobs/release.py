@@ -29,7 +29,7 @@ import tempfile
 import zipfile
 
 from .config import Device, SRC, tool
-from . import myproduct
+from . import vendors
 from .stock import _make_readonly
 
 CHUNK = 1 << 20
@@ -45,7 +45,7 @@ def release_cfg(dev: Device) -> dict:
 
 
 def ours_dynamic(dev: Device) -> list[str]:
-    """Logical partitions we build outside the AOSP build (myproduct.py)."""
+    """Logical partitions we build outside the AOSP build (via vendor partition builders)."""
     return list(release_cfg(dev).get("ours_dynamic", []))
 
 
@@ -133,7 +133,8 @@ def stage(dev: Device) -> bool:
         manifest["images"][name] = {"sha256": want, "size": os.path.getsize(out)}
         print(f"  {name:14} {want[:16]}  {os.path.getsize(out):>12}")
     for name in ours_dynamic(dev):
-        if name != myproduct.NAME:
+        builder = vendors.partition_builder(dev, name)
+        if builder is None:
             print(f"vblobs: no builder for {name}")
             return False
         stock = os.path.join(src_dir, f"{name}.img")
@@ -141,7 +142,7 @@ def stage(dev: Device) -> bool:
             print(f"vblobs: {stock}: not the dumped image")
             return False
         out = os.path.join(dest, f"{name}.img")
-        if not myproduct.build_image(dev, stock, out):
+        if not builder.build_image(dev, stock, out):
             return False
         manifest.setdefault("ours", {})[name] = {"sha256": sha256_file(out), "size": os.path.getsize(out)}
     manifest["firmware_not_shipped"] = firmware_partitions(dev)
@@ -302,7 +303,10 @@ def assemble(dev: Device, tf: str, avb_key: str, algorithm: str = "SHA256_RSA409
             os.unlink(out)
         shutil.copyfile(src, out)
         os.chmod(out, 0o644)
-        myproduct.sign_image(out, avb_key, algorithm)
+        builder = vendors.partition_builder(dev, name)
+        if builder is None:
+            raise SystemExit(f"vblobs: no signer for custom dynamic partition {name}")
+        builder.sign_image(out, avb_key, algorithm)
         _avbtool("verify_image", "--image", out)
     add_partitions_to_meta(tf, ours_dynamic(dev), r["super_group"])
 
@@ -408,13 +412,14 @@ def populate_vintf_metadata(dev: Device, tf: str) -> None:
     _extract_erofs_path(odm_img, "/etc/build.prop", os.path.join(tf, "ODM", "etc", "build.prop"))
     _extract_erofs_path(odm_img, "/etc/vintf", os.path.join(tf, "ODM", "etc", "vintf"))
 
-    # On stock, odm/etc/vintf/manifest/network_manifest.xml is a symlink to
-    # //proc/oplusManifest/network_manifest, which the kernel resolves at boot
-    # to odm/etc/vintf/<odm_network_manifest> (DSDS on macan). Resolve it for
-    # offline host checkvintf.
+    # Optional device quirk: some OEMs replace an ODM VINTF manifest with a
+    # runtime procfs symlink resolved by the kernel at boot. When configured in
+    # device.json (release.vintf.odm_network_manifest), dereference it to the
+    # matching static XML in ODM/etc/vintf/ for offline host checkvintf.
     odm_net = vintf_cfg.get("odm_network_manifest")
     if odm_net:
-        nm_link = os.path.join(tf, "ODM", "etc", "vintf", "manifest", "network_manifest.xml")
+        nm_rel = vintf_cfg.get("odm_network_manifest_link", os.path.join("manifest", "network_manifest.xml"))
+        nm_link = os.path.join(tf, "ODM", "etc", "vintf", nm_rel)
         nm_src = os.path.join(tf, "ODM", "etc", "vintf", odm_net)
         if os.path.islink(nm_link):
             if not os.path.isfile(nm_src):

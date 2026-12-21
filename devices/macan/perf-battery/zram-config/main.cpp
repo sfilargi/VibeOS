@@ -81,31 +81,8 @@ int main() {
         data_avail_bytes = 0ULL;
     }
 
-    // Stock system_ext/etc/build.prop defaults persist.sys.oplus.nandswap=true.
-    std::string enabled_prop = GetProperty("persist.sys.oplus.nandswap", "");
-    const bool user_enabled = enabled_prop.empty() ? true : (enabled_prop == "true");
-    if (enabled_prop.empty()) {
-        SetProperty("persist.sys.oplus.nandswap", "true");
-    }
-
-    const int user_lvl = vibeos::zram::parse_int_or_default(
-            GetProperty("persist.sys.oplus.nandswap.lvl", ""), -1);
-
     const vibeos::zram::ZramPlan plan = vibeos::zram::compute_zram_plan(
-            mem_total_kib, data_total_bytes, data_avail_bytes, user_enabled, user_lvl);
-
-    const std::string cfg_str = std::to_string(plan.cfg_options_gb[0]) + "," +
-                                std::to_string(plan.cfg_options_gb[1]) + "," +
-                                std::to_string(plan.cfg_options_gb[2]);
-
-    // Publish exact stock RAM Expansion properties read by Settings UI.
-    SetProperty("persist.sys.oplus.nandswap.cfg", cfg_str);
-    SetProperty("persist.sys.oplus.nandswap.lvl", std::to_string(plan.selected_lvl));
-    SetProperty("persist.sys.oplus.nandswap.storage.min", std::to_string(plan.storage_min_gb));
-    SetProperty("persist.sys.oplus.nandswap.swapsize", std::to_string(plan.swapsize_gb));
-    SetProperty("persist.sys.oplus.nandswap.swapsize.curr", std::to_string(plan.swapsize_curr_gb));
-    SetProperty("persist.sys.oplus.nandswap.condition", plan.condition ? "true" : "false");
-    SetProperty("persist.sys.oplus.nandswap.err", std::to_string(plan.err_code));
+            mem_total_kib, data_total_bytes, data_avail_bytes, true, -1);
 
     // Publish mmd staging properties; init copies these into mmd.zram.* on ready=1.
     // Abort before setting ready=1 if any staging write fails so init never copies empty values.
@@ -126,9 +103,6 @@ int main() {
     LOG(INFO) << "Configured ZRAM: ram=" << plan.ram_gb << "GB rom=" << plan.rom_gb
               << "GB algo=" << plan.comp_algorithm
               << " zram_bytes=" << plan.zram_size_bytes
-              << " ram_expand=" << (user_enabled ? "on" : "off")
-              << " lvl=" << plan.selected_lvl
-              << " curr=" << plan.swapsize_curr_gb << "GB"
               << " wb_enabled=" << (plan.writeback_enabled ? "true" : "false")
               << " wb_bytes=" << plan.writeback_device_size_bytes;
     return 0;

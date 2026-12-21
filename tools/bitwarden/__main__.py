@@ -247,7 +247,7 @@ def _normalize_and_align_apk(raw_apk: str, out_apk: str, zipalign_bin: str) -> N
                 zi.compress_type = zipfile.ZIP_DEFLATED
                 zout.writestr(zi, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
     try:
-        # -p aligns uncompressed .so to 4096 bytes; -P 16 aligns to 16384 bytes (Android 15+/macan 16 KB pages).
+        # -p aligns uncompressed .so to 4096 bytes; -P 16 aligns to 16384 bytes (Android 15+ 16 KB pages).
         r = subprocess.run([zipalign_bin, "-f", "-P", "16", "4", tmp_repack, out_apk])
         if r.returncode != 0:
             _run([zipalign_bin, "-f", "-p", "4", tmp_repack, out_apk])

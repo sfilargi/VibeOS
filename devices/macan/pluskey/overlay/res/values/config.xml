@@ -9,5 +9,5 @@
     <integer name="config_actionKeyCode">313</integer>
     <string name="config_actionKeyInputDevice" translatable="false">gpio-keys</string>
     <string name="config_actionKeyHandlerPackage" translatable="false">org.vibeos.macan.pluskey</string>
-    <string name="config_actionKeyStateSetting" translatable="false">oplus_action_button_switch_state</string>
+    <string name="config_actionKeyStateSetting" translatable="false">vibeos_action_key_action</string>
 </resources>

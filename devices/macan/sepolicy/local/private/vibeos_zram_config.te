@@ -1,19 +1,14 @@
-# Per-SKU ZRAM and RAM Expansion boot helper (perf-battery/W7.9).
+# Per-SKU ZRAM boot helper (perf-battery/).
 # Runs synchronously via init exec on early-boot, reads /proc/meminfo and
-# statvfs("/data"), publishes stock persist.sys.oplus.nandswap* and staging
-# sys.vibeos.zram.* properties, and lets init copy them into mmd.zram.*.
+# statvfs("/data"), publishes staging sys.vibeos.zram.* properties, and lets
+# init copy them into mmd.zram.*.
 type vibeos_zram_config, domain, coredomain;
 type vibeos_zram_config_exec, system_file_type, exec_type, file_type;
 
 init_daemon_domain(vibeos_zram_config)
 
-# Split property types so vibeos_ramexpand_app can only write persist.sys.oplus.nandswap*
-# (vibeos_zram_prop) and cannot touch init-staging sys.vibeos.zram.* (vibeos_zram_boot_prop).
-system_internal_prop(vibeos_zram_prop)
 system_internal_prop(vibeos_zram_boot_prop)
-set_prop(vibeos_zram_config, vibeos_zram_prop)
 set_prop(vibeos_zram_config, vibeos_zram_boot_prop)
-get_prop(shell, vibeos_zram_prop)
 get_prop(shell, vibeos_zram_boot_prop)
 
 # Read physical RAM size and /data available storage.

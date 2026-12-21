@@ -10,9 +10,9 @@ vibeos-pixelmatch container (Debian Bookworm + headless Chromium + Pillow, --net
     (vendor/vibeos/ui/design/res/font/inter_{extralight,light}.ttf) via @font-face data URIs.
   - Freezes window.Date and Emulation.setTimezoneOverride per screen to the capture epoch
     and timezone recorded in <Name>.meta.json (or --epoch / --timezone).
-  - Masks system bar rectangles (default macan 47 dp status bar + 24 dp gesture nav bar at
-    1272 x 2800 px / DPR 3) and scores % matching pixels (tolerance <= 24 per channel,
-    PASS >= 99.00%).
+  - Masks system bar rectangles (loaded from devices/<codename>/device.json via
+    --device, or default 1272 x 2800 px / DPR 3 reference profile) and scores
+    % matching pixels (tolerance <= 24 per channel, PASS >= 99.00%).
 
 Exit status: 0 all pass, 1 mismatch, 2 capture/render error.
 """
@@ -39,7 +39,10 @@ import time
 from contextlib import contextmanager, suppress
 from urllib.parse import urlsplit
 
-from PIL import Image, ImageChops, ImageDraw
+try:
+    from PIL import Image, ImageChops, ImageDraw
+except ImportError:  # pragma: no cover - Pillow is installed in the pixelmatch container
+    Image = ImageChops = ImageDraw = None
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -60,15 +63,37 @@ OFFLINE_CDN_ASSETS = {
     ),
 }
 
-# Verified OnePlus 15R (macan) defaults: 1272 x 2800 px @ 480 dpi (DPR 3).
-# status_bar_height_portrait = 47 dp -> 141 px (VibeOSMacanFrameworkRes sw423dp/config.xml:7).
-# navigation_bar_gesture_height = 24 dp -> 72 px (AOSP frameworks/base/core/res/res/values/dimens.xml).
+# Default reference phone profile: 1272 x 2800 px @ 480 dpi (DPR 3).
+# Override per target device via --device <codename> (reads devices/<codename>/device.json
+# display.pixelmatch) or explicit --size / --dpr / --status-bar / --nav-bar flags.
+DEVICES_DIR = SCRIPT_DIR.parent.parent / "devices"
 DEFAULT_SIZE = (1272, 2800)
 DEFAULT_DPR = 3.0
 DEFAULT_STATUS_BAR = (0, 0, 1272, 141)
 DEFAULT_NAV_BAR = (0, 2728, 1272, 2800)
 DEFAULT_EPOCH = 1797500460  # 2026-12-17T09:41:00Z
 DEFAULT_TIMEZONE = "UTC"
+
+
+def load_device_profile(codename: str, devices_dir: Path = DEVICES_DIR) -> dict:
+    """Load pixelmatch display geometry from devices/<codename>/device.json."""
+    path = devices_dir / codename / "device.json"
+    if not path.is_file():
+        raise FileNotFoundError(f"Unknown device {codename!r}: missing {path}")
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    pm = (raw.get("display") or {}).get("pixelmatch") or {}
+    if not pm:
+        raise ValueError(f"{path} has no display.pixelmatch section")
+    size = tuple(int(v) for v in pm["size"])
+    dpr = float(pm["dpr"])
+    status_bar = tuple(int(v) for v in pm["status_bar"]) if pm.get("status_bar") else None
+    nav_bar = tuple(int(v) for v in pm["nav_bar"]) if pm.get("nav_bar") else None
+    return {
+        "size": size,
+        "dpr": dpr,
+        "status_bar": status_bar,
+        "nav_bar": nav_bar,
+    }
 
 TOLERANCE = 24
 PASS_PERCENT = 99
@@ -517,19 +542,20 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True, help="Output directory for scores.csv and diff PNGs")
     parser.add_argument("--mockups", type=Path, default=DEFAULT_MOCKUPS, help="Directory containing *.dc.html and canvas.json")
     parser.add_argument("--fonts", type=Path, default=DEFAULT_FONTS, help="Directory containing inter_extralight.ttf and inter_light.ttf")
-    parser.add_argument("--size", default=f"{DEFAULT_SIZE[0]}x{DEFAULT_SIZE[1]}", help="Target WxH in px (default 1272x2800)")
-    parser.add_argument("--dpr", type=float, default=DEFAULT_DPR, help="Device pixel ratio (default 3)")
+    parser.add_argument("--device", help="Load size/dpr/bar masks from devices/<codename>/device.json")
+    parser.add_argument("--size", default=None, help="Target WxH in px (default from --device or 1272x2800)")
+    parser.add_argument("--dpr", type=float, default=None, help="Device pixel ratio (default from --device or 3)")
     parser.add_argument("--epoch", type=int, default=DEFAULT_EPOCH, help="Fallback frozen UTC epoch if <Name>.meta.json omits it")
     parser.add_argument("--timezone", default=DEFAULT_TIMEZONE, help="Fallback timezone if <Name>.meta.json omits it")
     parser.add_argument(
         "--status-bar",
-        default=",".join(map(str, DEFAULT_STATUS_BAR)),
-        help="Status bar mask rect x0,y0,x1,y1 or 'none' (default macan 0,0,1272,141)",
+        default=None,
+        help="Status bar mask rect x0,y0,x1,y1 or 'none' (default from --device or 0,0,1272,141)",
     )
     parser.add_argument(
         "--nav-bar",
-        default=",".join(map(str, DEFAULT_NAV_BAR)),
-        help="Navigation bar mask rect x0,y0,x1,y1 or 'none' (default macan 0,2728,1272,2800)",
+        default=None,
+        help="Navigation bar mask rect x0,y0,x1,y1 or 'none' (default from --device or 0,2728,1272,2800)",
     )
     parser.add_argument("--group", help="Score only screens in a canvas.json page group (e.g. clock, phone, settings)")
     parser.add_argument("--no-images", action="store_true", help="Skip saving *_side.png and *_diff.png")
@@ -558,18 +584,31 @@ def main() -> int:
         if not names:
             parser.error(f"No matching <Name>.png captures found in {args.app_dir}")
 
-    size = tuple(map(int, args.size.split("x")))
+    profile = (
+        load_device_profile(args.device)
+        if args.device
+        else {
+            "size": DEFAULT_SIZE,
+            "dpr": DEFAULT_DPR,
+            "status_bar": DEFAULT_STATUS_BAR,
+            "nav_bar": DEFAULT_NAV_BAR,
+        }
+    )
+    size = tuple(map(int, args.size.split("x"))) if args.size else profile["size"]
     if len(size) != 2:
         parser.error(f"Invalid --size: {args.size}")
+    dpr = args.dpr if args.dpr is not None else profile["dpr"]
+    status_rect = parse_rect(args.status_bar) if args.status_bar is not None else profile["status_bar"]
+    nav_rect = parse_rect(args.nav_bar) if args.nav_bar is not None else profile["nav_bar"]
     default_bars = {
-        "statusBars": parse_rect(args.status_bar),
-        "navigationBars": parse_rect(args.nav_bar),
+        "statusBars": status_rect,
+        "navigationBars": nav_rect,
     }
 
     args.out.mkdir(parents=True, exist_ok=True)
     counts = {"PASS": 0, "FAIL": 0, "ERROR": 0}
     observed_bars = set()
-    with chromium_session(size, args.dpr, args.fonts) as renderer, (args.out / "scores.csv").open(
+    with chromium_session(size, dpr, args.fonts) as renderer, (args.out / "scores.csv").open(
         "w", newline="", encoding="utf-8",
     ) as report:
         writer = csv.writer(report)

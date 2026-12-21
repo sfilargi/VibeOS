@@ -1,6 +1,8 @@
 {
   "codename": "macan",
   "oem": "oneplus",
+  "vendor_name": "OnePlus",
+  "vblobs_vendor": "oplus",
   "name": "OnePlus 15R",
   "models": ["CPH2771"],
   "soc": "sm8845",
@@ -8,6 +10,7 @@
   "stock": {
     "source": "device",
     "build": "CPH2771_17.0.1.200EX01",
+    "kernel_source_url": "https://github.com/OnePlusOSS",
     "fingerprint": "OnePlus/CPH2771/OP612DL1:17/CP2A.260605.016/B.R4T3.219256d_53b128_505b2f:user/release-keys",
     "vbmeta_digest": "3c62961a11cb394531387a2869b305db0bd685eb8c58e5e5433a5e394e326cd2",
     "init_boot": "init_boot.stock.img",
@@ -58,6 +61,12 @@
     "_hbm": "owner 2026-12-14: no boost above the manual maximum (784 nit) for now; auto-brightness enabled on virtual TYPE_LIGHT with CWB compensation",
     "hbm": false,
     "auto_brightness": true,
+    "pixelmatch": {
+      "size": [1272, 2800],
+      "dpr": 3.0,
+      "status_bar": [0, 0, 1272, 141],
+      "nav_bar": [0, 2728, 1272, 2800]
+    },
     "thermal_throttling": {
       "_comment": "Stock horae.conf thermal_hal_status_trip (tempGear per AOSP status) -> odm sys_thermal_control_config.xml <globalPolicy> brightness gear -> system_ext display_brightness_config_common.xml <temperature_limit_nit>.",
       "policy_image": "odm.img",
@@ -73,6 +82,27 @@
         "shutdown": 20
       }
     }
+  },
+  "sepolicy": {
+    "extra_vendor_paths": ["/mnt/oplus"]
+  },
+  "overlays": {
+    "prefix": "VibeOSMacan",
+    "sources": [
+      ["product", "/overlay/FrameworksResCommon_Sys.apk"],
+      ["product", "/overlay/FrameworksResNonModem_Sys.apk"],
+      ["product", "/overlay/TelephonyResCommon_Sys.apk"],
+      ["product", "/overlay/WifiResCommon_Sys.apk"],
+      ["product", "/overlay/NfcResCommon_Sys.apk"],
+      ["product", "/overlay/UwbResCommon_Sys.apk"],
+      ["product", "/overlay/TelecommResCommon_Sys.apk"],
+      ["product", "/overlay/SystemUIResCommon_Sys.apk"],
+      ["product", "/overlay/NcmTetheringResCommon_Sys.apk"],
+      ["my_product", "/overlay/android_framework_res_overlay.display.product.24851.apk"],
+      ["my_product", "/overlay/framework_res_overlay.network.24877.apk"],
+      ["my_product", "/overlay/android_framework_res_rro_export_oneplus.apk"],
+      ["my_product", "/overlay/com.android.SystemUIResOverlay.24877.apk"]
+    ]
   },
   "release": {
     "_comment": "vibeos_macan releases: stock images shipped byte-identical (stage, check-release); vbmeta and vbmeta_system are ours (assemble). Layout mirrors the stock vbmeta chain.",

@@ -13,24 +13,15 @@ user=_app seinfo=platform name=com.qualcomm.location isPrivApp=true domain=vendo
 # Runs in opluscamera_app (as stock) so libAlgoProcess.so gets IOfflineCameraService and QDSP/XDSP.
 user=_app seinfo=platform name=com.android.cameraextensions domain=opluscamera_app type=opluscamera_app_data_file
 user=_app seinfo=platform name=com.android.oemextensions domain=opluscamera_app type=opluscamera_app_data_file
-# eSIM / SIM 2 hardware mux switch (esim-switch/W1.15): isolate IOplusEsim access
+# eSIM / SIM 2 hardware mux switch (esim-switch/): isolate IOplusEsim access
 # to VibeOSMacanEsimSwitch instead of granting hal_esim_client to all system_app.
 user=system seinfo=platform name=org.vibeos.macan.esimswitch domain=vibeos_esim_switch_app type=system_app_data_file
-# 5G/NR + Dual-SIM controller (nr-dualsim: W1.13 + W1.14): isolate hal_telephony_client
-# access to VibeOSMacanNrDualSim instead of granting it to all system_app.
-user=system seinfo=platform name=org.vibeos.macan.nrdualsim domain=vibeos_nr_dualsim_app type=system_app_data_file
-# Screenshot, screen recorder privacy, and power-off alarm (W7.13/W7.29/W7.30):
-# isolate vendor_hal_alarm_qti_client access to VibeOSMacanScreenshotAlarm.
+# Power-off alarm (screenshot-alarm/): isolate vendor_hal_alarm_qti_client access
+# to VibeOSMacanScreenshotAlarm.
 user=system seinfo=platform name=org.vibeos.macan.screenshotalarm domain=vibeos_screenshot_alarm_app type=system_app_data_file
-# RAM Expansion Settings UI (perf-battery/W7.9): isolate persist.sys.oplus.nandswap*
-# write access to VibeOSMacanRamExpand.
-user=system seinfo=platform name=org.vibeos.macan.ramexpand domain=vibeos_ramexpand_app type=system_app_data_file
-# Touch gestures and panel seed (touch/): isolate IOplusTouch and
-# IDisplayPanelFeature access to VibeOSMacanTouch instead of all system_app.
+# Touch wake & panel seed (touch/): isolate IOplusTouch and IDisplayPanelFeature
+# access to VibeOSMacanTouch instead of all system_app.
 user=system seinfo=platform name=org.vibeos.macan.touch domain=vibeos_touch_app type=system_app_data_file
 # Always-on display panel plumbing (aod/): isolate IDisplayPanelFeature access
 # to VibeOSMacanAod instead of all system_app.
 user=system seinfo=platform name=org.vibeos.macan.aod domain=vibeos_aod_app type=system_app_data_file
-# NFC vendor extensions and Multi-SE (nfc-se/W6.14): isolate IOplusNfc and
-# INfcExtns access to VibeOSMacanNfcSe instead of all system_app.
-user=system seinfo=platform name=org.vibeos.macan.nfcse domain=vibeos_nfc_se_app type=system_app_data_file

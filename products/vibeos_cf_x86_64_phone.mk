@@ -14,12 +14,12 @@ PRODUCT_BRAND := VibeOS
 PRODUCT_MANUFACTURER := VibeOS
 PRODUCT_MODEL := VibeOS Cuttlefish x86_64
 
-# RamsOS UI, the same as macan (devices/macan/device.mk), so Cuttlefish boots
-# the same SystemUI, launcher, apps and overlays as the phone.
+# RamsOS UI, the same as VibeOS phone products, so Cuttlefish boots
+# the same SystemUI, launcher, apps and overlays as phone targets.
 $(call inherit-product, vendor/vibeos/ui/rams.mk)
 
 # The system image comes from this product's PRODUCT_PACKAGES (Kati), as on
-# macan, not from aosp_cf.mk's aosp_shared_system_image: see
+# VibeOS phone targets, not from aosp_cf.mk's aosp_shared_system_image: see
 # cf_kati_system_image.mk. The product variable is set here (a product's own
 # PRODUCT_* value wins over inherited ones); the plain USE_ variable in that
 # makefile, inherited last (inherited makefiles are read after this one).

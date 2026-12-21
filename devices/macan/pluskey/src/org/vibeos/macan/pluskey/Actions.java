@@ -10,13 +10,8 @@ import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
-import android.os.Binder;
 import android.os.Handler;
-import android.os.IBinder;
-import android.os.Parcel;
 import android.os.PowerManager;
-import android.os.RemoteException;
-import android.os.ServiceManager;
 import android.os.UserHandle;
 import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
@@ -40,16 +35,8 @@ final class Actions {
     static final String MODE_SELFIE = "selfie";
     static final String MODE_VIDEO = "video";
 
-    /** Cross-track Oplus torch thermal lockout (user 0, set by VibeOSMacanCharging). */
-    static final String SETTING_FLASHLIGHT_HIDE_ICON = "flashlight_hide_icon";
-    /** Persisted multi-level torch strength (Settings.Secure, patches 0009/0019). */
+    /** Persisted multi-level torch strength (Settings.Secure, AOSP FlashlightRepository). */
     static final String SETTING_FLASHLIGHT_STRENGTH_LEVEL = "flashlight_strength_level";
-
-    /** OplusLinearmotorService (frameworks/base patch 0005 / devices/macan/haptics). */
-    private static final String SERVICE_LINEARMOTOR = "linearmotor";
-    private static final String DESCRIPTOR_LINEARMOTOR =
-            "com.oplus.os.ILinearmotorVibratorService";
-    private static final int TX_VIBRATE_EFFECT = IBinder.FIRST_CALL_TRANSACTION + 99; // 100
 
     private final Context mContext;
     private final Handler mHandler;
@@ -60,8 +47,6 @@ final class Actions {
     private final CameraManager mCameras;
     private final Vibrator mVibrator;
     private final StatusBarManager mStatusBar;
-    private final IBinder mVibratorToken = new Binder();
-    private IBinder mLinearMotor;
 
     private final ArrayMap<String, Boolean> mTorchOn = new ArrayMap<>();
     private final ArrayMap<String, Boolean> mTorchAvailable = new ArrayMap<>();
@@ -102,16 +87,9 @@ final class Actions {
         return mAudio.getRingerModeInternal();
     }
 
-    boolean isTorchThermalLocked() {
-        return Settings.System.getIntForUser(mContext.getContentResolver(),
-                SETTING_FLASHLIGHT_HIDE_ICON, 0, UserHandle.USER_SYSTEM) == 1;
-    }
-
     boolean torchAvailable() {
         String id = torchId();
-        return id != null
-                && !Boolean.FALSE.equals(mTorchAvailable.get(id))
-                && !isTorchThermalLocked();
+        return id != null && !Boolean.FALSE.equals(mTorchAvailable.get(id));
     }
 
     boolean torchOn() {
@@ -162,26 +140,22 @@ final class Actions {
     // ---- haptic ----
 
     /**
-     * Plays stock's exact Oplus linear-motor waveform (effect 1 at strength 2400; ring_mode
-     * 308 or 430 at strength 2000; spec B.2.4) through VibeOS's {@code "linearmotor"} service,
-     * falling back to predefined AOSP effects only if the linear-motor service is unavailable.
+     * Plays a standard AOSP predefined vibration effect (routed through macan's AIDL
+     * IVibratorManager wrapper HAL in devices/macan/haptics).
      */
-    void haptic(int effectId, int strength) {
+    void haptic(int effectId) {
         if (effectId == PlusKeyLogic.HAPTIC_NONE) {
-            return;
-        }
-        if (vibrateLinearMotor(effectId, strength)) {
             return;
         }
         VibrationEffect effect;
         switch (effectId) {
-            case PlusKeyLogic.HAPTIC_DEFAULT:
+            case PlusKeyLogic.HAPTIC_CLICK:
                 effect = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK);
                 break;
-            case PlusKeyLogic.HAPTIC_ALERT_DOWN:
+            case PlusKeyLogic.HAPTIC_HEAVY_CLICK:
                 effect = VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK);
                 break;
-            case PlusKeyLogic.HAPTIC_THREE_STAGE:
+            case PlusKeyLogic.HAPTIC_DOUBLE_CLICK:
                 effect = VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK);
                 break;
             default:
@@ -189,37 +163,6 @@ final class Actions {
         }
         mVibrator.vibrate(effect,
                 VibrationAttributes.createForUsage(VibrationAttributes.USAGE_HARDWARE_FEEDBACK));
-    }
-
-    private boolean vibrateLinearMotor(int effectId, int strength) {
-        IBinder service = mLinearMotor;
-        if (service == null || !service.isBinderAlive()) {
-            service = ServiceManager.checkService(SERVICE_LINEARMOTOR);
-            mLinearMotor = service;
-        }
-        if (service == null) {
-            return false;
-        }
-        Parcel data = Parcel.obtain();
-        Parcel reply = Parcel.obtain();
-        try {
-            data.writeInterfaceToken(DESCRIPTOR_LINEARMOTOR);
-            data.writeInt(effectId);
-            data.writeInt(strength);
-            data.writeInt(VibrationAttributes.USAGE_HARDWARE_FEEDBACK);
-            data.writeBoolean(false);
-            data.writeStrongBinder(mVibratorToken);
-            service.transact(TX_VIBRATE_EFFECT, data, reply, 0);
-            reply.readException();
-            return true;
-        } catch (RemoteException | RuntimeException e) {
-            Log.w(TAG, "linearmotor vibrateEffect(" + effectId + ") failed", e);
-            mLinearMotor = null;
-            return false;
-        } finally {
-            reply.recycle();
-            data.recycle();
-        }
     }
 
     // ---- actions ----

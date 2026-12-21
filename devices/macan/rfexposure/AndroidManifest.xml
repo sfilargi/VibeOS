@@ -1,30 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- System UID (system_app): stock's client identity for the subsystem HALs; the
+<!-- System UID (system_app): client identity for the subsystem HALs; the
      vendor policy lets subsys_hal_transfer_client reach ISubsysRadio/slot1|slot2
      and ISubsys/default, and sepolicy/local/private/oem_core.te puts system_app
-     in subsys_hal_transfer_client, matching stock. Persistent and directBootAware
-     so cellular SAR is enforced from early boot before user unlock. -->
+     in subsys_hal_transfer_client. Persistent and directBootAware so cellular
+     SAR is enforced from early boot before user unlock. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.vibeos.rfexposure"
     android:sharedUserId="android.uid.system">
 
-    <!-- Signature permission and protected broadcasts for forwarding modem DSDA/MSIM
-         sub-mode from VibeOSRfExposure (ISubsysRadio owner) to VibeOSMacanNrDualSim. -->
-    <permission
-        android:name="org.vibeos.rfexposure.permission.MSIM_SUB_MODE"
-        android:protectionLevel="signature" />
-
-    <protected-broadcast android:name="org.vibeos.rfexposure.action.MSIM_SUB_MODE_CHANGED" />
-    <protected-broadcast android:name="org.vibeos.rfexposure.action.REQUEST_MSIM_SUB_MODE" />
-    <!-- Restrict stock SAR/MCC broadcasts to core system UIDs (phone/bluetooth/system/root). -->
+    <!-- Restrict SAR/MCC broadcasts to core system UIDs (phone/bluetooth/system/root). -->
     <protected-broadcast android:name="oplus.intent.action.MCC_CHANGE" />
     <protected-broadcast android:name="oplus.bluetooth.sar.TX_STATUS" />
 
     <uses-permission android:name="android.permission.MODIFY_AUDIO_ROUTING" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
-    <uses-permission android:name="org.vibeos.rfexposure.permission.MSIM_SUB_MODE" />
 
     <application
         android:name=".RfExposureApp"
@@ -42,17 +33,6 @@
             android:permission="android.permission.DUMP">
             <intent-filter>
                 <action android:name="org.vibeos.rfexposure.MEASURE" />
-            </intent-filter>
-        </receiver>
-
-        <!-- Startup/refresh request from VibeOSMacanNrDualSim for cached/live modem DSDA mode. -->
-        <receiver
-            android:name=".MsimSubModeRequestReceiver"
-            android:exported="true"
-            android:directBootAware="true"
-            android:permission="org.vibeos.rfexposure.permission.MSIM_SUB_MODE">
-            <intent-filter>
-                <action android:name="org.vibeos.rfexposure.action.REQUEST_MSIM_SUB_MODE" />
             </intent-filter>
         </receiver>
     </application>

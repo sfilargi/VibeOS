@@ -62,7 +62,7 @@ def _props() -> dict[str, str]:
 
 
 def build_name(props: dict[str, str]) -> str:
-    """CPH2771_17.0.1.200(EX01) -> CPH2771_17.0.1.200EX01 (our directory name)."""
+    """Sanitize a stock display version into a filesystem-safe build directory name."""
     return re.sub(r"[()]", "", props["ro.build.display.id"])
 
 

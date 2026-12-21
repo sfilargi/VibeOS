@@ -71,9 +71,15 @@ class TestSandboxedGooglePlay(unittest.TestCase):
         self.assertNotIn("GmsCore", gms_mk)
         self.assertNotIn("PlayStore", gms_mk)
 
+        # Sandboxed Google Play preinstalls live in shared config/common.mk (not devices/macan)
+        # so every VibeOS device (macan, grizzly, etc.) gets them identically.
+        self.assertIn("VibeOSPreinstall", common_mk)
+        self.assertIn("preinstall_GmsCore", common_mk)
+        self.assertIn("preinstall_PlayStore", common_mk)
+
         macan_mk = (VDIR / "devices" / "macan" / "device.mk").read_text()
-        self.assertIn("preinstall_GmsCore", macan_mk)
-        self.assertIn("preinstall_PlayStore", macan_mk)
+        self.assertNotIn("preinstall_GmsCore", macan_mk)
+        self.assertNotIn("preinstall_PlayStore", macan_mk)
 
     def test_preinstaller_supports_split_apk_bundles(self):
         java = (

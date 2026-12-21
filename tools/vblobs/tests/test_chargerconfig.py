@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import unittest
 
-from vblobs.chargerconfig import SPEC, contract, render
+from vblobs.vendors.oplus.chargerconfig import SPEC, contract, render
 from vblobs.tests.test_rfconfig import _field
 from vblobs.tests.test_touchconfig import _proxy
 

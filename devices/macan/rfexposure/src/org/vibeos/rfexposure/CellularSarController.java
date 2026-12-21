@@ -107,7 +107,6 @@ final class CellularSarController {
     private final Context mContext;
     private final CellularSarEngine mEngine;
     private final FccRoamingTracker mFccRoaming;
-    private final MsimSubModeForwarder mMsimForwarder;
     private final SubsysRadioRouter mRadioRouter;
     private final SubsysRadioRouter.RadioTransport mRadioTransport;
     private final HandlerThread mThread;
@@ -142,8 +141,7 @@ final class CellularSarController {
         boolean fccDisableDcSar = SystemProperties.getBoolean(PROP_FCC_DISABLE_DC_SAR, false);
         mEngine = new CellularSarEngine(region, SLOTS.length);
         mFccRoaming = new FccRoamingTracker(SLOTS.length, fccDisableDcSar);
-        mMsimForwarder = new MsimSubModeForwarder(SLOTS.length);
-        mRadioRouter = new SubsysRadioRouter(mEngine, mFccRoaming, mMsimForwarder, SLOTS.length);
+        mRadioRouter = new SubsysRadioRouter(mEngine, mFccRoaming, SLOTS.length);
         mRadioTransport = new ControllerRadioTransport();
 
         mThread = new HandlerThread("VibeOSCellularSar");
@@ -162,18 +160,6 @@ final class CellularSarController {
     }
 
     /**
-     * Answers a startup or refresh request from {@code VibeOSMacanNrDualSim}: replays any
-     * cached per-slot DSDA/MSIM sub-mode immediately and, when {@code refresh} is true,
-     * queries {@code ISubsysRadio.getMsimSubModeState} on connected slots.
-     */
-    void requestMsimSubModeState(boolean refresh) {
-        mHandler.post(() -> {
-            Log.d(TAG, "msimSubMode state requested by dual-SIM app (refresh=" + refresh + ")");
-            mRadioRouter.onMsimSubModeStateRequested(refresh, mRadioTransport);
-        });
-    }
-
-    /**
      * Runs a diagnostic measurement (matching step 1's {@code org.vibeos.rfexposure.MEASURE}
      * broadcast) over the live HAL connections without disrupting registered callbacks.
      */
@@ -187,8 +173,7 @@ final class CellularSarController {
                     refreshAudioHeadState();
                     readAudioRouteSetting();
                     connectMissingHals();
-                    snapshot[0] = mEngine.describeState() + " | " + mFccRoaming.describeState()
-                            + " | " + mMsimForwarder.describeState();
+                    snapshot[0] = mEngine.describeState() + " | " + mFccRoaming.describeState();
                     Log.i(TAG, "measure: start (" + reason + "), " + snapshot[0]
                             + ", build " + SystemProperties.get("ro.build.version.incremental", ""));
 
@@ -403,7 +388,7 @@ final class CellularSarController {
         Log.i(TAG, slotName + ": HAL connected and callbacks registered");
 
         // Exact stock order: setSarControlState(0 /* ENABLE */) first, then setSarState(0, state),
-        // followed by optional test-card query and finally getMsimSubModeState for DSDA forwarding.
+        // followed by optional test-card query.
         mRadioRouter.onSlotConnected(slotIndex, mTestCardInitialized, mRadioTransport);
         return true;
     }
@@ -498,37 +483,6 @@ final class CellularSarController {
                 + (ctrlSent ? " sent" : " NOT SENT"));
     }
 
-    private void queryMsimSubModeStateForSlot(int slotIndex, String reason) {
-        IBinder b = mRadio[slotIndex];
-        if (b == null || !b.isBinderAlive()) {
-            return;
-        }
-        int serial = SubsysHal.nextSerial();
-        boolean sent = SubsysHal.request(b, ISubsysRadio.DESCRIPTOR,
-                ISubsysRadio.TX_GET_MSIM_SUB_MODE_STATE, serial);
-        Log.d(TAG, SLOTS[slotIndex] + ": getMsimSubModeState reason=" + reason
-                + " serial=0x" + Integer.toHexString(serial)
-                + (sent ? " sent" : " NOT SENT"));
-    }
-
-    private void emitMsimSubModeBroadcast(MsimSubModeForwarder.SlotState state) {
-        Intent intent = new Intent(MsimSubModeForwarder.ACTION_MSIM_SUB_MODE_CHANGED);
-        intent.setPackage(MsimSubModeForwarder.TARGET_PACKAGE_NR_DUALSIM);
-        intent.putExtra(MsimSubModeForwarder.EXTRA_SLOT, state.slot);
-        intent.putExtra(MsimSubModeForwarder.EXTRA_MSIM_SUB_MODE, state.msimSubMode);
-        intent.putExtra(MsimSubModeForwarder.EXTRA_DSDA_TX_MODE, state.dsdaTxMode);
-        intent.putExtra(MsimSubModeForwarder.EXTRA_INDICATION_TYPE, state.indicationType);
-        intent.putExtra(MsimSubModeForwarder.EXTRA_SOURCE, state.source);
-        intent.putExtra(MsimSubModeForwarder.EXTRA_TIMESTAMP_MS, state.timestampMs);
-        try {
-            mContext.sendBroadcast(intent, MsimSubModeForwarder.PERMISSION_MSIM_SUB_MODE);
-            Log.i(TAG, "forwarded MsimSubMode to " + MsimSubModeForwarder.TARGET_PACKAGE_NR_DUALSIM
-                    + ": " + state);
-        } catch (RuntimeException e) {
-            Log.w(TAG, "failed to forward MsimSubMode broadcast: " + e);
-        }
-    }
-
     private final class ControllerRadioTransport implements SubsysRadioRouter.RadioTransport {
         @Override
         public boolean isRadioConnected(int slotIndex) {
@@ -572,16 +526,6 @@ final class CellularSarController {
         @Override
         public void querySwtpStatus(String reason) {
             CellularSarController.this.querySwtpStatus(reason);
-        }
-
-        @Override
-        public void queryMsimSubModeState(int slotIndex, String reason) {
-            queryMsimSubModeStateForSlot(slotIndex, reason);
-        }
-
-        @Override
-        public void emitMsimSubMode(MsimSubModeForwarder.SlotState state) {
-            emitMsimSubModeBroadcast(state);
         }
     }
 
@@ -1004,19 +948,6 @@ final class CellularSarController {
             countDownMeasure(info);
             boolean ok = (info != null && info.error == 0);
             mHandler.post(() -> handleSimCardTypeResult(slotIndex, ok, cardType));
-        } else if (code == ISubsysRadioResponse.TX_GET_MSIM_SUB_MODE_STATE_RESPONSE) {
-            int msimSubMode = data.readInt();
-            int dsdaTxMode = data.readInt();
-            boolean ok = (info != null && info.error == 0);
-            long nowMs = SystemClock.elapsedRealtime();
-            if (!ok) {
-                Log.w(TAG, slot + ": getMsimSubModeStateResponse failed (" + info + ")");
-            } else {
-                Log.i(TAG, slot + ": getMsimSubModeStateResponse msimSubMode=" + msimSubMode
-                        + " dsdaTxMode=" + dsdaTxMode + " (" + info + ")");
-            }
-            mHandler.post(() -> mRadioRouter.onMsimSubModeResponse(
-                    slotIndex, ok, msimSubMode, dsdaTxMode, nowMs, mRadioTransport));
         } else {
             Log.d(TAG, slot + ": radio response code=" + code + " (" + info + ")");
         }
@@ -1064,15 +995,6 @@ final class CellularSarController {
                     }
                 });
             }
-        } else if (code == ISubsysRadioIndication.TX_RADIO_MSIM_SUB_MODE_IND) {
-            int type = data.readInt();
-            int msimSubMode = data.readInt();
-            int dsdaTxMode = data.readInt();
-            long nowMs = SystemClock.elapsedRealtime();
-            Log.i(TAG, SLOTS[slotIndex] + ": radioMsimSubModeInd type=" + type
-                    + " msimSubMode=" + msimSubMode + " dsdaTxMode=" + dsdaTxMode);
-            mHandler.post(() -> mRadioRouter.onMsimSubModeIndication(
-                    slotIndex, type, msimSubMode, dsdaTxMode, nowMs, mRadioTransport));
         } else {
             Log.v(TAG, SLOTS[slotIndex] + ": radio indication code=" + code);
         }

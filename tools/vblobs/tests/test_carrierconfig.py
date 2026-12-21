@@ -7,7 +7,7 @@ import unittest
 import xml.etree.ElementTree as ET
 import zipfile
 
-from vblobs import carrierconfig as cc
+from vblobs.vendors.oplus import carrierconfig as cc
 from vblobs.config import SRC
 from vblobs.tests.test_axml import carrier_config_xml
 

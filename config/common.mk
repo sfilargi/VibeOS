@@ -37,9 +37,14 @@ $(call inherit-product, vendor/vibeos/stavfido2/stavfido2.mk)
 # GrapheneOS Sandboxed Google Play compatibility layer (third_party/grapheneos/README.md).
 $(call inherit-product, vendor/vibeos/third_party/grapheneos/gmscompat.mk)
 
-# StavMail, the owner's mail app (prebuilts/apks.txt, source stavstore): installed at first
-# boot as a user app by VibeOSPreinstall, on every VibeOS device, so StavStore updates it.
-PRODUCT_PACKAGES += preinstall_StavMail
+# Prebuilt user-app preinstaller infrastructure (apps/Preinstall) and shared user-app
+# preinstalls (Sandboxed Google Play + StavMail) installed as ordinary unprivileged user
+# apps at first boot on every VibeOS device.
+PRODUCT_PACKAGES += \
+    VibeOSPreinstall \
+    preinstall_GmsCore \
+    preinstall_PlayStore \
+    preinstall_StavMail
 
 # BeaconDB network location provider (apps/NetworkLocation) and bounded AOSP
 # FusedLocation GPS fallback (patches/frameworks/base/0021) for all VibeOS devices.

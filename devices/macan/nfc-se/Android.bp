@@ -1,63 +1,12 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// NFC vendor extensions (W6.14), Secure Element OMAPI access policy (W6.15),
-// and Multi-SE / HCE region / NFC antenna hint features (W6.16) on OnePlus 15R (macan),
-// with VibeOS v5 Compose UI. See README.
+// NFC hardware antenna-location overlay for OnePlus 15R (macan).
+// Standard AOSP NfcNci + NXP libnfc_vendor_extn.so (ports.txt) + AOSP SecureElement
+// handle NFC, HCE, and OMAPI natively.
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
-}
-
-// Pure Compose v5 UI library shared by VibeOSMacanNfcSe and host Robolectric tests.
-android_library {
-    name: "VibeOSMacanNfcSeUiLib",
-    defaults: ["RamsCompose-defaults"],
-    manifest: "ui-lib-manifest.xml",
-    srcs: [
-        "ui/**/*.kt",
-    ],
-    static_libs: [
-        "RamsDesignSystem",
-    ],
-    sdk_version: "current",
-    min_sdk_version: "35",
-}
-
-android_app {
-    name: "VibeOSMacanNfcSe",
-    defaults: ["RamsCompose-defaults"],
-    srcs: [
-        "src/**/*.java",
-        "src/**/*.kt",
-        ":VibeOSMacanNfcSeCore",
-    ],
-    resource_dirs: ["res"],
-    platform_apis: true,
-    certificate: "platform",
-    system_ext_specific: true,
-    static_libs: [
-        "RamsDesignSystem",
-        "VibeOSMacanNfcSeUiLib",
-        "androidx.activity_activity",
-        "androidx.activity_activity-compose",
-        "androidx.core_core",
-        "androidx.core_core-ktx",
-    ],
-    optimize: {
-        enabled: false,
-    },
-    required: [
-        "VibeOSMacanNfcSettingsRes",
-        "vibeos_nfcee_access.xml",
-        "com.oplus.nfc.hce_accesscard_region.xml",
-    ],
-}
-
-// Plain-Java logic shared with host unit tests (tests/run.sh).
-filegroup {
-    name: "VibeOSMacanNfcSeCore",
-    srcs: ["core/**/*.java"],
 }
 
 // Enables Settings' native NFC antenna detection-point illustration and provides
@@ -68,21 +17,4 @@ runtime_resource_overlay {
     resource_dirs: ["overlay/settings-res/res"],
     product_specific: true,
     certificate: "platform",
-}
-
-// Certificate-pinned fallback OMAPI/NFCEE access list for non-OnePlus payment and
-// transit apps (UnionPay TSM, UMPay Qingdao) when GPAC ARA-M rules are absent on eSE.
-prebuilt_etc {
-    name: "vibeos_nfcee_access.xml",
-    src: "nfcee_access.xml",
-    filename: "nfcee_access.xml",
-    system_ext_specific: true,
-}
-
-// Declares stock's HCE access-card region-control feature flag.
-prebuilt_etc {
-    name: "com.oplus.nfc.hce_accesscard_region.xml",
-    src: "com.oplus.nfc.hce_accesscard_region.xml",
-    sub_dir: "permissions",
-    system_ext_specific: true,
 }

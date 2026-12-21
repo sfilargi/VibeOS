@@ -118,10 +118,10 @@ class MacanLocationPort(unittest.TestCase):
         )
 
     def test_location_mk_and_network_location_app(self):
-        with open(os.path.join(LOC, "location.mk")) as f:
-            mk = f.read()
-        self.assertIn("VibeOSNetworkLocation", mk)
-        self.assertIn("ro.vibeos.location.fused_gps_fallback=true", mk)
+        with open(os.path.join(MACAN, "../../config/common.mk")) as f:
+            common_mk = f.read()
+        self.assertIn("VibeOSNetworkLocation", common_mk)
+        self.assertIn("ro.vibeos.location.fused_gps_fallback=true", common_mk)
 
         app = os.path.abspath(os.path.join(MACAN, "../../apps/NetworkLocation"))
         priv = ET.parse(os.path.join(

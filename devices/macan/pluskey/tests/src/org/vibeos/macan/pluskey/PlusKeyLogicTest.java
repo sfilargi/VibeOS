@@ -28,21 +28,23 @@ public class PlusKeyLogicTest {
     }
 
     @Test
-    public void hapticEffectAndStrengthFollowStock() {
-        // Ring mode picks its effect from the mode before the change (spec B.2.4).
-        assertEquals(308, PlusKeyLogic.hapticFor("ring_mode", PlusKeyLogic.RINGER_SILENT));
-        assertEquals(2000, PlusKeyLogic.hapticStrengthFor(308));
-        assertEquals(430, PlusKeyLogic.hapticFor("ring_mode", PlusKeyLogic.RINGER_NORMAL));
-        assertEquals(2000, PlusKeyLogic.hapticStrengthFor(430));
-        assertEquals(1, PlusKeyLogic.hapticFor("ring_mode", PlusKeyLogic.RINGER_VIBRATE));
-        assertEquals(2400, PlusKeyLogic.hapticStrengthFor(1));
-        // The others use the default effect; a screenshot and nothing have none.
-        assertEquals(1, PlusKeyLogic.hapticFor("flash_light", PlusKeyLogic.RINGER_NORMAL));
-        assertEquals(1, PlusKeyLogic.hapticFor("camera", PlusKeyLogic.RINGER_SILENT));
-        assertEquals(1, PlusKeyLogic.hapticFor("no_disturb", PlusKeyLogic.RINGER_VIBRATE));
-        assertEquals(0, PlusKeyLogic.hapticFor("screen_shot", PlusKeyLogic.RINGER_NORMAL));
-        assertEquals(0, PlusKeyLogic.hapticFor("nothing", PlusKeyLogic.RINGER_NORMAL));
-        assertEquals(0, PlusKeyLogic.hapticStrengthFor(0));
+    public void hapticEffectUsesAospPredefinedEffects() {
+        assertEquals(PlusKeyLogic.HAPTIC_HEAVY_CLICK,
+                PlusKeyLogic.hapticFor("ring_mode", PlusKeyLogic.RINGER_SILENT));
+        assertEquals(PlusKeyLogic.HAPTIC_DOUBLE_CLICK,
+                PlusKeyLogic.hapticFor("ring_mode", PlusKeyLogic.RINGER_NORMAL));
+        assertEquals(PlusKeyLogic.HAPTIC_CLICK,
+                PlusKeyLogic.hapticFor("ring_mode", PlusKeyLogic.RINGER_VIBRATE));
+        assertEquals(PlusKeyLogic.HAPTIC_CLICK,
+                PlusKeyLogic.hapticFor("flash_light", PlusKeyLogic.RINGER_NORMAL));
+        assertEquals(PlusKeyLogic.HAPTIC_CLICK,
+                PlusKeyLogic.hapticFor("camera", PlusKeyLogic.RINGER_SILENT));
+        assertEquals(PlusKeyLogic.HAPTIC_CLICK,
+                PlusKeyLogic.hapticFor("no_disturb", PlusKeyLogic.RINGER_VIBRATE));
+        assertEquals(PlusKeyLogic.HAPTIC_NONE,
+                PlusKeyLogic.hapticFor("screen_shot", PlusKeyLogic.RINGER_NORMAL));
+        assertEquals(PlusKeyLogic.HAPTIC_NONE,
+                PlusKeyLogic.hapticFor("nothing", PlusKeyLogic.RINGER_NORMAL));
     }
 
     @Test

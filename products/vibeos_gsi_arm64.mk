@@ -4,8 +4,7 @@
 #
 # VibeOS generic system image (GSI) for arm64 Treble devices. It builds only
 # system/system_ext/product and runs on a device's own vendor side (vendor,
-# odm, kernel, firmware). First target: OnePlus 15R (macan) on its stock
-# CPH2771_17.0.1.200 vendor.
+# odm, kernel, firmware).
 #
 # Mirrors build/make/target/product/aosp_arm64.mk. That file applies its GSI
 # settings only when TARGET_PRODUCT is literally aosp_arm64, so we inherit

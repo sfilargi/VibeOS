@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Runs screenshot-alarm Java host tests and verifies manifest/SELinux/gating contracts."""
+"""Runs power-off alarm Java host tests and verifies manifest/HAL contracts."""
 import os
 import subprocess
 import unittest
@@ -31,16 +31,15 @@ class ScreenshotAlarmHostTests(unittest.TestCase):
         self.assertEqual(app.get(ANDROID_NS + "directBootAware"), "true")
 
         activities = {a.get(ANDROID_NS + "name"): a for a in app.findall("activity")}
-        self.assertIn(".ScreenshotSettingsActivity", activities)
+        self.assertNotIn(".ScreenshotSettingsActivity", activities)
         self.assertIn(".PowerOffAlarmSettingsActivity", activities)
         self.assertNotIn(".AlarmBootConfirmActivity", activities)
 
-        ss_actions = {
+        poa_actions = {
             el.get(ANDROID_NS + "name")
-            for el in activities[".ScreenshotSettingsActivity"].findall("intent-filter/action")
+            for el in activities[".PowerOffAlarmSettingsActivity"].findall("intent-filter/action")
         }
-        self.assertIn("com.android.settings.action.IA_SETTINGS", ss_actions)
-        self.assertIn("oplus.intent.action.SCREENSHOT_SETTINGS", ss_actions)
+        self.assertIn("org.vibeos.settings.action.DEVICE_HARDWARE_SETTINGS", poa_actions)
 
         rx = app.find("receiver")
         self.assertIsNotNone(rx)
@@ -66,13 +65,11 @@ class ScreenshotAlarmHostTests(unittest.TestCase):
 
         with open(os.path.join(TRACK, "screenshot-alarm.mk")) as f:
             mk = f.read()
-        self.assertIn("ro.vibeos.screenshot_alarm.enabled=true", mk)
+        self.assertNotIn("ro.vibeos.screenshot_alarm.enabled", mk)
+        self.assertIn("persist.sys.unified_poweroffalarm=true", mk)
         self.assertIn("VibeOSMacanScreenshotAlarm", mk)
 
     def test_surfaceflinger_and_framework_oplus_screenshot_privacy_removed(self):
-        # OxygenOS 3-finger screenshot, Longshot, and SKIP_VIRTUAL_DISPLAY privacy
-        # patches (frameworks/base row 80 + frameworks/native/0004..0005) removed in
-        # favour of unmodified AOSP ScreenshotController / ScrollCapture / ScreenRecord.
         for deleted in (
             "frameworks/base/services/core/java/com/android/server/wm/OplusScreenshotPrivacyController.java",
             "frameworks/base/services/core/java/com/android/server/wm/OplusScreenRecordPrivacyPolicy.java",

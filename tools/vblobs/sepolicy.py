@@ -2,20 +2,17 @@
 """sepolicy: the system_ext compat mapping the stock vendor policy expects.
 
 The stock vendor policy was built against the OEM platform. That platform's
-system_ext public policy declares OEM types (OnePlus: oppo_reserve_file,
-oppo_reserve_radio_file, ...), and the vendor's rules name them through the
-versioned attributes in vendor/etc/selinux/plat_pub_versioned.cil
-(oppo_reserve_file_202504). Only the OEM system_ext mapping file
-(system_ext/etc/selinux/mapping/<ver>.cil) puts the types into those
-attributes. Without it, every vendor rule written against them matches
-nothing: on macan the eSIM HAL, vendor_init, the engineer daemon and
-mdm_feature are all denied /mnt/vendor/oplusreserve.
+system_ext public policy declares OEM types, and the vendor's rules name them
+through the versioned attributes in vendor/etc/selinux/plat_pub_versioned.cil.
+Only the OEM system_ext mapping file (system_ext/etc/selinux/mapping/<ver>.cil)
+puts the types into those attributes; without it, vendor rules written against
+them match nothing.
 
-The same OEM system_ext also labels vendor-side objects with those types:
-/dev/block/by-name/oplusreserve* (oppo_block_device) holds the signed PCBA
-record that subsys_daemon must read before the modem reports the real IMEI,
-and ro.build.version.svn & co. are exported_default_prop so vendor daemons may
-read them. Unlabelled, macan reports Qualcomm's placeholder IMEI.
+The same OEM system_ext also labels vendor-side objects (block devices,
+mounted vendor directories, and OEM properties) with those types so vendor
+daemons can read board/radio calibration data. Device-specific extra vendor
+path prefixes are configured in devices/<dev>/device.json under
+``sepolicy.extra_vendor_paths``.
 
 Step:
   sepolicy   from the verified stock images (system_ext, product, system), write
@@ -100,8 +97,15 @@ ATTRS = {"file_type", "mlstrustedobject", "property_type", "system_property_type
          "proc_type", "sysfs_type", "dev_type", "system_api_service", "app_api_service",
          "hwservice_manager_type", "hal_service_type", "protected_service", "protected_hwservice",
          "coredomain_hwservice", "coredomain_socket"}
-VENDOR_PATHS = ("/dev/", "/mnt/vendor/", "/mnt/oplus", "/sys/", "/proc/", "/data/vendor/")
+VENDOR_PATHS = ("/dev/", "/mnt/vendor/", "/sys/", "/proc/", "/data/vendor/")
 CTX = re.compile(r"u:object_r:([^:\s]+):s0")
+
+
+def vendor_paths_for_device(dev: Device | None = None) -> tuple[str, ...]:
+    extra = ()
+    if dev is not None:
+        extra = tuple((dev.raw.get("sepolicy") or {}).get("extra_vendor_paths") or ())
+    return VENDOR_PATHS + extra
 
 
 def mapped_types(compat: list[str]) -> set[str]:
@@ -118,12 +122,13 @@ def type_decls(types: set[str], stock_se: str, platform_attrs: set[str]) -> list
     return [f"type {t}{''.join(', ' + a for a in sorted(mem[t]))};" for t in sorted(types)]
 
 
-def file_contexts(stock_fc: str, known: set[str]) -> list[str]:
+def file_contexts(stock_fc: str, known: set[str],
+                  vendor_paths: tuple[str, ...] = VENDOR_PATHS) -> list[str]:
     out = []
     for l in stock_fc.splitlines():
         f = l.split()
         m = CTX.search(l)
-        if f and not l.startswith("#") and f[0].startswith(VENDOR_PATHS) and m and m.group(1) in known:
+        if f and not l.startswith("#") and f[0].startswith(vendor_paths) and m and m.group(1) in known:
             out.append(l)
     return out
 
@@ -188,7 +193,7 @@ def sepolicy(dev: Device) -> bool:
     decls = type_decls(oem, se[f"{sel}/system_ext_sepolicy.cil"] + "\n" + pr[f"{sel}/product_sepolicy.cil"],
                        plat_attrs)
     fcs = file_contexts(se[f"{sel}/system_ext_file_contexts"] + "\n" + pr[f"{sel}/product_file_contexts"],
-                        oem | plat_types)
+                        oem | plat_types, vendor_paths_for_device(dev))
     pcs, residue = property_contexts([se[f"{sel}/system_ext_property_contexts"],
                                       pr[f"{sel}/product_property_contexts"],
                                       sy[f"/system{sel}/plat_property_contexts"]], oem, plat_types, ours)

@@ -1,14 +1,12 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// Stock OxygenOS charging and battery features on the OnePlus charger HAL, with VibeOS v5
-// Compose UI. See README.
+// Thin hardware ICharger HAL shim (charging limit & USB OTG) for OnePlus 15R (macan).
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
-// Pure Compose v5 UI library shared by VibeOSMacanCharging and host Robolectric tests.
 android_library {
     name: "VibeOSMacanChargingUiLib",
     defaults: ["RamsCompose-defaults"],
@@ -42,14 +40,13 @@ android_app {
         "androidx.activity_activity-compose",
         "androidx.core_core",
         "androidx.core_core-ktx",
-        "SettingsLibTile",
     ],
     optimize: {
         enabled: false,
     },
 }
 
-// Plain-Java logic shared with the host tests (tests/run.sh).
+// Plain-Java hardware config logic shared with the host tests (tests/run.sh).
 filegroup {
     name: "VibeOSMacanChargingCore",
     srcs: ["core/**/*.java"],

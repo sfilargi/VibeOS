@@ -312,13 +312,12 @@ public final class CellularSarTest {
     }
 
     // -------------------------------------------------------------------------
-    // DSDA / MsimSubMode forwarding & cellular SAR sequencing preservation
+    // Cellular SAR slot-connect & radio-available sequencing
     // -------------------------------------------------------------------------
 
     private static final class RecordingTransport implements SubsysRadioRouter.RadioTransport {
         final boolean[] connected = {true, true};
         final List<String> events = new ArrayList<>();
-        final List<MsimSubModeForwarder.SlotState> emitted = new ArrayList<>();
 
         @Override
         public boolean isRadioConnected(int slotIndex) {
@@ -359,41 +358,25 @@ public final class CellularSarTest {
         public void querySwtpStatus(String reason) {
             events.add("swtp:" + reason);
         }
-
-        @Override
-        public void queryMsimSubModeState(int slotIndex, String reason) {
-            events.add("getMsim:" + slotIndex + ":" + reason);
-        }
-
-        @Override
-        public void emitMsimSubMode(MsimSubModeForwarder.SlotState state) {
-            emitted.add(state);
-            events.add("emitMsim:" + state.slot + ":" + state.msimSubMode + ":"
-                    + state.dsdaTxMode + ":" + state.indicationType + ":" + state.source);
-        }
     }
 
     @Test
-    public void slotConnectAndRadioAvailablePreserveExactSarSequenceBeforeMsimQuery() {
+    public void slotConnectAndRadioAvailablePreserveExactSarSequence() {
         CellularSarEngine engine = new CellularSarEngine("FCC", 2);
         engine.setCommDeviceEarpiece(true); // SAR state = 1
         FccRoamingTracker fcc = new FccRoamingTracker(2, false);
-        MsimSubModeForwarder forwarder = new MsimSubModeForwarder(2);
-        SubsysRadioRouter router = new SubsysRadioRouter(engine, fcc, forwarder, 2);
+        SubsysRadioRouter router = new SubsysRadioRouter(engine, fcc, 2);
         RecordingTransport t = new RecordingTransport();
 
-        // Slot 0 connects before test-card init: exact SAR order first, then getMsimSubModeState
         router.onSlotConnected(0, false, t);
         assertEquals(Arrays.asList(
                 "sarCtrl:0:0:connect",
                 "sarState:0:0:1:connect",
                 "inCallTimer",
-                "diagReadback",
-                "getMsim:0:connect"
+                "diagReadback"
         ), t.events);
         assertEquals(1, engine.getLastState());
 
-        // Slot 1 connects after test-card init: SAR -> testCard -> getMsimSubModeState
         t.events.clear();
         router.onSlotConnected(1, true, t);
         assertEquals(Arrays.asList(
@@ -401,16 +384,13 @@ public final class CellularSarTest {
                 "sarState:1:0:1:connect",
                 "inCallTimer",
                 "diagReadback",
-                "testCard:1",
-                "getMsim:1:connect"
+                "testCard:1"
         ), t.events);
 
-        // radioStateChanged(UNAVAILABLE = 0) does nothing
         t.events.clear();
         router.onRadioStateChanged(0, SubsysRadioRouter.SERVICE_STATE_UNAVAILABLE, t);
         assertTrue(t.events.isEmpty());
 
-        // radioStateChanged(AVAILABLE = 1): exact SAR order + testCard + SWTP, then getMsim
         router.onRadioStateChanged(0, 1, t);
         assertEquals(Arrays.asList(
                 "sarCtrl:0:0:radio_available",
@@ -418,73 +398,7 @@ public final class CellularSarTest {
                 "inCallTimer",
                 "diagReadback",
                 "testCard:0",
-                "swtp:radio_available",
-                "getMsim:0:radio_available"
+                "swtp:radio_available"
         ), t.events);
-    }
-
-    @Test
-    public void msimSubModeForwardingAndClientRequestsNeverAffectCellularSar() {
-        CellularSarEngine engine = new CellularSarEngine("FCC", 2);
-        FccRoamingTracker fcc = new FccRoamingTracker(2, true);
-        fcc.updateSlotMcc(0, "310"); // transitioned -> rtSarMode DISABLE (2)
-        MsimSubModeForwarder forwarder = new MsimSubModeForwarder(2);
-        SubsysRadioRouter router = new SubsysRadioRouter(engine, fcc, forwarder, 2);
-        RecordingTransport t = new RecordingTransport();
-
-        // Initial connect proves rtSarMode still runs in exact stock order
-        router.onSlotConnected(0, false, t);
-        assertEquals(Arrays.asList(
-                "sarCtrl:0:0:connect",
-                "sarState:0:0:0:connect",
-                "rtSar:0:2:connect",
-                "inCallTimer",
-                "diagReadback",
-                "getMsim:0:connect"
-        ), t.events);
-
-        // Clear log and exercise every MsimSubMode callback + client request
-        t.events.clear();
-        t.emitted.clear();
-
-        // Valid response on slot 0: DSDA + TX_FULL
-        router.onMsimSubModeResponse(0, true,
-                MsimSubModeForwarder.MSIM_SUB_MODE_DSDA,
-                MsimSubModeForwarder.DSDA_TX_MODE_TX_FULL, 1000L, t);
-        // Error response on slot 0 must be ignored and must not overwrite cached TX_FULL
-        router.onMsimSubModeResponse(0, false,
-                MsimSubModeForwarder.MSIM_SUB_MODE_INVALID,
-                MsimSubModeForwarder.DSDA_TX_MODE_INVALID, 1100L, t);
-        // Unsolicited indication on slot 1: DSDA + TX_FASTSTREAM_GAIN (indType=0)
-        router.onMsimSubModeIndication(1, 0,
-                MsimSubModeForwarder.MSIM_SUB_MODE_DSDA,
-                MsimSubModeForwarder.DSDA_TX_MODE_TX_FASTSTREAM_GAIN, 1200L, t);
-
-        // Client startup request with slot 1 disconnected: replays cached slot 0 & 1, queries slot 0
-        t.connected[1] = false;
-        router.onMsimSubModeStateRequested(true, t);
-
-        assertEquals(Arrays.asList(
-                "emitMsim:0:1:1:-1:response",
-                "emitMsim:1:1:3:0:indication",
-                "emitMsim:0:1:1:-1:cached",
-                "emitMsim:1:1:3:0:cached",
-                "getMsim:0:client_request"
-        ), t.events);
-
-        // Verify zero SAR HAL calls were issued and SAR engine state is untouched
-        for (String ev : t.events) {
-            assertFalse("Unexpected SAR call during MsimSubMode handling: " + ev,
-                    ev.startsWith("sar") || ev.startsWith("rtSar")
-                            || ev.startsWith("testCard") || ev.startsWith("swtp")
-                            || ev.equals("inCallTimer") || ev.equals("diagReadback"));
-        }
-        assertEquals(0, engine.computeSarState());
-        assertEquals(0, engine.getLastState());
-        assertEquals(FccRoamingTracker.DUTY_CYCLE_SAR_MODE_DISABLE, fcc.currentRtSarMode());
-        assertEquals(MsimSubModeForwarder.DSDA_TX_MODE_TX_FULL,
-                forwarder.getSlotState(0).dsdaTxMode);
-        assertEquals(MsimSubModeForwarder.DSDA_TX_MODE_TX_FASTSTREAM_GAIN,
-                forwarder.getSlotState(1).dsdaTxMode);
     }
 }

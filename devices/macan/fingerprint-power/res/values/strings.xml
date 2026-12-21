@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- SPDX-License-Identifier: Apache-2.0 -->
-<resources>
-    <string name="app_name">Macan Fingerprint and Shortcuts</string>
-    <string name="volume_key_camera_title">Quick launch camera with volume keys</string>
-    <string name="volume_key_camera_summary">Press Volume up or Volume down twice while the screen is off to open Camera</string>
-</resources>

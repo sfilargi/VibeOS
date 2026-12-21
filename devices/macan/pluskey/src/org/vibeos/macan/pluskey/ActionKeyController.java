@@ -23,8 +23,8 @@ import android.util.Log;
 final class ActionKeyController {
     static final String TAG = "VibeOSPlusKey";
     static final String ACTION_KEY = "org.vibeos.intent.action.ACTION_KEY";
-    /** Stock's key; its value is one of PlusKeyLogic.ACTIONS. Missing means nothing. */
-    static final String STATE_SETTING = "oplus_action_button_switch_state";
+    /** Settings.System: VibeOS-owned Plus key action key. Missing means nothing. */
+    static final String STATE_SETTING = "vibeos_action_key_action";
     /** A deferred action is dropped if the device has not finished waking by then. */
     private static final long WAKE_WAIT_MS = 5000;
 
@@ -197,7 +197,7 @@ final class ActionKeyController {
         }
         // The haptic first: it reads the ringer mode before the action changes it.
         int effectId = PlusKeyLogic.hapticFor(action, mActions.ringerMode());
-        mActions.haptic(effectId, PlusKeyLogic.hapticStrengthFor(effectId));
+        mActions.haptic(effectId);
         if (!interactive) {
             mPower.wakeUp(SystemClock.uptimeMillis(), PowerManager.WAKE_REASON_APPLICATION,
                     "ActionButton");

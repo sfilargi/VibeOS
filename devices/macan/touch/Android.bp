@@ -1,70 +1,21 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// Tap to wake, touch modes, and the panel seed on the OnePlus panel. See README.
-// Pure touch-node, gesture, drawn-gesture, and XML parameter logic is implemented in
-// Rust (libvibeos_touch_core) and exposed via JNI (libvibeos_touch_jni), following:
-//   - system/memory/mmd/Android.bp (rust_library + rust_test_host)
-//   - frameworks/native/services/hidservice/Android.bp (libxml_rust)
-//   - packages/modules/NpuManager/service/jni/Android.bp (rust_ffi_shared + libjni)
-//   - packages/modules/Nfc/rust/jni/Android.bp (prefer_rlib: true)
-//   - packages/apps/OpenEUICC/Android.bp (system_ext platform android_app + jni_libs)
-
-// SDK-bounded VibeOS v5 Compose UI and resources shared by VibeOSMacanTouch (platform_apis)
-// and host Robolectric Native Graphics tests (SDK 36), following VibeOSCameraUiLib.
-android_library {
-    name: "VibeOSMacanTouchUiLib",
-    defaults: ["RamsCompose-defaults"],
-    manifest: "lib-manifest.xml",
-    srcs: [
-        "src/org/vibeos/macan/touch/TouchV5Screens.kt",
-    ],
-    resource_dirs: ["res"],
-    static_libs: [
-        "RamsDesignSystem",
-    ],
-    sdk_version: "current",
-    min_sdk_version: "35",
-}
-
-// Platform-API controllers, providers, and activities linked by VibeOSMacanTouch and RoboTests.
-android_library {
-    name: "VibeOSMacanTouchLib",
-    defaults: ["RamsCompose-defaults"],
-    manifest: "platform-lib-manifest.xml",
-    srcs: [
-        "src/**/*.java",
-        "src/org/vibeos/macan/touch/ScreenOffGesturesActivity.kt",
-        "src/org/vibeos/macan/touch/TouchModesActivity.kt",
-    ],
-    platform_apis: true,
-    static_libs: [
-        "RamsDesignSystem",
-        "VibeOSMacanTouchUiLib",
-        "SettingsLibTile",
-        "androidx.activity_activity",
-        "androidx.activity_activity-compose",
-        "androidx.core_core",
-        "androidx.core_core-ktx",
-    ],
-}
+// Thin hardware touch & panel DDIC seed shim for OnePlus 15R (macan):
+// - TapToWake binds standard AOSP Settings.Secure.DOUBLE_TAP_TO_WAKE and
+//   DOZE_TAP_SCREEN_GESTURE to IOplusTouch nodes 1 and 21 with proximity guard.
+// - PanelSeed syncs AOSP DISPLAY_COLOR_MODE to IDisplayPanelFeature seed register.
 
 android_app {
     name: "VibeOSMacanTouch",
-    defaults: ["RamsCompose-defaults"],
     manifest: "AndroidManifest.xml",
-    srcs: [],
+    srcs: [
+        "src/**/*.java",
+        ":VibeOSMacanTouchCore",
+    ],
     platform_apis: true,
     certificate: "platform",
     system_ext_specific: true,
-    jni_libs: [
-        "libvibeos_touch_jni",
-    ],
-    static_libs: [
-        "RamsDesignSystem",
-        "VibeOSMacanTouchUiLib",
-        "VibeOSMacanTouchLib",
-    ],
     optimize: {
         enabled: false,
     },
@@ -73,48 +24,14 @@ android_app {
     ],
 }
 
-rust_defaults {
-    name: "libvibeos_touch_core_defaults",
-    crate_name: "vibeos_touch_core",
-    srcs: ["rust/core/src/lib.rs"],
-    edition: "2024",
-    lints: "android",
-    clippy_lints: "android",
-    rustlibs: [
-        "libxml_rust",
-    ],
+// Plain-Java touch HAL bitmask & coordinate parser shared with host unit tests.
+filegroup {
+    name: "VibeOSMacanTouchCore",
+    srcs: ["core/**/*.java"],
 }
 
-rust_library {
-    name: "libvibeos_touch_core",
-    defaults: ["libvibeos_touch_core_defaults"],
-    host_supported: true,
-    system_ext_specific: true,
-}
-
-rust_test_host {
-    name: "libvibeos_touch_core_test",
-    defaults: ["libvibeos_touch_core_defaults"],
-    test_suites: ["general-tests"],
-}
-
-rust_ffi_shared {
-    name: "libvibeos_touch_jni",
-    crate_name: "vibeos_touch_jni",
-    srcs: ["rust/jni/src/lib.rs"],
-    edition: "2024",
-    lints: "android",
-    clippy_lints: "android",
-    rustlibs: [
-        "libjni",
-        "libvibeos_touch_core",
-    ],
-    prefer_rlib: true,
-    system_ext_specific: true,
-}
-
-// Shows AOSP's "Tap to wake" switch (Settings > Display) and routes the panel's
-// gesture key to VibeOSMacanTouch (config_screenOffGestureKeyCode, frameworks/base patch).
+// Enables AOSP's "Tap to wake" switch (Settings > Display) and routes the touch
+// panel's screen-off gesture key (KEYCODE_F4) to VibeOSMacanTouch.
 runtime_resource_overlay {
     name: "VibeOSMacanTouchFrameworkRes",
     manifest: "overlay/AndroidManifest.xml",

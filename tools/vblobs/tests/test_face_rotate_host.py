@@ -26,26 +26,18 @@ class FaceRotateContractTests(unittest.TestCase):
         features = [el.attrib.get("name") for el in root.findall("feature")]
         self.assertEqual(features, ["android.hardware.biometrics.face"])
 
-    def test_stock_sensor_orientation_config(self):
-        path = os.path.join(FACE_ROTATE, "oplus_sys_sensor_config.xml")
+    def test_orientation_sensor_config_removed_and_vendor_help_overlay_present(self):
+        self.assertFalse(os.path.exists(os.path.join(FACE_ROTATE, "oplus_sys_sensor_config.xml")))
+        path = os.path.join(FACE_ROTATE, "overlay/framework-res/res/values/config.xml")
         root = ET.parse(path).getroot()
-        oel = root.find("OrientationEventListener")
-        self.assertIsNotNone(oel)
-        self.assertEqual(oel.findtext("version"), "20251024")
-        self.assertEqual(oel.findtext("solution"), "0")
-        self.assertEqual(oel.findtext("sample_rate"), "-1")
-        self.assertEqual(oel.findtext("filter_param"), "0.8")
-        self.assertEqual(oel.findtext("resample_delay"), "100")
-        items = {
-            el.attrib["app"]: el.attrib
-            for el in oel.findall("solutions_override/item")
+        str_arrays = {
+            el.attrib["name"]: [i.text or "" for i in el.findall("item")]
+            for el in root.findall("string-array")
         }
-        self.assertEqual(set(items.keys()), {"com.tencent.mm", "com.youku.phone"})
-        for app in ("com.tencent.mm", "com.youku.phone"):
-            self.assertEqual(items[app]["solution"], "1")
-            self.assertEqual(items[app]["sample_rate"], "3")
-            self.assertEqual(items[app]["filter_param"], "0.6")
-            self.assertEqual(items[app]["resample_delay"], "100")
+        vendor_help = str_arrays["face_acquired_vendor"]
+        self.assertEqual(len(vendor_help), 120)
+        self.assertEqual(vendor_help[101], "Center your face in the circle")
+        self.assertEqual(vendor_help[119], "This face is already enrolled")
 
     def test_framework_overlay_values(self):
         path = os.path.join(FACE_ROTATE, "overlay/framework-res/res/values/config.xml")

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import unittest
 
-from vblobs.oemprops import select, with_extra
+from vblobs.vendors.oplus.oemprops import select, with_extra
 
 
 class Select(unittest.TestCase):

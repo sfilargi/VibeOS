@@ -1,35 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
-    <string name="app_name">Screenshot &amp; power-off alarm</string>
+    <string name="app_name">Power-off alarm</string>
 
-    <!-- Settings > System > Gestures entry -->
-    <string name="screenshot_settings_title">Screenshot &amp; screen recording</string>
-    <string name="screenshot_settings_summary">3-finger gesture, screenshot options, and recording privacy</string>
-
-    <!-- Stock Screenshot.apk strings (CPH2771 17.0.1.200EX01) -->
-    <string name="setting_category_gestures">Screenshot gestures</string>
-    <string name="setting_three_fingers_title_capture">3-finger swipe down</string>
-    <string name="setting_three_fingers_summary">Screenshot</string>
-    <string name="setting_physical_keys_title">Power + Volume Down buttons</string>
-    <string name="setting_physical_keys_summary">Screenshot</string>
-
-    <string name="setting_category_privacy_and_notify">Screenshot privacy and reminder</string>
-    <string name="setting_title_hide_system_bar">Hide status bar &amp; navigation bar</string>
-    <string name="setting_screenshot_prompt_sound">Screenshot sound</string>
-    <string name="settings_screenshot_detect_notify_title">Screenshot notifications</string>
-    <string name="settings_screenshot_detect_notify_summary">Notify me when apps detect screenshots.</string>
-
-    <string name="setting_category_preview">Screenshot preview</string>
-    <string name="setting_title_screenshot_preview">Screenshot preview floating window</string>
-    <string name="setting_sub_title_screenshot_preview">After a screenshot is taken, show a preview with options such as scrolling screenshot. You can tap the preview to edit the screenshot.</string>
-
-    <!-- Stock OplusScreenRecorder.apk strings (CPH2771 17.0.1.200EX01) -->
-    <string name="setting_category_screen_recording">Screen recording</string>
-    <string name="record_privacy_protection_title">Privacy protection</string>
-    <string name="record_privacy_protection_summary">Stop notifications, status bar updates, and Quick Settings from appearing in your screen recordings even though they still show up while you record your screen.</string>
-
-    <!-- Power-off alarm (W7.13) -->
+    <!-- Power-off alarm (QTI IAlarm HAL) -->
     <string name="power_off_alarm_title">Power-off alarm</string>
     <string name="power_off_alarm_summary">Automatically power on before scheduled alarms</string>
     <string name="power_off_alarm_toggle_title">Wake device for alarms</string>

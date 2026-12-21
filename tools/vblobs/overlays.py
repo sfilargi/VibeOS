@@ -3,15 +3,22 @@
 
 Stock keeps the device's framework configuration (brightness curve, doze/AOD,
 5G and Wi-Fi capability flags, NFC antenna, the IMS and IWLAN package names,
-...) in static RRO packages on the product and my_product partitions, which
-VibeOS replaces. Stock's overlay APKs are signed with OnePlus's platform key, so
-we regenerate them as source: the values are read out of the verified stock
-APKs with aapt2 and written as res/values XML, one overlay per target package,
-built and signed like the rest of the system.
+...) in static RRO packages on vendor/product partitions that VibeOS replaces.
+Stock's overlay APKs are signed with the OEM's platform key, so we regenerate
+them as source: the values are read out of the verified stock APKs with aapt2
+and written as res/values XML, one overlay per target package, built and signed
+like the rest of the system.
+
+Overlay sources and optional module-name overrides are configured in
+devices/<dev>/device.json under the ``overlays`` object:
+  - ``prefix``: module name prefix (default ``VibeOS<Codename>``)
+  - ``sources``: list of ``[partition, path_in_image]`` pairs, ordered lowest to
+    highest priority
+  - ``names``: optional ``{target_package: suffix_or_full_name}`` overrides
 
 Which keys are carried is explicit: devices/<dev>/overlay-keys.txt lists every
-stock key as `accept` or `deny <reason>`. The step fails when a listed key is
-gone from stock or a stock key is in neither list, so a stock update cannot
+stock key as ``accept`` or ``deny <reason>``. The step fails when a listed key
+is gone from stock or a stock key is in neither list, so a stock update cannot
 change configuration unnoticed. Pseudo-locale values (en-XA, ar-XB) are
 dropped; carrier-qualified (mcc/mnc) values are kept.
 
@@ -28,39 +35,52 @@ from xml.sax.saxutils import escape
 
 from .config import Device, tool
 
-# (image, path in it). Later sources win for the same key (my_product is the
-# project-specific layer on stock); conflicts are printed.
-SOURCES = [
-    ("product", "/overlay/FrameworksResCommon_Sys.apk"),
-    ("product", "/overlay/FrameworksResNonModem_Sys.apk"),
-    ("product", "/overlay/TelephonyResCommon_Sys.apk"),
-    ("product", "/overlay/WifiResCommon_Sys.apk"),
-    ("product", "/overlay/NfcResCommon_Sys.apk"),
-    ("product", "/overlay/UwbResCommon_Sys.apk"),
-    ("product", "/overlay/TelecommResCommon_Sys.apk"),
-    ("product", "/overlay/SystemUIResCommon_Sys.apk"),
-    ("product", "/overlay/NcmTetheringResCommon_Sys.apk"),
-    ("my_product", "/overlay/android_framework_res_overlay.display.product.24851.apk"),
-    ("my_product", "/overlay/framework_res_overlay.network.24877.apk"),
-    ("my_product", "/overlay/android_framework_res_rro_export_oneplus.apk"),
-    ("my_product", "/overlay/com.android.SystemUIResOverlay.24877.apk"),
-]
-
-# target package -> our overlay module name
-NAMES = {
-    "android": "VibeOSMacanFrameworkRes",
-    "com.android.phone": "VibeOSMacanTeleServiceRes",
-    "com.android.wifi.resources": "VibeOSMacanWifiRes",
-    "com.android.nfc": "VibeOSMacanNfcRes",
-    "com.android.uwb.resources": "VibeOSMacanUwbRes",
-    "com.android.server.telecom.resources": "VibeOSMacanTelecomRes",
-    "com.android.systemui": "VibeOSMacanSystemUIRes",
-    "com.android.networkstack.tethering": "VibeOSMacanTetheringRes",
+# Default target package -> overlay module suffix (prefixed by VibeOS<Codename>).
+DEFAULT_TARGET_SUFFIXES = {
+    "android": "FrameworkRes",
+    "com.android.phone": "TeleServiceRes",
+    "com.android.wifi.resources": "WifiRes",
+    "com.android.nfc": "NfcRes",
+    "com.android.uwb.resources": "UwbRes",
+    "com.android.server.telecom.resources": "TelecomRes",
+    "com.android.systemui": "SystemUIRes",
+    "com.android.networkstack.tethering": "TetheringRes",
 }
 
 PSEUDO = re.compile(r"(^|-)(en-rXA|ar-rXB)(-|$)")
 RES = re.compile(r"^\s+resource 0x[0-9a-f]+ (\w+)/(\S+)")
 VAL = re.compile(r"^\s+\(([^)]*)\) (.*)$")
+
+
+def overlay_cfg(dev: Device) -> dict:
+    return dev.raw.get("overlays") or {}
+
+
+def overlay_prefix(dev: Device) -> str:
+    cfg = overlay_cfg(dev)
+    return cfg.get("prefix") or f"VibeOS{dev.codename.capitalize()}"
+
+
+def overlay_sources(dev: Device) -> list[tuple[str, str]]:
+    raw = overlay_cfg(dev).get("sources")
+    if not raw:
+        raise SystemExit(f"vblobs: {dev.codename}: device.json has no overlays.sources")
+    return [(part, path) for part, path in raw]
+
+
+def overlay_name_and_suffix(dev: Device, target: str) -> tuple[str, str]:
+    """Return ``(module_name, package_suffix)`` for ``target`` on ``dev``."""
+    prefix = overlay_prefix(dev)
+    custom = overlay_cfg(dev).get("names") or {}
+    if target in custom:
+        val = custom[target]
+        if val.startswith(prefix) and len(val) > len(prefix):
+            return val, val[len(prefix):]
+        return f"{prefix}{val}", val
+    suffix = DEFAULT_TARGET_SUFFIXES.get(target)
+    if not suffix:
+        raise SystemExit(f"vblobs: no overlay name for target {target} (configure overlays.names in device.json)")
+    return f"{prefix}{suffix}", suffix
 
 
 def _extract(img: str, path: str, dest: str) -> None:
@@ -167,21 +187,20 @@ def read_keys(path: str) -> tuple[set[str], dict[str, str]]:
 
 
 def collect(dev: Device) -> tuple[dict, dict]:
-    """{target: {type/name: {config: (value, source)}}}, {target: (targetName, priority)}."""
+    """{target: {type/name: {config: (value, source)}}}, {target: targetName}."""
     imgs = dev.path("unpacked", "IMAGES")
     with open(dev.path("unpacked", "META", "props.txt")) as f:
         stock_props = dict(l.rstrip("\n").split("=", 1) for l in f if "=" in l)
     res, meta = {}, {}
     with tempfile.TemporaryDirectory() as tmp:
-        for part, path in SOURCES:
+        for part, path in overlay_sources(dev):
             apk = os.path.join(tmp, os.path.basename(path))
             _extract(os.path.join(imgs, f"{part}.img"), path, apk)
             man = subprocess.run([tool("aapt2"), "dump", "xmltree", "--file", "AndroidManifest.xml", apk],
                                  check=True, capture_output=True, text=True).stdout
             target = re.search(r'targetPackage\([^)]*\)="([^"]+)"', man).group(1)
             # Conditional overlays (requiredSystemPropertyName/Value) apply only
-            # where the stock phone's property matches: FrameworksResNonModem_Sys
-            # (no voice, SMS or data) is for ro.baseband=apq, not this phone.
+            # where the stock phone's property matches.
             cond = re.search(r'requiredSystemPropertyName\([^)]*\)="([^"]+)"', man)
             if cond:
                 want = re.search(r'requiredSystemPropertyValue\([^)]*\)="([^"]*)"', man).group(1)
@@ -212,9 +231,7 @@ def write(dev: Device, res: dict, meta: dict, accept: set[str]) -> list[str]:
         shutil.rmtree(base)
     modules = []
     for target, keys in sorted(res.items()):
-        name = NAMES.get(target)
-        if not name:
-            raise SystemExit(f"vblobs: no overlay name for target {target}")
+        name, suffix = overlay_name_and_suffix(dev, target)
         chosen = {k: v for k, v in keys.items() if f"{target}:{k}" in accept}
         if not chosen:
             continue
@@ -237,7 +254,7 @@ def write(dev: Device, res: dict, meta: dict, accept: set[str]) -> list[str]:
             f.write('<?xml version="1.0" encoding="utf-8"?>\n'
                     f"<!-- Generated by vblobs overlays from {dev.build}. Do not edit. -->\n"
                     '<manifest xmlns:android="http://schemas.android.com/apk/res/android"\n'
-                    f'    package="org.vibeos.overlay.{dev.codename}.{name[len("VibeOSMacan"):].lower()}">\n'
+                    f'    package="org.vibeos.overlay.{dev.codename}.{suffix.lower()}">\n'
                     f'    <overlay android:targetPackage="{target}"'
                     + (f'\n        android:targetName="{tname}"' if tname else "")
                     + '\n        android:isStatic="true"\n        android:priority="900" />\n'

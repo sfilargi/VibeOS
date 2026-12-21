@@ -88,7 +88,6 @@ final class Otg {
         } else {
             cancel();
         }
-        OtgSwitchProvider.notifyChanged(mCtx);
     }
 
     /** OtgHelper on BATTERY_CHANGED: watch the online state. */

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Runtime kill switch for optional RamsOS SystemUI surfaces
 # (persist.vibeos.rams.systemui). Default is on (unset or != "0"); setting it
-# to "0" reverts SystemUI to stock AOSP surfaces on the next restart or reboot.
+# to "0" reverts SystemUI to unmodified AOSP surfaces on the next restart or reboot.
 #
 # - SystemUI (platform_app / platform_app_all) only reads the property.
 # - system_server reads and sets it so the SystemUI crash-loop guard can flip

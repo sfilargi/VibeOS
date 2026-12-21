@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import unittest
 
-from vblobs.touchconfig import HALS, contract, render
+from vblobs.vendors.oplus.touchconfig import HALS, contract, render
 from vblobs.tests.test_rfconfig import _field
 
 TOUCH, PANEL = HALS["touch"], HALS["panel"]

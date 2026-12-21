@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 import unittest
 
-from vblobs import rfconfig
-from vblobs.rfconfig import METHODS, PKG, SYNC, _flags, contract, render
+from vblobs.vendors.oplus import rfconfig
+from vblobs.vendors.oplus.rfconfig import METHODS, PKG, SYNC, _flags, contract, render
 
 
 def _field(name, typ, value):

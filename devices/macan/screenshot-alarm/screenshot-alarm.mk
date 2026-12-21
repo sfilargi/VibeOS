@@ -2,15 +2,11 @@
 # Copyright (C) 2026 The VibeOS Project
 # SPDX-License-Identifier: Apache-2.0
 #
-# Stock OxygenOS screenshot & scroll capture settings + 3-finger swipe-down
-# gesture (W7.29, W4.18), screen recorder privacy protection switch (W7.30),
-# and power-off alarm via vendor QTI IAlarm HAL (W7.13) for OnePlus 15R (macan).
-# See screenshot-alarm/README.
+# Hardware power-off alarm shim via vendor QTI IAlarm HAL (/dev/rtc0) on
+# OnePlus 15R (macan). Standard AOSP ScreenshotController, ScrollCapture,
+# and ScreenRecordingService handle screenshots and screen recording.
 
-# Gate framework (WMS, KeyGestureController) and SystemUI (Screenshot, ScreenRecord)
-# hooks strictly to macan so all other devices stay stock AOSP.
 PRODUCT_PRODUCT_PROPERTIES += \
-    ro.vibeos.screenshot_alarm.enabled=true \
     persist.sys.unified_poweroffalarm=true
 
 PRODUCT_PACKAGES += \

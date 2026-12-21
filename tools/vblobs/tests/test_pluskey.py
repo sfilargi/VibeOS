@@ -138,7 +138,7 @@ class PlusKeyLayoutMatchingTests(unittest.TestCase):
         self.assertIn('<integer name="config_actionKeyCode">313</integer>', xml)
         self.assertIn('>gpio-keys</string>', xml)
         self.assertIn('>org.vibeos.macan.pluskey</string>', xml)
-        self.assertIn('>oplus_action_button_switch_state</string>', xml)
+        self.assertIn('>vibeos_action_key_action</string>', xml)
 
     def test_v5_ui_uses_vibe_theme_and_no_material_or_legacy_rams_colors(self):
         with open(HINT_OVERLAY_JAVA, encoding="utf-8") as f:
@@ -179,13 +179,14 @@ class PlusKeyLayoutMatchingTests(unittest.TestCase):
             self.assertNotIn("setShadowLayer", src)
             self.assertNotIn("PreferenceActivity", src)
 
-    def test_torch_thermal_lockout_strength_and_pocket_guard_gating(self):
+    def test_torch_strength_aosp_haptics_and_pocket_guard_gating(self):
         actions_src = open(
             os.path.join(PLUSKEY_DIR, "src/org/vibeos/macan/pluskey/Actions.java"),
             encoding="utf-8",
         ).read()
-        self.assertIn("flashlight_hide_icon", actions_src)
-        self.assertIn("UserHandle.USER_SYSTEM", actions_src)
+        self.assertNotIn("flashlight_hide_icon", actions_src)
+        self.assertNotIn("linearmotor", actions_src)
+        self.assertIn("VibrationEffect.createPredefined", actions_src)
         self.assertIn("flashlight_strength_level", actions_src)
         self.assertIn("turnOnTorchWithStrengthLevel(", actions_src)
 

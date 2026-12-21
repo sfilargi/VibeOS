@@ -2,17 +2,14 @@
 # Copyright (C) 2026 The VibeOS Project
 # SPDX-License-Identifier: Apache-2.0
 #
-# Stock OxygenOS audio parameter layer and policies on OnePlus 15R (macan).
-# See audio/README.
+# Hardware audio HAL parameter shim on OnePlus 15R (macan):
+# - Enables QTI AIDL VString vendor parameters in ParameterParser (frameworks/av/0002).
+# - Runs VibeOSMacanAudio to send required libopluspal.so / libaudiocorehal.qti.so
+#   parameters (speaker_mute, ringer_mode, audio_det_enable, init_atlas, and
+#   vendor_audiorecord_orientation) via standard AudioManager.setParameters().
 
 PRODUCT_PRODUCT_PROPERTIES += \
-    ro.vibeos.audio.qti_vendor_params=true \
-    ro.vibeos.audio.macan_volume_tables=true \
-    ro.vibeos.audio.stepless_volume=true \
-    ro.vibeos.audio.multi_sounds_play=true \
-    ro.vibeos.audio.volume_default_adjust=true \
-    ro.vibeos.audio.speaker_clean=true \
-    ro.vibeos.audio.a2dp_lea_delay_optimize=true
+    ro.vibeos.audio.qti_vendor_params=true
 
 PRODUCT_PACKAGES += \
     VibeOSMacanAudio

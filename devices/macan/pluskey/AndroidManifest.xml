@@ -32,9 +32,7 @@
         android:directBootAware="true"
         android:allowBackup="false">
 
-        <!-- Settings > Plus Key: an injected tile on AOSP Settings' home page, after Battery
-             (order -30) and before System (-20), in the same group; also launchable directly
-             via org.vibeos.macan.pluskey.ACTION_SETTINGS (e.g. from RamsSettings Hardware). -->
+        <!-- Settings > Hardware > "Plus Key" (discovered dynamically by RamsSettings). -->
         <activity
             android:name=".PlusKeySettingsActivity"
             android:label="@string/app_name"
@@ -42,25 +40,20 @@
             android:theme="@style/Theme.VibeOS"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.android.settings.action.IA_SETTINGS" />
+                <action android:name="org.vibeos.settings.action.DEVICE_HARDWARE_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <intent-filter>
                 <action android:name="org.vibeos.macan.pluskey.ACTION_SETTINGS" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <meta-data android:name="com.android.settings.category"
-                android:value="com.android.settings.category.ia.homepage" />
-            <meta-data android:name="com.android.settings.group_key"
-                android:value="top_level_system_info_category" />
-            <meta-data android:name="com.android.settings.order" android:value="-25" />
-            <meta-data android:name="com.android.settings.keyhint"
-                android:value="top_level_pluskey" />
-            <meta-data android:name="com.android.settings.title"
+            <meta-data android:name="org.vibeos.settings.category"
+                android:value="hardware" />
+            <meta-data android:name="org.vibeos.settings.order" android:value="20" />
+            <meta-data android:name="org.vibeos.settings.title"
                 android:resource="@string/app_name" />
-            <meta-data android:name="com.android.settings.summary"
+            <meta-data android:name="org.vibeos.settings.summary"
                 android:resource="@string/tile_summary" />
-            <meta-data android:name="com.android.settings.icon"
-                android:resource="@drawable/ic_plus_key" />
         </activity>
     </application>
 </manifest>

@@ -4,32 +4,10 @@
     <!-- AOSP's "Tap to wake" switch (Settings > Display). -->
     <bool name="config_supportDoubleTapWake">true</bool>
 
-    <!-- The panel reports a screen-off gesture as KEY_F4 (Generic.kl: KEYCODE_F4, 134) on
-         its input device "touchpanel". PhoneWindowManager never dispatches it and, while
-         the device is not interactive, hands it to VibeOSMacanTouch, which checks the
-         gesture type and proximity and wakes the device, as stock's system_server and
-         SystemUI do. -->
+    <!-- The touch panel reports a screen-off tap gesture as KEY_F4 (KEYCODE_F4, 134)
+         on input device "touchpanel". PhoneWindowManager hands it while not interactive
+         to VibeOSMacanTouch, which checks proximity and wakes the device via PowerManager. -->
     <integer name="config_screenOffGestureKeyCode">134</integer>
     <string name="config_screenOffGestureInputDevice" translatable="false">touchpanel</string>
     <string name="config_screenOffGestureHandlerPackage" translatable="false">org.vibeos.macan.touch</string>
-
-    <!-- Forward soft keyboard (IME) show/hide transitions on the default display to
-         VibeOSMacanTouch so it drives node 8 ("mod para_V2 set_ime_showing:1/0") and
-         node 188 ("oplus.inputting_method" scene), matching stock WindowStateExtImpl and
-         EffectTouchService/OplusInputMethodObserver. -->
-    <string name="config_imeVisibilityHandlerPackage" translatable="false">org.vibeos.macan.touch</string>
-
-    <!-- Palm over the lock screen turns the screen off (W4.9, touch node 167): the panel
-         emits KEY_SLEEP (KEYCODE_SLEEP) on "touchpanel". PhoneWindowManager drops it unless
-         the default display's focused window belongs to stock StrategyIgnoreSleepKey.LIST
-         (plus AOSP camera2 for lockscreen camera parity). -->
-    <string name="config_palmSleepInputDevice" translatable="false">touchpanel</string>
-    <string-array name="config_palmSleepAllowedPackages" translatable="false">
-        <item>com.android.systemui</item>
-        <item>com.heytap.pictorial</item>
-        <item>com.oplus.camera</item>
-        <item>com.oplus.secondaryhome</item>
-        <item>android.server.wm.app</item>
-        <item>com.android.camera2</item>
-    </string-array>
 </resources>

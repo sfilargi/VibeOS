@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-from vblobs import myproduct
+from vblobs.vendors.oplus import myproduct
 from vblobs.release import add_partitions_to_meta
 
 

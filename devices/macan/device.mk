@@ -122,24 +122,13 @@ PRODUCT_PRODUCT_PROPERTIES += \
     ro.vibeos.display.brightness_slider_linear=true \
     persist.sys.sf.native_mode=303
 
-# Tap to wake (touch/README): AOSP's Settings switch, the panel's gesture key handed to
-# our app by PhoneWindowManager (frameworks/base patch), and our app, which arms the
-# panel, guards with the proximity sensor and wakes the device, as stock does.
+# Tap to wake and panel DDIC colour seed (touch/README): thin IOplusTouch and
+# IDisplayPanelFeature HAL shim binding AOSP DOUBLE_TAP_TO_WAKE / DOZE_TAP_SCREEN_GESTURE
+# and DISPLAY_COLOR_MODE to the panel hardware.
 PRODUCT_PACKAGES += VibeOSMacanTouch
 
-# Charging and battery features of stock's Battery app and Settings on the OnePlus
-# charger HAL (charging/README): OTG switch, Smart charging, Smart rapid charging, custom
-# charging limit, resume at 95%, bypass charging and its tile, battery health, thermal
-# charge levels and high-temperature protection from horae, screen state to horae.
+# Charging limit (80% default) and USB OTG power switch over vendor ICharger HAL (charging/README).
 PRODUCT_PACKAGES += VibeOSMacanCharging
-
-# Prebuilt user-app preinstaller infrastructure. Clean RamsOS images ship native
-# RamsAppStore (vendor/vibeos/ui/rams.mk) instead of preinstall_FDroid (DECISION-6);
-# existing installs upgrading from Release 18 keep their user-installed F-Droid.
-PRODUCT_PACKAGES += VibeOSPreinstall
-PRODUCT_PACKAGES += \
-    preinstall_GmsCore \
-    preinstall_PlayStore
 
 # Browser, VibeOS's web browser (prebuilts/browser.txt, staged by `vos browser stage`):
 # a system app signed with its own key, updated with the OS.
@@ -162,12 +151,11 @@ $(call inherit-product, vendor/vibeos/devices/macan/aod/aod.mk)
 # colour sensor qti.sensor.rgb with CWB screen-light compensation (sensors/README).
 $(call inherit-product, vendor/vibeos/devices/macan/sensors/sensors.mk)
 
-# Audio parameter layer, stepless volume, and audio policies (audio/README).
+# Hardware audio HAL parameter shim (audio/README).
 $(call inherit-product, vendor/vibeos/devices/macan/audio/audio.mk)
 
 # Wi-Fi SAR v2 index controller (wifi-sar/README).
 $(call inherit-product, vendor/vibeos/devices/macan/wifi-sar/wifi-sar.mk)
-
 
 # Stock vendor telephony/data apps runtime grants and properties (telephony-basics/README).
 $(call inherit-product, vendor/vibeos/devices/macan/telephony-basics/telephony-basics.mk)
@@ -175,23 +163,17 @@ $(call inherit-product, vendor/vibeos/devices/macan/telephony-basics/telephony-b
 # Location stack: AOSP GnssLocationProvider NTP config and QTI IZat (location/README).
 $(call inherit-product, vendor/vibeos/devices/macan/location/location.mk)
 
-# Bluetooth base (W6.11) and NFC base (W6.13) configuration (connectivity/README).
+# Bluetooth base and NFC base configuration (connectivity/README).
 $(call inherit-product, vendor/vibeos/devices/macan/connectivity/connectivity.mk)
 
-# Stock Camera2/CameraX Extensions stack and CameraUnit SDK shim (camera-ext/README).
+# Camera2/CameraX Extensions provider stack and CameraUnit SDK shim (camera-ext/README).
 $(call inherit-product, vendor/vibeos/devices/macan/camera-ext/camera-ext.mk)
 
-# Ultrasonic UDFPS fingerprint base (W6.18) and power/volume shortcuts (W4.19) (fingerprint-power/README).
+# Ultrasonic UDFPS hardware overlays and Goodix AIDL HAL compat (fingerprint-power/README).
 $(call inherit-product, vendor/vibeos/devices/macan/fingerprint-power/fingerprint-power.mk)
 
-# NFC vendor extensions, Secure Element OMAPI access, and Multi-SE UI (nfc-se/README).
+# NFC hardware antenna overlay (nfc-se/README; NXP libnfc_vendor_extn.so in ports.txt).
 $(call inherit-product, vendor/vibeos/devices/macan/nfc-se/nfc-se.mk)
-
-# Flashlight strength persistence, QS long-press, and high-temp tile state (flashlight/README).
-$(call inherit-product, vendor/vibeos/devices/macan/flashlight/flashlight.mk)
-
-# Oplus thermal policy service (IOplusThermalService) and thermal broadcasts (thermal-w211/README).
-$(call inherit-product, vendor/vibeos/devices/macan/thermal-w211/thermal-w211.mk)
 
 # Embedded SIM (eUICC) support via privileged OpenEUICC LPA (esim/README).
 $(call inherit-product, vendor/vibeos/devices/macan/esim/esim.mk)
@@ -199,31 +181,23 @@ $(call inherit-product, vendor/vibeos/devices/macan/esim/esim.mk)
 # Physical SIM 2 <-> built-in eUICC hardware mux switch (esim-switch/README).
 $(call inherit-product, vendor/vibeos/devices/macan/esim-switch/esim-switch.mk)
 
-# 5G/NR (W1.13) and Dual-SIM (W1.14) controller and Settings UI (nr-dualsim/README).
-$(call inherit-product, vendor/vibeos/devices/macan/nr-dualsim/nr-dualsim.mk)
-
 # Standard AOSP DisplayModeDirector & Smooth Display overlays (refresh-rate/README).
 $(call inherit-product, vendor/vibeos/devices/macan/refresh-rate/refresh-rate.mk)
 
 # RamsOS UI Phase 1 overlays, property, and sysconfig skeleton (ui/README.md).
 $(call inherit-product, vendor/vibeos/ui/rams.mk)
 
-# Performance and battery tuning: Doze/AppStandby, mmd ZRAM/writeback,
-# screen-off alarm alignment, and lockscreen/wakelock policy (perf-battery/README).
+# Hardware per-SKU ZRAM configuration for AOSP mmd (perf-battery/README).
 $(call inherit-product, vendor/vibeos/devices/macan/perf-battery/perf-battery.mk)
 
-# Clear Voice / Voice Isolation v2 (W1.5) controller, Settings UI, and QS tile (call-voice/README).
+# Clear Voice hardware audio parameter shim (call-voice/README).
 $(call inherit-product, vendor/vibeos/devices/macan/call-voice/call-voice.mk)
 
-# Face unlock (W6.20, Class 1 2D RGB) and smart auto-rotate orientation solution (W6.23) (face-rotate/README).
+# Face unlock hardware feature XML and overlays (face-rotate/README).
 $(call inherit-product, vendor/vibeos/devices/macan/face-rotate/face-rotate.mk)
 
-# Screenshot & scroll capture settings, 3-finger swipe-down gesture (W7.29/W4.18),
-# screen recorder privacy switch (W7.30), and power-off alarm (W7.13) (screenshot-alarm/README).
+# Hardware power-off alarm shim over vendor QTI IAlarm HAL (screenshot-alarm/README).
 $(call inherit-product, vendor/vibeos/devices/macan/screenshot-alarm/screenshot-alarm.mk)
 
-# Face-unlock screen fill light (follow-up to face-rotate) (face-filllight/README).
-$(call inherit-product, vendor/vibeos/devices/macan/face-filllight/face-filllight.mk)
-
-# Plus key (OnePlus action button) on macan (pluskey/README).
+# Plus key physical button handler on macan (pluskey/README).
 $(call inherit-product, vendor/vibeos/devices/macan/pluskey/pluskey.mk)

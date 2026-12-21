@@ -9,7 +9,7 @@ package org.vibeos.macan.pluskey;
 final class PlusKeyLogic {
     private PlusKeyLogic() {}
 
-    // Settings.System oplus_action_button_switch_state (stock's key and values).
+    // Settings.System vibeos_action_key_action values.
     static final String ACTION_RING_MODE = "ring_mode";
     static final String ACTION_NO_DISTURB = "no_disturb";
     static final String ACTION_CAMERA = "camera";
@@ -28,15 +28,11 @@ final class PlusKeyLogic {
     static final int RINGER_VIBRATE = 1;
     static final int RINGER_NORMAL = 2;
 
-    /** Haptic kinds (stock's Oplus effect ids: 1, 308, 430, or none; spec B.2.4). */
-    static final int HAPTIC_NONE = 0;
-    static final int HAPTIC_DEFAULT = 1;        // effect 1, strength 2400 (45 ms RAM)
-    static final int HAPTIC_ALERT_DOWN = 308;   // effect 308, strength 2000 (330 ms RTP)
-    static final int HAPTIC_THREE_STAGE = 430;  // effect 430, strength 2000 (260 ms RTP)
-
-    /** Stock Oplus linear-motor strengths (spec B.2.4). */
-    static final int HAPTIC_STRENGTH_DEFAULT = 2400;
-    static final int HAPTIC_STRENGTH_RING = 2000;
+    /** Standard AOSP VibrationEffect predefined IDs (matching VibrationEffect.EFFECT_*). */
+    static final int HAPTIC_NONE = -1;
+    static final int HAPTIC_CLICK = 0;         // VibrationEffect.EFFECT_CLICK
+    static final int HAPTIC_DOUBLE_CLICK = 1;  // VibrationEffect.EFFECT_DOUBLE_CLICK
+    static final int HAPTIC_HEAVY_CLICK = 5;   // VibrationEffect.EFFECT_HEAVY_CLICK
 
     /** The stored value as an action: anything missing or unknown is nothing (our default). */
     static String normalizeAction(String stored) {
@@ -62,7 +58,7 @@ final class PlusKeyLogic {
         }
     }
 
-    /** Stock's long-press haptic effect id, chosen from the ringer mode before it changes. */
+    /** Long-press AOSP predefined haptic effect id, chosen from ringer mode before it changes. */
     static int hapticFor(String action, int ringerMode) {
         switch (action) {
             case ACTION_NOTHING:
@@ -70,27 +66,14 @@ final class PlusKeyLogic {
                 return HAPTIC_NONE;
             case ACTION_RING_MODE:
                 if (ringerMode == RINGER_SILENT) {
-                    return HAPTIC_ALERT_DOWN;
+                    return HAPTIC_HEAVY_CLICK;
                 }
                 if (ringerMode == RINGER_NORMAL) {
-                    return HAPTIC_THREE_STAGE;
+                    return HAPTIC_DOUBLE_CLICK;
                 }
-                return HAPTIC_DEFAULT;
+                return HAPTIC_CLICK;
             default:
-                return HAPTIC_DEFAULT;
-        }
-    }
-
-    /** Stock's Oplus linear-motor strength for a haptic effect id (spec B.2.4). */
-    static int hapticStrengthFor(int effectId) {
-        switch (effectId) {
-            case HAPTIC_DEFAULT:
-                return HAPTIC_STRENGTH_DEFAULT;
-            case HAPTIC_ALERT_DOWN:
-            case HAPTIC_THREE_STAGE:
-                return HAPTIC_STRENGTH_RING;
-            default:
-                return 0;
+                return HAPTIC_CLICK;
         }
     }
 

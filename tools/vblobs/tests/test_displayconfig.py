@@ -4,7 +4,7 @@ import re
 import struct
 import unittest
 
-from vblobs.displayconfig import (
+from vblobs.vendors.oplus.displayconfig import (
     THERMAL_STATUSES,
     build,
     level_to_float,

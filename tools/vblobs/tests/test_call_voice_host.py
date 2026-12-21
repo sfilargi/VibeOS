@@ -21,38 +21,27 @@ class CallVoiceHostTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("OK (", r.stdout)
 
-    def test_manifest_injects_sound_privacy_and_qs_tile(self):
+    def test_manifest_registers_device_hardware_settings_and_qs_tile(self):
         root = ET.parse(os.path.join(CALL_VOICE, "AndroidManifest.xml")).getroot()
         app = root.find("application")
         self.assertIsNotNone(app)
 
-        # Settings > Sound & vibration + stock detail action + QS long-press
+        # Settings > Hardware (dynamic discovery) + QS long-press
         act = app.find("activity")
         self.assertIsNotNone(act)
         actions = {
             a.get(ANDROID_NS + "name")
             for a in act.findall("intent-filter/action")
         }
-        self.assertIn("com.android.settings.action.IA_SETTINGS", actions)
-        self.assertIn("oplus.intent.action.voice_nc_page_detail", actions)
+        self.assertIn("org.vibeos.settings.action.DEVICE_HARDWARE_SETTINGS", actions)
         self.assertIn("android.service.quicksettings.action.QS_TILE_PREFERENCES", actions)
 
         sound_cat = [
             m.get(ANDROID_NS + "value")
             for m in act.findall("meta-data")
-            if m.get(ANDROID_NS + "name") == "com.android.settings.category"
+            if m.get(ANDROID_NS + "name") == "org.vibeos.settings.category"
         ]
-        self.assertEqual(sound_cat, ["com.android.settings.category.ia.sound"])
-
-        # Settings > Privacy alias
-        alias = app.find("activity-alias")
-        self.assertIsNotNone(alias)
-        privacy_cat = [
-            m.get(ANDROID_NS + "value")
-            for m in alias.findall("meta-data")
-            if m.get(ANDROID_NS + "name") == "com.android.settings.category"
-        ]
-        self.assertEqual(privacy_cat, ["com.android.settings.category.ia.privacy"])
+        self.assertEqual(sound_cat, ["sound"])
 
         # Quick Settings tile
         svc = app.find("service")
@@ -67,7 +56,7 @@ class CallVoiceHostTests(unittest.TestCase):
         }
         self.assertIn("android.service.quicksettings.action.QS_TILE", tile_actions)
 
-    def test_app_guards_system_user_and_audio_delegates_cleanly(self):
+    def test_app_guards_system_user_and_mk_wires_controller(self):
         with open(os.path.join(CALL_VOICE, "src/org/vibeos/macan/callvoice/CallVoiceApp.java")) as f:
             self.assertIn("UserHandle.USER_SYSTEM", f.read())
 
@@ -75,9 +64,6 @@ class CallVoiceHostTests(unittest.TestCase):
             mk = f.read()
         self.assertIn("ro.vibeos.audio.call_voice_controller=true", mk)
         self.assertIn("VibeOSMacanCallVoice", mk)
-
-        with open(os.path.join(AUDIO, "src/org/vibeos/macan/audio/AudioController.java")) as f:
-            self.assertIn("ro.vibeos.audio.call_voice_controller", f.read())
 
     def test_controller_persists_headset_prefs_in_system_user_and_guards_notifications(self):
         with open(

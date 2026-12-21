@@ -1,10 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Host tests for perf-battery RAM Expansion UI logic and per-SKU ZRAM configuration:
-#   - vibeos_ramexpand_core (W7.9 RAM Expansion Settings logic, Rust)
-#   - zram_config.h (W7.9 per-SKU ZRAM & RAM Expansion -> mmd mapping)
-# (OxygenOS framework alarm/wakelock/battery-saver/low-power-brightness policies
-#  were removed in v37-aosp-policies in favour of unmodified AOSP.)
+# Host tests for per-SKU ZRAM configuration (zram_config.h -> AOSP mmd.zram.*).
 # Run in the build container:
 #   ./vos shell vendor/vibeos/devices/macan/perf-battery/tests/run.sh
 # `./vos test` runs it too (tools/vblobs/tests/test_perf_battery_host.py).
@@ -13,23 +9,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../../../../../.." && pwd)
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-
-rustc=""
-for cand in "$top"/prebuilts/rust-toolchain/linux-x86/1.96.0/bin/rustc \
-            "$top"/prebuilts/rust-toolchain/linux-x86/*/bin/rustc; do
-    if [ -x "$cand" ]; then
-        rustc="$cand"
-        break
-    fi
-done
-if [ -z "$rustc" ]; then
-    echo "ERROR: no in-tree rustc found to run vibeos_ramexpand_core tests" >&2
-    exit 1
-fi
-"$rustc" --edition=2024 --test -D warnings -D missing-docs \
-    "$here/../app/rust/core/src/lib.rs" \
-    -o "$out/vibeos_ramexpand_core_test"
-"$out/vibeos_ramexpand_core_test" --color=never
 
 cxx=""
 for cand in clang++ g++ "$top"/prebuilts/clang/host/linux-x86/clang-*/bin/clang++; do

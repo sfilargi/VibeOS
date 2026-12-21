@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- SPDX-License-Identifier: Apache-2.0 -->
-<resources>
-    <!-- VibeOS v5 window theme (black page, cream content, orange accent, dark system bars). -->
-    <style name="Theme.VibeOSAudio" parent="Theme.VibeOS" />
-</resources>

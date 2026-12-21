@@ -22,15 +22,6 @@ init_daemon_domain(horae)
 
 type horae_service, service_manager_type;
 add_service(horae, horae_service)
-allow system_server horae_service:service_manager find;
-
-# devices/macan/charging (system_app, as stock's Battery app): it registers its
-# IThermalStatusListener with horae (tx 1), which horae calls back with the thermal
-# level, and sends the screen state (tx 12). Stock has binder_call both ways and
-# horae_service in system_api_service; we grant only system_app the lookup.
-allow system_app horae_service:service_manager find;
-binder_call(system_app, horae)
-binder_call(horae, system_app)
 
 binder_use(horae)
 hwbinder_use(horae)

@@ -1,32 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- System UID (system_app), as stock's com.oplus.battery: the stock vendor policy lets
-     system_app find and call the charger HAL (vendor.oplus.hardware.charger.ICharger), and
-     the HAL trusts uid 1000. Persistent and directBootAware, so the charging features run
-     from early boot. See README. -->
+<!-- System UID (system_app): vendor policy lets system_app find and call
+     vendor.oplus.hardware.charger.ICharger/default, and the HAL trusts uid 1000.
+     Thin hardware shim for charging limit (80% default) and USB OTG power switch. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.vibeos.macan.charging"
     android:sharedUserId="android.uid.system">
 
-    <protected-broadcast android:name="oplus.intent.action.THERMAL_LEVEL_CHANGE" />
-    <protected-broadcast android:name="oplus.intent.action.THERMAL_THROTTLING_PW" />
-
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
-    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.TETHER_PRIVILEGED" />
-    <uses-permission android:name="android.permission.REAL_GET_TASKS" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW" />
-    <uses-permission android:name="android.permission.SHUTDOWN" />
-    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
-    <uses-permission android:name="oplus.permission.OPLUS_COMPONENT_SAFE" />
 
     <application
         android:name=".ChargingApp"
@@ -38,88 +22,43 @@
         android:allowBackup="false"
         android:supportsRtl="true">
 
-        <!-- Settings > Battery > "Battery health" (stock BatteryHealthActivity). -->
-        <activity
-            android:name=".HealthActivity"
-            android:label="@string/battery_health_title"
-            android:exported="true"
-            android:launchMode="singleTask"
-            android:taskAffinity="org.vibeos.macan.charging.health">
-            <intent-filter>
-                <action android:name="com.android.settings.action.IA_SETTINGS" />
-            </intent-filter>
-            <meta-data android:name="com.android.settings.category"
-                android:value="com.android.settings.category.ia.battery" />
-            <meta-data android:name="com.android.settings.title"
-                android:resource="@string/battery_health_title" />
-            <meta-data android:name="com.android.settings.order" android:value="100" />
-        </activity>
-
-        <!-- Settings > Battery > "Charging settings" (stock BatteryChargeActivity). -->
+        <!-- Settings > Hardware > "Charging & OTG" (discovered dynamically by RamsSettings). -->
         <activity
             android:name=".ChargeSettingsActivity"
             android:label="@string/charge_settings"
             android:exported="true"
             android:launchMode="singleTask"
-            android:taskAffinity="org.vibeos.macan.charging.charge">
+            android:taskAffinity="org.vibeos.macan.charging.settings">
             <intent-filter>
-                <action android:name="com.android.settings.action.IA_SETTINGS" />
+                <action android:name="org.vibeos.settings.action.DEVICE_HARDWARE_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <meta-data android:name="com.android.settings.category"
-                android:value="com.android.settings.category.ia.battery" />
-            <meta-data android:name="com.android.settings.title"
+            <meta-data
+                android:name="org.vibeos.settings.category"
+                android:value="hardware" />
+            <meta-data
+                android:name="org.vibeos.settings.title"
                 android:resource="@string/charge_settings" />
-            <meta-data android:name="com.android.settings.order" android:value="101" />
+            <meta-data
+                android:name="org.vibeos.settings.summary"
+                android:resource="@string/charge_settings_summary" />
+            <meta-data
+                android:name="org.vibeos.settings.order"
+                android:value="10" />
         </activity>
 
-        <!-- *#*#588#*#* (stock BatteryHealthSecretCodeActivity). -->
-        <activity
-            android:name=".BatteryInfoActivity"
-            android:label="@string/battery_health_secret_code_title"
-            android:exported="false" />
-
-        <!-- Settings > Connected devices > Connection preferences > "OTG connection". -->
-        <provider
-            android:name=".OtgSwitchProvider"
-            android:authorities="org.vibeos.macan.charging.otg"
+        <receiver
+            android:name=".BootReceiver"
+            android:directBootAware="true"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.android.settings.action.IA_SETTINGS" />
-            </intent-filter>
-        </provider>
-
-        <!-- Quick Settings "Bypass charging" (stock BypassChargeTile); not added by default. -->
-        <service
-            android:name=".BypassTileService"
-            android:label="@string/bypass_charge_mode_title"
-            android:icon="@drawable/ic_charging"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-                android:value="true" />
-        </service>
-
-        <receiver android:name=".BootReceiver" android:exported="false">
-            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
 
-        <!-- Protected broadcasts: only the system sends them. -->
-        <receiver android:name=".SecretCodeReceiver" android:exported="true">
-            <intent-filter>
-                <action android:name="android.telephony.action.SECRET_CODE" />
-                <data android:scheme="android_secret_code" android:host="588" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.provider.Telephony.SECRET_CODE" />
-                <data android:scheme="android_secret_code" android:host="588" />
-            </intent-filter>
-        </receiver>
-
-        <receiver android:name=".ActionReceiver" android:exported="false" />
+        <receiver
+            android:name=".ActionReceiver"
+            android:exported="false" />
     </application>
 </manifest>

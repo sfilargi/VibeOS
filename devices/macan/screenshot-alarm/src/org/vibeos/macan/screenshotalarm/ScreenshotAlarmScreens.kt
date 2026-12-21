@@ -31,17 +31,6 @@ import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.vibeTextStyle
 import org.vibeos.macan.screenshotalarm.res.R
 
-/** Immutable UI state for [ScreenshotSettingsScreen]. */
-data class ScreenshotSettingsUiState(
-    val threeFingerSwipeDown: Boolean = true,
-    val physicalKeysScreenshot: Boolean = true,
-    val hideSystemBar: Boolean = false,
-    val screenshotSound: Boolean = true,
-    val notifyAppListeners: Boolean = true,
-    val showPreviewWindow: Boolean = true,
-    val recordPrivacyProtection: Boolean = false,
-)
-
 /** Immutable UI state for [PowerOffAlarmSettingsScreen]. */
 data class PowerOffAlarmUiState(
     val enabled: Boolean = true,
@@ -49,85 +38,7 @@ data class PowerOffAlarmUiState(
 )
 
 /**
- * Settings > System > Gestures > "Screenshot & screen recording"
- * (and stock `oplus.intent.action.SCREENSHOT_SETTINGS`).
- *
- * Mirrors VibeOS v5 Settings sub-screens (`SetGestures` / `SetKeyboard` in
- * `vendor/vibeos/apps/Settings/src/org/vibeos/settings/SettingsV5SystemScreens.kt`).
- */
-@Composable
-fun ScreenshotSettingsScreen(
-    state: ScreenshotSettingsUiState,
-    onBack: () -> Unit = {},
-    onToggleThreeFingerSwipeDown: (Boolean) -> Unit = {},
-    onTogglePhysicalKeysScreenshot: (Boolean) -> Unit = {},
-    onToggleHideSystemBar: (Boolean) -> Unit = {},
-    onToggleScreenshotSound: (Boolean) -> Unit = {},
-    onToggleNotifyAppListeners: (Boolean) -> Unit = {},
-    onToggleShowPreviewWindow: (Boolean) -> Unit = {},
-    onToggleRecordPrivacyProtection: (Boolean) -> Unit = {},
-) {
-    ListScreen(
-        header = {
-            ScreenHeader(
-                title = stringResource(R.string.screenshot_settings_title),
-                nav = HeaderNav.back(onBack),
-                titleStyle = VibeTheme.type.titleMedium,
-            )
-        },
-    ) {
-        SectionLabel(stringResource(R.string.setting_category_gestures), top = 8.dp)
-        WrappingSwitchRow(
-            title = stringResource(R.string.setting_three_fingers_title_capture),
-            subtitle = stringResource(R.string.setting_three_fingers_summary),
-            checked = state.threeFingerSwipeDown,
-            onCheckedChange = onToggleThreeFingerSwipeDown,
-        )
-        WrappingSwitchRow(
-            title = stringResource(R.string.setting_physical_keys_title),
-            subtitle = stringResource(R.string.setting_physical_keys_summary),
-            checked = state.physicalKeysScreenshot,
-            onCheckedChange = onTogglePhysicalKeysScreenshot,
-        )
-
-        SectionLabel(stringResource(R.string.setting_category_privacy_and_notify))
-        WrappingSwitchRow(
-            title = stringResource(R.string.setting_title_hide_system_bar),
-            checked = state.hideSystemBar,
-            onCheckedChange = onToggleHideSystemBar,
-        )
-        WrappingSwitchRow(
-            title = stringResource(R.string.setting_screenshot_prompt_sound),
-            checked = state.screenshotSound,
-            onCheckedChange = onToggleScreenshotSound,
-        )
-        WrappingSwitchRow(
-            title = stringResource(R.string.settings_screenshot_detect_notify_title),
-            subtitle = stringResource(R.string.settings_screenshot_detect_notify_summary),
-            checked = state.notifyAppListeners,
-            onCheckedChange = onToggleNotifyAppListeners,
-        )
-
-        SectionLabel(stringResource(R.string.setting_category_preview))
-        WrappingSwitchRow(
-            title = stringResource(R.string.setting_title_screenshot_preview),
-            subtitle = stringResource(R.string.setting_sub_title_screenshot_preview),
-            checked = state.showPreviewWindow,
-            onCheckedChange = onToggleShowPreviewWindow,
-        )
-
-        SectionLabel(stringResource(R.string.setting_category_screen_recording))
-        WrappingSwitchRow(
-            title = stringResource(R.string.record_privacy_protection_title),
-            subtitle = stringResource(R.string.record_privacy_protection_summary),
-            checked = state.recordPrivacyProtection,
-            onCheckedChange = onToggleRecordPrivacyProtection,
-        )
-    }
-}
-
-/**
- * Settings > System > "Power-off alarm".
+ * Settings > Hardware > "Power-off alarm".
  *
  * Mirrors VibeOS v5 Settings sub-screens (`SetLocation` / `SetDateTime` in
  * `vendor/vibeos/apps/Settings/src/org/vibeos/settings/SettingsV5SystemScreens.kt`).

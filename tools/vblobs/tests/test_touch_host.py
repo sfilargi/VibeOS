@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Runs the touch app's Rust host tests (devices/macan/touch/tests) with the tree's rustc."""
-import glob
+"""Runs the trimmed touch HAL shim's Java host tests (devices/macan/touch/tests)."""
 import os
 import subprocess
 import unittest
@@ -9,25 +8,33 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.abspath(os.path.join(HERE, "../../../../.."))
 TOUCH_DIR = os.path.join(TOP, "vendor/vibeos/devices/macan/touch")
 RUN = os.path.join(TOUCH_DIR, "tests/run.sh")
-RUSTC = sorted(glob.glob(os.path.join(TOP, "prebuilts/rust-toolchain/linux-x86/*/bin/rustc")))
+JAVAC = os.path.join(TOP, "prebuilts/jdk/jdk21/linux-x86/bin/javac")
 
 
 class TouchHostTests(unittest.TestCase):
-    @unittest.skipUnless(RUSTC and os.path.exists(RUN),
-                         "needs the source tree's rustc")
-    def test_rust_core(self):
+    @unittest.skipUnless(os.path.exists(JAVAC) and os.path.exists(RUN),
+                         "needs the source tree's JDK")
+    def test_junit(self):
         r = subprocess.run(["bash", RUN], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("test result: ok.", r.stdout)
-        self.assertIn("0 failed", r.stdout)
+        self.assertIn("OK (", r.stdout)
 
-    def test_rust_rewrite_invariants(self):
-        # All four core Java files and their Java tests are removed; logic lives in Rust.
-        self.assertFalse(os.path.exists(os.path.join(TOUCH_DIR, "core")))
-        self.assertFalse(os.path.exists(os.path.join(TOUCH_DIR, "tests/src")))
+    def test_thin_hal_shim_invariants(self):
+        # OxygenOS drawn gestures, mistouch XML, rainstorm, and Settings UI removed.
+        for deleted in (
+            "rust",
+            "robotests",
+            "src/org/vibeos/macan/touch/DrawnGestures.java",
+            "src/org/vibeos/macan/touch/TouchModes.java",
+            "src/org/vibeos/macan/touch/LiftToWake.java",
+            "src/org/vibeos/macan/touch/PalmToSleep.java",
+            "src/org/vibeos/macan/touch/ScreenOffGesturesActivity.kt",
+        ):
+            self.assertFalse(os.path.exists(os.path.join(TOUCH_DIR, deleted)), deleted)
+
         with open(os.path.join(TOUCH_DIR, "Android.bp"), "r", encoding="utf-8") as f:
             bp = f.read()
-        self.assertIn("libvibeos_touch_jni", bp)
-        self.assertIn("libvibeos_touch_core", bp)
-        self.assertIn("libvibeos_touch_core_test", bp)
-        self.assertNotIn("VibeOSMacanTouchCore", bp)
+        self.assertIn("VibeOSMacanTouch", bp)
+        self.assertIn("VibeOSMacanTouchCore", bp)
+        self.assertIn("VibeOSMacanTouchFrameworkRes", bp)
+        self.assertNotIn("libvibeos_touch_jni", bp)

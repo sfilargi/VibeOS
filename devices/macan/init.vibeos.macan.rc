@@ -26,16 +26,12 @@ on property:ro.boot.vendor.qspa.modem=disabled && property:persist.vendor.radio.
 on property:persist.vendor.usb.config=diag,serial_cdev,rmnet,dpl,qdss,adb && property:ro.build.type=userdebug
     setprop persist.vendor.usb.config adb
 
-# Charging (devices/macan/charging): the charger nodes stock's own system init.rc
-# (/system/etc/init/hw/init.rc) hands to system, at the same three points. The charger
-# HAL writes them on our app's behalf (OTG switch, thermal cool-down, super endurance);
-# without these lines they stay root-owned. Stock has no chmod for them.
+# Charging (devices/macan/charging): charger nodes the ICharger HAL writes on our
+# thin hardware shim's behalf (OTG switch and charging-limit control).
 on init
     chown system system /sys/class/oplus_chg/battery/cool_down
     chown system system /sys/class/oplus_chg/battery/mmi_charging_enable
     chown system system /sys/class/oplus_chg/usb/otg_switch
-    chown system system /sys/class/oplus_chg/common/super_endurance_mode_count
-    chown system system /sys/class/oplus_chg/common/super_endurance_mode_status
 
 on boot
     chown system system /sys/class/power_supply/battery/cool_down
@@ -43,15 +39,11 @@ on boot
     chown system system /sys/class/oplus_chg/battery/cool_down
     chown system system /sys/class/oplus_chg/battery/mmi_charging_enable
     chown system system /sys/class/oplus_chg/usb/otg_switch
-    chown system system /sys/class/oplus_chg/common/super_endurance_mode_count
-    chown system system /sys/class/oplus_chg/common/super_endurance_mode_status
 
 on property:sys.boot_completed=1
     chown system system /sys/class/oplus_chg/battery/cool_down
     chown system system /sys/class/oplus_chg/battery/mmi_charging_enable
     chown system system /sys/class/oplus_chg/usb/otg_switch
-    chown system system /sys/class/oplus_chg/common/super_endurance_mode_count
-    chown system system /sys/class/oplus_chg/common/super_endurance_mode_status
 
 # Qualcomm QMS telemetry/data-collection kill switch. Stock /vendor/bin/qms reads
 # persist.vendor.data.qms.qhcp.dcdisable once at startup in DCImpl::_DeferredInitialize

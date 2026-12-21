@@ -149,9 +149,34 @@ done < "$w/prebuilts.tsv"
   echo "of the fetchable upstream revisions pinned in manifest.xml (AOSP,"
   echo "OpenEUICC, StavFido2, and zxing-android-embedded)."
   echo
-  echo "The kernel and the vendor, odm and firmware images are OnePlus's"
-  echo "unmodified stock binaries from CPH2771_17.0.1.200EX01. OnePlus publishes"
-  echo "its kernel source at https://github.com/OnePlusOSS."
+  dev_json="$src/vendor/vibeos/devices/$dev/device.json"
+  if [ -f "$dev_json" ]; then
+    readarray -t _meta < <(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+oem = d.get("vendor_name") or d.get("oem", "").capitalize() or "the OEM"
+build = (d.get("stock") or {}).get("build", "")
+url = (d.get("stock") or {}).get("kernel_source_url", "")
+print(oem)
+print(build)
+print(url)
+' "$dev_json")
+    _oem="${_meta[0]}"
+    _stock_build="${_meta[1]}"
+    _kernel_url="${_meta[2]}"
+    if [ -n "$_stock_build" ]; then
+      echo "The kernel and the vendor, odm and firmware images are ${_oem}'s"
+      echo -n "unmodified stock binaries from ${_stock_build}."
+    else
+      echo -n "The kernel and the vendor, odm and firmware images are ${_oem}'s unmodified stock binaries."
+    fi
+    if [ -n "$_kernel_url" ]; then
+      echo " ${_oem} publishes"
+      echo "its kernel source at ${_kernel_url}."
+    else
+      echo
+    fi
+  fi
 } > "$w/$name/README.txt"
 if [ -f "$dir/images/boot.img" ]; then
   echo "Stock boot.img in this release: sha256 $(sha256sum < "$dir/images/boot.img" | cut -d' ' -f1)" >> "$w/$name/README.txt"

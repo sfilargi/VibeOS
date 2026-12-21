@@ -25,8 +25,7 @@ import org.vibeos.rams.screenshot.RamsScreenshotRule
 
 /**
  * Robolectric Native Graphics (RNG) behavior and screenshot tests for
- * [ScreenshotSettingsScreen] and [PowerOffAlarmSettingsScreen] at OnePlus 15R (`macan`)
- * geometry (`1272 x 2800 px` @ `480 dpi` / `424 x 933 dp`).
+ * [PowerOffAlarmSettingsScreen] at OnePlus 15R (`macan`) geometry.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -35,48 +34,6 @@ class ScreenshotAlarmRoboTest {
 
     @get:Rule
     val screenshotRule = RamsScreenshotRule()
-
-    @Test
-    fun screenshotSettingsScreen_rendersAndTogglesAllSwitches() {
-        var state by mutableStateOf(ScreenshotSettingsUiState())
-        var backClicks = 0
-
-        screenshotRule.composeRule.setContent {
-            VibeTheme {
-                ScreenshotSettingsScreen(
-                    state = state,
-                    onBack = { backClicks++ },
-                    onToggleThreeFingerSwipeDown = { state = state.copy(threeFingerSwipeDown = it) },
-                    onTogglePhysicalKeysScreenshot = { state = state.copy(physicalKeysScreenshot = it) },
-                    onToggleHideSystemBar = { state = state.copy(hideSystemBar = it) },
-                    onToggleScreenshotSound = { state = state.copy(screenshotSound = it) },
-                    onToggleNotifyAppListeners = { state = state.copy(notifyAppListeners = it) },
-                    onToggleShowPreviewWindow = { state = state.copy(showPreviewWindow = it) },
-                    onToggleRecordPrivacyProtection = { state = state.copy(recordPrivacyProtection = it) },
-                )
-            }
-        }
-
-        val rule = screenshotRule.composeRule
-        rule.onNodeWithText("Screenshot & screen recording").assertIsDisplayed()
-        rule.onNodeWithText("3-finger swipe down").assertIsDisplayed()
-        rule.onNodeWithText("Power + Volume Down buttons").assertIsDisplayed()
-        rule.onNodeWithText("Hide status bar & navigation bar").assertIsDisplayed()
-        rule.onNodeWithText("Screenshot sound").assertIsDisplayed()
-        rule.onNodeWithText("Screenshot notifications").assertIsDisplayed()
-
-        rule.onNodeWithContentDescription("3-finger swipe down").performClick()
-        assertFalse(state.threeFingerSwipeDown)
-
-        rule.onNodeWithContentDescription("Hide status bar & navigation bar").performClick()
-        assertTrue(state.hideSystemBar)
-
-        rule.onNodeWithContentDescription("Screenshot sound").performClick()
-        assertFalse(state.screenshotSound)
-
-        rule.onNodeWithContentDescription("Back").performClick()
-        assertEquals(1, backClicks)
-    }
 
     @Test
     fun powerOffAlarmSettingsScreen_rendersAndTogglesSwitch() {
@@ -124,19 +81,6 @@ class ScreenshotAlarmRoboTest {
     @Test
     fun captureV5DeviceScreenScreenshots() {
         val outDir = RamsScreenshotRule.resolveV5CaptureDir()
-
-        screenshotRule.composeRule.mainClock.autoAdvance = false
-        val screenshotBmp = screenshotRule.captureV5Screen(
-            name = "ScreenshotSettings",
-            outputDir = outDir,
-        ) {
-            VibeTheme {
-                ScreenshotSettingsScreen(state = ScreenshotSettingsUiState())
-            }
-        }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, screenshotBmp.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, screenshotBmp.height)
-        screenshotBmp.recycle()
 
         screenshotRule.composeRule.mainClock.autoAdvance = false
         val alarmArmedBmp = screenshotRule.captureV5Screen(

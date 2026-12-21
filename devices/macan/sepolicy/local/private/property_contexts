@@ -1,22 +1,14 @@
 # QTI IZat system location properties (stock system_ext_property_contexts).
 vendor.sys.location.                         u:object_r:vendor_sys_location_prop:s0
 persist.vendor.sys.location.                 u:object_r:vendor_sys_location_prop:s0
-# NFC vendor extension and Secure Element compat properties (nfc-se/W6.14-W6.16).
-ro.oplus.nfc.hce_accesscard                  u:object_r:exported_system_prop:s0
-persist.sys.nfc.chip_name                    u:object_r:vibeos_nfc_prop:s0
-persist.sys.oplus.nfc.                       u:object_r:vibeos_nfc_prop:s0
-ro.vibeos.se.                                u:object_r:vibeos_se_prop:s0
-persist.vibeos.se.                           u:object_r:vibeos_se_prop:s0
-# Screenshot, screen recorder privacy, and power-off alarm (screenshot-alarm/).
-ro.vibeos.screenshot_alarm.                  u:object_r:exported_system_prop:s0
+# Power-off alarm properties (screenshot-alarm/).
 sys.vibeos.alarm_boot                        u:object_r:vibeos_poweroff_alarm_prop:s0
 sys.power_off_alarm                          u:object_r:vibeos_poweroff_alarm_prop:s0
 persist.sys.poweralarm.time                  u:object_r:vibeos_poweroff_alarm_prop:s0
 persist.sys.unified_poweroffalarm            u:object_r:vibeos_poweroff_alarm_prop:s0
-# Per-SKU ZRAM and RAM Expansion properties (perf-battery/W7.9).
-persist.sys.oplus.nandswap                   u:object_r:vibeos_zram_prop:s0
+# Per-SKU ZRAM staging properties (perf-battery/).
 sys.vibeos.zram.                             u:object_r:vibeos_zram_boot_prop:s0
-# Face unlock compat/fill-light and orientation solution properties (face-rotate/, face-filllight/).
+# Face unlock HAL compat and sensors HAL wrapper properties (face-rotate/, sensors/).
 ro.vibeos.face.                              u:object_r:exported_system_prop:s0
 ro.vibeos.sensor.                            u:object_r:exported_system_prop:s0
 # Display brightness slider and SurfaceFlinger vendor render-intent pairing (display/).
