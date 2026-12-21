@@ -6,8 +6,10 @@ Owner, 2026-12-20: "make all halos 2dp max". A halo is a black box-shadow
 mockups' 20 dp / 14 dp halo, a drop target pill's halo dimmed the outline of the pill 12 dp
 beside it on Home.
 
-Every literal size given to a halo or a drop shadow in VibeOS Kotlin and in the Passwords
-patches must keep blur + spread <= 2 dp. Sizes passed as HaloSize constants are checked through
+Every literal size given to a halo or a drop shadow in VibeOS Kotlin, the platform patches and
+the Passwords patches must keep blur + spread <= 2 dp. (Browser's bars live in the Browser repo on
+dev1; owner 2026-12-20: "Just make it no halo at all for browser", so Browser has none since
+APK #15.) Sizes passed as HaloSize constants are checked through
 HaloSize itself.
 """
 from __future__ import annotations
@@ -44,6 +46,7 @@ def _sources() -> list[pathlib.Path]:
         if "test" not in p.name.lower() and "/out/" not in str(p)
     ]
     files += sorted((REPO_ROOT / "bitwarden" / "patches").glob("*.patch"))
+    files += sorted((REPO_ROOT / "patches").rglob("*.patch"))
     return files
 
 
