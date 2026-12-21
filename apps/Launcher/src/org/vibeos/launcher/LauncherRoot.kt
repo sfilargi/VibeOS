@@ -84,6 +84,8 @@ fun LauncherRoot(
     notificationDots: NotificationDotState = NotificationDotState(),
     onLaunchWorkspaceApp: (WorkspaceItem.App, Rect?) -> Unit = { _, _ -> },
     onOpenAppInfo: (WorkspaceItem.App) -> Unit = {},
+    canUninstall: (WorkspaceItem.App) -> Boolean = { false },
+    onUninstallApp: (WorkspaceItem.App) -> Unit = {},
     onMoveItem: (
         itemId: Long,
         targetContainer: Int,
@@ -318,6 +320,8 @@ fun LauncherRoot(
                     onLaunchApp = onLaunchWorkspaceApp,
                     onOpenFolder = { folder -> openFolderId = folder.id },
                     onOpenAppInfo = onOpenAppInfo,
+                    canUninstall = canUninstall,
+                    onUninstallApp = onUninstallApp,
                     onMoveItem = onMoveItem,
                     onRemoveItem = onRemoveItem,
                     onResizeWidget = onResizeWidget,

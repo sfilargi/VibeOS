@@ -26,6 +26,7 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     "$here/../src/org/vibeos/launcher/LauncherCatalogSpec.kt" \
     "$here/../src/org/vibeos/launcher/WallpaperContrastSpec.kt" \
     "$here/../src/org/vibeos/launcher/workspace/WorkspaceSpec.kt" \
+    "$here/../src/org/vibeos/launcher/workspace/UninstallSpec.kt" \
     "$here/../src/org/vibeos/launcher/notifications/NotificationDotSpec.kt" \
     "$here/../src/org/vibeos/launcher/search/HomeSearchSpec.kt" \
     "$here/../src/org/vibeos/launcher/places/PlacesSpec.kt" \
@@ -39,6 +40,7 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     org.vibeos.launcher.LauncherCatalogSpecTest \
     org.vibeos.launcher.WallpaperContrastSpecTest \
     org.vibeos.launcher.WorkspaceSpecTest \
+    org.vibeos.launcher.UninstallSpecTest \
     org.vibeos.launcher.NotificationDotSpecTest \
     org.vibeos.launcher.HomeSearchSpecTest \
     org.vibeos.launcher.PlacesSpecTest \

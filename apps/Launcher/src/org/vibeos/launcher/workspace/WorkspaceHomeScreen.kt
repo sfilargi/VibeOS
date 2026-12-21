@@ -125,6 +125,8 @@ class ExternalDragBridge {
 sealed class DragHoverTarget {
     data object Remove : DragHoverTarget()
     data object AppInfo : DragHoverTarget()
+    /** Launcher3 `SecondaryDropTarget` (UNINSTALL): only for apps the user may uninstall. */
+    data object Uninstall : DragHoverTarget()
     data object Resize : DragHoverTarget()
     data class DockSlot(val slot: Int, val mergeFolder: Boolean) : DragHoverTarget()
     data class DesktopCell(
@@ -138,7 +140,7 @@ sealed class DragHoverTarget {
 /**
  * VibeOS v5 free-placement Home screen with multi-page workspace grid, fixed bottom dock
  * (`BottomFloating` look), floating bottom search pill (`FloatingSearchPill`), drag-and-drop
- * (`Remove` / `App info` / `Resize`), folders, and Android AppWidgets.
+ * (`Remove` / `Uninstall` / `App info` / `Resize`), folders, and Android AppWidgets.
  *
  * Behaviour ported from AOSP Launcher3 (`Workspace.java`, `CellLayout.java`,
  * `LauncherDragController.java`, `DeleteDropTarget.java`, `SecondaryDropTarget.java`,
@@ -150,6 +152,13 @@ fun WorkspaceHomeScreen(
     onLaunchApp: (WorkspaceItem.App, Rect?) -> Unit,
     onOpenFolder: (WorkspaceItem.Folder) -> Unit,
     onOpenAppInfo: (WorkspaceItem.App) -> Unit,
+    /**
+     * Whether [onUninstallApp] may be offered for this app: Launcher3
+     * `SecondaryDropTarget.supportsDrop` (not a system app, uninstall not restricted for the user).
+     */
+    canUninstall: (WorkspaceItem.App) -> Boolean = { false },
+    /** Starts the platform uninstall confirmation (Launcher3 `SecondaryDropTarget.performUninstall`). */
+    onUninstallApp: (WorkspaceItem.App) -> Unit = {},
     onMoveItem: (
         itemId: Long,
         targetContainer: Int,
@@ -205,6 +214,7 @@ fun WorkspaceHomeScreen(
     var dockBounds by remember { mutableStateOf(ComposeRect.Zero) }
     var removeBounds by remember { mutableStateOf(ComposeRect.Zero) }
     var appInfoBounds by remember { mutableStateOf(ComposeRect.Zero) }
+    var uninstallBounds by remember { mutableStateOf(ComposeRect.Zero) }
     var resizeBounds by remember { mutableStateOf(ComposeRect.Zero) }
 
     val draggingNow = activeDrag != null
@@ -240,6 +250,13 @@ fun WorkspaceHomeScreen(
     fun resolveHoverTarget(drag: ActiveHomeDrag, pointer: Offset): DragHoverTarget? {
         if (removeBounds != ComposeRect.Zero && removeBounds.contains(pointer)) {
             return DragHoverTarget.Remove
+        }
+        if (drag.item is WorkspaceItem.App &&
+            uninstallBounds != ComposeRect.Zero &&
+            uninstallBounds.contains(pointer) &&
+            canUninstall(drag.item)
+        ) {
+            return DragHoverTarget.Uninstall
         }
         if (drag.item is WorkspaceItem.App &&
             !drag.isExternalFromDrawer &&
@@ -296,6 +313,14 @@ fun WorkspaceHomeScreen(
                     onCancelDrawerApp()
                 } else {
                     onRemoveItem(drag.item.id)
+                }
+            }
+            is DragHoverTarget.Uninstall -> {
+                // Launcher3 SecondaryDropTarget: the item stays where it was; the platform
+                // confirmation decides, and WorkspaceRepository prunes the package once removed.
+                if (drag.isExternalFromDrawer) onCancelDrawerApp()
+                if (drag.item is WorkspaceItem.App) {
+                    onUninstallApp(drag.item)
                 }
             }
             is DragHoverTarget.AppInfo -> {
@@ -645,7 +670,9 @@ fun WorkspaceHomeScreen(
                 drag = drag,
                 onRemoveBounds = { removeBounds = it },
                 onAppInfoBounds = { appInfoBounds = it },
+                onUninstallBounds = { uninstallBounds = it },
                 onResizeBounds = { resizeBounds = it },
+                showUninstall = (drag.item as? WorkspaceItem.App)?.let(canUninstall) == true,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = VibeTheme.dimens.headerTop, start = margin, end = margin),
@@ -1165,10 +1192,13 @@ private fun HomeDropTargetsBar(
     onAppInfoBounds: (ComposeRect) -> Unit,
     onResizeBounds: (ComposeRect) -> Unit,
     modifier: Modifier = Modifier,
+    onUninstallBounds: (ComposeRect) -> Unit = {},
+    showUninstall: Boolean = false,
 ) {
     val removeLabel = if (drag.isExternalFromDrawer) "Cancel" else "Remove"
     val removeHovered = drag.hoverTarget is DragHoverTarget.Remove
     val appInfoHovered = drag.hoverTarget is DragHoverTarget.AppInfo
+    val uninstallHovered = drag.hoverTarget is DragHoverTarget.Uninstall
     val resizeHovered = drag.hoverTarget is DragHoverTarget.Resize
 
     Row(
@@ -1176,12 +1206,24 @@ private fun HomeDropTargetsBar(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Launcher3: Remove/Cancel is a cross (ic_remove_no_shadow), Uninstall a bin
+        // (ic_uninstall_no_shadow), so the two never look alike.
         DropTargetPill(
             text = removeLabel,
-            icon = VibeIcons.Trash,
+            icon = VibeIcons.Close,
             hovered = removeHovered,
             modifier = Modifier.onGloballyPositioned { onRemoveBounds(it.boundsInRoot()) },
         )
+        if (drag.item is WorkspaceItem.App && showUninstall) {
+            DropTargetPill(
+                text = "Uninstall",
+                icon = VibeIcons.Trash,
+                hovered = uninstallHovered,
+                modifier = Modifier.onGloballyPositioned { onUninstallBounds(it.boundsInRoot()) },
+            )
+        } else {
+            onUninstallBounds(ComposeRect.Zero)
+        }
         if (drag.item is WorkspaceItem.App && !drag.isExternalFromDrawer) {
             DropTargetPill(
                 text = "App info",
@@ -1218,14 +1260,15 @@ private fun DropTargetPill(
     val inkColor = if (hovered) colors.accent else colors.content
     Row(
         modifier = modifier
+            // Label the whole pill (outline included), like a Launcher3 ButtonDropTarget view.
+            .semantics { contentDescription = text }
             .blackHalo(shape, blur = HaloSize.Default.blur, spread = HaloSize.Default.spread)
             .height(44.dp)
             .clip(shape)
             .background(colors.background)
             .vibeOutline(shape, color = strokeColor)
             .padding(cssBorderInset())
-            .padding(horizontal = 16.dp)
-            .semantics { contentDescription = text },
+            .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

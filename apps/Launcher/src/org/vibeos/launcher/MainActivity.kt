@@ -9,9 +9,12 @@ import android.app.StatusBarManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherApps
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
+import android.os.UserManager
 import android.provider.Settings as AndroidSettings
 import android.util.Log
 import android.view.View
@@ -37,6 +40,7 @@ import org.vibeos.launcher.widgets.PendingWidgetAdd
 import org.vibeos.launcher.widgets.SystemWidgetManagerFacade
 import org.vibeos.launcher.widgets.WidgetManagerFacade
 import org.vibeos.launcher.widgets.WidgetProviderItem
+import org.vibeos.launcher.workspace.UninstallSpec
 import org.vibeos.launcher.workspace.WorkspaceItem
 import org.vibeos.launcher.workspace.WorkspaceRepository
 
@@ -188,6 +192,8 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
                 onLaunchApp = { app, bounds -> launchFromTile(app, bounds) },
                 onLaunchWorkspaceApp = { item, bounds -> launchWorkspaceApp(item, allApps, bounds) },
                 onOpenAppInfo = { item -> openAppInfo(item, allApps) },
+                canUninstall = { item -> canUninstall(item, allApps) },
+                onUninstallApp = { item -> uninstallApp(item, allApps) },
                 onMoveItem = { itemId, container, screen, x, y, merge ->
                     workspaceRepository.moveItem(itemId, container, screen, x, y, merge)
                 },
@@ -499,6 +505,54 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
             startActivity(fallback)
         } catch (e: RuntimeException) {
             Log.w(TAG, "Failed to open App info for ${item.packageName}", e)
+        }
+    }
+
+    private fun matchInstalled(item: WorkspaceItem.App, allApps: List<InstalledApp>): InstalledApp? =
+        allApps.firstOrNull {
+            it.packageName == item.packageName && it.userSerialNumber == item.userSerialNumber
+        }
+
+    /** Launcher3 `SecondaryDropTarget.supportsDrop` (see [UninstallSpec]). */
+    private fun canUninstall(item: WorkspaceItem.App, allApps: List<InstalledApp>): Boolean {
+        val matched = matchInstalled(item, allApps) ?: return false
+        val info = try {
+            getSystemService(LauncherApps::class.java)
+                ?.resolveActivity(Intent().setComponent(matched.componentName), matched.userHandle)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Cannot resolve ${item.packageName} for uninstall", e)
+            null
+        }
+        val restrictions = getSystemService(UserManager::class.java)?.getUserRestrictions(matched.userHandle)
+        return UninstallSpec.canUninstall(
+            resolves = info != null,
+            isSystemApp = info != null && (info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
+            isPrivateProfile = matched.isPrivateProfile,
+            uninstallRestricted = restrictions != null && (
+                restrictions.getBoolean(UserManager.DISALLOW_APPS_CONTROL, false) ||
+                    restrictions.getBoolean(UserManager.DISALLOW_UNINSTALL_APPS, false)
+                ),
+        )
+    }
+
+    /**
+     * Launcher3 `SecondaryDropTarget.performUninstall`: the platform's ACTION_DELETE confirmation
+     * (PackageInstaller) asks the user; Home prunes the icon once the package is gone.
+     */
+    private fun uninstallApp(item: WorkspaceItem.App, allApps: List<InstalledApp>) {
+        val matched = matchInstalled(item, allApps)
+        if (matched == null || !canUninstall(item, allApps)) {
+            Log.w(TAG, "Uninstall not offered for ${item.packageName}")
+            return
+        }
+        val intent = Intent(Intent.ACTION_DELETE)
+            .setData(Uri.fromParts("package", matched.packageName, matched.className))
+            .putExtra(Intent.EXTRA_USER, matched.userHandle)
+            .setFlags(UninstallSpec.DELETE_INTENT_FLAGS)
+        try {
+            startActivity(intent)
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "Failed to start uninstall for ${item.packageName}", e)
         }
     }
 

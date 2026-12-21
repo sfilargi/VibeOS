@@ -8,6 +8,8 @@
 
     <!-- Read the full installed app catalog across profiles via LauncherApps. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Uninstall drop target: ACTION_DELETE confirmation (Launcher3 AndroidManifest-common.xml). -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- Show the next calendar commitment on the Home face (pre-granted in default-permissions). -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Search contacts from the Home bottom search bar (pre-granted, user-revocable). -->

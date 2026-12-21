@@ -12,6 +12,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.hasText
@@ -42,6 +44,7 @@ import org.vibeos.launcher.widgets.WidgetPickerScreen
 import org.vibeos.launcher.widgets.WidgetProviderItem
 import org.vibeos.launcher.workspace.ActiveHomeDrag
 import org.vibeos.launcher.workspace.DragHoverTarget
+import org.vibeos.launcher.workspace.ExternalDragBridge
 import org.vibeos.launcher.workspace.FolderOverlay
 import org.vibeos.launcher.workspace.HomeOptionsOverlay
 import org.vibeos.launcher.workspace.WorkspaceConstants
@@ -194,6 +197,99 @@ class FreeHomeInteractionTest {
         val rule = screenshotRule.composeRule
         rule.onNodeWithContentDescription("Remove").assertIsDisplayed()
         rule.onNodeWithContentDescription("App info").assertIsDisplayed()
+    }
+
+    /**
+     * Launcher3 `SecondaryDropTarget`: "Uninstall" is offered only for apps that can be
+     * uninstalled, and dropping a drawer drag on it starts the uninstall for that app.
+     */
+    @Test
+    fun uninstallTargetShownOnlyForUninstallableAppsAndDropStartsUninstall() {
+        val apps = sampleInstalledApps()
+        val fennec = apps.first { it.packageName == "org.mozilla.fennec_fdroid" }
+        val mail = apps.first { it.packageName == "org.vibeos.mail" }
+        val bridge = ExternalDragBridge()
+        var uninstalled: WorkspaceItem.App? = null
+        var appInfoOpened = false
+        val rule = screenshotRule.composeRule
+        rule.setContent {
+            VibeTheme {
+                WorkspaceHomeScreen(
+                    workspace = seededWorkspace(),
+                    onLaunchApp = { _, _ -> },
+                    onOpenFolder = {},
+                    onOpenAppInfo = { appInfoOpened = true },
+                    canUninstall = { it.packageName == fennec.packageName },
+                    onUninstallApp = { uninstalled = it },
+                    onMoveItem = { _, _, _, _, _, _ -> },
+                    onRemoveItem = {},
+                    onResizeWidget = { _, _, _, _, _ -> },
+                    onOpenHomeOptions = {},
+                    onOpenSearch = {},
+                    externalDragBridge = bridge,
+                )
+            }
+        }
+
+        // A built-in app: Remove/Cancel only, no Uninstall.
+        rule.runOnIdle { bridge.start(mail, Offset(620f, 1400f)) }
+        rule.onNodeWithContentDescription("Cancel").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Uninstall").assertDoesNotExist()
+        rule.runOnIdle { bridge.cancel() }
+        rule.waitForIdle()
+
+        // A user-installed app: Uninstall appears; dropping on it uninstalls that app.
+        val start = Offset(620f, 1400f)
+        rule.runOnIdle { bridge.start(fennec, start) }
+        val pill = rule.onNodeWithContentDescription("Uninstall")
+        pill.assertIsDisplayed()
+        val target = pill.fetchSemanticsNode().boundsInRoot.center
+        rule.runOnIdle { bridge.moveBy(target - start) }
+        rule.runOnIdle { bridge.end() }
+        rule.waitForIdle()
+        assertEquals(fennec.packageName, uninstalled?.packageName)
+        assertTrue(!appInfoOpened)
+        rule.onNodeWithContentDescription("Uninstall").assertDoesNotExist()
+    }
+
+    /**
+     * Owner 2026-12-20: a pill's halo dimmed the right end of the Remove pill next to it. With
+     * every halo 2 dp max, each drop target pill's outline is equally bright at both ends.
+     */
+    @Test
+    fun dropTargetPillsAreNotDimmedByTheirNeighboursHalo() {
+        val workspace = seededWorkspace()
+        val mail = workspace.desktopItems(0).filterIsInstance<WorkspaceItem.App>().first { it.title == "Mail" }
+        val rule = screenshotRule.composeRule
+        rule.setContent {
+            VibeTheme {
+                WorkspaceHomeScreen(
+                    workspace = workspace,
+                    onLaunchApp = { _, _ -> },
+                    onOpenFolder = {},
+                    onOpenAppInfo = {},
+                    canUninstall = { true },
+                    onMoveItem = { _, _, _, _, _, _ -> },
+                    onRemoveItem = {},
+                    onResizeWidget = { _, _, _, _, _ -> },
+                    onOpenHomeOptions = {},
+                    onOpenSearch = {},
+                    externalDrag = ActiveHomeDrag(item = mail, pointerInRoot = Offset(620f, 1400f)),
+                )
+            }
+        }
+        val pixels = rule.onRoot().captureToImage().toPixelMap()
+        for (label in listOf("Remove", "Uninstall", "App info")) {
+            val pill = rule.onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot
+            val y = pill.center.y.toInt()
+            fun brightest(x0: Int, x1: Int): Float =
+                (x0 until x1).maxOf { x -> pixels[x, y].let { it.red + it.green + it.blue } }
+            val band = 8
+            val left = brightest(pill.left.toInt(), pill.left.toInt() + band)
+            val right = brightest(pill.right.toInt() - band, pill.right.toInt())
+            assertTrue("$label outline missing on the left ($left)", left > 1.5f)
+            assertEquals("$label outline dimmed by a neighbouring halo", left, right, 0.03f)
+        }
     }
 
     @Test
