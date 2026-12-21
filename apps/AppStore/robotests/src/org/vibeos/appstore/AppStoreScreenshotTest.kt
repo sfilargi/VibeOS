@@ -117,6 +117,8 @@ class AppStoreScreenshotTest {
             "search and your saved places stay on the phone.",
         authorName = "Atlas contributors",
         antiFeatures = emptyList(),
+        sourceRepoId = FDroidRepoConfig.REPO_ID_FDROID,
+        sourceRepoName = "F-Droid",
         reachRows = listOf(
             ReachRowItem(
                 kind = ReachKind.Location,
@@ -149,6 +151,8 @@ class AppStoreScreenshotTest {
         description = "Timetables and maps for buses and trains, kept on the phone. Shows the next departures from the stops you save.",
         authorName = "Transit contributors",
         antiFeatures = emptyList(),
+        sourceRepoId = FDroidRepoConfig.REPO_ID_STAVSTORE,
+        sourceRepoName = "StavStore",
         reachRows = listOf(
             ReachRowItem(ReachKind.Internet, "It connects, to fetch new timetables.", enabled = true),
             ReachRowItem(ReachKind.Notifications, "It sends a notification when a bus you saved is late.", enabled = true),

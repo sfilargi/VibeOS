@@ -42,7 +42,7 @@ object FDroidSignatureVerifier {
     fun verifyJarEntry(
         jarFile: File,
         entryName: String = FDroidRepoConfig.ENTRY_JSON_NAME,
-        expectedCertSha256Hex: String = FDroidRepoConfig.OFFICIAL_FDROID_CERT_SHA256,
+        expectedCertSha256Hex: String,
     ): ByteArray {
         val expectedNorm = normalizeHex(expectedCertSha256Hex)
         if (expectedNorm.length != 64) {

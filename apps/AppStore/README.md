@@ -52,15 +52,26 @@ Inter 4.1, zero Material), installed at `/system_ext/priv-app/RamsAppStore/RamsA
 
 ## What It Does (Unchanged Behaviour)
 
-A quiet counter for installing, updating, controlling reach, and removing user apps from
-[f-droid.org](https://f-droid.org/repo/) — no charts, rankings, picks, stars, or telemetry:
+A quiet counter for installing, updating, controlling reach, and removing user apps from two
+pinned F-Droid Index v2 repositories (**StavStore** at `https://apk.lan.stavros.fi/fdroid/repo`,
+higher priority, VPN-only; and **F-Droid** at `https://f-droid.org/repo`) — no charts, rankings,
+picks, stars, or telemetry:
 
-- **Signed Index v2 verification (`FDroidSignatureVerifier`, `FDroidIndexV2Parser`, `FDroidHttpClient`):**
-  downloads `entry.jar` over HTTPS, verifies the JAR signature against the pinned official F-Droid
-  signing certificate (`43238d512c1e5eb2d6569f4a3afbf5523418b82e0a3ed1552770abb9a9c9ccab`), checks
-  anti-rollback timestamps, downloads `index-v2.json`, and verifies its SHA-256 before updating the
-  local cache. APK downloads verify both SHA-256 and publisher signing certificate before
-  committing through `PackageInstaller`.
+- **Signed Index v2 verification (`FDroidSignatureVerifier`, `FDroidIndexV2Parser`, `FDroidHttpClient`, `StoreCatalogMerger`):**
+  fetches and verifies each repository independently with per-repo cache subdirectories and
+  per-repo anti-rollback timestamps (`AppStoreDatabaseHelper` DB v2 `repo_meta`, migrating the v1
+  F-Droid timestamp on upgrade). Each repo's `entry.jar` is verified against its pinned signing
+  certificate (`StavStore`: `2f9c44a8...f47225b4`; `F-Droid`: `43238d51...9ccab`), `index-v2.json`
+  is verified against `entry.json`'s SHA-256, and APK downloads verify both SHA-256 and publisher
+  signing certificate before committing through `PackageInstaller`.
+- **Multi-repo merge & preferred repository (`StoreCatalogMerger`, modeled on `f-droid/fdroidclient`
+  `Repository` weight / `AppPrefs` / `UpdateChecker`):** every package remembers its source repo.
+  Not-installed overlapping packages show the higher-priority repo (`StavStore`); installed apps
+  only accept updates from a repo whose version signer matches the installed APK (higher priority
+  if both match; no update + plain-English notice on the detail screen if none matches). One
+  unreachable repo (e.g. StavStore away from VPN) never hides the other and shows a plain-word
+  error (`"StavStore not reachable. It needs the VPN."`). Detail screens name the source
+  (`"From StavStore"` / `"From F-Droid"`).
 - **A-to-Z search only:** `Search the store` sits above the `Installed` / `Updates` tabs and
   returns exact substring matches ordered strictly by name A to Z. F-Droid `antiFeatures` are
   reported honestly under `Ads and trackers`.
@@ -143,5 +154,6 @@ bash vendor/vibeos/apps/AppStore/tests/run.sh
 
 - Incremental F-Droid Index v2 `diff/<ts>.json` patching (currently fetches verified full
   `index-v2.json` via `entry.jar` SHA-256).
-- Custom third-party F-Droid repository URLs (ships pinned strictly to official `f-droid.org/repo`).
+- Custom user-added F-Droid repository URLs (ships pinned strictly to StavStore and official
+  `f-droid.org/repo`).
 - Live on-device testing on OnePlus 15R (`macan`) hardware.

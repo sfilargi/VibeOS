@@ -47,7 +47,9 @@ object FDroidIndexV2Parser {
     fun parseIndexV2(
         jsonText: String,
         preferredLocales: List<String> = DEFAULT_LOCALES,
-    ): FDroidIndex = parseIndexV2(StringReader(jsonText), preferredLocales)
+        repoId: String = "",
+        repoDisplayName: String = "",
+    ): FDroidIndex = parseIndexV2(StringReader(jsonText), preferredLocales, repoId, repoDisplayName)
 
     /**
      * Streams a verified F-Droid `index-v2.json` document from [reader] without materializing
@@ -57,14 +59,16 @@ object FDroidIndexV2Parser {
     fun parseIndexV2(
         reader: Reader,
         preferredLocales: List<String> = DEFAULT_LOCALES,
+        repoId: String = "",
+        repoDisplayName: String = "",
     ): FDroidIndex {
         val json = JsonStreamReader(reader)
         if (json.peek() != JsonStreamReader.Token.BEGIN_OBJECT) {
             throw JsonParser.JsonParseException("Expected JSON object at root")
         }
         var hasRepo = false
-        var repoName = "F-Droid"
-        var repoAddress = FDroidRepoConfig.DEFAULT_REPO_URL
+        var repoName = repoDisplayName
+        var repoAddress = ""
         var timestamp = 0L
         val parsedPackages = LinkedHashMap<String, FDroidPackage>()
 
@@ -108,7 +112,13 @@ object FDroidIndexV2Parser {
                         while (json.hasNext()) {
                             val pkgName = json.nextName()
                             if (json.peek() == JsonStreamReader.Token.BEGIN_OBJECT) {
-                                parsedPackages[pkgName] = readPackage(json, pkgName, preferredLocales)
+                                parsedPackages[pkgName] = readPackage(
+                                    json = json,
+                                    pkgName = pkgName,
+                                    preferredLocales = preferredLocales,
+                                    repoId = repoId,
+                                    repoDisplayName = repoDisplayName.ifBlank { repoName },
+                                )
                             } else {
                                 json.skipValue()
                             }
@@ -132,6 +142,7 @@ object FDroidIndexV2Parser {
             repoAddress = repoAddress,
             timestamp = timestamp,
             packages = parsedPackages,
+            repoId = repoId,
         )
     }
 
@@ -172,10 +183,16 @@ object FDroidIndexV2Parser {
      * Searches the verified store catalog by substring match, ordered strictly by name A to Z.
      * No ranking, no popularity boost, no fuzzy guessing.
      */
-    fun searchCatalog(index: FDroidIndex, query: String): List<FDroidPackage> {
+    fun searchCatalog(index: FDroidIndex, query: String): List<FDroidPackage> =
+        searchPackages(index.packages.values, query)
+
+    /**
+     * Searches a merged package collection by substring match, ordered strictly by name A to Z.
+     */
+    fun searchPackages(packages: Collection<FDroidPackage>, query: String): List<FDroidPackage> {
         val needle = query.trim().lowercase()
         if (needle.isEmpty()) return emptyList()
-        return index.packages.values
+        return packages
             .filter { pkg ->
                 pkg.name.lowercase().contains(needle) ||
                     pkg.summary.lowercase().contains(needle) ||
@@ -198,6 +215,8 @@ object FDroidIndexV2Parser {
         catalogPackage: FDroidPackage,
         supportedAbis: List<String>,
         sdkInt: Int,
+        repoId: String = catalogPackage.repoId,
+        repoDisplayName: String = catalogPackage.repoDisplayName,
     ): UpdateCandidate? {
         val best = selectBestVersion(
             pkg = catalogPackage,
@@ -223,6 +242,8 @@ object FDroidIndexV2Parser {
             signerSha256 = best.signerSha256,
             newReach = newReach,
             allTargetReach = targetReach,
+            repoId = repoId,
+            repoDisplayName = repoDisplayName,
         )
     }
 
@@ -230,6 +251,8 @@ object FDroidIndexV2Parser {
         json: JsonStreamReader,
         pkgName: String,
         preferredLocales: List<String>,
+        repoId: String = "",
+        repoDisplayName: String = "",
     ): FDroidPackage {
         var displayName = pkgName
         var summary = ""
@@ -355,6 +378,8 @@ object FDroidIndexV2Parser {
             versions = versions,
             addedMillis = added,
             lastUpdatedMillis = lastUpdated,
+            repoId = repoId,
+            repoDisplayName = repoDisplayName,
         )
     }
 

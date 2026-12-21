@@ -9,16 +9,63 @@ package org.vibeos.appstore
  * update candidates, and unified Delete / Put back / Erase records.
  */
 
+/**
+ * Fixed F-Droid Index v2 repository specification.
+ *
+ * Modeled after `f-droid/fdroidclient`:
+ *  - `libs/database/src/main/java/org/fdroid/database/Repository.kt` (per-repo pinned certificate
+ *    fingerprint and `RepositoryPreferences.weight` priority).
+ *  - `libs/database/src/main/java/org/fdroid/database/AppPrefs.kt` & `DbUpdateChecker.kt`
+ *    (preferred repository selection and signer-matched updates).
+ */
+data class StoreRepoSpec(
+    val id: String,
+    val displayName: String,
+    val url: String,
+    val certSha256: String,
+    /** Higher priority wins when multiple repositories carry the same package (`RepositoryPreferences.weight`). */
+    val priority: Int,
+    /** True when the repository is only reachable over the owner's VPN. */
+    val requiresVpn: Boolean = false,
+)
+
 object FDroidRepoConfig {
-    const val DEFAULT_REPO_URL = "https://f-droid.org/repo"
     const val ENTRY_JAR_PATH = "/entry.jar"
     const val ENTRY_JSON_NAME = "entry.json"
+
+    const val REPO_ID_STAVSTORE = "stavstore"
+    const val REPO_ID_FDROID = "fdroid"
+
     /**
-     * Pinned SHA-256 fingerprint of the official f-droid.org repository signing certificate
-     * (matches `vendor/vibeos/tools/apks/__main__.py`).
+     * StavStore (github.com/sfilargi/StavStore), the owner's F-Droid repository.
+     * URL and pinned SHA-256 fingerprint match `StavStore/docs/DEPLOYMENT.md` and
+     * `vendor/vibeos/tools/apks/__main__.py` (`STAVSTORE_REPO` / `STAVSTORE_REPO_KEY`).
+     * Reachable only over the owner's VPN; takes higher priority than F-Droid.
      */
-    const val OFFICIAL_FDROID_CERT_SHA256 =
-        "43238d512c1e5eb2d6569f4a3afbf5523418b82e0a3ed1552770abb9a9c9ccab"
+    val STAVSTORE = StoreRepoSpec(
+        id = REPO_ID_STAVSTORE,
+        displayName = "StavStore",
+        url = "https://apk.lan.stavros.fi/fdroid/repo",
+        certSha256 = "2f9c44a8723ffc0af49fadc2cd111746bdb9571a0fde05db0720d92af47225b4",
+        priority = 200,
+        requiresVpn = true,
+    )
+
+    /**
+     * Official F-Droid repository (`f-droid.org/repo`).
+     * Pinned SHA-256 fingerprint matches `vendor/vibeos/tools/apks/__main__.py` (`REPO` / `REPO_KEY`).
+     */
+    val FDROID = StoreRepoSpec(
+        id = REPO_ID_FDROID,
+        displayName = "F-Droid",
+        url = "https://f-droid.org/repo",
+        certSha256 = "43238d512c1e5eb2d6569f4a3afbf5523418b82e0a3ed1552770abb9a9c9ccab",
+        priority = 100,
+        requiresVpn = false,
+    )
+
+    /** Fixed list of store repositories, ordered highest priority first. */
+    val DEFAULT_REPOS: List<StoreRepoSpec> = listOf(STAVSTORE, FDROID)
 }
 
 /**
@@ -120,7 +167,7 @@ data class FDroidVersion(
         get() = ReachKind.fromPermissions(usesPermissions, targetSdkVersion)
 }
 
-/** One app entry from F-Droid Index v2. */
+/** One app entry from F-Droid Index v2, tagged with the repository it came from. */
 data class FDroidPackage(
     val packageName: String,
     val name: String,
@@ -132,14 +179,17 @@ data class FDroidPackage(
     val versions: List<FDroidVersion> = emptyList(),
     val addedMillis: Long = 0L,
     val lastUpdatedMillis: Long = 0L,
+    val repoId: String = "",
+    val repoDisplayName: String = "",
 )
 
-/** Verified F-Droid Index v2 catalog snapshot. */
+/** Verified F-Droid Index v2 catalog snapshot for a single repository. */
 data class FDroidIndex(
     val repoName: String,
     val repoAddress: String,
     val timestamp: Long,
     val packages: Map<String, FDroidPackage>,
+    val repoId: String = "",
 )
 
 /** A user-installed app visible in the store counter. */
@@ -158,10 +208,13 @@ data class InstalledAppRecord(
     val antiFeatures: List<String> = emptyList(),
     val requestedReach: List<ReachKind> = emptyList(),
     val reachStates: Map<ReachKind, Boolean?> = emptyMap(),
+    val sourceRepoId: String? = null,
+    val sourceRepoName: String? = null,
+    val signerMismatchRepos: List<String> = emptyList(),
     val update: UpdateCandidate? = null,
 )
 
-/** An available update for an installed user app. */
+/** An available update for an installed user app, bound to the verified repository that supplies it. */
 data class UpdateCandidate(
     val packageName: String,
     val name: String,
@@ -174,6 +227,8 @@ data class UpdateCandidate(
     val signerSha256: String,
     val newReach: List<ReachKind>,
     val allTargetReach: List<ReachKind> = emptyList(),
+    val repoId: String = "",
+    val repoDisplayName: String = "",
 ) {
     /** Updates asking for new reach always wait for the person, even when automatic updates are on. */
     val autoUpdateEligible: Boolean
@@ -228,6 +283,9 @@ data class AppDetailState(
     val authorName: String,
     val antiFeatures: List<String>,
     val reachRows: List<ReachRowItem>,
+    val sourceRepoId: String? = null,
+    val sourceRepoName: String? = null,
+    val signerMismatchNote: String? = null,
     val update: UpdateCandidate? = null,
     val progress: InstallProgress? = null,
     val errorMessage: String? = null,

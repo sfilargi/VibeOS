@@ -60,6 +60,7 @@ class AppStoreRepositoryTest {
             reachController = fakeReach,
             syncNightlyJob = { scheduledNightly = it },
             clockMillis = { nowMillis },
+            repos = listOf(FDroidRepoConfig.FDROID),
         )
     }
 
@@ -425,8 +426,9 @@ class AppStoreRepositoryTest {
 
     private fun sampleCatalogIndex(): FDroidIndex = FDroidIndex(
         repoName = "F-Droid",
-        repoAddress = FDroidRepoConfig.DEFAULT_REPO_URL,
+        repoAddress = FDroidRepoConfig.FDROID.url,
         timestamp = 1_765_656_000_000L,
+        repoId = FDroidRepoConfig.REPO_ID_FDROID,
         packages = linkedMapOf(
             "org.atlas.maps" to FDroidPackage(
                 packageName = "org.atlas.maps",

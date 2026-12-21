@@ -369,6 +369,190 @@ class FDroidSignatureAndParserTest {
         )
     }
 
+    @Test
+    fun defaultReposPinStavStoreAboveFDroidAndMergerEnforcesPriorityAndSignerMatch() {
+        val repos = FDroidRepoConfig.DEFAULT_REPOS
+        assertEquals(listOf("stavstore", "fdroid"), repos.map { it.id })
+        assertEquals("https://apk.lan.stavros.fi/fdroid/repo", FDroidRepoConfig.STAVSTORE.url)
+        assertEquals(
+            "2f9c44a8723ffc0af49fadc2cd111746bdb9571a0fde05db0720d92af47225b4",
+            FDroidRepoConfig.STAVSTORE.certSha256,
+        )
+        assertTrue(FDroidRepoConfig.STAVSTORE.priority > FDroidRepoConfig.FDROID.priority)
+        assertTrue(FDroidRepoConfig.STAVSTORE.requiresVpn)
+        assertFalse(FDroidRepoConfig.FDROID.requiresVpn)
+
+        val stavSigner = "4".repeat(64)
+        val fdroidSigner = "5".repeat(64)
+        val sharedSigner = "6".repeat(64)
+        val foreignSigner = "7".repeat(64)
+
+        val stavIndex = FDroidIndex(
+            repoName = "StavStore",
+            repoAddress = FDroidRepoConfig.STAVSTORE.url,
+            timestamp = 1_765_656_000_000L,
+            repoId = "stavstore",
+            packages = linkedMapOf(
+                "com.stavmail.mail" to FDroidPackage(
+                    packageName = "com.stavmail.mail",
+                    name = "StavMail",
+                    summary = "Owner mail client",
+                    description = "Mail client.",
+                    authorName = "Stavros",
+                    versions = listOf(
+                        FDroidVersion(
+                            versionCode = 12L,
+                            versionName = "1.2",
+                            apkName = "/com.stavmail.mail_12.apk",
+                            sha256 = "a".repeat(64),
+                            sizeBytes = 15_000_000L,
+                            signerSha256 = stavSigner,
+                            usesPermissions = listOf("android.permission.INTERNET"),
+                        ),
+                    ),
+                ),
+                "io.heckel.ntfy" to FDroidPackage(
+                    packageName = "io.heckel.ntfy",
+                    name = "ntfy",
+                    summary = "Push notifications (StavStore)",
+                    description = "StavStore ntfy build.",
+                    authorName = "ntfy",
+                    versions = listOf(
+                        FDroidVersion(
+                            versionCode = 105L,
+                            versionName = "1.17.0",
+                            apkName = "/ntfy_105.apk",
+                            sha256 = "b".repeat(64),
+                            sizeBytes = 8_000_000L,
+                            signerSha256 = sharedSigner,
+                            usesPermissions = listOf("android.permission.INTERNET"),
+                        ),
+                    ),
+                ),
+                "org.fdroid.fdroid" to FDroidPackage(
+                    packageName = "org.fdroid.fdroid",
+                    name = "F-Droid",
+                    summary = "F-Droid (StavStore copy)",
+                    description = "StavStore mirror.",
+                    authorName = "F-Droid",
+                    versions = listOf(
+                        FDroidVersion(
+                            versionCode = 2000060L,
+                            versionName = "1.22",
+                            apkName = "/fdroid_stav.apk",
+                            sha256 = "c".repeat(64),
+                            sizeBytes = 9_000_000L,
+                            signerSha256 = stavSigner,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val fdroidIndex = FDroidIndex(
+            repoName = "F-Droid",
+            repoAddress = FDroidRepoConfig.FDROID.url,
+            timestamp = 1_765_656_000_000L,
+            repoId = "fdroid",
+            packages = linkedMapOf(
+                "io.heckel.ntfy" to FDroidPackage(
+                    packageName = "io.heckel.ntfy",
+                    name = "ntfy",
+                    summary = "Push notifications (F-Droid)",
+                    description = "F-Droid ntfy build.",
+                    authorName = "ntfy",
+                    versions = listOf(
+                        FDroidVersion(
+                            versionCode = 106L,
+                            versionName = "1.18.0",
+                            apkName = "/ntfy_106.apk",
+                            sha256 = "d".repeat(64),
+                            sizeBytes = 8_500_000L,
+                            signerSha256 = sharedSigner,
+                            usesPermissions = listOf("android.permission.INTERNET"),
+                        ),
+                    ),
+                ),
+                "org.fdroid.fdroid" to FDroidPackage(
+                    packageName = "org.fdroid.fdroid",
+                    name = "F-Droid",
+                    summary = "F-Droid official",
+                    description = "Official F-Droid.",
+                    authorName = "F-Droid",
+                    versions = listOf(
+                        FDroidVersion(
+                            versionCode = 2000059L,
+                            versionName = "1.21",
+                            apkName = "/fdroid_official.apk",
+                            sha256 = "e".repeat(64),
+                            sizeBytes = 9_500_000L,
+                            signerSha256 = fdroidSigner,
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val indexes = mapOf("stavstore" to stavIndex, "fdroid" to fdroidIndex)
+
+        // Not-installed overlap picks higher-priority StavStore and deduplicates catalog.
+        val merged = StoreCatalogMerger.mergeCatalog(repos, indexes)
+        assertEquals(3, merged.size)
+        assertEquals("stavstore", merged.getValue("io.heckel.ntfy").repo.id)
+        assertEquals("stavstore", merged.getValue("org.fdroid.fdroid").repo.id)
+
+        // Installed overlap where BOTH match signer -> higher-priority StavStore wins.
+        val bothMatch = StoreCatalogMerger.resolveInstalled(
+            installedPackageName = "io.heckel.ntfy",
+            installedDisplayName = "ntfy",
+            installedVersionCode = 100L,
+            installedVersionName = "1.16.0",
+            installedSignerSha256 = sharedSigner,
+            installedReach = listOf(ReachKind.Internet),
+            repos = repos,
+            indexesByRepoId = indexes,
+            supportedAbis = listOf("arm64-v8a"),
+            sdkInt = 36,
+        )
+        assertEquals("stavstore", bothMatch.matchedEntry?.repo?.id)
+        assertEquals("stavstore", bothMatch.update?.repoId)
+        assertEquals(105L, bothMatch.update?.toVersionCode)
+        assertTrue(bothMatch.signerMismatchRepos.isEmpty())
+
+        // Installed overlap where ONLY F-Droid matches signer -> F-Droid wins.
+        val fdroidOnlyMatch = StoreCatalogMerger.resolveInstalled(
+            installedPackageName = "org.fdroid.fdroid",
+            installedDisplayName = "F-Droid",
+            installedVersionCode = 2000053L,
+            installedVersionName = "1.20",
+            installedSignerSha256 = fdroidSigner,
+            installedReach = emptyList(),
+            repos = repos,
+            indexesByRepoId = indexes,
+            supportedAbis = listOf("arm64-v8a"),
+            sdkInt = 36,
+        )
+        assertEquals("fdroid", fdroidOnlyMatch.matchedEntry?.repo?.id)
+        assertEquals("fdroid", fdroidOnlyMatch.update?.repoId)
+        assertEquals(2000059L, fdroidOnlyMatch.update?.toVersionCode)
+
+        // Installed overlap where NEITHER matches signer -> no update, reports both repos plainly.
+        val noMatch = StoreCatalogMerger.resolveInstalled(
+            installedPackageName = "io.heckel.ntfy",
+            installedDisplayName = "ntfy",
+            installedVersionCode = 100L,
+            installedVersionName = "1.16.0",
+            installedSignerSha256 = foreignSigner,
+            installedReach = listOf(ReachKind.Internet),
+            repos = repos,
+            indexesByRepoId = indexes,
+            supportedAbis = listOf("arm64-v8a"),
+            sdkInt = 36,
+        )
+        assertNull(noMatch.matchedEntry)
+        assertNull(noMatch.update)
+        assertEquals(listOf("StavStore", "F-Droid"), noMatch.signerMismatchRepos)
+    }
+
     private fun assertVerificationFails(label: String, block: () -> Unit) {
         try {
             block()

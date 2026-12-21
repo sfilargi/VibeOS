@@ -107,4 +107,42 @@ class AppStoreFormattingTest {
             }
         }
     }
+
+    @Test
+    fun sourceLineSignerMismatchAndPerRepoErrorFormatting() {
+        assertEquals("From StavStore", AppStoreFormatting.formatSourceLine("StavStore"))
+        assertEquals("From F-Droid", AppStoreFormatting.formatSourceLine("F-Droid"))
+
+        assertEquals(
+            "No update available. This copy has a different signing key from StavStore.",
+            AppStoreFormatting.formatSignerMismatchNote(listOf("StavStore")),
+        )
+        assertEquals(
+            "No update available. This copy has a different signing key from StavStore and F-Droid.",
+            AppStoreFormatting.formatSignerMismatchNote(listOf("StavStore", "F-Droid")),
+        )
+
+        assertEquals(
+            "StavStore not reachable. It needs the VPN.",
+            AppStoreFormatting.formatRepoError(
+                FDroidRepoConfig.STAVSTORE,
+                java.io.IOException("Unable to resolve host"),
+            ),
+        )
+        assertEquals(
+            "F-Droid not reachable.",
+            AppStoreFormatting.formatRepoError(
+                FDroidRepoConfig.FDROID,
+                java.io.IOException("Connection timed out"),
+            ),
+        )
+        val sigErr = AppStoreFormatting.formatRepoError(
+            FDroidRepoConfig.STAVSTORE,
+            FDroidSignatureVerifier.VerificationException("JAR signer certificate mismatch"),
+        )
+        assertEquals(
+            "StavStore could not be verified. JAR signer certificate mismatch",
+            sigErr,
+        )
+    }
 }

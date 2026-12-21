@@ -15,11 +15,16 @@ import android.database.sqlite.SQLiteOpenHelper
  *    deny rules that must be re-applied on `LOCKED_BOOT_COMPLETED`).
  *  - `deleted_apps`: soft-deleted user apps kept disabled with their APK + user data until
  *    the user taps `Put back` or completes 2-step `Erase`.
- *  - `store_meta`: key-value metadata (`automatic_updates`, `last_checked_ms`, `index_timestamp`).
+ *  - `store_meta`: key-value metadata (`automatic_updates`, `last_checked_ms`).
+ *  - `repo_meta` (DB v2): per-repository verified index timestamps (`repo_id`, `index_timestamp`,
+ *    `last_checked_ms`), preserving the v1 `index_timestamp` for `fdroid` on upgrade.
  */
-class AppStoreDatabaseHelper(context: Context) : SQLiteOpenHelper(
+class AppStoreDatabaseHelper(
+    context: Context,
+    dbName: String = DB_NAME,
+) : SQLiteOpenHelper(
     context.createDeviceProtectedStorageContext(),
-    DB_NAME,
+    dbName,
     null,
     DB_VERSION,
 ) {
@@ -60,9 +65,67 @@ class AppStoreDatabaseHelper(context: Context) : SQLiteOpenHelper(
             )
             """.trimIndent(),
         )
+        db.execSQL(
+            """
+            CREATE TABLE repo_meta (
+                repo_id TEXT PRIMARY KEY,
+                index_timestamp INTEGER NOT NULL DEFAULT 0,
+                last_checked_ms INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent(),
+        )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS repo_meta (
+                    repo_id TEXT PRIMARY KEY,
+                    index_timestamp INTEGER NOT NULL DEFAULT 0,
+                    last_checked_ms INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent(),
+            )
+            var legacyTimestamp = 0L
+            db.query(
+                "store_meta",
+                arrayOf("value"),
+                "key = ?",
+                arrayOf(KEY_LEGACY_INDEX_TIMESTAMP),
+                null,
+                null,
+                null,
+            ).use { c ->
+                if (c.moveToFirst()) {
+                    legacyTimestamp = c.getString(0)?.toLongOrNull() ?: 0L
+                }
+            }
+            var legacyLastChecked = 0L
+            db.query(
+                "store_meta",
+                arrayOf("value"),
+                "key = ?",
+                arrayOf(KEY_LAST_CHECKED_MS),
+                null,
+                null,
+                null,
+            ).use { c ->
+                if (c.moveToFirst()) {
+                    legacyLastChecked = c.getString(0)?.toLongOrNull() ?: 0L
+                }
+            }
+            if (legacyTimestamp > 0L || legacyLastChecked > 0L) {
+                val cv = ContentValues().apply {
+                    put("repo_id", FDroidRepoConfig.REPO_ID_FDROID)
+                    put("index_timestamp", legacyTimestamp)
+                    put("last_checked_ms", legacyLastChecked)
+                }
+                db.insertWithOnConflict("repo_meta", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            db.delete("store_meta", "key = ?", arrayOf(KEY_LEGACY_INDEX_TIMESTAMP))
+        }
+    }
 
     fun getAutomaticUpdatesEnabled(): Boolean =
         getMeta(KEY_AUTOMATIC_UPDATES) == "1"
@@ -78,11 +141,51 @@ class AppStoreDatabaseHelper(context: Context) : SQLiteOpenHelper(
         putMeta(KEY_LAST_CHECKED_MS, millis.toString())
     }
 
-    fun getIndexTimestamp(): Long =
-        getMeta(KEY_INDEX_TIMESTAMP)?.toLongOrNull() ?: 0L
+    fun getRepoIndexTimestamp(repoId: String): Long {
+        readableDatabase.query(
+            "repo_meta",
+            arrayOf("index_timestamp"),
+            "repo_id = ?",
+            arrayOf(repoId),
+            null,
+            null,
+            null,
+        ).use { c ->
+            return if (c.moveToFirst()) c.getLong(0) else 0L
+        }
+    }
 
-    fun setIndexTimestamp(timestamp: Long) {
-        putMeta(KEY_INDEX_TIMESTAMP, timestamp.toString())
+    fun getRepoLastCheckedMillis(repoId: String): Long? {
+        readableDatabase.query(
+            "repo_meta",
+            arrayOf("last_checked_ms"),
+            "repo_id = ?",
+            arrayOf(repoId),
+            null,
+            null,
+            null,
+        ).use { c ->
+            return if (c.moveToFirst()) c.getLong(0).takeIf { it > 0L } else null
+        }
+    }
+
+    fun setRepoIndexTimestamp(repoId: String, timestamp: Long, checkedAtMillis: Long = 0L) {
+        val lastChecked = if (checkedAtMillis > 0L) {
+            checkedAtMillis
+        } else {
+            getRepoLastCheckedMillis(repoId) ?: 0L
+        }
+        val cv = ContentValues().apply {
+            put("repo_id", repoId)
+            put("index_timestamp", timestamp)
+            put("last_checked_ms", lastChecked)
+        }
+        writableDatabase.insertWithOnConflict(
+            "repo_meta",
+            null,
+            cv,
+            SQLiteDatabase.CONFLICT_REPLACE,
+        )
     }
 
     fun setReachPolicy(packageName: String, kind: ReachKind, enabled: Boolean) {
@@ -282,11 +385,11 @@ class AppStoreDatabaseHelper(context: Context) : SQLiteOpenHelper(
     }
 
     companion object {
-        private const val DB_NAME = "rams_appstore.db"
-        private const val DB_VERSION = 1
+        internal const val DB_NAME = "rams_appstore.db"
+        internal const val DB_VERSION = 2
         private const val KEY_AUTOMATIC_UPDATES = "automatic_updates"
         private const val KEY_LAST_CHECKED_MS = "last_checked_ms"
-        private const val KEY_INDEX_TIMESTAMP = "index_timestamp"
+        internal const val KEY_LEGACY_INDEX_TIMESTAMP = "index_timestamp"
 
         @Volatile
         private var instance: AppStoreDatabaseHelper? = null

@@ -109,6 +109,7 @@ fun AppStoreRoot(
                     AppStoreInstalledContent(
                         installedApps = uiState.installedApps,
                         deletedApps = uiState.deletedApps,
+                        repoErrors = uiState.repoErrorMessages,
                         onSearchTap = { route = AppStoreRoute.Search },
                         onSelectTab = { selectedTab = it },
                         onOpenApp = { pkg ->
@@ -129,7 +130,8 @@ fun AppStoreRoot(
                         nowMillis = nowMillisProvider(),
                         zone = zone,
                         isRefreshing = uiState.isRefreshing,
-                        indexError = uiState.indexError,
+                        indexLoaded = uiState.indexLoaded,
+                        repoErrors = uiState.repoErrorMessages,
                         onSearchTap = { route = AppStoreRoute.Search },
                         onSelectTab = { selectedTab = it },
                         onToggleAutomaticUpdates = { enabled ->
@@ -155,7 +157,7 @@ fun AppStoreRoot(
             }
 
             AppStoreRoute.Search -> {
-                val rows = remember(searchQuery, uiState.indexLoaded, uiState.installedApps) {
+                val rows = remember(searchQuery, uiState.catalogRevision, uiState.installedApps) {
                     repository.searchRows(searchQuery)
                 }
                 AppStoreSearchContent(
@@ -163,7 +165,7 @@ fun AppStoreRoot(
                     results = rows,
                     indexLoaded = uiState.indexLoaded,
                     isRefreshing = uiState.isRefreshing,
-                    indexError = uiState.indexError,
+                    repoErrors = uiState.repoErrorMessages,
                     onQueryChange = { searchQuery = it },
                     onOpenApp = { pkg ->
                         route = AppStoreRoute.AppDetail(

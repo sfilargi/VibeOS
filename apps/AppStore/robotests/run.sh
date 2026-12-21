@@ -25,6 +25,7 @@ if [ "$#" -gt 0 ]; then
 else
   classes=(
     "org.vibeos.appstore.AppStoreRepositoryTest"
+    "org.vibeos.appstore.MultiRepoAppStoreTest"
     "org.vibeos.appstore.AppStoreScreenshotTest"
   )
 fi

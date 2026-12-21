@@ -122,6 +122,7 @@ private val ProgressBarShape = RoundedCornerShape(8.dp)
 fun AppStoreInstalledContent(
     installedApps: List<InstalledAppRecord>,
     deletedApps: List<DeletedAppRecord>,
+    repoErrors: List<String> = emptyList(),
     onSearchTap: () -> Unit = {},
     onSelectTab: (Int) -> Unit = {},
     onOpenApp: (String) -> Unit = {},
@@ -154,6 +155,11 @@ fun AppStoreInstalledContent(
                     .padding(horizontal = d.pageMargin),
                 contentPadding = PaddingValues(top = topPadding, bottom = 140.dp),
             ) {
+                if (repoErrors.isNotEmpty()) {
+                    item(key = "installed-repo-errors") {
+                        StoreErrorNotices(repoErrors)
+                    }
+                }
                 if (installedApps.isEmpty() && deletedApps.isEmpty()) {
                     item(key = "installed-completely-empty") {
                         EmptyStateNote("No apps installed by you.")
@@ -215,6 +221,8 @@ fun AppStoreUpdatesContent(
     nowMillis: Long,
     zone: ZoneId = ZoneId.systemDefault(),
     isRefreshing: Boolean = false,
+    indexLoaded: Boolean = true,
+    repoErrors: List<String> = emptyList(),
     indexError: String? = null,
     onSearchTap: () -> Unit = {},
     onSelectTab: (Int) -> Unit = {},
@@ -225,6 +233,9 @@ fun AppStoreUpdatesContent(
     listState: LazyListState = rememberLazyListState(),
 ) {
     val d = VibeTheme.dimens
+    val effectiveErrors = repoErrors.ifEmpty {
+        listOfNotNull(indexError?.takeIf { it.isNotBlank() })
+    }
     VibeScreen {
         PinnedHeaderScaffold(
             header = { halo ->
@@ -263,12 +274,13 @@ fun AppStoreUpdatesContent(
                     )
                 }
 
-                if (updates.isNotEmpty()) {
-                    if (!indexError.isNullOrBlank()) {
-                        item(key = "updates-error") {
-                            StoreErrorNotice(indexError)
-                        }
+                if (effectiveErrors.isNotEmpty()) {
+                    item(key = "updates-error") {
+                        StoreErrorNotices(effectiveErrors)
                     }
+                }
+
+                if (updates.isNotEmpty()) {
                     item(key = "updates-ready-section") {
                         SectionLabel("Ready", top = 24.dp)
                     }
@@ -308,11 +320,13 @@ fun AppStoreUpdatesContent(
                         SystemUpdatesFootnote()
                     }
                 } else {
-                    item(key = "updates-empty") {
-                        when {
-                            !indexError.isNullOrBlank() -> StoreErrorNotice(indexError)
-                            isRefreshing -> EmptyStateNote("Checking for updates\u2026")
-                            else -> EmptyStateNote(
+                    if (isRefreshing) {
+                        item(key = "updates-empty") {
+                            EmptyStateNote("Checking for updates\u2026")
+                        }
+                    } else if (indexLoaded || effectiveErrors.isEmpty()) {
+                        item(key = "updates-empty") {
+                            EmptyStateNote(
                                 AppStoreFormatting.formatNoUpdatesLine(lastCheckedMillis, nowMillis, zone),
                             )
                         }
@@ -329,7 +343,7 @@ fun AppStoreUpdatesContent(
 /**
  * Store search screen (`AppStoreSearch` and `AppStoreNoResults`).
  * Follows `PhoneSearch` and `MsgSearch`: back button + 48 dp outlined search pill in the 104 dp
- * header, A-to-Z F-Droid results below, and quiet empty/unmatched states.
+ * header, A-to-Z merged store results below, and quiet empty/unmatched states.
  */
 @Composable
 fun AppStoreSearchContent(
@@ -337,6 +351,7 @@ fun AppStoreSearchContent(
     results: List<SearchResultRow>,
     indexLoaded: Boolean = true,
     isRefreshing: Boolean = false,
+    repoErrors: List<String> = emptyList(),
     indexError: String? = null,
     onQueryChange: (String) -> Unit = {},
     onOpenApp: (String) -> Unit = {},
@@ -360,6 +375,9 @@ fun AppStoreSearchContent(
 
     val trimmed = query.trim()
     val statusText = AppStoreFormatting.formatAppCount(results.size)
+    val effectiveErrors = repoErrors.ifEmpty {
+        listOfNotNull(indexError?.takeIf { it.isNotBlank() })
+    }
 
     AppStoreLazyScreen(
         modifier = Modifier.imePadding(),
@@ -381,31 +399,34 @@ fun AppStoreSearchContent(
         },
         bottomPadding = VibeTheme.dimens.listBottom,
     ) {
+        if (effectiveErrors.isNotEmpty()) {
+            item(key = "search-repo-errors") {
+                StoreErrorNotices(effectiveErrors)
+            }
+        }
         when {
             trimmed.isEmpty() -> {
-                if (!indexLoaded && !indexError.isNullOrBlank()) {
-                    item(key = "search-load-error") {
-                        StoreErrorNotice(indexError)
-                    }
-                } else if (!indexLoaded && isRefreshing) {
+                if (!indexLoaded && isRefreshing) {
                     item(key = "search-loading") {
                         EmptyStateNote("Loading the store\u2026")
                     }
                 }
             }
             results.isEmpty() -> {
-                item(key = "search-no-results") {
-                    when {
-                        !indexLoaded && !indexError.isNullOrBlank() -> StoreErrorNotice(indexError)
-                        !indexLoaded && isRefreshing -> EmptyStateNote("Loading the store\u2026")
-                        else -> EmptyStateNote("Nothing in the store matches \u201c$trimmed\u201d.")
+                if (!indexLoaded && isRefreshing) {
+                    item(key = "search-no-results") {
+                        EmptyStateNote("Loading the store\u2026")
+                    }
+                } else if (indexLoaded || effectiveErrors.isEmpty()) {
+                    item(key = "search-no-results") {
+                        EmptyStateNote("Nothing in the store matches \u201c$trimmed\u201d.")
                     }
                 }
             }
             else -> {
                 item(key = "search-header-label") {
                     SectionLabel(
-                        text = "From F-Droid, by name, A to Z.",
+                        text = "By name, A to Z.",
                         top = 8.dp,
                         modifier = Modifier.semantics {
                             stateDescription = statusText
@@ -513,6 +534,9 @@ fun AppStoreAppDetailContent(
         AppDetailHero(
             name = detail.name,
             stateLine = AppStoreFormatting.formatDetailHeadState(detail),
+            sourceLine = detail.sourceRepoName
+                ?.takeIf { it.isNotBlank() }
+                ?.let { AppStoreFormatting.formatSourceLine(it) },
             progress = detail.progress,
         )
 
@@ -523,6 +547,10 @@ fun AppStoreAppDetailContent(
                 alpha = VibeAlpha.Quiet,
                 modifier = Modifier.padding(top = 16.dp),
             )
+        }
+
+        if (!detail.signerMismatchNote.isNullOrBlank()) {
+            StoreErrorNotice(detail.signerMismatchNote)
         }
 
         if (!detail.errorMessage.isNullOrBlank()) {
@@ -907,6 +935,7 @@ internal fun StoreAppRow(
 private fun AppDetailHero(
     name: String,
     stateLine: String,
+    sourceLine: String? = null,
     progress: InstallProgress? = null,
 ) {
     val initial = name.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
@@ -937,6 +966,13 @@ private fun AppDetailHero(
                     style = HeroMetaStyle,
                     alpha = VibeAlpha.Muted,
                 )
+                if (!sourceLine.isNullOrBlank()) {
+                    VibeText(
+                        text = sourceLine,
+                        style = HeroMetaStyle,
+                        alpha = VibeAlpha.Muted,
+                    )
+                }
             }
         }
         if (progress != null) {
@@ -1080,6 +1116,25 @@ private fun StoreErrorNotice(message: String) {
             .fillMaxWidth()
             .padding(top = 16.dp),
     )
+}
+
+@Composable
+private fun StoreErrorNotices(messages: List<String>) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        messages.forEach { message ->
+            VibeText(
+                text = message,
+                style = DescriptionStyle,
+                color = VibeTheme.colors.accent,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
 private fun reachIcon(kind: ReachKind): ImageVector = when (kind) {

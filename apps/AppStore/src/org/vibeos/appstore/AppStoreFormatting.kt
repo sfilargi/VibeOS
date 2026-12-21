@@ -203,6 +203,25 @@ object AppStoreFormatting {
         }
     }
 
+    fun formatSourceLine(repoDisplayName: String): String = "From $repoDisplayName"
+
+    fun formatSignerMismatchNote(repoNames: List<String>): String {
+        val sources = joinWords(repoNames)
+        return "No update available. This copy has a different signing key from $sources."
+    }
+
+    fun formatRepoError(repo: StoreRepoSpec, error: Throwable): String = when (error) {
+        is FDroidSignatureVerifier.VerificationException ->
+            "${repo.displayName} could not be verified. ${error.message ?: "Signature check failed."}"
+        else -> {
+            if (repo.requiresVpn) {
+                "${repo.displayName} not reachable. It needs the VPN."
+            } else {
+                "${repo.displayName} not reachable."
+            }
+        }
+    }
+
     fun joinWords(items: List<String>): String = when (items.size) {
         0 -> ""
         1 -> items[0]

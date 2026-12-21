@@ -27,6 +27,7 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     "$here/../src/org/vibeos/appstore/FDroidModels.kt" \
     "$here/../src/org/vibeos/appstore/FDroidSignatureVerifier.kt" \
     "$here/../src/org/vibeos/appstore/FDroidIndexV2Parser.kt" \
+    "$here/../src/org/vibeos/appstore/StoreCatalogMerger.kt" \
     "$here/../src/org/vibeos/appstore/AppStoreFormatting.kt" \
     $(find "$here/src" -name '*.kt' | sort)
 
