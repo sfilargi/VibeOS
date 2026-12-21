@@ -107,12 +107,16 @@ class RamsSettingsHostTests(unittest.TestCase):
         self.assertTrue(priv_perms.issubset(manifest_perms))
 
         fw_manifest = TOP / "frameworks" / "base" / "core" / "res" / "AndroidManifest.xml"
+        gmscompat_manifest = REPO / "third_party" / "grapheneos" / "GmsCompat" / "AndroidManifest.xml"
         if fw_manifest.is_file():
-            fw_root = ET.parse(fw_manifest).getroot()
-            levels = {
-                el.attrib.get(f"{ANDROID_NS}name"): el.attrib.get(f"{ANDROID_NS}protectionLevel", "")
-                for el in fw_root.findall("permission")
-            }
+            levels = {}
+            for manifest_path in (fw_manifest, gmscompat_manifest):
+                if manifest_path.is_file():
+                    m_root = ET.parse(manifest_path).getroot()
+                    for el in m_root.findall("permission"):
+                        levels[el.attrib.get(f"{ANDROID_NS}name")] = el.attrib.get(
+                            f"{ANDROID_NS}protectionLevel", ""
+                        )
             for perm in priv_perms:
                 self.assertIn(
                     "privileged",
@@ -243,7 +247,7 @@ class RamsSettingsHostTests(unittest.TestCase):
 
         # Verify RamsSettings wires Adaptive tone (AOSP DisplayWhiteBalance), Colors
         # (ColorDisplayManager), dynamic Hardware discovery, Passwords and passkeys, and
-        # More settings without hardcoding any device-specific packages.
+        # omits the legacy "More settings" row without hardcoding any device-specific packages.
         screens = (SETTINGS_DIR / "src" / "org" / "vibeos" / "settings" / "SettingsScreens.kt").read_text(
             encoding="utf-8"
         )
@@ -252,9 +256,9 @@ class RamsSettingsHostTests(unittest.TestCase):
             '"Colors"',
             '"Hardware"',
             '"Passwords and passkeys"',
-            '"More settings"',
         ):
             self.assertIn(label, screens)
+        self.assertNotIn('"More settings"', screens)
         self.assertNotIn("MacanHardwareKeys", screens)
         self.assertNotIn("OplusDisplayCctContract", screens)
 

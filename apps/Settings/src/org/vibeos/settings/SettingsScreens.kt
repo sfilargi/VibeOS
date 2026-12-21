@@ -88,7 +88,6 @@ fun SetMainScreen(
     onOpenSearch: () -> Unit = {},
     onOpenAccount: () -> Unit = {},
     onOpenRoute: (SettingsRoute) -> Unit = {},
-    onOpenMoreSettings: () -> Unit = {},
     scrollState: ScrollState = rememberScrollState(),
 ) {
     fun sub(key: String, live: String): String = state.mainSubtitlesOverride[key] ?: live
@@ -237,16 +236,6 @@ fun SetMainScreen(
                     DeviceHardwareSettingsContract.hardwareSummary(state.deviceHardwareEntries)
                         .ifEmpty { "Device-specific hardware settings" },
                     onClick = { onOpenRoute(SettingsRoute.Hardware) },
-                ),
-            )
-        }
-        if (state.showMoreSettingsRow) {
-            SettingsEntryRow(
-                SettingsEntry(
-                    VibeIcons.Gear,
-                    "More settings",
-                    "All Android system settings",
-                    onClick = onOpenMoreSettings,
                 ),
             )
         }
@@ -891,12 +880,14 @@ fun SettingsHardwareScreen(
 @Composable
 fun SettingsSearchScreen(
     showHardware: Boolean,
+    showDeveloperOptions: Boolean = false,
+    showSandboxedGooglePlay: Boolean = false,
     onBack: () -> Unit = {},
     onOpenRoute: (SettingsRoute) -> Unit = {},
     scrollState: ScrollState = rememberScrollState(),
 ) {
     val queryState = rememberTextFieldState()
-    val allTargets = remember(showHardware) {
+    val allTargets = remember(showHardware, showDeveloperOptions, showSandboxedGooglePlay) {
         buildList {
             add(Triple("Network and internet", "Wi-Fi, mobile, airplane mode, DNS", SettingsRoute.Network))
             add(Triple("Internet", "Wi-Fi networks, mobile data", SettingsRoute.Internet))
@@ -907,7 +898,8 @@ fun SettingsSearchScreen(
             add(Triple("Private DNS", "Off, Automatic, DNS provider hostname", SettingsRoute.PrivateDns))
             add(Triple("Data Saver", "Restrict background data and unrestricted apps", SettingsRoute.DataSaver))
             add(Triple("SIMs", "Mobile network, roaming, preferred network, APNs", SettingsRoute.MobileSims))
-            add(Triple("Connected devices", "Bluetooth, NFC, pairing", SettingsRoute.Bluetooth))
+            add(Triple("Connected devices", "Bluetooth, NFC, USB, pairing", SettingsRoute.Bluetooth))
+            add(Triple("USB preferences", "File transfer, USB tethering, MIDI, PTP", SettingsRoute.UsbPreferences))
             add(Triple("NFC", "NFC, contactless payments, require unlock", SettingsRoute.Nfc))
             add(Triple("Cast", "Wireless display and Miracast devices", SettingsRoute.Cast))
             add(Triple("Printing", "Print services and print jobs", SettingsRoute.Printing))
@@ -915,6 +907,9 @@ fun SettingsSearchScreen(
             add(Triple("All apps", "View, filter, and manage installed apps", SettingsRoute.AllApps))
             add(Triple("Unused apps", "Hibernated apps with permissions removed", SettingsRoute.UnusedApps))
             add(Triple("Special app access", "Overlay, unknown apps, usage, all files", SettingsRoute.SpecialAccess))
+            if (showSandboxedGooglePlay) {
+                add(Triple("Sandboxed Google Play", "Play services, Play Store, GmsCompat", SettingsRoute.SandboxedGooglePlay))
+            }
             add(Triple("Notifications", "App notifications, Do Not Disturb", SettingsRoute.Notifications))
             add(Triple("App notifications", "Per-app notification switches", SettingsRoute.AppNotifications))
             add(Triple("Notification history", "Recent and snoozed notifications", SettingsRoute.NotificationHistory))
@@ -923,28 +918,48 @@ fun SettingsSearchScreen(
             add(Triple("Notifications on lock screen", "Sensitive and silent lock screen alerts", SettingsRoute.LockScreenNotifications))
             add(Triple("Battery", "Battery level, saver, usage", SettingsRoute.Battery))
             add(Triple("Battery usage", "App battery consumption", SettingsRoute.BatteryUsage))
+            add(Triple("Battery Saver", "Battery saver schedule and automatic off", SettingsRoute.BatterySaver))
             add(Triple("Storage", "Used and free space", SettingsRoute.Storage))
             add(Triple("Sound and vibration", "Volume sliders, haptics, DND", SettingsRoute.Sound))
             add(Triple("Do Not Disturb", "Silence calls and notifications", SettingsRoute.DND))
             add(Triple("Display", "Brightness, night light, timeout", SettingsRoute.Display))
+            add(Triple("Night Light", "Warm screen tint and schedule", SettingsRoute.NightLight))
+            add(Triple("Screen timeout", "Sleep duration after inactivity", SettingsRoute.ScreenTimeout))
             add(Triple("Display size and text", "Font size, bold text, contrast", SettingsRoute.DisplayText))
             add(Triple("Wallpaper and style", "Wallpaper, accent color", SettingsRoute.Wallpaper))
             add(Triple("Accessibility", "Animations, audio, interaction", SettingsRoute.Accessibility))
             add(Triple("Security and privacy", "Device unlock, fingerprint, permissions", SettingsRoute.Security))
+            add(Triple("More security and privacy", "Device admin apps, app pinning, trust agents, certificates", SettingsRoute.MoreSecurityPrivacy))
+            add(Triple("Device admin apps", "Manage active device administrators", SettingsRoute.DeviceAdmins))
+            add(Triple("App pinning", "Keep current app in view until unpinned", SettingsRoute.AppPinning))
+            add(Triple("Privacy", "Permission manager, privacy dashboard, clipboard", SettingsRoute.PrivacyDashboard))
             add(Triple("Device unlock", "PIN timeout, fingerprint, passkeys", SettingsRoute.Lock))
             add(Triple("Location", "GPS, Wi-Fi and Bluetooth scanning", SettingsRoute.Location))
-            add(Triple("Safety and emergency", "Emergency SOS, alerts", SettingsRoute.Safety))
+            add(Triple("Location services", "Wi-Fi scanning and Bluetooth scanning", SettingsRoute.LocationServices))
+            add(Triple("Safety and emergency", "Emergency SOS, medical info, alerts", SettingsRoute.Safety))
+            add(Triple("Emergency SOS", "Power button 5x gesture, countdown alarm, emergency number", SettingsRoute.EmergencySos))
             add(Triple("Passwords and accounts", "Credential providers, autofill, sync", SettingsRoute.Passwords))
             add(Triple("Digital wellbeing", "Screen time, bedtime, notifications", SettingsRoute.Wellbeing))
-            add(Triple("System", "Languages, keyboard, gestures, date, reset", SettingsRoute.System))
-            add(Triple("Languages", "System languages, regional preferences", SettingsRoute.Languages))
+            add(Triple("System", "Languages, keyboard, gestures, date, backup, reset", SettingsRoute.System))
+            add(Triple("Backup", "System backup and automatic restore", SettingsRoute.Backup))
+            add(Triple("Multiple users", "Users, guest profile, lock screen user creation", SettingsRoute.MultipleUsers))
+            add(Triple("Reset options", "Reset mobile network, Bluetooth & Wi-Fi, apps, factory reset", SettingsRoute.ResetOptions))
+            add(Triple("Languages", "System languages, app languages, regional preferences", SettingsRoute.Languages))
+            add(Triple("Regional preferences", "Temperature, first day of week, measurement system", SettingsRoute.RegionalPreferences))
+            add(Triple("Text-to-speech output", "Preferred TTS engine, speech rate, pitch", SettingsRoute.TextToSpeech))
             add(Triple("Keyboard", "English, Greek, suggestions, clipboard", SettingsRoute.Keyboard))
-            add(Triple("Gestures", "Tap to wake, lift, navigation", SettingsRoute.Gestures))
+            add(Triple("Manage keyboards", "Enable or disable installed input methods", SettingsRoute.ManageKeyboards))
+            add(Triple("Gestures", "Tap to wake, lift, navigation, power button", SettingsRoute.Gestures))
+            add(Triple("System navigation", "Gesture navigation or 3-button navigation", SettingsRoute.SystemNavigation))
             add(Triple("Date and time", "Automatic time, time zone, 24-hour", SettingsRoute.DateTime))
-            add(Triple("About phone", "Device name, phone number, version, legal", SettingsRoute.About))
+            if (showDeveloperOptions) {
+                add(Triple("Developer options", "USB debugging, wireless debugging, animation scales, OEM unlocking", SettingsRoute.DeveloperOptions))
+                add(Triple("Wireless debugging", "Pair device with pairing code and manage ADB Wi-Fi", SettingsRoute.WirelessDebugging))
+            }
+            add(Triple("About phone", "Device name, phone number, build number, version, legal", SettingsRoute.About))
             add(Triple("Open-source licences", "VibeOS, AOSP, Browser, maps, fonts", SettingsRoute.Licences))
             if (showHardware) {
-                add(Triple("Hardware", "Charging limit, Plus key, touch, haptics", SettingsRoute.Hardware))
+                add(Triple("Hardware", "Device-specific hardware settings", SettingsRoute.Hardware))
             }
         }
     }

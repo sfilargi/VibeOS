@@ -43,6 +43,16 @@
     <uses-permission android:name="android.permission.CHANGE_OVERLAY_PACKAGES" />
     <uses-permission android:name="android.permission.GET_ACCOUNTS_PRIVILEGED" />
     <uses-permission android:name="android.permission.MANAGE_TIME_AND_ZONE_DETECTION" />
+    <!-- Native v5 Developer options, Emergency SOS, USB preferences & Sandboxed Play (v37-settings-all) -->
+    <uses-permission android:name="android.permission.MANAGE_DEBUGGING" />
+    <uses-permission android:name="android.permission.MANAGE_USB" />
+    <uses-permission android:name="android.permission.SET_ANIMATION_SCALE" />
+    <uses-permission android:name="android.permission.SET_PROCESS_LIMIT" />
+    <uses-permission android:name="android.permission.SET_ALWAYS_FINISH" />
+    <uses-permission android:name="android.permission.READ_OEM_UNLOCK_STATE" />
+    <uses-permission android:name="android.permission.MANAGE_USER_OEM_UNLOCK_STATE" />
+    <uses-permission android:name="android.permission.CALL_PRIVILEGED" />
+    <uses-permission android:name="app.grapheneos.gmscompat.SHOW_UI" />
 
     <!-- Platform-signature / preinstalled permissions -->
     <uses-permission android:name="android.permission.NETWORK_SETTINGS" />
@@ -87,6 +97,8 @@
     <uses-permission android:name="android.permission.REMOVE_ACCOUNTS" />
     <uses-permission android:name="android.permission.SUGGEST_MANUAL_TIME_AND_ZONE" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- Native v5 Developer options SurfaceFlinger overlay/refresh-rate toggle (v37-settings-all) -->
+    <uses-permission android:name="android.permission.HARDWARE_TEST" />
 
     <!-- Normal & runtime permissions (runtime pre-granted via default-permissions XML) -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -374,6 +386,30 @@
             </intent-filter>
             <intent-filter>
                 <action android:name="org.vibeos.settings.ACTION_DATE_TIME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_DEVELOPER_OPTIONS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_WIRELESS_DEBUGGING" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_EMERGENCY_SOS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_RESET_OPTIONS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_USB_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="org.vibeos.settings.ACTION_SANDBOXED_GOOGLE_PLAY" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
@@ -1143,6 +1179,73 @@
                 <action android:name="android.settings.DATE_SETTINGS" />
                 <action android:name="android.intent.action.QUICK_CLOCK" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <!--
+          Public Settings homepage, Developer options, Emergency SOS, About phone, and Reset
+          options intent aliases (v37-settings-all). All resolve to org.vibeos.settings at
+          priority 10 (winning over com.android.settings priority 1) while sharing the single
+          org.vibeos.settings Recents task.
+        -->
+        <activity-alias
+            android:name=".MainSettingsAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.SETTINGS" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".DeveloperOptionsAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.APPLICATION_DEVELOPMENT_SETTINGS" />
+                <action android:name="com.android.settings.APPLICATION_DEVELOPMENT_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".EmergencySosAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.EMERGENCY_SETTINGS" />
+                <action android:name="com.android.settings.action.EMERGENCY_GESTURE_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".DeviceInfoAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="android.settings.DEVICE_INFO_SETTINGS" />
+                <action android:name="android.settings.DEVICE_NAME" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".ResetOptionsAlias"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.MASTER_CLEAR"
+            android:targetActivity=".SettingsActivity">
+            <intent-filter android:priority="10">
+                <action android:name="com.android.settings.action.FACTORY_RESET" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity-alias>

@@ -149,6 +149,7 @@ class SettingsRepository(
     securityBridge: SecurityPlatformBridge = PlatformSecurityBridge(context),
     networkBridge: NetworkPlatformBridge = AndroidNetworkPlatformBridge(context),
     systemBridge: SystemPlatformBridge = AndroidSystemPlatformBridge(context),
+    developerBridge: DeveloperBackendBridge = AndroidDeveloperBackendBridge(context),
 ) {
 
     private val cr = context.contentResolver
@@ -159,6 +160,7 @@ class SettingsRepository(
     val securityBackend = SecurityBackendRepository(securityBridge)
     val networkBackend = NetworkBackendRepository(networkBridge)
     val systemBackend = SystemBackendRepository(systemBridge)
+    val developerBackend = DeveloperBackendRepository(developerBridge)
 
     private val displayManager: DisplayManager? =
         context.getSystemService(DisplayManager::class.java)
@@ -645,7 +647,6 @@ class SettingsRepository(
             system = system,
             deviceHardwareEntries = deviceHardwareEntries,
             showHardwareRow = deviceHardwareEntries.isNotEmpty(),
-            showMoreSettingsRow = true,
             mainSubtitlesOverride = emptyMap(),
         )
     }
@@ -724,9 +725,6 @@ class SettingsRepository(
             cdm.setColorMode(mode)
             true
         }
-
-    fun launchMoreSettings(): SettingsActionResult =
-        startActivityResult("Couldn’t open Android settings", SettingsIntents.moreSettingsIntent())
 
     fun launchCredentialProviderSettings(): SettingsActionResult =
         startActivityResult("Couldn’t open Passwords and passkeys", SettingsIntents.credentialProviderSettingsIntent())
@@ -964,6 +962,26 @@ class SettingsRepository(
         return km.createConfirmDeviceCredentialIntent(
             "Erase phone",
             "Confirm your screen lock to erase everything on this phone.",
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    fun createConfirmDeveloperOptionsCredentialIntent(): Intent? {
+        val km = keyguardManager ?: return null
+        if (!km.isDeviceSecure) return null
+        return km.createConfirmDeviceCredentialIntent(
+            "Developer options",
+            "Confirm your screen lock to turn on developer options.",
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    fun createConfirmOemUnlockCredentialIntent(): Intent? {
+        val km = keyguardManager ?: return null
+        if (!km.isDeviceSecure) return null
+        return km.createConfirmDeviceCredentialIntent(
+            "OEM unlocking",
+            "Confirm your screen lock to allow OEM unlocking.",
         )
     }
 
@@ -1679,8 +1697,6 @@ class SettingsRepository(
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
 
-    fun launchEmergencySos(): SettingsActionResult = launchAospAction("android.settings.EMERGENCY_SETTINGS")
-
     fun launchMedicalInfo(): SettingsActionResult = startActivityResult(
         "Couldn’t open Medical information",
         Intent(ACTION_EDIT_MEDICAL_INFO)
@@ -2212,6 +2228,8 @@ class SettingsRepository(
         } catch (_: Throwable) {
             false
         }
+        val usbState = developerBackend.readUsbPreferencesState()
+        val usbSummary = if (usbState.connected) usbState.currentFunction.label else null
         val adapter = bluetoothAdapter ?: return BluetoothState(
             enabled = false,
             discovering = false,
@@ -2223,6 +2241,7 @@ class SettingsRepository(
             printingSummary = printingSummary,
             quickShareSummary = quickShareSummary,
             quickShareComponent = quickShareComponent,
+            usbSummary = usbSummary,
         )
         val enabled = try {
             adapter.isEnabled
@@ -2241,6 +2260,7 @@ class SettingsRepository(
                 printingSummary = printingSummary,
                 quickShareSummary = quickShareSummary,
                 quickShareComponent = quickShareComponent,
+                usbSummary = usbSummary,
             )
         }
 
@@ -2296,6 +2316,7 @@ class SettingsRepository(
             printingSummary = printingSummary,
             quickShareSummary = quickShareSummary,
             quickShareComponent = quickShareComponent,
+            usbSummary = usbSummary,
         )
     }
 
@@ -2400,6 +2421,7 @@ class SettingsRepository(
 
     private fun readAppsState(entries: List<AppEntry>, wellbeing: WellbeingState): AppsState {
         val unusedCount = appsBackend.loadUnusedAppsCount()
+        val gplayState = developerBackend.readSandboxedGooglePlayState()
         return AppsState(
             recentApps = entries.take(4),
             totalInstalledCount = entries.size,
@@ -2407,6 +2429,16 @@ class SettingsRepository(
             screenTimeSummary = "${wellbeing.screenTimeValue} today",
             unusedAppsSummary = AppsSettingsLogic.formatUnusedAppsSummary(unusedCount),
             specialAccessSummary = "Manage special app access",
+            sandboxedGooglePlaySummary = if (gplayState.available) {
+                DeveloperSettingsLogic.sandboxedPlaySummary(
+                    available = gplayState.available,
+                    gmsCoreEnabled = gplayState.gmsCoreEnabled,
+                    batteryUnrestricted = gplayState.gmsCoreBatteryUnrestricted,
+                    locationEnabled = gplayState.locationGloballyEnabled,
+                )
+            } else {
+                null
+            },
         )
     }
 
@@ -2637,13 +2669,11 @@ class SettingsRepository(
      * GMS-only rows (ELS, Crisis alerts, Car crash detection, Safety check) are hidden in production.
      */
     private fun readSafetyState(userId: Int, userName: String?): SafetyState {
-        val sosEnabled = Settings.Secure.getIntForUser(
-            cr,
-            Settings.Secure.EMERGENCY_GESTURE_ENABLED,
-            1,
-            userId,
-        ) != 0
-        val emergencySosSummary = if (sosEnabled) "On" else "Off"
+        val sosState = developerBackend.readEmergencySosState()
+        val emergencySosSummary = DeveloperSettingsLogic.emergencySosSummary(
+            gestureEnabled = sosState.gestureEnabled,
+            activeNumber = sosState.activeEmergencyNumber,
+        )
 
         val hasEmergencyInfo = canResolve(
             Intent(ACTION_EDIT_EMERGENCY_INFO).setPackage(PKG_EMERGENCY_INFO),
@@ -3208,6 +3238,7 @@ class SettingsRepository(
             backupSummary = backupSummary,
             multipleUsersSummary = multipleUsersSummary,
             systemUpdateSummary = systemUpdateSummary,
+            developerOptionsEnabled = developerBackend.isDeveloperOptionsEnabled(),
         )
     }
 

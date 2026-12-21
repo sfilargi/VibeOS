@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
+import android.debug.AdbManager
 import android.hardware.display.DisplayManager
 import android.hardware.fingerprint.FingerprintManager
 import android.media.AudioManager
@@ -69,6 +70,11 @@ class SettingsActivity : ComponentActivity() {
     private var securityRevision: Int by mutableIntStateOf(0)
     private var networkRevision: Int by mutableIntStateOf(0)
     private var systemRevision: Int by mutableIntStateOf(0)
+    private var devRevision: Int by mutableIntStateOf(0)
+    private var buildNumberRemainingTaps: Int by mutableIntStateOf(DeveloperSettingsLogic.TAPS_TO_BE_A_DEVELOPER)
+    private var buildNumberHint: String? by mutableStateOf(null)
+    private var wirelessPairingCode: String? by mutableStateOf(null)
+    private var wirelessPairingAddr: String? by mutableStateOf(null)
     private var pendingSystemRingtoneType: Int? = null
     private var locationShowSystem: Boolean by mutableStateOf(false)
     private var confirmCredState: ConfirmCredentialUiState by mutableStateOf(ConfirmCredentialUiState())
@@ -100,6 +106,59 @@ class SettingsActivity : ComponentActivity() {
                 runAction { repo.erasePhone() }
             }
         }
+
+    private val confirmDevOptionsLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) {
+                val res = runDevAction { repo.developerBackend.setDeveloperOptionsEnabled(true) }
+                if (res.isOk) {
+                    buildNumberRemainingTaps = 0
+                    buildNumberHint = "You are now a developer!"
+                }
+            }
+        }
+
+    private val confirmOemUnlockLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) {
+                runDevAction { repo.developerBackend.setOemUnlockAllowedByUser(true) }
+            }
+        }
+
+    private val adbWirelessReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            when (action) {
+                AdbManager.WIRELESS_DEBUG_PAIRING_RESULT_ACTION -> {
+                    when (intent.getIntExtra(AdbManager.WIRELESS_STATUS_EXTRA, AdbManager.WIRELESS_STATUS_FAIL)) {
+                        AdbManager.WIRELESS_STATUS_PAIRING_CODE -> {
+                            wirelessPairingCode = intent.getStringExtra(AdbManager.WIRELESS_PAIRING_CODE_EXTRA)
+                        }
+                        AdbManager.WIRELESS_STATUS_CONNECTED -> {
+                            val port = intent.getIntExtra(AdbManager.WIRELESS_DEBUG_PORT_EXTRA, 0)
+                            if (port > 0) {
+                                val base = repo.developerBackend.readWirelessDebuggingState().ipAndPort
+                                    .substringBefore(":")
+                                wirelessPairingAddr = if (base.isNotBlank()) "$base:$port" else ":$port"
+                            }
+                        }
+                        AdbManager.WIRELESS_STATUS_SUCCESS,
+                        AdbManager.WIRELESS_STATUS_FAIL,
+                        -> {
+                            wirelessPairingCode = null
+                            wirelessPairingAddr = null
+                            devRevision++
+                        }
+                    }
+                }
+                AdbManager.WIRELESS_DEBUG_PAIRED_DEVICES_ACTION,
+                AdbManager.WIRELESS_DEBUG_STATE_CHANGED_ACTION,
+                -> {
+                    devRevision++
+                }
+            }
+        }
+    }
 
     private val ringtonePickerLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -218,7 +277,6 @@ class SettingsActivity : ComponentActivity() {
                             onOpenRoute = { target ->
                                 if (target == SettingsRoute.Internet) openInternet() else navigateTo(target)
                             },
-                            onOpenMoreSettings = { runAction(refresh = false) { repo.launchMoreSettings() } },
                         )
                         SettingsRoute.QuickSettings -> SettingsQuickScreen(
                             state = uiState,
@@ -964,6 +1022,7 @@ class SettingsActivity : ComponentActivity() {
                                     repo.launchQuickShare(uiState.bluetooth.quickShareComponent)
                                 }
                             },
+                            onOpenUsbPreferences = { navigateTo(SettingsRoute.UsbPreferences) },
                         )
             else -> return false
         }
@@ -989,6 +1048,7 @@ class SettingsActivity : ComponentActivity() {
                             onOpenUnusedApps = { navigateTo(SettingsRoute.UnusedApps) },
                             onOpenBatteryUsage = { navigateTo(SettingsRoute.BatteryUsage) },
                             onOpenSpecialAccess = { navigateTo(SettingsRoute.SpecialAccess) },
+                            onOpenSandboxedGooglePlay = { navigateTo(SettingsRoute.SandboxedGooglePlay) },
                         )
                         SettingsRoute.AllApps -> {
                             val selectedUser = if (allAppsUserId >= 0) allAppsUserId else repo.appsBackend.myUserId()
@@ -2880,7 +2940,7 @@ class SettingsActivity : ComponentActivity() {
                         SettingsRoute.Safety -> SetSafetyScreen(
                             state = uiState.safety,
                             onBack = { navigateBack() },
-                            onOpenEmergencySos = { runAction(refresh = false) { repo.launchEmergencySos() } },
+                            onOpenEmergencySos = { navigateTo(SettingsRoute.EmergencySos) },
                             onOpenMedicalInfo = { runAction(refresh = false) { repo.launchMedicalInfo() } },
                             onOpenEmergencyContacts = { runAction(refresh = false) { repo.launchEmergencyContacts() } },
                             onOpenWirelessAlerts = { runAction(refresh = false) { repo.launchWirelessAlerts() } },
@@ -2987,11 +3047,8 @@ class SettingsActivity : ComponentActivity() {
                             onOpenBackup = { navigateTo(SettingsRoute.Backup) },
                             onOpenMultipleUsers = { navigateTo(SettingsRoute.MultipleUsers) },
                             onOpenSystemUpdate = { runAction(refresh = false) { repo.launchSystemUpdate() } },
-                            onOpenResetOptions = {
-                                if (uiState.about.canErasePhone) {
-                                    navigateTo(SettingsRoute.Erase)
-                                }
-                            },
+                            onOpenDeveloperOptions = { navigateTo(SettingsRoute.DeveloperOptions) },
+                            onOpenResetOptions = { navigateTo(SettingsRoute.ResetOptions) },
                         )
                         SettingsRoute.MultipleUsers -> {
                             val muState = remember(systemRevision) {
@@ -3304,7 +3361,255 @@ class SettingsActivity : ComponentActivity() {
                             onBack = { navigateBack() },
                             onOpenEmergencyInfo = { navigateTo(SettingsRoute.Safety) },
                             onOpenLicences = { navigateTo(SettingsRoute.Licences) },
+                            onBuildNumberTap = { handleBuildNumberTap() },
+                            onRenameDevice = { newName ->
+                                runDevAction { repo.developerBackend.setDeviceName(newName) }
+                            },
+                            buildNumberHint = buildNumberHint,
                         )
+                        SettingsRoute.DeveloperOptions -> {
+                            val devState = remember(devRevision, uiState.system) {
+                                repo.developerBackend.readDeveloperOptionsState()
+                            }
+                            SetDeveloperOptionsScreen(
+                                state = devState,
+                                onBack = { navigateBack() },
+                                onToggleMaster = { on ->
+                                    runDevAction { repo.developerBackend.setDeveloperOptionsEnabled(on) }
+                                },
+                                onToggleStayAwake = { on ->
+                                    runDevAction { repo.developerBackend.setStayAwake(on) }
+                                },
+                                onToggleOemUnlock = { on ->
+                                    if (on) requestOemUnlock()
+                                    else runDevAction { repo.developerBackend.setOemUnlockAllowedByUser(false) }
+                                },
+                                onToggleAutoSystemUpdates = { on ->
+                                    runDevAction { repo.developerBackend.setAutomaticSystemUpdates(on) }
+                                },
+                                onToggleAdb = { on ->
+                                    runDevAction { repo.developerBackend.setAdbEnabled(on) }
+                                },
+                                onToggleWirelessAdb = { on ->
+                                    runDevAction { repo.developerBackend.setWirelessAdbEnabled(on) }
+                                },
+                                onOpenWirelessAdb = { navigateTo(SettingsRoute.WirelessDebugging) },
+                                onRevokeAdbKeys = {
+                                    runDevAction { repo.developerBackend.revokeAdbKeys() }
+                                },
+                                onToggleAdbAuthTimeout = { disabled ->
+                                    runDevAction { repo.developerBackend.setAdbAuthTimeoutDisabled(disabled) }
+                                },
+                                onToggleBugreportInPower = { on ->
+                                    runDevAction { repo.developerBackend.setBugreportInPower(on) }
+                                },
+                                onToggleVerifyAppsOverUsb = { on ->
+                                    runDevAction { repo.developerBackend.setVerifyAppsOverUsb(on) }
+                                },
+                                onToggleVerifyBytecodeDebuggable = { on ->
+                                    runDevAction { repo.developerBackend.setVerifyBytecodeDebuggable(on) }
+                                },
+                                onToggleViewAttributes = { on ->
+                                    runDevAction { repo.developerBackend.setViewAttributes(on) }
+                                },
+                                onToggleShowRefreshRate = { on ->
+                                    runDevAction { repo.developerBackend.setShowRefreshRate(on) }
+                                },
+                                onToggleForcePeakRefreshRate = { on ->
+                                    runDevAction { repo.developerBackend.setForcePeakRefreshRate(on) }
+                                },
+                                onToggleWifiVerboseLogging = { on ->
+                                    runDevAction { repo.developerBackend.setWifiVerboseLogging(on) }
+                                },
+                                onToggleWifiScanThrottling = { on ->
+                                    runDevAction { repo.developerBackend.setWifiScanThrottling(on) }
+                                },
+                                onToggleMobileDataAlwaysOn = { on ->
+                                    runDevAction { repo.developerBackend.setMobileDataAlwaysOn(on) }
+                                },
+                                onToggleTetheringHardwareOffload = { on ->
+                                    runDevAction { repo.developerBackend.setTetheringHardwareOffload(on) }
+                                },
+                                onSelectDefaultUsbFunction = { opt ->
+                                    runDevAction { repo.developerBackend.setDefaultUsbFunction(opt) }
+                                },
+                                onToggleShowTouches = { on ->
+                                    runDevAction { repo.developerBackend.setShowTouches(on) }
+                                },
+                                onTogglePointerLocation = { on ->
+                                    runDevAction { repo.developerBackend.setPointerLocation(on) }
+                                },
+                                onToggleForceRtl = { on ->
+                                    runDevAction { repo.developerBackend.setForceRtl(on) }
+                                },
+                                onSelectAnimationScale = { which, scale ->
+                                    runDevAction { repo.developerBackend.setAnimationScale(which, scale) }
+                                },
+                                onSetSmallestWidthDp = { dp ->
+                                    runDevAction { repo.developerBackend.setSmallestWidthDp(dp) }
+                                },
+                                onToggleDisableHwOverlays = { on ->
+                                    runDevAction { repo.developerBackend.setDisableHwOverlays(on) }
+                                },
+                                onToggleStrictMode = { on ->
+                                    runDevAction { repo.developerBackend.setStrictMode(on) }
+                                },
+                                onToggleDisableUsbAudioRouting = { on ->
+                                    runDevAction { repo.developerBackend.setDisableUsbAudioRouting(on) }
+                                },
+                                onToggleDontKeepActivities = { on ->
+                                    runDevAction { repo.developerBackend.setDontKeepActivities(on) }
+                                },
+                                onSelectBackgroundProcessLimit = { limit ->
+                                    runDevAction { repo.developerBackend.setBackgroundProcessLimit(limit) }
+                                },
+                                onToggleShowBackgroundAnrs = { on ->
+                                    runDevAction { repo.developerBackend.setShowBackgroundAnrs(on) }
+                                },
+                                onToggleForceResizableActivities = { on ->
+                                    runDevAction { repo.developerBackend.setForceResizableActivities(on) }
+                                },
+                                onToggleEnableFreeformWindows = { on ->
+                                    runDevAction { repo.developerBackend.setEnableFreeformWindows(on) }
+                                },
+                                onSelectCachedAppsFreezer = { mode ->
+                                    runDevAction { repo.developerBackend.setCachedAppsFreezerMode(mode) }
+                                },
+                                onToggleFullGnssMeasurements = { on ->
+                                    runDevAction { repo.developerBackend.setFullGnssMeasurements(on) }
+                                },
+                            )
+                        }
+                        SettingsRoute.WirelessDebugging -> {
+                            val wdState = remember(devRevision, wirelessPairingCode, wirelessPairingAddr) {
+                                repo.developerBackend.readWirelessDebuggingState().copy(
+                                    pairingCode = wirelessPairingCode,
+                                    pairingIpAndPort = wirelessPairingAddr,
+                                )
+                            }
+                            SetWirelessDebuggingScreen(
+                                state = wdState,
+                                onBack = {
+                                    if (wirelessPairingCode != null) {
+                                        wirelessPairingCode = null
+                                        wirelessPairingAddr = null
+                                        repo.developerBackend.stopPairing()
+                                    }
+                                    navigateBack()
+                                },
+                                onToggleEnabled = { on ->
+                                    runDevAction { repo.developerBackend.setWirelessAdbEnabled(on) }
+                                },
+                                onStartPairingByCode = {
+                                    runDevAction { repo.developerBackend.startPairingByCode() }
+                                },
+                                onCancelPairing = {
+                                    wirelessPairingCode = null
+                                    wirelessPairingAddr = null
+                                    runDevAction { repo.developerBackend.stopPairing() }
+                                },
+                                onForgetPairedDevice = { guid ->
+                                    runDevAction { repo.developerBackend.unpairAdbDevice(guid) }
+                                },
+                            )
+                        }
+                        SettingsRoute.EmergencySos -> {
+                            val sosState = remember(devRevision, uiState.safety) {
+                                repo.developerBackend.readEmergencySosState()
+                            }
+                            SetEmergencySosScreen(
+                                state = sosState,
+                                onBack = { navigateBack() },
+                                onToggleGesture = { on ->
+                                    runDevAction { repo.developerBackend.setEmergencyGestureEnabled(on) }
+                                },
+                                onToggleCountdownSound = { on ->
+                                    runDevAction { repo.developerBackend.setEmergencyCountdownSoundEnabled(on) }
+                                },
+                                onSaveNumberOverride = { num ->
+                                    runDevAction { repo.developerBackend.setEmergencyNumberOverride(num) }
+                                },
+                            )
+                        }
+                        SettingsRoute.ResetOptions -> {
+                            val resetState = remember(devRevision, uiState.about) {
+                                repo.developerBackend.readResetOptionsState()
+                            }
+                            SetResetOptionsScreen(
+                                state = resetState,
+                                onBack = { navigateBack() },
+                                onResetMobileNetwork = { subId ->
+                                    runDevAction { repo.developerBackend.resetMobileNetworkSettings(subId) }
+                                },
+                                onResetBluetoothWifi = {
+                                    runDevAction { repo.developerBackend.resetBluetoothAndWifi() }
+                                },
+                                onResetAppPreferences = {
+                                    runAppsAction { repo.appsBackend.resetAppPreferences() }
+                                },
+                                onOpenErasePhone = { navigateTo(SettingsRoute.Erase) },
+                            )
+                        }
+                        SettingsRoute.UsbPreferences -> {
+                            val usbState = remember(devRevision, uiState.bluetooth) {
+                                repo.developerBackend.readUsbPreferencesState()
+                            }
+                            SetUsbPreferencesScreen(
+                                state = usbState,
+                                onBack = { navigateBack() },
+                                onSelectControlledByThisDevice = { thisDev ->
+                                    runDevAction { repo.developerBackend.setUsbControlledByThisDevice(thisDev) }
+                                },
+                                onSelectUsbFunction = { opt ->
+                                    runDevAction { repo.developerBackend.setCurrentUsbFunction(opt) }
+                                },
+                            )
+                        }
+                        SettingsRoute.SandboxedGooglePlay -> {
+                            val gplayState = remember(devRevision, uiState.apps) {
+                                repo.developerBackend.readSandboxedGooglePlayState()
+                            }
+                            SetSandboxedGooglePlayScreen(
+                                state = gplayState,
+                                onBack = { navigateBack() },
+                                onOpenPlayServicesAppInfo = {
+                                    navigateTo(
+                                        SettingsRoute.AppInfo(
+                                            "com.google.android.gms",
+                                            repo.appsBackend.myUserId(),
+                                        ),
+                                    )
+                                },
+                                onOpenPlayStoreAppInfo = {
+                                    navigateTo(
+                                        SettingsRoute.AppInfo(
+                                            "com.android.vending",
+                                            repo.appsBackend.myUserId(),
+                                        ),
+                                    )
+                                },
+                                onOpenGoogleSettings = {
+                                    runDevAction(refresh = false) { repo.developerBackend.launchGoogleSettings() }
+                                },
+                                onOpenGoogleLocationAccuracy = {
+                                    runDevAction(refresh = false) {
+                                        repo.developerBackend.launchGoogleLocationAccuracy()
+                                    }
+                                },
+                                onOpenGmsCompatSettings = {
+                                    runDevAction(refresh = false) { repo.developerBackend.launchGmsCompatSettings() }
+                                },
+                                onOpenLocationSettings = { navigateTo(SettingsRoute.Location) },
+                                onOpenPlayServicesBattery = {
+                                    navigateTo(
+                                        SettingsRoute.AppBattery(
+                                            "com.google.android.gms",
+                                            repo.appsBackend.myUserId(),
+                                        ),
+                                    )
+                                },
+                            )
+                        }
                         SettingsRoute.Erase -> SettingsEraseScreen(
                             onBack = { navigateBack() },
                             onConfirmErase = { requestErasePhone() },
@@ -3322,6 +3627,8 @@ class SettingsActivity : ComponentActivity() {
                         )
                         SettingsRoute.Search -> SettingsSearchScreen(
                             showHardware = uiState.showHardwareRow,
+                            showDeveloperOptions = uiState.system.developerOptionsEnabled,
+                            showSandboxedGooglePlay = uiState.apps.sandboxedGooglePlaySummary != null,
                             onBack = { navigateBack() },
                             onOpenRoute = { target ->
                                 navigateBack()
@@ -4280,8 +4587,24 @@ class SettingsActivity : ComponentActivity() {
                                 backStack.add(resolvedSystem)
                                 launchedDirectly = true
                             } else {
-                                backStack.add(SettingsRoute.Main)
-                                launchedDirectly = false
+                                val resolvedMore = when (DeveloperSettingsLogic.resolveDestinationForAction(intent?.action)) {
+                                    DeveloperSettingsLogic.ResolvedMoreDestination.Main -> SettingsRoute.Main
+                                    DeveloperSettingsLogic.ResolvedMoreDestination.DeveloperOptions -> SettingsRoute.DeveloperOptions
+                                    DeveloperSettingsLogic.ResolvedMoreDestination.WirelessDebugging -> SettingsRoute.WirelessDebugging
+                                    DeveloperSettingsLogic.ResolvedMoreDestination.EmergencySos -> SettingsRoute.EmergencySos
+                                    DeveloperSettingsLogic.ResolvedMoreDestination.ResetOptions -> SettingsRoute.ResetOptions
+                                    DeveloperSettingsLogic.ResolvedMoreDestination.UsbPreferences -> SettingsRoute.UsbPreferences
+                                    DeveloperSettingsLogic.ResolvedMoreDestination.SandboxedGooglePlay -> SettingsRoute.SandboxedGooglePlay
+                                    DeveloperSettingsLogic.ResolvedMoreDestination.About -> SettingsRoute.About
+                                    null -> null
+                                }
+                                if (resolvedMore != null) {
+                                    backStack.add(resolvedMore)
+                                    launchedDirectly = resolvedMore != SettingsRoute.Main
+                                } else {
+                                    backStack.add(SettingsRoute.Main)
+                                    launchedDirectly = false
+                                }
                             }
                         }
                     }
@@ -4468,6 +4791,61 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
+    private fun runDevAction(
+        refresh: Boolean = true,
+        block: () -> SettingsActionResult,
+    ): SettingsActionResult {
+        val result = block()
+        reportResult(result)
+        devRevision++
+        if (refresh) refreshState()
+        return result
+    }
+
+    private fun handleBuildNumberTap() {
+        val result = DeveloperSettingsLogic.onBuildNumberTap(
+            alreadyEnabled = repo.developerBackend.isDeveloperOptionsEnabled(),
+            isAdminOrDemoUser = repo.developerBackend.isAdminOrDemoUser(),
+            debuggingDisallowed = repo.developerBackend.isDebuggingDisallowed(),
+            currentRemainingTaps = buildNumberRemainingTaps,
+        )
+        buildNumberRemainingTaps = result.remainingTaps
+        buildNumberHint = result.message
+        if (result.shouldRequestUnlock) {
+            if (repo.isDeviceSecure()) {
+                val confirmIntent = repo.createConfirmDeveloperOptionsCredentialIntent()
+                if (confirmIntent != null) {
+                    try {
+                        confirmDevOptionsLauncher.launch(confirmIntent)
+                    } catch (e: Throwable) {
+                        reportResult(SettingsActionResult.failed("Couldn’t confirm screen lock", e))
+                    }
+                    return
+                }
+            }
+            val res = runDevAction { repo.developerBackend.setDeveloperOptionsEnabled(true) }
+            if (res.isOk) {
+                buildNumberRemainingTaps = 0
+                buildNumberHint = "You are now a developer!"
+            }
+        }
+    }
+
+    private fun requestOemUnlock() {
+        if (repo.isDeviceSecure()) {
+            val confirmIntent = repo.createConfirmOemUnlockCredentialIntent()
+            if (confirmIntent != null) {
+                try {
+                    confirmOemUnlockLauncher.launch(confirmIntent)
+                } catch (e: Throwable) {
+                    reportResult(SettingsActionResult.failed("Couldn’t confirm screen lock", e))
+                }
+                return
+            }
+        }
+        runDevAction { repo.developerBackend.setOemUnlockAllowedByUser(true) }
+    }
+
     private fun requestErasePhone() {
         if (!repo.canErasePhone()) {
             reportResult(SettingsActionResult.failed("Couldn’t erase phone", detail = "not allowed for this user"))
@@ -4496,6 +4874,7 @@ class SettingsActivity : ComponentActivity() {
         uiState = repo.readState(wifiScanning = wifiScanning, wifiError = wifiError)
         networkRevision++
         systemRevision++
+        devRevision++
     }
 
     @Suppress("DEPRECATION")
@@ -4535,11 +4914,21 @@ class SettingsActivity : ComponentActivity() {
             addDataScheme("package")
         }
         registerReceiver(packageReceiver, pkgFilter, RECEIVER_NOT_EXPORTED)
+        val adbFilter = IntentFilter().apply {
+            addAction(AdbManager.WIRELESS_DEBUG_PAIRING_RESULT_ACTION)
+            addAction(AdbManager.WIRELESS_DEBUG_PAIRED_DEVICES_ACTION)
+            addAction(AdbManager.WIRELESS_DEBUG_STATE_CHANGED_ACTION)
+        }
+        registerReceiver(adbWirelessReceiver, adbFilter, RECEIVER_EXPORTED)
         repo.registerTetheringObserver { refreshState() }
     }
 
     private fun unregisterObservers() {
         repo.unregisterTetheringObserver()
+        try {
+            unregisterReceiver(adbWirelessReceiver)
+        } catch (_: Throwable) {
+        }
         try {
             contentResolver.unregisterContentObserver(settingsObserver)
         } catch (_: Throwable) {

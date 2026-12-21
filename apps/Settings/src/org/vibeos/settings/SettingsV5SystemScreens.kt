@@ -10,22 +10,29 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,6 +46,7 @@ import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.SectionLabel
 import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextLine
+import com.vibeos.ui.components.bottomDivider
 import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
@@ -523,6 +531,7 @@ fun SetSystemScreen(
     onOpenBackup: () -> Unit = {},
     onOpenMultipleUsers: () -> Unit = {},
     onOpenSystemUpdate: () -> Unit = {},
+    onOpenDeveloperOptions: () -> Unit = {},
     onOpenResetOptions: () -> Unit = {},
 ) {
     ListScreen(
@@ -578,6 +587,14 @@ fun SetSystemScreen(
             leading = { IconBadge(VibeIcons.Download) },
             onClick = onOpenSystemUpdate,
         )
+        if (system.developerOptionsEnabled) {
+            ListRow(
+                title = "Developer options",
+                subtitle = "Debugging, animation scales, hardware layers",
+                leading = { IconBadge(VibeIcons.Sliders) },
+                onClick = onOpenDeveloperOptions,
+            )
+        }
         if (canErasePhone) {
             ListRow(
                 title = "Reset options",
@@ -926,44 +943,136 @@ fun SetAboutScreen(
     onBack: () -> Unit = {},
     onOpenEmergencyInfo: () -> Unit = {},
     onOpenLicences: () -> Unit = {},
+    onBuildNumberTap: () -> Unit = {},
+    onRenameDevice: (String) -> Unit = {},
+    buildNumberHint: String? = null,
 ) {
-    ListScreen(
-        header = {
-            ScreenHeader(
-                title = "About phone",
-                nav = HeaderNav.back(onBack),
-                titleStyle = VibeTheme.type.titleLarge,
+    var editingName by remember { mutableStateOf(false) }
+    var nameDraft by remember(state.deviceName) { mutableStateOf(state.deviceName) }
+    var nameError by remember { mutableStateOf<String?>(null) }
+
+    Box(Modifier.fillMaxSize()) {
+        ListScreen(
+            header = {
+                ScreenHeader(
+                    title = "About phone",
+                    nav = HeaderNav.back(onBack),
+                    titleStyle = VibeTheme.type.titleLarge,
+                )
+            },
+        ) {
+            SettingsSummary(
+                value = state.deviceName,
+                caption = "${state.modelName} · ${state.totalStorageGb} GB",
             )
-        },
-    ) {
-        SettingsSummary(
-            value = state.deviceName,
-            caption = "${state.modelName} · ${state.totalStorageGb} GB",
-        )
-        SettingsValueRow("Phone number", state.phoneNumber)
-        ListRow(
-            title = "Emergency information",
-            subtitle = state.emergencySummary,
-            leading = { IconBadge(VibeIcons.File) },
-            onClick = onOpenEmergencyInfo,
-        )
-        ListRow(
-            title = "Legal information",
-            leading = { IconBadge(VibeIcons.File) },
-            onClick = onOpenLicences,
-        )
+            if (state.showProductionRows) {
+                SettingsValueRow(
+                    title = "Device name",
+                    value = state.deviceName,
+                    onClick = {
+                        nameDraft = state.deviceName
+                        nameError = null
+                        editingName = true
+                    },
+                )
+            }
+            SettingsValueRow("Phone number", state.phoneNumber)
+            ListRow(
+                title = "Emergency information",
+                subtitle = state.emergencySummary,
+                leading = { IconBadge(VibeIcons.File) },
+                onClick = onOpenEmergencyInfo,
+            )
+            ListRow(
+                title = "Legal information",
+                leading = { IconBadge(VibeIcons.File) },
+                onClick = onOpenLicences,
+            )
 
-        SectionLabel("Device")
-        SettingsValueRow("Model", state.modelName)
-        SettingsValueRow("OS version", state.osVersion.ifEmpty { "Unknown" })
-        SettingsValueRow("Android version", state.androidVersion)
-        SettingsValueRow("Security update", state.securityPatch.ifEmpty { "Unknown" })
-        SettingsValueRow("Build number", state.buildNumber.ifEmpty { "Unknown" })
+            SectionLabel("Device")
+            SettingsValueRow("Model", state.modelName)
+            SettingsValueRow("OS version", state.osVersion.ifEmpty { "Unknown" })
+            SettingsValueRow("Android version", state.androidVersion)
+            SettingsValueRow("Security update", state.securityPatch.ifEmpty { "Unknown" })
+            SettingsValueRow(
+                title = "Build number",
+                value = state.buildNumber.ifEmpty { "Unknown" },
+                subtitle = buildNumberHint,
+                onClick = if (state.showProductionRows) onBuildNumberTap else { {} },
+            )
 
-        SectionLabel("Status")
-        SettingsValueRow("IP address", state.ipAddress)
-        SettingsValueRow("Wi-Fi MAC address", state.wifiMacAddress)
-        SettingsValueRow("Up time", state.uptime)
+            SectionLabel("Status")
+            SettingsValueRow("IP address", state.ipAddress)
+            SettingsValueRow("Wi-Fi MAC address", state.wifiMacAddress)
+            SettingsValueRow("Up time", state.uptime)
+        }
+
+        if (editingName) {
+            NetworkBottomSheet(
+                title = "Device name",
+                body = "Your device name is visible to apps on your phone, and to other devices when you connect via Bluetooth or Wi-Fi hotspot.",
+                onDismiss = { editingName = false },
+            ) {
+                Column(
+                    modifier = Modifier.imePadding(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val outline = VibeTheme.dimens.outline
+                    val colors = VibeTheme.colors
+                    BasicTextField(
+                        value = nameDraft,
+                        onValueChange = {
+                            nameDraft = it
+                            nameError = null
+                        },
+                        singleLine = true,
+                        textStyle = VibeTheme.type.body.merge(color = colors.content),
+                        cursorBrush = SolidColor(colors.content),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp + outline)
+                            .bottomDivider(color = colors.content, width = outline)
+                            .padding(bottom = outline)
+                            .semantics { contentDescription = "Device name" },
+                        decorationBox = { inner ->
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                                if (nameDraft.isEmpty()) {
+                                    VibeTextLine("Device name", VibeTheme.type.body, alpha = VibeAlpha.Placeholder)
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                    nameError?.let { err ->
+                        VibeText(err, VibeTheme.type.supporting, color = VibeTheme.colors.accent)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        NetworkPillButton(
+                            text = "Cancel",
+                            onClick = { editingName = false },
+                            modifier = Modifier.weight(1f),
+                        )
+                        NetworkPillButton(
+                            text = "OK",
+                            onClick = {
+                                val err = DeveloperSettingsLogic.validateDeviceName(nameDraft)
+                                if (err != null) {
+                                    nameError = err
+                                } else {
+                                    editingName = false
+                                    onRenameDevice(nameDraft.trim())
+                                }
+                            },
+                            filled = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -1,0 +1,598 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 17:19:15 -0800
+Subject: [PATCH] Settings: restyle Bluetooth pairing/permission and Wi-Fi
+ request dialogs to VibeOS v5
+
+Restyle the remaining user-visible system dialogs hosted inside
+packages/apps/Settings (BluetoothPairingDialog, BluetoothKeyMissingDialog,
+BluetoothPairingDeviceInfoDialog, RequestPermissionActivity,
+BluetoothPermissionActivity, and NetworkRequestDialogActivity) to VibeOS v5:
+24 dp pure black (#000000) cards with 1.5 dp cream (#F4ECDB) outline,
+999 dp outlined/filled pill action buttons, cream-outlined PIN entry box,
+and orange (#F26B1F) progress accent. Every theme color <item> uses a named
+@color/vibe_theme_* resource so TypedValue.resourceId is always non-zero.
+
+References:
+- vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
+- packages/apps/Settings/AndroidManifest.xml:3788-3920,4871-4888
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_v37_settings_all
+Change-Id: If359e966072b1c3f2051c231ec30b138b4d5d511
+---
+ AndroidManifest.xml                           | 12 +--
+ res/drawable/vibe_dialog_bg.xml               | 10 ++
+ res/drawable/vibe_input_bg.xml                | 10 ++
+ res/drawable/vibe_pill_filled.xml             | 16 ++++
+ res/drawable/vibe_pill_outline.xml            | 22 +++++
+ res/layout/bluetooth_access.xml               |  7 +-
+ .../bluetooth_pairing_device_info_dialog.xml  |  3 +
+ res/layout/bluetooth_pin_confirm.xml          | 27 ++++--
+ res/layout/bluetooth_pin_entry.xml            | 20 ++--
+ res/layout/network_request_dialog_title.xml   |  9 +-
+ res/values/vibe_dialog_colors.xml             | 18 ++++
+ res/values/vibe_dialog_themes.xml             | 94 +++++++++++++++++++
+ .../bluetooth/RequestPermissionActivity.java  |  5 +-
+ 13 files changed, 225 insertions(+), 28 deletions(-)
+ create mode 100644 res/drawable/vibe_dialog_bg.xml
+ create mode 100644 res/drawable/vibe_input_bg.xml
+ create mode 100644 res/drawable/vibe_pill_filled.xml
+ create mode 100644 res/drawable/vibe_pill_outline.xml
+ create mode 100644 res/values/vibe_dialog_colors.xml
+ create mode 100644 res/values/vibe_dialog_themes.xml
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 887f812332e..e768331d8c7 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -3789,7 +3789,7 @@
+                   android:permission="android.permission.BLUETOOTH_PRIVILEGED"
+                   android:excludeFromRecents="true"
+                   android:windowSoftInputMode="stateVisible|adjustResize"
+-                  android:theme="@style/Theme.AlertDialog"
++                  android:theme="@style/Theme.Settings.VibeTransparentHost"
+                   android:exported="true"
+                   android:taskAffinity=".bluetooth.BluetoothPairingDialog">
+             <intent-filter android:priority="1">
+@@ -3802,7 +3802,7 @@
+                   android:permission="android.permission.BLUETOOTH_PRIVILEGED"
+                   android:excludeFromRecents="true"
+                   android:windowSoftInputMode="stateVisible|adjustResize"
+-                  android:theme="@style/Theme.AlertDialog"
++                  android:theme="@style/Theme.Settings.VibeTransparentHost"
+                   android:exported="false"
+                   android:taskAffinity=".bluetooth.BluetoothKeyMissingDialog">
+             <intent-filter>
+@@ -3815,7 +3815,7 @@
+             android:permission="android.permission.BLUETOOTH_PRIVILEGED"
+             android:excludeFromRecents="true"
+             android:windowSoftInputMode="stateVisible|adjustResize"
+-            android:theme="@style/Theme.Settings.Transparent"
++            android:theme="@style/Theme.Settings.VibeTransparentHost"
+             android:exported="false"
+             android:taskAffinity=".bluetooth.BluetoothPairingDeviceInfoDialog">
+             <intent-filter>
+@@ -3828,7 +3828,7 @@
+                   android:excludeFromRecents="true"
+                   android:permission="android.permission.BLUETOOTH_CONNECT"
+                   android:exported="true"
+-                  android:theme="@style/Theme.BluetoothPermission">
++                  android:theme="@style/Theme.Settings.VibeTransparentHost">
+             <intent-filter android:priority="1">
+                 <action android:name="android.bluetooth.adapter.action.REQUEST_DISCOVERABLE" />
+                 <action android:name="android.bluetooth.adapter.action.REQUEST_ENABLE" />
+@@ -3899,7 +3899,7 @@
+                   android:excludeFromRecents="true"
+                   android:permission="android.permission.BLUETOOTH_CONNECT"
+                   android:exported="true"
+-                  android:theme="@*android:style/Theme.DeviceDefault.Dialog.Alert.DayNight">
++                  android:theme="@style/Theme.Settings.VibeAlertActivity">
+             <intent-filter android:priority="1">
+                 <action android:name="android.bluetooth.device.action.CONNECTION_ACCESS_REQUEST" />
+                 <action android:name="android.bluetooth.device.action.CONNECTION_ACCESS_CANCEL" />
+@@ -4869,7 +4869,7 @@
+ 
+         <activity
+             android:name=".wifi.NetworkRequestDialogActivity"
+-            android:theme="@style/Theme.AlertDialog"
++            android:theme="@style/Theme.Settings.VibeTransparentHost"
+             android:excludeFromRecents="true"
+             android:launchMode="singleTop"
+             android:taskAffinity=".wifi.NetworkRequestDialogActivity"
+diff --git a/res/drawable/vibe_dialog_bg.xml b/res/drawable/vibe_dialog_bg.xml
+new file mode 100644
+index 00000000000..21cac3a4171
+--- /dev/null
++++ b/res/drawable/vibe_dialog_bg.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- VibeOS v5 24 dp pure black dialog card with 1.5 dp cream outline. -->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <solid android:color="@color/vibe_theme_black" />
++    <corners android:radius="24dp" />
++    <stroke
++        android:width="1.5dp"
++        android:color="@color/vibe_theme_cream" />
++</shape>
+diff --git a/res/drawable/vibe_input_bg.xml b/res/drawable/vibe_input_bg.xml
+new file mode 100644
+index 00000000000..94a459a0d02
+--- /dev/null
++++ b/res/drawable/vibe_input_bg.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- VibeOS v5 12 dp cream-outlined input box on pure black. -->
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++    android:shape="rectangle">
++    <solid android:color="@color/vibe_theme_black" />
++    <corners android:radius="12dp" />
++    <stroke
++        android:width="1.5dp"
++        android:color="@color/vibe_theme_cream" />
++</shape>
+diff --git a/res/drawable/vibe_pill_filled.xml b/res/drawable/vibe_pill_filled.xml
+new file mode 100644
+index 00000000000..aea0e82bbb7
+--- /dev/null
++++ b/res/drawable/vibe_pill_filled.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- VibeOS v5 filled cream pill button (999 dp radius). -->
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_enabled="false">
++        <shape android:shape="rectangle">
++            <solid android:color="@color/vibe_theme_cream_35" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="@color/vibe_theme_cream" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/drawable/vibe_pill_outline.xml b/res/drawable/vibe_pill_outline.xml
+new file mode 100644
+index 00000000000..bc61c195f10
+--- /dev/null
++++ b/res/drawable/vibe_pill_outline.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- VibeOS v5 outlined pill button (black fill, 1.5 dp cream stroke, 999 dp radius). -->
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_enabled="false">
++        <shape android:shape="rectangle">
++            <solid android:color="@color/vibe_theme_black" />
++            <corners android:radius="999dp" />
++            <stroke
++                android:width="1.5dp"
++                android:color="@color/vibe_theme_cream_35" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="@color/vibe_theme_black" />
++            <corners android:radius="999dp" />
++            <stroke
++                android:width="1.5dp"
++                android:color="@color/vibe_theme_cream" />
++        </shape>
++    </item>
++</selector>
+diff --git a/res/layout/bluetooth_access.xml b/res/layout/bluetooth_access.xml
+index 611715f6020..a9ed5628ab7 100644
+--- a/res/layout/bluetooth_access.xml
++++ b/res/layout/bluetooth_access.xml
+@@ -31,8 +31,11 @@
+             android:id="@+id/message"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:layout_marginStart="20dip"
+-            android:layout_marginEnd="20dip"
++            android:layout_marginStart="24dp"
++            android:layout_marginEnd="24dp"
++            android:layout_marginTop="8dp"
++            android:layout_marginBottom="8dp"
++            android:textColor="@color/vibe_theme_cream_70"
+             android:textAppearance="?android:attr/textAppearanceMedium" />
+     </LinearLayout>
+ 
+diff --git a/res/layout/bluetooth_pairing_device_info_dialog.xml b/res/layout/bluetooth_pairing_device_info_dialog.xml
+index 78a9e02f6a9..7b4dae750ca 100644
+--- a/res/layout/bluetooth_pairing_device_info_dialog.xml
++++ b/res/layout/bluetooth_pairing_device_info_dialog.xml
+@@ -29,6 +29,7 @@
+         android:layout_marginEnd="@dimen/bluetooth_pairing_padding"
+         android:textDirection="locale"
+         android:gravity="center"
++        android:textColor="@color/vibe_theme_cream"
+         android:text="@string/bluetooth_pairing_device_type_info_title"
+         android:textAppearance="?android:attr/textAppearanceLarge" />
+ 
+@@ -39,7 +40,9 @@
+         android:layout_marginTop="@dimen/bluetooth_dialog_padding"
+         android:layout_marginStart="@dimen/bluetooth_pairing_padding"
+         android:layout_marginEnd="@dimen/bluetooth_pairing_padding"
++        android:layout_marginBottom="@dimen/bluetooth_dialog_padding"
+         android:textDirection="locale"
++        android:textColor="@color/vibe_theme_cream_70"
+         android:text="@string/bluetooth_pairing_device_type_info_subtitle"
+         android:textAppearance="?android:attr/textAppearanceMedium" />
+ 
+diff --git a/res/layout/bluetooth_pin_confirm.xml b/res/layout/bluetooth_pin_confirm.xml
+index bb8e2f1b8c3..fa865c71a05 100644
+--- a/res/layout/bluetooth_pin_confirm.xml
++++ b/res/layout/bluetooth_pin_confirm.xml
+@@ -40,6 +40,7 @@
+             android:layout_marginEnd="@dimen/bluetooth_dialog_padding"
+             android:gravity="center_vertical"
+             android:visibility="gone"
++            android:textColor="@color/vibe_theme_cream_70"
+             android:textAppearance="@*android:style/TextAppearance.DeviceDefault.Body1" />
+ 
+         <TextView
+@@ -52,6 +53,7 @@
+             android:gravity="center_vertical"
+             android:text="@string/bluetooth_pairing_key_msg"
+             android:visibility="gone"
++            android:textColor="@color/vibe_theme_cream_70"
+             android:textAppearance="@*android:style/TextAppearance.DeviceDefault.Body1" />
+ 
+         <TextView
+@@ -63,6 +65,7 @@
+             android:layout_marginBottom="@dimen/bluetooth_dialog_padding"
+             android:gravity="center_vertical"
+             android:visibility="gone"
++            android:textColor="@color/vibe_theme_cream"
+             android:textAppearance="@*android:style/TextAppearance.DeviceDefault.Headline" />
+ 
+         <TextView
+@@ -74,6 +77,7 @@
+             android:layout_marginBottom="@dimen/bluetooth_dialog_padding"
+             android:gravity="center_vertical"
+             android:text="@string/bluetooth_enter_passkey_msg"
++            android:textColor="@color/vibe_theme_cream_70"
+             android:textAppearance="@*android:style/TextAppearance.DeviceDefault.Subhead"
+             android:visibility="gone" />
+ 
+@@ -86,6 +90,7 @@
+             android:layout_marginBottom="@dimen/bluetooth_dialog_padding"
+             android:gravity="center_vertical"
+             android:text="@string/bluetooth_paring_group_msg"
++            android:textColor="@color/vibe_theme_cream_70"
+             android:textAppearance="@*android:style/TextAppearance.DeviceDefault.Body1"
+             android:visibility="gone" />
+ 
+@@ -138,6 +143,7 @@
+         <androidx.constraintlayout.widget.ConstraintLayout
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
++            android:layout_marginTop="16dp"
+             android:layout_marginBottom="16dp"
+             android:layout_marginStart="@dimen/bluetooth_dialog_padding"
+             android:layout_marginEnd="@dimen/bluetooth_dialog_padding">
+@@ -145,32 +151,36 @@
+                 android:id="@+id/negative_button"
+                 android:layout_width="wrap_content"
+                 android:layout_height="wrap_content"
++                android:layout_marginEnd="12dp"
+                 android:visibility="gone"
+                 android:text="@string/bluetooth_pairing_decline"
+                 app:layout_constraintBottom_toBottomOf="parent"
+                 app:layout_constraintEnd_toStartOf="@+id/positive_button_container"
+                 app:layout_constraintTop_toTopOf="parent"
+-                style="@style/Widget.SettingsLib.DialogButton.Outline"/>
++                style="@style/Widget.Settings.VibePillOutline"/>
+ 
+             <androidx.constraintlayout.widget.ConstraintLayout
+                 android:id="@+id/positive_button_container"
+                 android:layout_width="wrap_content"
+-                android:layout_height="wrap_content"
++                android:layout_height="44dp"
++                android:minWidth="88dp"
++                android:paddingStart="20dp"
++                android:paddingEnd="20dp"
++                android:background="@drawable/vibe_pill_filled"
+                 android:clickable="true"
+                 android:focusable="true"
+                 android:visibility="gone"
+                 app:layout_constraintBottom_toBottomOf="parent"
+                 app:layout_constraintEnd_toEndOf="parent"
+-                app:layout_constraintTop_toTopOf="parent"
+-                style="@style/Widget.SettingsLib.DialogButton.Outline">
++                app:layout_constraintTop_toTopOf="parent">
+ 
+                 <TextView
+                     android:id="@+id/positive_button_text"
+                     android:layout_width="wrap_content"
+                     android:layout_height="wrap_content"
+                     android:text="@string/bluetooth_pairing_accept"
+-                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelLarge"
+-                    android:textColor="@color/settingslib_materialColorPrimary"
++                    android:textSize="15sp"
++                    android:textColor="@color/vibe_theme_black"
+                     app:layout_constraintBottom_toBottomOf="parent"
+                     app:layout_constraintEnd_toEndOf="parent"
+                     app:layout_constraintStart_toStartOf="parent"
+@@ -186,6 +196,7 @@
+                     android:indeterminate="true"
+                     android:visibility="gone"
+                     android:text="@string/progress_scanning"
++                    app:indicatorColor="@color/vibe_theme_black"
+                     app:layout_constraintBottom_toBottomOf="parent"
+                     app:layout_constraintEnd_toStartOf="@+id/positive_button_pairing_text"
+                     app:layout_constraintStart_toStartOf="parent"
+@@ -196,8 +207,8 @@
+                     android:layout_width="wrap_content"
+                     android:layout_height="wrap_content"
+                     android:text="@string/bluetooth_pairing_passkey_dialog_pairing_positive_button_text"
+-                    android:textAppearance="@style/TextAppearance.SettingsLib.LabelLarge"
+-                    android:textColor="@color/settingslib_materialColorPrimary"
++                    android:textSize="15sp"
++                    android:textColor="@color/vibe_theme_black"
+                     android:visibility="gone"
+                     app:layout_constraintBottom_toBottomOf="parent"
+                     app:layout_constraintEnd_toEndOf="parent"
+diff --git a/res/layout/bluetooth_pin_entry.xml b/res/layout/bluetooth_pin_entry.xml
+index 3f86f92b1df..f899ee7f4d9 100644
+--- a/res/layout/bluetooth_pin_entry.xml
++++ b/res/layout/bluetooth_pin_entry.xml
+@@ -34,8 +34,14 @@
+             android:layout_width="match_parent"
+             android:layout_marginStart="@dimen/bluetooth_pairing_edittext_padding"
+             android:layout_marginEnd="@dimen/bluetooth_pairing_padding"
+-            android:layout_marginTop="11dp"
++            android:layout_marginTop="12dp"
++            android:layout_marginBottom="8dp"
+             android:minHeight="48dp"
++            android:paddingStart="14dp"
++            android:paddingEnd="14dp"
++            android:background="@drawable/vibe_input_bg"
++            android:textColor="@color/vibe_theme_cream"
++            android:textColorHint="@color/vibe_theme_cream_70"
+             android:inputType="textPassword"
+             android:singleLine="true" />
+ 
+@@ -48,6 +54,7 @@
+             android:layout_marginEnd="@dimen/bluetooth_pairing_padding"
+             android:layout_marginBottom="6dp"
+             android:gravity="center_vertical"
++            android:textColor="@color/vibe_theme_cream_70"
+             android:textAppearance="?android:attr/textAppearanceSmall" />
+ 
+         <CheckBox
+@@ -61,7 +68,7 @@
+             android:gravity="center"
+             android:paddingStart="@dimen/bluetooth_checkbox_padding"
+             android:textAppearance="@*android:style/TextAppearance.DeviceDefault.Body1"
+-            android:textColor="@color/materialColorOnSurfaceVariant"/>
++            android:textColor="@color/vibe_theme_cream"/>
+ 
+         <TextView
+             android:id="@+id/message_below_pin"
+@@ -72,7 +79,7 @@
+             android:layout_marginBottom="12dp"
+             android:gravity="center_vertical"
+             android:textAppearance="@*android:style/TextAppearance.DeviceDefault.Subhead"
+-            android:textColor="@color/materialColorOnSurfaceVariant"/>
++            android:textColor="@color/vibe_theme_cream_70"/>
+ 
+         <CheckBox
+             android:id="@+id/phonebook_sharing_message_entry_pin"
+@@ -85,11 +92,12 @@
+             android:paddingStart="@dimen/bluetooth_checkbox_padding"
+             android:text="@string/bluetooth_pairing_shares_phonebook"
+             android:textAppearance="@*android:style/TextAppearance.DeviceDefault.Body1"
+-            android:textColor="@color/materialColorOnSurfaceVariant"/>
++            android:textColor="@color/vibe_theme_cream"/>
+ 
+         <androidx.constraintlayout.widget.ConstraintLayout
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
++            android:layout_marginTop="8dp"
+             android:layout_marginBottom="16dp"
+             android:layout_marginStart="@dimen/bluetooth_pairing_padding"
+             android:layout_marginEnd="@dimen/bluetooth_pairing_padding">
+@@ -101,7 +109,7 @@
+                 app:layout_constraintBottom_toBottomOf="parent"
+                 app:layout_constraintStart_toStartOf="parent"
+                 app:layout_constraintTop_toTopOf="parent"
+-                style="@style/Widget.SettingsLib.DialogButton.Outline"/>
++                style="@style/Widget.Settings.VibePillOutline"/>
+             <Button
+                 android:id="@+id/positive_button"
+                 android:layout_width="wrap_content"
+@@ -110,7 +118,7 @@
+                 app:layout_constraintBottom_toBottomOf="parent"
+                 app:layout_constraintEnd_toEndOf="parent"
+                 app:layout_constraintTop_toTopOf="parent"
+-                style="@style/Widget.SettingsLib.DialogButton.Outline"/>
++                style="@style/Widget.Settings.VibePillFilled"/>
+         </androidx.constraintlayout.widget.ConstraintLayout>
+     </LinearLayout>
+ </ScrollView>
+diff --git a/res/layout/network_request_dialog_title.xml b/res/layout/network_request_dialog_title.xml
+index 4385a883e30..c8b1c776d57 100644
+--- a/res/layout/network_request_dialog_title.xml
++++ b/res/layout/network_request_dialog_title.xml
+@@ -19,7 +19,6 @@
+     android:layout_height="wrap_content"
+     android:paddingEnd="?android:attr/dialogPreferredPadding"
+     android:orientation="vertical"
+-    android:background="?android:attr/selectableItemBackground"
+     android:minHeight="?android:attr/listPreferredItemHeightSmall">
+ 
+     <LinearLayout
+@@ -35,6 +34,7 @@
+             android:paddingTop="18dp"
+             android:layout_weight="1"
+             android:textSize="20sp"
++            android:textColor="@color/vibe_theme_cream"
+             android:gravity="center_vertical"
+             style="@style/info_label"/>
+ 
+@@ -47,6 +47,7 @@
+             android:gravity="center_vertical"
+             android:layout_marginStart="16dip"
+             android:minWidth="32dp"
++            android:indeterminateTint="@color/vibe_theme_orange"
+             android:text="@string/progress_scanning"/>
+     </LinearLayout>
+ 
+@@ -55,6 +56,8 @@
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+         android:paddingStart="24dp"
+-        android:paddingTop="18dp"
+-        android:textSize="16sp"/>
++        android:paddingTop="12dp"
++        android:paddingBottom="8dp"
++        android:textColor="@color/vibe_theme_cream_70"
++        android:textSize="15sp"/>
+ </LinearLayout>
+diff --git a/res/values/vibe_dialog_colors.xml b/res/values/vibe_dialog_colors.xml
+new file mode 100644
+index 00000000000..52e8f99644a
+--- /dev/null
++++ b/res/values/vibe_dialog_colors.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ Named color resources for VibeOS v5 dialog themes in packages/apps/Settings.
++  ~ Using @color/ resources (never literal #hex in <item>) ensures TypedValue.resourceId != 0.
++  ~ Reference: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
++  -->
++<resources>
++    <color name="vibe_theme_black">#FF000000</color>
++    <color name="vibe_theme_cream">#FFF4ECDB</color>
++    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
++    <color name="vibe_theme_cream_35">#59F4ECDB</color>
++    <color name="vibe_theme_surface_tint">#FF22211F</color>
++    <color name="vibe_theme_orange">#FFF26B1F</color>
++    <color name="vibe_theme_transparent">#00000000</color>
++</resources>
+diff --git a/res/values/vibe_dialog_themes.xml b/res/values/vibe_dialog_themes.xml
+new file mode 100644
+index 00000000000..ca1c80ecf4f
+--- /dev/null
++++ b/res/values/vibe_dialog_themes.xml
+@@ -0,0 +1,94 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The VibeOS Project
++  ~ SPDX-License-Identifier: Apache-2.0
++  ~
++  ~ VibeOS v5 themes for Settings-owned Bluetooth pairing, Bluetooth permission, and
++  ~ Wi-Fi network-request system dialogs (24 dp cream-outlined black cards, pill buttons).
++  ~ Every color item uses @color/vibe_theme_* so TypedValue.resourceId is always non-zero.
++  -->
++<resources>
++    <style name="Widget.Settings.VibePillOutline" parent="@android:style/Widget.DeviceDefault.Button.Borderless">
++        <item name="android:background">@drawable/vibe_pill_outline</item>
++        <item name="android:textColor">@color/vibe_theme_cream</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:textSize">15sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:minWidth">88dp</item>
++        <item name="android:paddingStart">20dp</item>
++        <item name="android:paddingEnd">20dp</item>
++        <item name="android:layout_marginStart">8dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
++
++    <style name="Widget.Settings.VibePillFilled" parent="@android:style/Widget.DeviceDefault.Button.Borderless">
++        <item name="android:background">@drawable/vibe_pill_filled</item>
++        <item name="android:textColor">@color/vibe_theme_black</item>
++        <item name="android:textAllCaps">false</item>
++        <item name="android:textSize">15sp</item>
++        <item name="android:minHeight">44dp</item>
++        <item name="android:minWidth">88dp</item>
++        <item name="android:paddingStart">20dp</item>
++        <item name="android:paddingEnd">20dp</item>
++        <item name="android:layout_marginStart">8dp</item>
++        <item name="android:stateListAnimator">@null</item>
++    </style>
++
++    <style name="Theme.Settings.VibeDialog" parent="@style/Theme.AppCompat.Dialog.Alert">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="colorSurface">@color/vibe_theme_black</item>
++        <item name="colorPrimary">@color/vibe_theme_cream</item>
++        <item name="colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:colorControlHighlight">@color/vibe_theme_surface_tint</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:textColorHint">@color/vibe_theme_cream_70</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="dialogCornerRadius">24dp</item>
++        <item name="buttonBarPositiveButtonStyle">@style/Widget.Settings.VibePillFilled</item>
++        <item name="buttonBarNegativeButtonStyle">@style/Widget.Settings.VibePillOutline</item>
++        <item name="buttonBarNeutralButtonStyle">@style/Widget.Settings.VibePillOutline</item>
++        <item name="android:buttonBarPositiveButtonStyle">@style/Widget.Settings.VibePillFilled</item>
++        <item name="android:buttonBarNegativeButtonStyle">@style/Widget.Settings.VibePillOutline</item>
++        <item name="android:buttonBarNeutralButtonStyle">@style/Widget.Settings.VibePillOutline</item>
++    </style>
++
++    <style name="Theme.Settings.VibeTransparentHost" parent="@style/Theme.AppCompat.NoActionBar">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">@color/vibe_theme_transparent</item>
++        <item name="android:windowIsTranslucent">true</item>
++        <item name="android:windowNoTitle">true</item>
++        <item name="android:windowContentOverlay">@null</item>
++        <item name="android:backgroundDimEnabled">true</item>
++        <item name="android:statusBarColor">@color/vibe_theme_transparent</item>
++        <item name="android:navigationBarColor">@color/vibe_theme_transparent</item>
++        <item name="alertDialogTheme">@style/Theme.Settings.VibeDialog</item>
++        <item name="android:alertDialogTheme">@style/Theme.Settings.VibeDialog</item>
++        <item name="colorPrimary">@color/vibe_theme_cream</item>
++        <item name="colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++    </style>
++
++    <style name="Theme.Settings.VibeAlertActivity" parent="@*android:style/Theme.DeviceDefault.Dialog.Alert">
++        <item name="android:forceDarkAllowed">false</item>
++        <item name="android:windowBackground">@drawable/vibe_dialog_bg</item>
++        <item name="android:colorBackground">@color/vibe_theme_black</item>
++        <item name="android:colorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:colorAccent">@color/vibe_theme_orange</item>
++        <item name="android:colorControlNormal">@color/vibe_theme_cream</item>
++        <item name="android:colorControlActivated">@color/vibe_theme_orange</item>
++        <item name="android:textColorPrimary">@color/vibe_theme_cream</item>
++        <item name="android:textColorSecondary">@color/vibe_theme_cream_70</item>
++        <item name="android:buttonBarPositiveButtonStyle">@style/Widget.Settings.VibePillFilled</item>
++        <item name="android:buttonBarNegativeButtonStyle">@style/Widget.Settings.VibePillOutline</item>
++        <item name="android:buttonBarNeutralButtonStyle">@style/Widget.Settings.VibePillOutline</item>
++    </style>
++</resources>
+diff --git a/src/com/android/settings/bluetooth/RequestPermissionActivity.java b/src/com/android/settings/bluetooth/RequestPermissionActivity.java
+index dec5a9f8ad4..73527b9b364 100644
+--- a/src/com/android/settings/bluetooth/RequestPermissionActivity.java
++++ b/src/com/android/settings/bluetooth/RequestPermissionActivity.java
+@@ -83,9 +83,8 @@ public class RequestPermissionActivity extends Activity implements
+     @Override
+     protected void onCreate(Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
+-        if (SettingsThemeHelper.isExpressiveTheme(this)) {
+-            setTheme(R.style.Transparent_Expressive);
+-        }
++        // Keep Theme.Settings.VibeTransparentHost from AndroidManifest.xml (do not replace with
++        // Transparent_Expressive).
+ 
+         getWindow().addSystemFlags(SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS);
+ 
+-- 
+2.47.3
+

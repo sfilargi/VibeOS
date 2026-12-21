@@ -215,6 +215,12 @@ sealed interface SettingsRoute {
     data object DateTimeManual : SettingsRoute
     data object TimeZonePicker : SettingsRoute
     data object About : SettingsRoute
+    data object DeveloperOptions : SettingsRoute
+    data object WirelessDebugging : SettingsRoute
+    data object EmergencySos : SettingsRoute
+    data object ResetOptions : SettingsRoute
+    data object UsbPreferences : SettingsRoute
+    data object SandboxedGooglePlay : SettingsRoute
     data object Hardware : SettingsRoute
     data object Erase : SettingsRoute
     data object Licences : SettingsRoute
@@ -428,6 +434,7 @@ data class BluetoothState(
     val printingSummary: String? = null,
     val quickShareSummary: String? = null,
     val quickShareComponent: String? = null,
+    val usbSummary: String? = null,
 )
 
 data class AppsState(
@@ -437,6 +444,7 @@ data class AppsState(
     val screenTimeSummary: String = "0 min today",
     val unusedAppsSummary: String = "Manage unused apps",
     val specialAccessSummary: String = "Manage special app access",
+    val sandboxedGooglePlaySummary: String? = null,
 )
 
 data class NotificationsState(
@@ -606,6 +614,7 @@ data class SystemState(
     val backupSummary: String = "Off",
     val multipleUsersSummary: String? = null,
     val systemUpdateSummary: String = "",
+    val developerOptionsEnabled: Boolean = false,
 )
 
 data class AccountBannerState(
@@ -642,7 +651,6 @@ data class SettingsUiState(
     val system: SystemState = SystemState(),
     val deviceHardwareEntries: List<DeviceSettingsEntry> = emptyList(),
     val showHardwareRow: Boolean = false,
-    val showMoreSettingsRow: Boolean = true,
     /** Test-only hook for `VibeSettingsV5ScreenshotTest` mockup category subtitles (always empty in production). */
     val mainSubtitlesOverride: Map<String, String> = emptyMap(),
 ) {

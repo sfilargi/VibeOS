@@ -51,7 +51,7 @@ class RamsSettingsRoboTest {
 
     @Test
     fun v5ProductionAndNativeSubpagesRenderDarkAndHandleInteractions() {
-        var moreSettingsOpened = false
+        var openedRoute: SettingsRoute? = null
         val mainProdBmp = screenshotRule.captureScreen("settings-main-production-v5") {
             VibeTheme {
                 SetMainScreen(
@@ -61,9 +61,8 @@ class RamsSettingsRoboTest {
                         internet = InternetState(wifiEnabled = true, connectedSsid = "Studio"),
                         bluetooth = BluetoothState(enabled = true),
                         showHardwareRow = true,
-                        showMoreSettingsRow = true,
                     ),
-                    onOpenMoreSettings = { moreSettingsOpened = true },
+                    onOpenRoute = { openedRoute = it },
                 )
             }
         }
@@ -71,11 +70,12 @@ class RamsSettingsRoboTest {
         assertEquals(2800, mainProdBmp.height)
         // VibeOS v5 background is pure black (#FF000000), never legacy RamsOS Paper (#FFF2F2F0).
         assertEquals(0xFF000000.toInt(), mainProdBmp.getPixel(12, 1400))
-        screenshotRule.composeRule.onNodeWithText("More settings")
+        screenshotRule.composeRule.onNodeWithText("Hardware")
             .performScrollTo()
             .assertIsDisplayed()
             .performClick()
-        assertTrue(moreSettingsOpened)
+        assertEquals(SettingsRoute.Hardware, openedRoute)
+        screenshotRule.composeRule.onNodeWithText("More settings").assertDoesNotExist()
 
         var autoBrightnessToggled: Boolean? = null
         var adaptiveToneToggled: Boolean? = null

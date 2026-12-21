@@ -43,5 +43,15 @@
         <permission name="android.permission.CHANGE_OVERLAY_PACKAGES" />
         <permission name="android.permission.GET_ACCOUNTS_PRIVILEGED" />
         <permission name="android.permission.MANAGE_TIME_AND_ZONE_DETECTION" />
+        <!-- Native v5 Developer options, Emergency SOS, USB & Sandboxed Play (v37-settings-all) -->
+        <permission name="android.permission.MANAGE_DEBUGGING" />
+        <permission name="android.permission.MANAGE_USB" />
+        <permission name="android.permission.SET_ANIMATION_SCALE" />
+        <permission name="android.permission.SET_PROCESS_LIMIT" />
+        <permission name="android.permission.SET_ALWAYS_FINISH" />
+        <permission name="android.permission.READ_OEM_UNLOCK_STATE" />
+        <permission name="android.permission.MANAGE_USER_OEM_UNLOCK_STATE" />
+        <permission name="android.permission.CALL_PRIVILEGED" />
+        <permission name="app.grapheneos.gmscompat.SHOW_UI" />
     </privapp-permissions>
 </permissions>

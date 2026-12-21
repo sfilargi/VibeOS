@@ -31,6 +31,7 @@ else
     "org.vibeos.settings.NativeSecuritySettingsRoboTest"
     "org.vibeos.settings.NativeNetworkSettingsRoboTest"
     "org.vibeos.settings.NativeSystemSettingsRoboTest"
+    "org.vibeos.settings.NativeMoreSettingsRoboTest"
     "org.vibeos.settings.VibeSettingsV5ScreenshotTest"
   )
 fi

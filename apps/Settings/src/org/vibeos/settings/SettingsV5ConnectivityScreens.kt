@@ -275,6 +275,7 @@ fun SetConnectedScreen(
     onOpenCast: () -> Unit = {},
     onOpenPrinting: () -> Unit = {},
     onOpenQuickShare: () -> Unit = {},
+    onOpenUsbPreferences: () -> Unit = {},
 ) {
     ListScreen(
         header = {
@@ -313,6 +314,11 @@ fun SetConnectedScreen(
         }
 
         SectionLabel("Connection preferences")
+        if (state.usbSummary != null) {
+            SettingsEntryRow(
+                SettingsEntry(VibeIcons.Zap, "USB", state.usbSummary, onClick = onOpenUsbPreferences),
+            )
+        }
         SettingsSwitchRow(
             title = "Bluetooth",
             subtitle = "Visible to nearby devices while settings is open",

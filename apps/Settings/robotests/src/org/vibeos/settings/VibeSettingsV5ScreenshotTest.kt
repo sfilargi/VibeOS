@@ -375,7 +375,6 @@ class VibeSettingsV5ScreenshotTest {
             systemUpdateSummary = "Up to date",
         ),
         showHardwareRow = false,
-        showMoreSettingsRow = false,
         mainSubtitlesOverride = mapOf(
             "network" to "Wi-Fi, mobile, data saver, hotspot",
             "connected" to "Bluetooth, pairing",

@@ -33,13 +33,15 @@ runtime_cp="$out/classes:$kotlinc_lib/kotlin-stdlib.jar:$junit:$hamcrest"
     "$app/src/org/vibeos/settings/SecuritySettingsLogic.kt" \
     "$app/src/org/vibeos/settings/NetworkSettingsLogic.kt" \
     "$app/src/org/vibeos/settings/SystemSettingsLogic.kt" \
+    "$app/src/org/vibeos/settings/DeveloperSettingsLogic.kt" \
     "$here/src/org/vibeos/settings/SettingsLogicTest.kt" \
     "$here/src/org/vibeos/settings/NotificationSettingsLogicTest.kt" \
     "$here/src/org/vibeos/settings/DndSettingsLogicTest.kt" \
     "$here/src/org/vibeos/settings/AppsSettingsLogicTest.kt" \
     "$here/src/org/vibeos/settings/SecuritySettingsLogicTest.kt" \
     "$here/src/org/vibeos/settings/NetworkSettingsLogicTest.kt" \
-    "$here/src/org/vibeos/settings/SystemSettingsLogicTest.kt"
+    "$here/src/org/vibeos/settings/SystemSettingsLogicTest.kt" \
+    "$here/src/org/vibeos/settings/DeveloperSettingsLogicTest.kt"
 
 "$jdk/java" \
     -cp "$runtime_cp" \
@@ -50,4 +52,5 @@ runtime_cp="$out/classes:$kotlinc_lib/kotlin-stdlib.jar:$junit:$hamcrest"
     org.vibeos.settings.AppsSettingsLogicTest \
     org.vibeos.settings.SecuritySettingsLogicTest \
     org.vibeos.settings.NetworkSettingsLogicTest \
-    org.vibeos.settings.SystemSettingsLogicTest
+    org.vibeos.settings.SystemSettingsLogicTest \
+    org.vibeos.settings.DeveloperSettingsLogicTest
