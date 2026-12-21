@@ -1,19 +1,19 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Runs RamsLockscreenRoboTests on the host using Robolectric Native Graphics (SDK 36).
+# Runs VibeLockscreenRoboTests on the host using Robolectric Native Graphics (SDK 36).
 # Build first with:
 #   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} \
-#     ./vos build RamsLockscreenRoboTests
+#     ./vos build VibeLockscreenRoboTests
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../../../../.." && pwd)
-tc="$top/out/host/linux-x86/testcases/RamsLockscreenRoboTests"
+tc="$top/out/host/linux-x86/testcases/VibeLockscreenRoboTests"
 android_all=$(ls "$top/out/host/linux-x86/testcases/android-all"/android-all-16-robolectric-*.jar 2>/dev/null | head -n 1 || true)
 
-if [ ! -f "$tc/RamsLockscreenRoboTests.jar" ] || [ -z "$android_all" ]; then
-  echo "RamsLockscreenRoboTests is not built yet. Run:" >&2
-  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} ./vos build RamsLockscreenRoboTests" >&2
+if [ ! -f "$tc/VibeLockscreenRoboTests.jar" ] || [ -z "$android_all" ]; then
+  echo "VibeLockscreenRoboTests is not built yet. Run:" >&2
+  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} ./vos build VibeLockscreenRoboTests" >&2
   exit 1
 fi
 
@@ -24,7 +24,7 @@ if [ "$#" -gt 0 ]; then
   classes=("$@")
 else
   classes=(
-    "org.vibeos.rams.systemui.keyguard.RamsLockscreenRoboTest"
+    "org.vibeos.systemui.keyguard.VibeLockscreenRoboTest"
   )
 fi
 
@@ -36,8 +36,8 @@ exec "$jdk" \
   -Drobolectric.offline=true \
   -Drobolectric.dependency.dir=../android-all \
   -Dnet.bytebuddy.experimental=true \
-  -Drams.screenshot.outputDir="$top/out/host/linux-x86/rams-screenshots/keyguard" \
-  ${RAMS_SCREENSHOT_JVM_OPTS:-} \
+  -Dvibe.screenshot.outputDir="$top/out/host/linux-x86/vibe-screenshots/keyguard" \
+  ${VIBE_SCREENSHOT_JVM_OPTS:-} \
   --enable-native-access=ALL-UNNAMED \
   --add-modules=jdk.compiler \
   --add-opens=java.base/jdk.internal.ref=ALL-UNNAMED \
@@ -55,6 +55,6 @@ exec "$jdk" \
   --add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED \
-  -cp "RamsLockscreenRoboTests.jar:$android_all" \
+  -cp "VibeLockscreenRoboTests.jar:$android_all" \
   org.junit.runner.JUnitCore \
   "${classes[@]}"

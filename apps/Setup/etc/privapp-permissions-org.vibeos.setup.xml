@@ -3,7 +3,7 @@
   Copyright (C) 2026 The VibeOS Project
   SPDX-License-Identifier: Apache-2.0
 
-  Privileged permission allowlist for RamsSetup (/system_ext/priv-app/RamsSetup).
+  Privileged permission allowlist for VibeSetup (/system_ext/priv-app/VibeSetup).
   Signature-only permissions (such as NETWORK_SETTINGS) are granted via
   certificate: "platform" and do not belong in privapp-permissions.
 -->

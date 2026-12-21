@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Host Robolectric Native Graphics (RNG) VibeOS v5 screenshot tests and interactive
-// Compose UI flow tests for RamsFiles.
+// Compose UI flow tests for VibeFiles.
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
 android_app {
-    name: "RamsFilesRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeFilesRoboApp",
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsFilesLib",
+        "VibeDesignSystem",
+        "VibeFilesLib",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -27,13 +27,13 @@ android_app {
 }
 
 android_robolectric_test {
-    name: "RamsFilesRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeFilesRoboTests",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsFilesLib",
-        "RamsScreenshotRuleLib",
+        "VibeDesignSystem",
+        "VibeFilesLib",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -46,6 +46,6 @@ android_robolectric_test {
         "android.test.mock.stubs.system",
     ],
     java_resource_dirs: ["config"],
-    instrumentation_for: "RamsFilesRoboApp",
+    instrumentation_for: "VibeFilesRoboApp",
     strict_mode: false,
 }

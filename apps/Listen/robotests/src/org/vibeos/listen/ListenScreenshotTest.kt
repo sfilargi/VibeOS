@@ -18,7 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlin.math.abs
@@ -26,7 +26,7 @@ import kotlin.math.abs
 /**
  * Robolectric Native Graphics (1272 x 2800 px @ 480 dpi) VibeOS v5 screenshot tests capturing all
  * 5 Listen mockups (`MusicLibrary`, `MusicAlbum`, `MusicNowPlaying`, `PodHome`, `PodEpisode`)
- * through production `RamsListenLib` composables for offline pixelmatch scoring, plus render
+ * through production `VibeListenLib` composables for offline pixelmatch scoring, plus render
  * checks for all native non-mockup v5 screens.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -34,7 +34,7 @@ import kotlin.math.abs
 class ListenScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private val zoneId = "UTC"
     private val zone: ZoneId = ZoneId.of(zoneId)
@@ -215,13 +215,13 @@ class ListenScreenshotTest {
 
     @Test
     fun captureV5ListenScreens() {
-        val filter = RamsScreenshotRule.requestedV5Screens()
+        val filter = VibeScreenshotRule.requestedV5Screens()
         val selected = if (filter != null) {
             v5Screens.filter { it.first in filter }
         } else {
             v5Screens
         }
-        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val outDir = VibeScreenshotRule.resolveV5CaptureDir()
         var captured = 0
         for ((name, content) in selected) {
             screenshotRule.composeRule.mainClock.autoAdvance = false
@@ -232,8 +232,8 @@ class ListenScreenshotTest {
                 timezoneId = zoneId,
                 content = content,
             )
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
             bmp.recycle()
             captured++
         }
@@ -242,7 +242,7 @@ class ListenScreenshotTest {
 
     @Test
     fun nativeNonMockupV5ScreensRenderAtMacanResolution() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
         val deletedItems: List<DeletedItem> = listOf(
             DeletedItem.DeletedEpisode(
                 mockupPodHomeEpisodes.first().episode.copy(deletedAtMillis = captureNowMillis),
@@ -336,15 +336,15 @@ class ListenScreenshotTest {
                 timezoneId = zoneId,
                 content = content,
             )
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
             bmp.recycle()
         }
     }
 
     @Test
     fun musicLibraryChipsAndSearchStayPinnedAndOpaqueOnScroll() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val manyTiles = mockupPlaylists + listOf(
             MusicGridTile("p5", "Night Drive", "Playlist · 16 songs", 0.26f),
@@ -469,7 +469,7 @@ class ListenScreenshotTest {
 
     @Test
     fun podHomeSearchBarStaysPinnedAndOpaqueOnScroll() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val manyEpisodes = mockupPodHomeEpisodes + mockupPodHomeEpisodes.mapIndexed { idx, row ->
             row.copy(

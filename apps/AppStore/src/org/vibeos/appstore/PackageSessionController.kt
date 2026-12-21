@@ -321,7 +321,7 @@ class AndroidPackageController(
             (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
 
     companion object {
-        private const val TAG = "RamsAppStorePkg"
+        private const val TAG = "VibeAppStorePkg"
         private const val INSTALL_TIMEOUT_SECONDS = 120L
 
         /**

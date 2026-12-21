@@ -25,9 +25,10 @@ import com.vibeos.ui.theme.VibeTheme
 /**
  * Settings > Plus Key: chooses what pressing and holding the Plus key does.
  *
- * Writes stock's `Settings.System` key `oplus_action_button_switch_state` (default: `nothing`)
- * and `vibeos_action_button_camera_mode` (`photo`, `selfie`, or `video`), keeping all system
- * contracts and intents (`IA_SETTINGS`, `org.vibeos.macan.pluskey.ACTION_SETTINGS`) unchanged.
+ * Writes `Settings.System` key `vibeos_action_key_action` (default: `nothing`; migrated once from
+ * legacy `oplus_action_button_switch_state` on OTA) and `vibeos_action_button_camera_mode`
+ * (`photo`, `selfie`, or `video`), keeping all system contracts and intents (`IA_SETTINGS`,
+ * `org.vibeos.macan.pluskey.ACTION_SETTINGS`) unchanged.
  */
 class PlusKeySettingsActivity : ComponentActivity() {
 
@@ -49,6 +50,7 @@ class PlusKeySettingsActivity : ComponentActivity() {
         window.attributes.layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
 
+        ActionKeyController.migrateLegacyStateSetting(contentResolver)
         refreshFromSystem(clearError = true)
 
         setContent {

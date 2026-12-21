@@ -34,7 +34,7 @@ import org.vibeos.clock.lib.R
  * Direct Boot aware foreground service that plays `STREAM_ALARM` audio from APK-bundled raw
  * resources + vibration, requests transient `USAGE_ALARM` audio focus, auto-silences after 10 min
  * (matching AOSP DeskClock), posts a `CATEGORY_ALARM` full-screen notification (suppressed from
- * Ledger by `RamsLedgerLib`), and launches [ClockRingingActivity] over the lock screen and active
+ * Ledger by `VibeLedgerLib`), and launches [ClockRingingActivity] over the lock screen and active
  * unlocked apps.
  */
 class AlarmRingingService : Service() {
@@ -324,22 +324,11 @@ class AlarmRingingService : Service() {
     }
 
     private fun ensureChannel() {
-        val nm = getSystemService(NotificationManager::class.java) ?: return
-        val channel = NotificationChannel(
-            CHANNEL_RINGING,
-            "Alarms",
-            NotificationManager.IMPORTANCE_HIGH,
-        ).apply {
-            setSound(null, null)
-            enableVibration(false)
-            setBypassDnd(true)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        }
-        nm.createNotificationChannel(channel)
+        ensureChannel(this)
     }
 
     companion object {
-        private const val TAG = "RamsClockRinging"
+        private const val TAG = "VibeClockRinging"
         const val ACTION_START = "org.vibeos.clock.RING_START"
         const val ACTION_SNOOZE = "org.vibeos.clock.RING_SNOOZE"
         const val ACTION_STOP = "org.vibeos.clock.RING_STOP"
@@ -349,7 +338,25 @@ class AlarmRingingService : Service() {
 
         const val EXTRA_QUEUED_ALERTS_JSON = "queued_alerts_json"
 
-        private const val CHANNEL_RINGING = "rams_clock_ringing"
+        const val CHANNEL_RINGING = "vibe_clock_ringing"
+        // Legacy r36 channel ID migrated once (preserving user choices) and deleted.
+        const val LEGACY_CHANNEL_RINGING = "rams_clock_ringing"
+
+        fun ensureChannel(context: Context) {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            org.vibeos.design.StorageMigrations.migrateNotificationChannel(
+                nm = nm,
+                oldId = LEGACY_CHANNEL_RINGING,
+                newId = CHANNEL_RINGING,
+                name = "Alarms",
+                defaultImportance = NotificationManager.IMPORTANCE_HIGH,
+            ) {
+                setSound(null, null)
+                enableVibration(false)
+                setBypassDnd(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+        }
         private const val NOTIF_ID_RINGING = 2001
         private const val REQ_FULLSCREEN = 2010
         private const val REQ_STOP = 2011

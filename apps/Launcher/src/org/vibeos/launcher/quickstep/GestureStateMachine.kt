@@ -12,7 +12,7 @@ import kotlin.math.min
 
 /**
  * Pure-Kotlin gesture navigation policy, motion-pause detector, target classifier, and app-window
- * transform math for RamsLauncher QuickStep.
+ * transform math for VibeLauncher QuickStep.
  *
  * Intentionally free of `android.*` dependencies so every state transition and physics formula is
  * directly exercised by `./vos test` on the host JVM.
@@ -204,11 +204,11 @@ class MotionPauseClassifier(
 enum class GestureOrigin {
     /** A normal app (or third-party launcher) is in the foreground. */
     APP,
-    /** RamsLauncher is already resumed on the base Home screen. */
+    /** VibeLauncher is already resumed on the base Home screen. */
     HOME_IDLE,
-    /** RamsLauncher is already resumed with an in-launcher layer (All apps / Ledger / Place) open. */
+    /** VibeLauncher is already resumed with an in-launcher layer (All apps / Ledger / Place) open. */
     HOME_LAYER_OPEN,
-    /** RamsLauncher is already resumed showing Recents. */
+    /** VibeLauncher is already resumed showing Recents. */
     HOME_RECENTS,
     /** An activity is showing over the lockscreen (keyguard occluded, e.g. secure camera). */
     LOCKED_OCCLUDED,
@@ -435,7 +435,7 @@ object AppWindowTransformSpec {
         )
     }
 
-    /** End transform when settling an app window cleanly into RamsLauncher Home. */
+    /** End transform when settling an app window cleanly into VibeLauncher Home. */
     fun homeSettleEndTransform(
         displayWidthPx: Int,
         displayHeightPx: Int,

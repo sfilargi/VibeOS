@@ -6,6 +6,7 @@ package org.vibeos.listen
 
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -113,7 +114,7 @@ class ListenRepositoryTest {
 
     @Test
     fun eraseLooseRootAlbumDeletesOnlyItsTracksAndPreservesSiblingAlbums() {
-        val musicRoot = Files.createTempDirectory("rams_listen_music").toFile()
+        val musicRoot = Files.createTempDirectory("vibe_listen_music").toFile()
         try {
             val looseTrack = File(musicRoot, "loose.mp3").apply { writeText("audio") }
             val siblingDir = File(musicRoot, "OtherAlbum").apply { mkdirs() }
@@ -157,5 +158,39 @@ class ListenRepositoryTest {
         assertFalse(PodcastFetcher.isAllowedPublicAddress(InetAddress.getByName("::1")))
         assertFalse(PodcastFetcher.isAllowedPublicAddress(InetAddress.getByName("fc00::1")))
         assertTrue(PodcastFetcher.isAllowedPublicAddress(InetAddress.getByName("93.184.216.34")))
+    }
+
+    @Test
+    fun legacyListenDbAndChannel_migrateOnceAndIdempotently() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        // 1. ListenDatabaseHelper SQLite DB migration.
+        ctx.deleteDatabase(ListenDatabaseHelper.DATABASE_NAME)
+        val legacyFile = ctx.getDatabasePath(ListenDatabaseHelper.LEGACY_DATABASE_NAME)
+        legacyFile.parentFile?.mkdirs()
+        ListenDatabaseHelper(ctx, ListenDatabaseHelper.LEGACY_DATABASE_NAME).use { it.writableDatabase }
+        assertTrue(legacyFile.exists())
+        ListenDatabaseHelper(ctx).use { it.readableDatabase }
+        assertFalse(legacyFile.exists())
+        assertTrue(ctx.getDatabasePath(ListenDatabaseHelper.DATABASE_NAME).exists())
+
+        // 2. ListenPlaybackService notification channel migration.
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)!!
+        nm.deleteNotificationChannel(ListenPlaybackService.CHANNEL_ID)
+        nm.createNotificationChannel(
+            android.app.NotificationChannel(
+                ListenPlaybackService.LEGACY_CHANNEL_ID,
+                "Playback",
+                android.app.NotificationManager.IMPORTANCE_MIN,
+            ),
+        )
+        ListenPlaybackService.ensureNotificationChannel(ctx)
+        assertNull(nm.getNotificationChannel(ListenPlaybackService.LEGACY_CHANNEL_ID))
+        assertEquals(
+            android.app.NotificationManager.IMPORTANCE_MIN,
+            nm.getNotificationChannel(ListenPlaybackService.CHANNEL_ID)!!.importance,
+        )
+        ListenPlaybackService.ensureNotificationChannel(ctx)
+        assertNull(nm.getNotificationChannel(ListenPlaybackService.LEGACY_CHANNEL_ID))
     }
 }

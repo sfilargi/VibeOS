@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsPeople alphabetical grouping, search, formatting, and draft helpers.
+# Pure-JVM host unit tests for VibePeople alphabetical grouping, search, formatting, and draft helpers.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

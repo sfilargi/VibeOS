@@ -57,7 +57,7 @@ data class SharedIncomingItem(
     val sizeBytes: Long,
 )
 
-/** Navigation destinations within [RamsFilesApp]. */
+/** Navigation destinations within [VibeFilesApp]. */
 sealed class FilesRoute {
     data object Home : FilesRoute()
     data object Search : FilesRoute()
@@ -231,7 +231,7 @@ object FilesOpenResolver {
 }
 
 /**
- * Main RamsFiles activity hosting the VibeOS v5 file manager and built-in PDF/image/text viewer.
+ * Main VibeFiles activity hosting the VibeOS v5 file manager and built-in PDF/image/text viewer.
  * Supports `MAIN`/`LAUNCHER`/`APP_FILES`, `ACTION_VIEW_DOWNLOADS`, `ACTION_VIEW` with optional
  * `EXTRA_BACK_LABEL` / `EXTRA_ORIGIN_INFO` (restricted to platform-signed callers / Mail provider),
  * and `ACTION_SEND` / `ACTION_SEND_MULTIPLE` ("Share -> In Files").
@@ -529,9 +529,15 @@ class FilesActivity : ComponentActivity() {
         }
         activeIntentState.value = intent
         intentTokenState.intValue = 1
+        val metaDir = File(filesDir, "vibe_files_meta")
+        // Legacy r36 metadata directory migrated once to vibe_files_meta.
+        org.vibeos.design.StorageMigrations.migrateDirectory(
+            File(filesDir, "rams_files_meta"),
+            metaDir,
+        )
         val repository = FilesRepository(
             rootDir = Environment.getExternalStorageDirectory(),
-            metaDir = File(filesDir, "rams_files_meta"),
+            metaDir = metaDir,
         )
 
         setContent {
@@ -567,7 +573,7 @@ class FilesActivity : ComponentActivity() {
                     )
                 }
             } else {
-                RamsFilesApp(
+                VibeFilesApp(
                     repository = repository,
                     initialRoute = resolvedRoute,
                     intentToken = resolvedToken,
@@ -680,11 +686,11 @@ class FilesActivity : ComponentActivity() {
 }
 
 /**
- * Stateful RamsFiles v5 navigation host. Separated from [FilesActivity] so Robolectric UI flow
+ * Stateful VibeFiles v5 navigation host. Separated from [FilesActivity] so Robolectric UI flow
  * tests can drive the real repository and every screen end-to-end without external storage permissions.
  */
 @Composable
-fun RamsFilesApp(
+fun VibeFilesApp(
     repository: FilesRepository,
     initialRoute: FilesRoute = FilesRoute.Home,
     intentToken: Int = 0,

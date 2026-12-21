@@ -1,19 +1,19 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Runs RamsAppStoreRoboTests on the host using Robolectric Native Graphics (SDK 36).
+# Runs VibeAppStoreRoboTests on the host using Robolectric Native Graphics (SDK 36).
 # Build first with:
 #   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-#     ./vos build RamsAppStoreRoboTests
+#     ./vos build VibeAppStoreRoboTests
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../../../../.." && pwd)
-tc="$top/out/host/linux-x86/testcases/RamsAppStoreRoboTests"
+tc="$top/out/host/linux-x86/testcases/VibeAppStoreRoboTests"
 android_all=$(ls "$top/out/host/linux-x86/testcases/android-all"/android-all-16-robolectric-*.jar 2>/dev/null | head -n 1 || true)
 
-if [ ! -f "$tc/RamsAppStoreRoboTests.jar" ] || [ -z "$android_all" ]; then
-  echo "RamsAppStoreRoboTests is not built yet. Run:" >&2
-  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build RamsAppStoreRoboTests" >&2
+if [ ! -f "$tc/VibeAppStoreRoboTests.jar" ] || [ -z "$android_all" ]; then
+  echo "VibeAppStoreRoboTests is not built yet. Run:" >&2
+  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build VibeAppStoreRoboTests" >&2
   exit 1
 fi
 
@@ -38,8 +38,8 @@ exec "$jdk" \
   -Drobolectric.offline=true \
   -Drobolectric.dependency.dir=../android-all \
   -Dnet.bytebuddy.experimental=true \
-  -Drams.screenshot.outputDir="$top/out/host/linux-x86/rams-screenshots/appstore" \
-  ${RAMS_SCREENSHOT_JVM_OPTS:-} \
+  -Dvibe.screenshot.outputDir="$top/out/host/linux-x86/vibe-screenshots/appstore" \
+  ${VIBE_SCREENSHOT_JVM_OPTS:-} \
   --enable-native-access=ALL-UNNAMED \
   --add-modules=jdk.compiler \
   --add-opens=java.base/jdk.internal.ref=ALL-UNNAMED \
@@ -57,6 +57,6 @@ exec "$jdk" \
   --add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED \
-  -cp "RamsAppStoreRoboTests.jar:$android_all" \
+  -cp "VibeAppStoreRoboTests.jar:$android_all" \
   org.junit.runner.JUnitCore \
   "${classes[@]}"

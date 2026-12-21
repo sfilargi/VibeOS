@@ -96,7 +96,7 @@ import java.time.ZoneId
 import com.vibeos.ui.components.HaloSize
 import androidx.compose.ui.platform.LocalFocusManager
 
-/** Navigation routes inside RamsNotes. */
+/** Navigation routes inside VibeNotes. */
 sealed interface NotesRoute {
     data object List : NotesRoute
     data object Search : NotesRoute
@@ -622,7 +622,7 @@ private fun NotesSearchHeader(query: TextFieldState, onBack: () -> Unit) {
  * Notes › note editor (mockup `NoteEdit`).
  *
  * In production (`embeddedKeyboard == null`), edits the note's text with one real Compose
- * [BasicTextField] and `imePadding()` so Android invokes `RamsKeyboard` (`InputMethodService`).
+ * [BasicTextField] and `imePadding()` so Android invokes `VibeKeyboard` (`InputMethodService`).
  * When [embeddedKeyboard] is supplied (for full-frame `NoteEdit.dc.html` pixelmatch verification),
  * renders the exact mockup layout with [TextWithCaret] and [VibeKeyboard].
  */

@@ -17,7 +17,7 @@ import org.vibeos.notes.NotesDatabaseHelper.Companion.COL_TEXT
 import org.vibeos.notes.NotesDatabaseHelper.Companion.TABLE_NOTES
 
 /**
- * SQLite-backed repository for RamsNotes.
+ * SQLite-backed repository for VibeNotes.
  *
  * Guarantees:
  *  - Active notes are ordered newest-edited first.

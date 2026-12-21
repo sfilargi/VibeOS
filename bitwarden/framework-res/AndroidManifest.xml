@@ -4,7 +4,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.vibeos.overlay.bitwarden.android">
     <!-- Priority 956 wins over VibeOSStavFido2FrameworkRes (955) while staying
-         below VibeOSRamsFrameworkRes (980). -->
+         below VibeOSFrameworkRes (980). -->
     <overlay android:targetPackage="android"
         android:isStatic="true"
         android:priority="956" />

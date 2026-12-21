@@ -55,10 +55,10 @@
         android:theme="@style/Theme.VibeOS">
 
         <!--
-          Primary unified HOME + Recents activity. Priority 10 puts RamsLauncher above
+          Primary unified HOME + Recents activity. Priority 10 puts VibeLauncher above
           Settings/.FallbackHome (-1000) and third-party launchers (0) so RoleManager
           selects org.vibeos.launcher for ROLE_HOME automatically.
-          Intentionally omits CATEGORY_LAUNCHER so RamsLauncher never lists itself
+          Intentionally omits CATEGORY_LAUNCHER so VibeLauncher never lists itself
           inside All apps.
         -->
         <activity
@@ -72,7 +72,7 @@
             android:screenOrientation="portrait"
             android:stateNotNeeded="true"
             android:taskAffinity=""
-            android:theme="@style/Theme.RamsLauncher.Home"
+            android:theme="@style/Theme.VibeLauncher.Home"
             android:windowSoftInputMode="adjustNothing">
             <intent-filter android:priority="10">
                 <action android:name="android.intent.action.MAIN" />
@@ -91,7 +91,7 @@
           (LauncherProxyService). Handles bottom gesture navigation and 3-button Overview.
         -->
         <service
-            android:name=".quickstep.RamsTouchInteractionService"
+            android:name=".quickstep.VibeTouchInteractionService"
             android:directBootAware="true"
             android:exported="true"
             android:permission="android.permission.STATUS_BAR_SERVICE">
@@ -133,6 +133,6 @@
             android:screenOrientation="behind"
             android:stateNotNeeded="true"
             android:taskAffinity=""
-            android:theme="@style/Theme.RamsLauncher.Home" />
+            android:theme="@style/Theme.VibeLauncher.Home" />
     </application>
 </manifest>

@@ -29,7 +29,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.io.File
 import java.util.concurrent.Executor
 import javax.xml.parsers.DocumentBuilderFactory
@@ -44,7 +44,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 class NativeSecuritySettingsRoboTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private class FakeSecurityBridge : SecurityPlatformBridge {
         var lockKind: SecuritySettingsLogic.ScreenLockKind = SecuritySettingsLogic.ScreenLockKind.PIN
@@ -792,7 +792,7 @@ class NativeSecuritySettingsRoboTest {
             File("/src/vendor/vibeos/apps/Settings/AndroidManifest.xml"),
             File("/home/localadmin/Projects/VibeOS/vendor/vibeos/apps/Settings/AndroidManifest.xml"),
         ).firstOrNull { it.isFile }
-        assertNotNull("Expected RamsSettings AndroidManifest.xml on host", manifestFile)
+        assertNotNull("Expected VibeSettings AndroidManifest.xml on host", manifestFile)
 
         val doc = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
@@ -999,8 +999,8 @@ class NativeSecuritySettingsRoboTest {
                     content()
                 }
             }
-            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             assertEquals(Color.BLACK, bmp.getPixel(12, 1400))
             bmp.recycle()
         }

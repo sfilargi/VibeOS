@@ -1,19 +1,19 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Runs RamsDialogsRoboTests on the host using Robolectric Native Graphics (SDK 36).
+# Runs VibeDialogsRoboTests on the host using Robolectric Native Graphics (SDK 36).
 # Build first with:
 #   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} \
-#     ./vos build RamsDialogsRoboTests
+#     ./vos build VibeDialogsRoboTests
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../../../../.." && pwd)
-tc="$top/out/host/linux-x86/testcases/RamsDialogsRoboTests"
+tc="$top/out/host/linux-x86/testcases/VibeDialogsRoboTests"
 android_all=$(ls "$top/out/host/linux-x86/testcases/android-all"/android-all-16-robolectric-*.jar 2>/dev/null | head -n 1 || true)
 
-if [ ! -f "$tc/RamsDialogsRoboTests.jar" ] || [ -z "$android_all" ]; then
-  echo "RamsDialogsRoboTests is not built yet. Run:" >&2
-  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} ./vos build RamsDialogsRoboTests" >&2
+if [ ! -f "$tc/VibeDialogsRoboTests.jar" ] || [ -z "$android_all" ]; then
+  echo "VibeDialogsRoboTests is not built yet. Run:" >&2
+  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} ./vos build VibeDialogsRoboTests" >&2
   exit 1
 fi
 
@@ -24,7 +24,7 @@ if [ "$#" -gt 0 ]; then
   classes=("$@")
 else
   classes=(
-    "org.vibeos.rams.systemui.dialogs.RamsDialogsRoboTest"
+    "org.vibeos.systemui.dialogs.VibeDialogsRoboTest"
   )
 fi
 
@@ -36,8 +36,8 @@ exec "$jdk" \
   -Drobolectric.offline=true \
   -Drobolectric.dependency.dir=../android-all \
   -Dnet.bytebuddy.experimental=true \
-  -Drams.screenshot.outputDir="$top/out/host/linux-x86/rams-screenshots/dialogs" \
-  ${RAMS_SCREENSHOT_JVM_OPTS:-} \
+  -Dvibe.screenshot.outputDir="$top/out/host/linux-x86/vibe-screenshots/dialogs" \
+  ${VIBE_SCREENSHOT_JVM_OPTS:-} \
   --enable-native-access=ALL-UNNAMED \
   --add-modules=jdk.compiler \
   --add-opens=java.base/jdk.internal.ref=ALL-UNNAMED \
@@ -55,6 +55,6 @@ exec "$jdk" \
   --add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED \
-  -cp "RamsDialogsRoboTests.jar:$android_all" \
+  -cp "VibeDialogsRoboTests.jar:$android_all" \
   org.junit.runner.JUnitCore \
   "${classes[@]}"

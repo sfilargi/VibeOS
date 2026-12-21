@@ -31,7 +31,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-/** Data contract for contacts, blocked numbers, and voicemails in RamsPhone. */
+/** Data contract for contacts, blocked numbers, and voicemails in VibePhone. */
 interface PhoneAuxRepository {
     suspend fun loadContacts(): List<PhoneContactSummary>
     suspend fun loadContactDetail(contactId: Long?, lookupUri: String?): PhoneContactDetail?
@@ -724,7 +724,7 @@ class AndroidPhoneAuxRepository(context: Context) : PhoneAuxRepository {
     }
 
     companion object {
-        private const val TAG = "RamsPhoneAuxRepo"
+        private const val TAG = "VibePhoneAuxRepo"
         private val time12hFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
         private val dayOfWeekFormatter = DateTimeFormatter.ofPattern("EEEE", Locale.US)
         private val monthDayFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)

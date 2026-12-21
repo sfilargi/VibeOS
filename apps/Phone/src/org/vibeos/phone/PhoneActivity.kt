@@ -42,7 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
 
-/** Navigation destinations inside RamsPhone (VibeOS v5). */
+/** Navigation destinations inside VibePhone (VibeOS v5). */
 sealed interface PhoneRoute {
     data object Favorites : PhoneRoute
     data object Recents : PhoneRoute
@@ -64,7 +64,7 @@ sealed interface PhoneRoute {
 }
 
 /**
- * Main entry point for RamsPhone (`org.vibeos.phone`).
+ * Main entry point for VibePhone (`org.vibeos.phone`).
  *
  * Handles LAUNCHER/APP_PHONE, ACTION_DIAL (empty, `tel:`, and contact URIs),
  * ACTION_VIEW (`tel:` and `vnd.android.cursor.dir/calls`), ACTION_CALL_BUTTON,
@@ -253,7 +253,7 @@ class PhoneActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val TAG = "RamsPhoneActivity"
+        private const val TAG = "VibePhoneActivity"
     }
 }
 
@@ -495,7 +495,7 @@ fun PhoneApp(
                         )
                         null
                     } catch (e: ActivityNotFoundException) {
-                        Log.e("RamsPhone", "No contact picker for ACTION_PICK on Phone.CONTENT_URI", e)
+                        Log.e("VibePhone", "No contact picker for ACTION_PICK on Phone.CONTENT_URI", e)
                         "No app can pick a contact."
                     }
                 },

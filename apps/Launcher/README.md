@@ -1,15 +1,15 @@
-# RamsLauncher (`vendor/vibeos/apps/Launcher/`)
+# VibeLauncher (`vendor/vibeos/apps/Launcher/`)
 
-Privileged system unified **Home + QuickStep + Recents** app for **VibeOS v5.1** (`org.vibeos.launcher`, installed to `/system_ext/priv-app/RamsLauncher`, overriding `Launcher3QuickStep` and `Launcher3`).
+Privileged system unified **Home + QuickStep + Recents** app for **VibeOS v5.1** (`org.vibeos.launcher`, installed to `/system_ext/priv-app/VibeLauncher`, overriding `Launcher3QuickStep` and `Launcher3`).
 
 ## What Changed in VibeOS v5.1
 
-Replaced the hardcoded four-row Home screen (`Communication`, `Entertainment`, `Tools`, `Machine`) and removed the `Communication` category screen (per owner decision 2026-12-18) with a stock-Android-style **free-placement Home screen** built strictly from the VibeOS v5 design system (`com.vibeos.ui.*` in `RamsDesignSystem`), preserving all QuickStep, Recents, gesture navigation, 3-button nav bar, and Private Space behaviour. In release 30, the Ledger (`ui/ledger`) was removed: Home keeps the status bar visible (so the first top-edge swipe reaches SystemUI Dual Shade directly) and pulling down anywhere in the middle of Home opens the Notifications shade (`StatusBarManager.expandNotificationsPanel()`).
+Replaced the hardcoded four-row Home screen (`Communication`, `Entertainment`, `Tools`, `Machine`) and removed the `Communication` category screen (per owner decision 2026-12-18) with a stock-Android-style **free-placement Home screen** built strictly from the VibeOS v5 design system (`com.vibeos.ui.*` in `VibeDesignSystem`), preserving all QuickStep, Recents, gesture navigation, 3-button nav bar, and Private Space behaviour. In release 30, the Ledger (`ui/ledger`) was removed: Home keeps the status bar visible (so the first top-edge swipe reaches SystemUI Dual Shade directly) and pulling down anywhere in the middle of Home opens the Notifications shade (`StatusBarManager.expandNotificationsPanel()`).
 
 ### Surfaces
 - **Free-Placement Home (`workspace/WorkspaceHomeScreen.kt`, `workspace/WorkspaceSpec.kt`, `workspace/WorkspaceDatabase.kt`, `workspace/WorkspaceRepository.kt`):**
   - Multi-page `4 × 5` free grid (`HorizontalPager`) with page indicator dots, `56 dp` outlined-circle app icons + captions, and a fixed 4-slot bottom dock (`BottomFloating` look: opaque black circles with `20 dp / 14 dp` `blackHalo`).
-  - Direct-Boot-safe SQLite `favorites` table (`rams_launcher_workspace.db`, matching AOSP Launcher3 `LauncherSettings.Favorites`: `container`, `screen`, `cellX`, `cellY`, `spanX`, `spanY`, `itemType`, `appWidgetId`, `appWidgetProvider`, `profileId`, `rank`).
+  - Direct-Boot-safe SQLite `favorites` table (`vibe_launcher_workspace.db`, matching AOSP Launcher3 `LauncherSettings.Favorites`: `container`, `screen`, `cellX`, `cellY`, `spanX`, `spanY`, `itemType`, `appWidgetId`, `appWidgetProvider`, `profileId`, `rank`).
   - First run seeds once from the prior v5.1 Home contents (minus the removed `Communication` entry): fixed dock holds **Phone**, **Messages**, **Camera**, **Settings**; page 0 holds **Mail**, **Contacts**, **Photos**, **Listen**, **Calendar**, **Calculator**, **Notes**, **Clock**, **Files**, **Battery**, and **Network**.
   - Uninstalling a package (`LauncherApps.Callback.onPackageRemoved`) removes its workspace/dock/folder items, dissolves any folder left with one item, and releases its `appWidgetId`s.
   - **Drag and drop:** Long-press (`HapticFeedbackConstants.LONG_PRESS`) any app, folder, or widget to reorder (pushing conflicting items aside to nearest vacant cells), move between desktop and dock, edge-flip to adjacent/new pages, or drop onto floating top targets (`Remove` / `Cancel`, `App info` via `LauncherApps.startAppDetailsActivity`, and `Resize` for widgets), with `HapticFeedbackConstants.CONFIRM` on drop.
@@ -46,7 +46,7 @@ Replaced the hardcoded four-row Home screen (`Communication`, `Entertainment`, `
 
 | File | Role |
 | --- | --- |
-| `Android.bp` | Builds `RamsLauncherLib`, `RamsLauncher` (`/system_ext/priv-app`, overrides `Launcher3`/`Launcher3QuickStep`), and `/system_ext/etc/{permissions,default-permissions}/*`. |
+| `Android.bp` | Builds `VibeLauncherLib`, `VibeLauncher` (`/system_ext/priv-app`, overrides `Launcher3`/`Launcher3QuickStep`), and `/system_ext/etc/{permissions,default-permissions}/*`. |
 | `AndroidManifest.xml`, `etc/privapp-permissions-org.vibeos.launcher.xml` | Declares `.MainActivity` (`CATEGORY_HOME`), QuickStep/Recents components, and privileged `BIND_APPWIDGET` + `READ_SEARCH_INDEXABLES` allowlist entries. |
 | `src/org/vibeos/launcher/workspace/*` | `WorkspaceSpec.kt` (pure-JVM grid/folder/seeding engine), `WorkspaceDatabase.kt` (SQLite `favorites`), `WorkspaceRepository.kt`, `WorkspaceHomeScreen.kt`, `FolderOverlay.kt`, `HomeOptionsOverlay.kt`. |
 | `src/org/vibeos/launcher/notifications/*` | `NotificationDotSpec.kt` (pure-JVM `DotInfo`, filter, folder aggregation), `LauncherNotificationListener.kt` (`NotificationListenerService`, `NotificationDotRepository`, `NotificationDotController`), `NotificationDotUi.kt` (v5 orange `AccentDot` overlay). |
@@ -54,14 +54,14 @@ Replaced the hardcoded four-row Home screen (`Communication`, `Entertainment`, `
 | `src/org/vibeos/launcher/search/*` | `HomeSearchSpec.kt` (pure-JVM filter & VibeOS Settings routes), `HomeSearchProviders.kt` (`ContactsContract` + `SearchIndexablesContract`), `HomeSearchScreen.kt`. |
 | `src/org/vibeos/launcher/AllAppsDrawer.kt` | Pinned-search v5 All apps drawer with long-press drag-to-home. |
 | `src/org/vibeos/launcher/LauncherRoot.kt`, `MainActivity.kt` | Unified layer coordinator and `ROLE_HOME` Activity. |
-| `tests/`, `robotests/` | Pure-JVM host JUnit suite (`./vos test`) and Robolectric Native Graphics (SDK 36) suite (`RamsLauncherRoboTests`). |
+| `tests/`, `robotests/` | Pure-JVM host JUnit suite (`./vos test`) and Robolectric Native Graphics (SDK 36) suite (`VibeLauncherRoboTests`). |
 
 ## How to Build & Test
 
 ```bash
 # Build for target device
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug \
-  ./vos build RamsLauncher RamsLauncherRoboTests
+  ./vos build VibeLauncher VibeLauncherRoboTests
 
 # Host unit & policy tests
 ./vos test

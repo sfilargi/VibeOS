@@ -40,7 +40,7 @@ import java.text.Collator
  * Platform notification settings backend mirroring AOSP 17 `NotificationBackend.java` and its
  * per-page controllers (`packages/apps/Settings/src/com/android/settings/notification/`).
  *
- * Uses `INotificationManager` and `IPeopleManager` directly (RamsSettings is a platform-signed
+ * Uses `INotificationManager` and `IPeopleManager` directly (VibeSettings is a platform-signed
  * priv-app with `platform_apis` and `STATUS_BAR_SERVICE` / `ACCESS_NOTIFICATIONS`).
  * Both AIDL handles are injectable for Robolectric testing.
  */

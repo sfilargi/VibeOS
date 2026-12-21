@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsClock digit buffers, alarm recurrence, and formatting.
+# Pure-JVM host unit tests for VibeClock digit buffers, alarm recurrence, and formatting.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

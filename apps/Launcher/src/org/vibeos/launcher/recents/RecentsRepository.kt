@@ -354,7 +354,7 @@ class RecentsRepository(private val appContext: Context) {
     }
 
     companion object {
-        private const val TAG = "RamsRecentsRepo"
+        private const val TAG = "VibeRecentsRepo"
         private const val MAX_RECENT_TASKS = 32
         private const val MAX_RUNNING_TASKS = 4
         private const val MAX_CACHED_THUMBNAILS = 16

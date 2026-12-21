@@ -15,7 +15,7 @@ android_library {
     manifest: "res-manifest.xml",
     resource_dirs: ["res"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
     ],
     use_resource_processor: true,
     sdk_version: "current",
@@ -26,7 +26,7 @@ android_library {
 // host Robolectric tests (robotests/).
 android_library {
     name: "VibeOSMacanScreenshotAlarmLib",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: [
         "src/**/*.java",
@@ -34,7 +34,7 @@ android_library {
         ":VibeOSMacanScreenshotAlarmCore",
     ],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "VibeOSMacanScreenshotAlarmRes",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
@@ -44,11 +44,11 @@ android_library {
 
 android_app {
     name: "VibeOSMacanScreenshotAlarm",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     manifest: "AndroidManifest.xml",
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "VibeOSMacanScreenshotAlarmLib",
     ],
     platform_apis: true,

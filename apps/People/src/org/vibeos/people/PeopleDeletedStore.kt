@@ -10,6 +10,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
+import org.vibeos.design.StorageMigrations
 
 /**
  * Local SQLite store holding soft-deleted people until the user taps "Put back" or completes
@@ -18,7 +19,7 @@ import org.json.JSONObject
 class PeopleDeletedStore(
     context: Context,
     dbName: String = DB_NAME,
-) : SQLiteOpenHelper(context.applicationContext, dbName, null, DB_VERSION) {
+) : SQLiteOpenHelper(prepareContext(context, dbName), dbName, null, DB_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -123,9 +124,19 @@ class PeopleDeletedStore(
     fun clearAll(): Int = writableDatabase.delete(TABLE_DELETED, null, null)
 
     companion object {
-        private const val DB_NAME = "rams_people_deleted.db"
+        const val DB_NAME = "vibe_people_deleted.db"
+        // Legacy r36 DB name migrated once to DB_NAME before SQLiteOpenHelper opens it.
+        const val LEGACY_DB_NAME = "rams_people_deleted.db"
         private const val DB_VERSION = 2
         private const val TABLE_DELETED = "deleted_people"
+
+        private fun prepareContext(context: Context, dbName: String): Context {
+            val appCtx = context.applicationContext
+            if (dbName == DB_NAME) {
+                StorageMigrations.migrateSqliteDatabase(appCtx, LEGACY_DB_NAME, DB_NAME)
+            }
+            return appCtx
+        }
 
         internal fun encodeLabeledList(items: List<LabeledValue>): String {
             val array = JSONArray()

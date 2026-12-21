@@ -32,7 +32,7 @@
         android:directBootAware="true"
         android:allowBackup="false">
 
-        <!-- Settings > Hardware > "Plus Key" (discovered dynamically by RamsSettings). -->
+        <!-- Settings > Hardware > "Plus Key" (discovered dynamically by VibeSettings). -->
         <activity
             android:name=".PlusKeySettingsActivity"
             android:label="@string/app_name"

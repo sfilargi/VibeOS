@@ -632,4 +632,25 @@ class AppStoreRepositoryTest {
         private val BANK_SIGNER = "2".repeat(64)
         private val TRANSIT_SIGNER = "3".repeat(64)
     }
+
+    @Test
+    fun legacyAppStoreDb_migratesOnceAndIsIdempotent() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val deCtx = ctx.createDeviceProtectedStorageContext()
+        deCtx.deleteDatabase(AppStoreDatabaseHelper.DB_NAME)
+        val legacyFile = deCtx.getDatabasePath(AppStoreDatabaseHelper.LEGACY_DB_NAME)
+        legacyFile.parentFile?.mkdirs()
+        AppStoreDatabaseHelper(ctx, AppStoreDatabaseHelper.LEGACY_DB_NAME).use { oldDb ->
+            oldDb.setAutomaticUpdatesEnabled(true)
+        }
+        assertTrue(legacyFile.exists())
+        AppStoreDatabaseHelper(ctx).use { migrated ->
+            assertTrue(migrated.getAutomaticUpdatesEnabled())
+        }
+        assertFalse(legacyFile.exists())
+        assertTrue(deCtx.getDatabasePath(AppStoreDatabaseHelper.DB_NAME).exists())
+        AppStoreDatabaseHelper(ctx).use { second ->
+            assertTrue(second.getAutomaticUpdatesEnabled())
+        }
+    }
 }

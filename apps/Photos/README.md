@@ -1,10 +1,10 @@
-# RamsPhotos (`org.vibeos.photos`) — VibeOS v5
+# VibePhotos (`org.vibeos.photos`) — VibeOS v5
 
-Privileged VibeOS gallery and video app (`RamsPhotos`, overriding AOSP `Gallery2` and holding `ROLE_SYSTEM_GALLERY` via `config_systemGallery = "org.vibeos.photos"` in `VibeOSRamsFrameworkRes`) while keeping system `MediaProvider` and `Photopicker` APEX intact.
+Privileged VibeOS gallery and video app (`VibePhotos`, overriding AOSP `Gallery2` and holding `ROLE_SYSTEM_GALLERY` via `config_systemGallery = "org.vibeos.photos"` in `VibeOSFrameworkRes`) while keeping system `MediaProvider` and `Photopicker` APEX intact.
 
 ## What Changed (v5 Migration)
 
-Every legacy RamsOS Paper/Ink surface and `Theme.RamsOS` reference was replaced with the **VibeOS v5** design system (`RamsDesignSystem`, `com.vibeos.ui.*`, `@style/Theme.VibeOS`, `#000000` black canvas, `#F4ECDB` cream ink/outlines, `#F26B1F` orange accent, Inter 4.1 typography, zero Material dependencies, zero network access):
+Every legacy VibeOS Paper/Ink surface and `Theme.VibeOS` reference was replaced with the **VibeOS v5** design system (`VibeDesignSystem`, `com.vibeos.ui.*`, `@style/Theme.VibeOS`, `#000000` black canvas, `#F4ECDB` cream ink/outlines, `#F26B1F` orange accent, Inter 4.1 typography, zero Material dependencies, zero network access):
 
 ### Mockup-Backed Screens (5/5 `>= 99%` pixelmatch on target devices `1272 x 2800` @ `480 dpi`)
 - **`PhotosGrid` (`PhotosGridScreen`, mockup `PhotosGrid.dc.html`):** Day-grouped 3-column square grid (`6 dp` corners, `4 dp` gaps) over `MediaStore.Images` & `MediaStore.Video` newest-first, `ScreenHeader("Photos")` with Home and Account actions, floating `Photos / Albums / Search` `SegmentedTabs` bar. Long-pressing any tile enters multi-select mode.
@@ -43,13 +43,13 @@ Every legacy RamsOS Paper/Ink surface and `Theme.RamsOS` reference was replaced 
 # Build app and Robolectric test suite for target devices
 flock ~/.cache/vibeos/build.lock \
   env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug \
-  ./vos build RamsPhotos RamsPhotosRoboTests
+  ./vos build VibePhotos VibePhotosRoboTests
 
 # Pure-JVM formatting, album, video, and zoom math unit tests
 bash vendor/vibeos/apps/Photos/tests/run.sh
 
 # Host invariant tests (manifest, zero-Material, overlay role, RNG config)
-PYTHONPATH=vendor/vibeos/tools python3 -m unittest vblobs.tests.test_rams_photos_host -v
+PYTHONPATH=vendor/vibeos/tools python3 -m unittest vblobs.tests.test_vibe_photos_host -v
 
 # Host Robolectric Native Graphics (RNG) flow, SQLite, and v5 screenshot tests
 ./vos shell bash vendor/vibeos/apps/Photos/robotests/run.sh
@@ -65,7 +65,7 @@ vendor/vibeos/tools/pixelmatch/score.sh \
 
 Agents have no physical device (`adb`) access. After flashing a device build, verify on hardware:
 1. **Role & permissions:** Confirm `ROLE_SYSTEM_GALLERY` (`cmd role get-role-holders android.app.role.SYSTEM_GALLERY` returns `org.vibeos.photos`) and zero `MediaProvider` `date_expires` rescan loops when deleting/restoring.
-2. **Dark OLED v5 chrome:** Cold-start `RamsPhotos` and verify pure `#000000` launch window (`Theme.VibeOS`, zero paper-white flash), crisp Inter 4.1 typography, cream outlines, and orange accents (`VideoProgressBar`, `ScaleSlider` needle, select badges).
+2. **Dark OLED v5 chrome:** Cold-start `VibePhotos` and verify pure `#000000` launch window (`Theme.VibeOS`, zero paper-white flash), crisp Inter 4.1 typography, cream outlines, and orange accents (`VideoProgressBar`, `ScaleSlider` needle, select badges).
 3. **`PhotosGrid`, `Albums`, and `Search`:** Verify real `MediaStore` buckets (`Camera`, `Screenshots`, custom folders) appear under `Albums`, `Search` filters live items, and long-press enters `Select` for batch `Delete` and `Share`.
 4. **`PhotoView` zoom, favorites, and camera handoff:**
    - Open `VibeOSCamera` -> tap `Photos` (`REVIEW` intent) -> verify photo opens in `PhotoView` and Back returns to Camera.

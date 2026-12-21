@@ -18,7 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlin.math.abs
@@ -26,7 +26,7 @@ import kotlin.math.abs
 /**
  * Robolectric Native Graphics (`1272 x 2800 px` @ `480 dpi` / DPR 3) VibeOS v5 screenshot tests
  * capturing all 3 Mail mockups (`MailInbox`, `MailRead`, `MailCompose`) through production
- * `RamsMailLib` composables for offline pixelmatch scoring, plus geometry render checks for all
+ * `VibeMailLib` composables for offline pixelmatch scoring, plus geometry render checks for all
  * native non-mockup v5 Mail screens (`MailSearch`, `MailFolder` Deleted/Archive, `MailErase`,
  * `MailAccountSetup`).
  */
@@ -35,7 +35,7 @@ import kotlin.math.abs
 class MailScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private val zone = ZoneId.of("UTC")
 
@@ -179,19 +179,19 @@ class MailScreenshotTest {
 
     @Test
     fun captureV5MockupScreens() {
-        val filter = RamsScreenshotRule.requestedV5Screens()
+        val filter = VibeScreenshotRule.requestedV5Screens()
         val targets = if (filter != null) {
             v5MockupScreens.filter { (name, _) -> name in filter }
         } else {
             v5MockupScreens
         }
-        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val outDir = VibeScreenshotRule.resolveV5CaptureDir()
         var captured = 0
         for ((name, content) in targets) {
             screenshotRule.composeRule.mainClock.autoAdvance = false
             val bmp = screenshotRule.captureV5Screen(name = name, outputDir = outDir, content = content)
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
             bmp.recycle()
             captured++
         }
@@ -201,7 +201,7 @@ class MailScreenshotTest {
     @Test
     fun nativeNonMockupScreensRenderAtMacanGeometry() {
         // Skip native smoke renders when invoked with a specific v5 pixelmatch screen filter.
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val nativeScreens: List<Pair<String, @Composable () -> Unit>> = listOf(
             "mail-search" to {
@@ -252,15 +252,15 @@ class MailScreenshotTest {
         for ((name, content) in nativeScreens) {
             screenshotRule.composeRule.mainClock.autoAdvance = false
             val bmp = screenshotRule.captureScreen(name = name, content = content)
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
             bmp.recycle()
         }
     }
 
     @Test
     fun mailInboxFolderChipsStayPinnedAndOpaqueOnScroll() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val base = mockupInboxMessages()
         val manyMessages = base + base.mapIndexed { idx, msg ->
@@ -333,7 +333,7 @@ class MailScreenshotTest {
 
     @Test
     fun mailSearchBarStaysPinnedAndUndimmedOnScroll() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val base = mockupInboxMessages()
         val manyResults = base + base.mapIndexed { idx, msg ->

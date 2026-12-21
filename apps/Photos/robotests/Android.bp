@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Host Robolectric UI flow, SQLite deleted-metadata, and VibeOS v5 Native Graphics (RNG)
-// screenshot tests for RamsPhotos.
+// screenshot tests for VibePhotos.
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
 android_app {
-    name: "RamsPhotosRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibePhotosRoboApp",
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsPhotosLib",
+        "VibeDesignSystem",
+        "VibePhotosLib",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -27,13 +27,13 @@ android_app {
 }
 
 android_robolectric_test {
-    name: "RamsPhotosRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibePhotosRoboTests",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsPhotosLib",
-        "RamsScreenshotRuleLib",
+        "VibeDesignSystem",
+        "VibePhotosLib",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -46,6 +46,6 @@ android_robolectric_test {
         "android.test.mock.stubs.system",
     ],
     java_resource_dirs: ["config"],
-    instrumentation_for: "RamsPhotosRoboApp",
+    instrumentation_for: "VibePhotosRoboApp",
     strict_mode: false,
 }

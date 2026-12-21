@@ -3,7 +3,7 @@
   Copyright (C) 2026 The VibeOS Project
   SPDX-License-Identifier: Apache-2.0
 
-  Privileged permission allowlist for RamsAppStore (/system_ext/priv-app/RamsAppStore).
+  Privileged permission allowlist for VibeAppStore (/system_ext/priv-app/VibeAppStore).
   Signature-only permissions (GRANT_RUNTIME_PERMISSIONS, REVOKE_RUNTIME_PERMISSIONS,
   NETWORK_SETTINGS, MANAGE_NETWORK_POLICY, STATUS_BAR_SERVICE) are granted via
   certificate: "platform" and do not need privapp-permissions entries.

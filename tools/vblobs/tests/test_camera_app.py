@@ -68,7 +68,7 @@ class SharedCameraAppTest(unittest.TestCase):
             "androidx.camera_camera-video",
             "androidx.camera_camera-extensions",
             "androidx.camera_camera-compose",
-            "RamsDesignSystem",
+            "VibeDesignSystem",
             "VibeOSCameraUiLib",
         ):
             self.assertIn(f'"{dep}"', bp)

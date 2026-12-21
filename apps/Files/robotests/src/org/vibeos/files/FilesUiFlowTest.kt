@@ -35,7 +35,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 
 /**
- * End-to-end interactive UI tests driving [RamsFilesApp] against a real temporary [FilesRepository]
+ * End-to-end interactive UI tests driving [VibeFilesApp] against a real temporary [FilesRepository]
  * covering v5 FilesHome categories, Search, Sort/Grid toggles, folder navigation, New folder,
  * Rename, built-in Text viewer, Move/Copy, Share, 1-step Delete -> Put back, and 2-step Erase.
  */
@@ -51,7 +51,7 @@ class FilesUiFlowTest {
 
     @Before
     fun setUp() {
-        tempRoot = Files.createTempDirectory("rams-files-ui-").toFile()
+        tempRoot = Files.createTempDirectory("vibe-files-ui-").toFile()
         repo = FilesRepository(tempRoot)
         repo.createFolder("", "Documents")
         repo.createFolder("", "Downloads")
@@ -71,7 +71,7 @@ class FilesUiFlowTest {
         var sharedToMail: Boolean? = null
 
         composeRule.setContent {
-            RamsFilesApp(
+            VibeFilesApp(
                 repository = repo,
                 onShareFiles = { files, toMail ->
                     sharedFiles = files
@@ -151,7 +151,7 @@ class FilesUiFlowTest {
         assertEquals(true, sharedToMail)
         composeRule.onNodeWithContentDescription("Back to T3.txt").performClick()
 
-        // 1-step Delete moves T3.txt into .RamsDeleted and returns to Documents.
+        // 1-step Delete moves T3.txt into .VibeDeleted and returns to Documents.
         composeRule.waitUntil(5_000L) {
             composeRule.onAllNodes(hasText("Delete")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -239,7 +239,7 @@ class FilesUiFlowTest {
     @Test
     fun homeDownloadsTileAndSearchFlowWorkAgainstRealRepository() {
         composeRule.setContent {
-            RamsFilesApp(repository = repo)
+            VibeFilesApp(repository = repo)
         }
 
         composeRule.waitUntil(5_000L) {
@@ -330,7 +330,7 @@ class FilesUiFlowTest {
         assertEquals("102.jpg", items[1].displayName)
 
         composeRule.setContent {
-            RamsFilesApp(
+            VibeFilesApp(
                 repository = repo,
                 initialRoute = FilesRoute.SaveShared(items = items, backLabel = "Photos"),
                 onSaveSharedItems = { incoming, dest ->

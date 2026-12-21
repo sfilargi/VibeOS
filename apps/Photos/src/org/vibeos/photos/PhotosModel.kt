@@ -95,7 +95,7 @@ enum class ShareTarget(
     ),
 }
 
-/** Navigation screens inside RamsPhotos. */
+/** Navigation screens inside VibePhotos. */
 sealed interface PhotosRoute {
     data object Grid : PhotosRoute
     data object Albums : PhotosRoute

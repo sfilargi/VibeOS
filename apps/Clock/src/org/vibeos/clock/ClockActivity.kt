@@ -318,7 +318,7 @@ class ClockActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val TAG = "RamsClockActivity"
+        private const val TAG = "VibeClockActivity"
         const val EXTRA_INITIAL_ROUTE = "org.vibeos.clock.INITIAL_ROUTE"
         const val ROUTE_ALARMS = "alarms"
         const val ROUTE_WORLD = "world"

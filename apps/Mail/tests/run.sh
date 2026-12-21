@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsMail: RFC 5322 / MIME parser & builder,
+# Pure-JVM host unit tests for VibeMail: RFC 5322 / MIME parser & builder,
 # HTML sanitizer & remote-image blocker, IMAP4rev1 & SMTP TLS protocol clients,
 # and British-English mail formatting.
 set -euo pipefail

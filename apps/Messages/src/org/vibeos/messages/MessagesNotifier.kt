@@ -20,28 +20,29 @@ import android.os.Bundle
  */
 object MessagesNotifier {
 
-    const val CHANNEL_ID = "rams_messages"
+    const val CHANNEL_ID = "vibe_messages"
+    // Legacy r36 channel ID migrated once (preserving user choices) and deleted.
+    const val LEGACY_CHANNEL_ID = "rams_messages"
     const val CHANNEL_NAME = "Messages"
 
-    const val EXTRA_NOTIFICATION_AUTOMATED = "org.vibeos.rams.extra.AUTOMATED"
-    const val EXTRA_NOTIFICATION_SENDER_KEY = "org.vibeos.rams.extra.SENDER_KEY"
-    const val EXTRA_NOTIFICATION_APP = "org.vibeos.rams.extra.KEPT_APP"
-    const val EXTRA_NOTIFICATION_SUBTITLE = "org.vibeos.rams.extra.KEPT_SUBTITLE"
+    const val EXTRA_NOTIFICATION_AUTOMATED = "org.vibeos.extra.AUTOMATED"
+    const val EXTRA_NOTIFICATION_SENDER_KEY = "org.vibeos.extra.SENDER_KEY"
+    const val EXTRA_NOTIFICATION_APP = "org.vibeos.extra.KEPT_APP"
+    const val EXTRA_NOTIFICATION_SUBTITLE = "org.vibeos.extra.KEPT_SUBTITLE"
 
     const val EXTRA_THREAD_ID = "org.vibeos.messages.extra.THREAD_ID"
     const val EXTRA_ADDRESS = "org.vibeos.messages.extra.ADDRESS"
 
     fun ensureChannel(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                CHANNEL_NAME,
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply {
-                description = "Incoming text and multimedia messages"
-            }
-            nm.createNotificationChannel(channel)
+        org.vibeos.design.StorageMigrations.migrateNotificationChannel(
+            nm = nm,
+            oldId = LEGACY_CHANNEL_ID,
+            newId = CHANNEL_ID,
+            name = CHANNEL_NAME,
+            defaultImportance = NotificationManager.IMPORTANCE_DEFAULT,
+        ) {
+            description = "Incoming text and multimedia messages"
         }
     }
 

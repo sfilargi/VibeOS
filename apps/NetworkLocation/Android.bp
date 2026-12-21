@@ -14,14 +14,14 @@
 // (platform_apis) and host Robolectric Native Graphics tests (SDK 36).
 android_library {
     name: "VibeOSNetworkLocationUiLib",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: [
         "src/org/vibeos/location/network/NetworkLocationV5Screen.kt",
     ],
     resource_dirs: ["res"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
     ],
     sdk_version: "current",
     min_sdk_version: "35",
@@ -31,7 +31,7 @@ android_library {
 // VibeOSNetworkLocation and RoboTests.
 android_library {
     name: "VibeOSNetworkLocationLib",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     manifest: "platform-lib-manifest.xml",
     srcs: [
         "src/**/*.java",
@@ -40,7 +40,7 @@ android_library {
     ],
     platform_apis: true,
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "VibeOSNetworkLocationUiLib",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
@@ -51,7 +51,7 @@ android_library {
 
 android_app {
     name: "VibeOSNetworkLocation",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     manifest: "AndroidManifest.xml",
     srcs: [],
     platform_apis: true,
@@ -62,7 +62,7 @@ android_app {
         "libvibeos_netloc_jni",
     ],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "VibeOSNetworkLocationUiLib",
         "VibeOSNetworkLocationLib",
     ],

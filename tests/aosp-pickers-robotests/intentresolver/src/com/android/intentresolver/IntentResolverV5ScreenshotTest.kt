@@ -32,8 +32,8 @@ class IntentResolverV5ScreenshotTest {
 
     private val outDir: File
         get() {
-            val base = System.getProperty("rams.screenshot.outputDir")
-                ?: "/src/out/host/linux-x86/rams-screenshots"
+            val base = System.getProperty("vibe.screenshot.outputDir")
+                ?: "/src/out/host/linux-x86/vibe-screenshots"
             return File(base, "v36-aosp-pickers/intentresolver").apply { mkdirs() }
         }
 
@@ -105,9 +105,9 @@ class IntentResolverV5ScreenshotTest {
         )
         val tileSizePx = (44 * density).toInt()
         for ((label, pkg) in targets) {
-            val row = inflater.inflate(R.layout.chooser_rams_row, sheet, false)
+            val row = inflater.inflate(R.layout.chooser_vibe_row, sheet, false)
             row.findViewById<ImageView>(android.R.id.icon).setImageDrawable(
-                RamsAppTileDrawable.create(pkg, label, tileSizePx),
+                VibeAppTileDrawable.create(pkg, label, tileSizePx),
             )
             row.findViewById<TextView>(android.R.id.text1).text = label
             sheet.addView(row)
@@ -135,7 +135,7 @@ class IntentResolverV5ScreenshotTest {
         val dialog = inflater.inflate(R.layout.chooser_dialog, fileColumn, false)
         dialog.findViewById<TextView>(android.R.id.title)?.text = "Messages"
         dialog.findViewById<ImageView>(android.R.id.icon)?.setImageDrawable(
-            RamsAppTileDrawable.create("org.vibeos.messages", "Messages", (24 * density).toInt()),
+            VibeAppTileDrawable.create("org.vibeos.messages", "Messages", (24 * density).toInt()),
         )
         val dlgLp = LinearLayout.LayoutParams(
             (280 * density).toInt(),

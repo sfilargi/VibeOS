@@ -239,7 +239,7 @@ interface NotificationListenerRegistrar {
  * Production registrar using `NotificationListenerService.registerAsSystemService` (matching
  * AOSP SystemUI `NotificationListener.java:264-272`).
  *
- * Authorized by `RamsLauncher`'s platform-signed `android.permission.STATUS_BAR_SERVICE`
+ * Authorized by `VibeLauncher`'s platform-signed `android.permission.STATUS_BAR_SERVICE`
  * (`NotificationManagerService.java:6522-6525,7426-7430`), so dots work immediately on clean
  * install and OTA upgrades without adding `config_defaultListenerAccessPackages`.
  */

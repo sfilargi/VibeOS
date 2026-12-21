@@ -103,7 +103,7 @@ class GeoMathAndRoutingTest {
 
     @Test
     fun pmTilesV3AndMvtV2RoundTrip() {
-        val tmp = File.createTempFile("rams-test-", ".pmtiles")
+        val tmp = File.createTempFile("vibe-test-", ".pmtiles")
         try {
             val mvtBytes = buildTestMvtTile()
             val gzTile = gzip(mvtBytes)
@@ -183,7 +183,7 @@ class GeoMathAndRoutingTest {
 
     @Test
     fun offlineRouterComputesQuickestFirstAndAlternativeAndRespectsModes() {
-        val tmp = File.createTempFile("rams-test-", ".vrg")
+        val tmp = File.createTempFile("vibe-test-", ".vrg")
         try {
             writeTestVrgGraph(tmp)
             OfflineRouter(tmp).use { router ->
@@ -211,7 +211,7 @@ class GeoMathAndRoutingTest {
     @Test
     fun corruptVrgAndPmTilesHeadersAreRejectedCleanly() {
         // 1. VRG1 with gridCellSizeE7 = 0 must be rejected in constructor (no div-by-zero).
-        val badVrg = File.createTempFile("rams-bad-vrg-", ".vrg")
+        val badVrg = File.createTempFile("vibe-bad-vrg-", ".vrg")
         try {
             val bb = ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN)
             bb.put("VRG1".toByteArray(StandardCharsets.US_ASCII))
@@ -241,7 +241,7 @@ class GeoMathAndRoutingTest {
         }
 
         // 2. PMTiles v3 with minZoom > maxZoom must be rejected cleanly.
-        val badPm = File.createTempFile("rams-bad-pm-", ".pmtiles")
+        val badPm = File.createTempFile("vibe-bad-pm-", ".pmtiles")
         try {
             val hdr = ByteBuffer.allocate(127).order(ByteOrder.LITTLE_ENDIAN)
             hdr.put("PMTiles".toByteArray(StandardCharsets.US_ASCII))

@@ -3,11 +3,11 @@
 # although the AOSP product makefiles we inherit list them.
 #
 # <module>            <package>                         why
-BasicDreams           com.android.dreams.basic          AOSP screen saver, unused in RamsOS
+BasicDreams           com.android.dreams.basic          AOSP screen saver, unused in VibeOS
 Browser2              org.chromium.webview_shell        "WebView Browser Tester", a WebView demo, not a browser
 EasterEgg             com.android.egg                   AOSP version easter egg, unused decorative app
 LiveWallpapersPicker  com.android.wallpaper.livepicker  Live wallpaper picker, unused on flat Paper surface
-PhotoTable            com.android.dreams.phototable     AOSP photo screensaver, unused in RamsOS
+PhotoTable            com.android.dreams.phototable     AOSP photo screensaver, unused in VibeOS
 QuickSearchBox        com.android.quicksearchbox        "Search", AOSP's search app
 ThemePicker           com.android.wallpaper             Wallpaper and Monet theme picker, unused on flat Paper surface
 WallpaperCropper      com.android.wallpapercropper      Wallpaper cropper, unused on flat Paper surface

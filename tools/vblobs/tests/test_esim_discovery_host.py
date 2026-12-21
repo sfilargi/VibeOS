@@ -184,7 +184,7 @@ class EsimDiscoveryHostTests(unittest.TestCase):
                 xml = f.read()
             self.assertIsNone(
                 HEX_COLOR_RE.search(xml),
-                f"{rel} must not hardcode hex colors (breaks RamsOS Paper RRO)",
+                f"{rel} must not hardcode hex colors (breaks VibeOS Paper RRO)",
             )
 
     def test_openeuicc_licenses_and_patch_0004_present(self):

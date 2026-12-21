@@ -4,8 +4,8 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <resources>
-    <string name="app_name">Rams Keyboard</string>
-    <string name="ime_name">Rams Keyboard</string>
+    <string name="app_name">VibeOS Keyboard</string>
+    <string name="ime_name">VibeOS Keyboard</string>
     <string name="subtype_en">English (US)</string>
     <string name="subtype_el">Ελληνικά</string>
 </resources>

@@ -2,6 +2,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
     <!-- Disable Monet wallpaper-derived dynamic color extraction in ThemeOverlayController
-         (ThemeOverlayController.java:499,568). RamsOS uses a single Paper palette everywhere. -->
+         (ThemeOverlayController.java:499,568). VibeOS uses a single Paper palette everywhere. -->
     <bool name="flag_monet">false</bool>
 </resources>

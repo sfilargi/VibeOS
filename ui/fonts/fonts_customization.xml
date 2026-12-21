@@ -74,7 +74,7 @@
     </family>
 
     <!--
-      Explicit "inter" named family referenced by VibeOSRamsFrameworkRes
+      Explicit "inter" named family referenced by VibeOSFrameworkRes
       config_*FontFamily* and config_defaultGenericFamilies (FontManagerService.java:286,
       FontManagerShellCommand.java:699-708).
     -->

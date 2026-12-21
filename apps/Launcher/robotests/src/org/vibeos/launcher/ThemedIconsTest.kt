@@ -20,7 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 
 /**
  * Themed icons the AOSP Launcher3 way (iconloaderlib mono/MonoIconThemeController.kt): an app's
@@ -32,7 +32,7 @@ import org.vibeos.rams.screenshot.RamsScreenshotRule
 class ThemedIconsTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     /** A monochrome layer that is opaque in the central [visible] of the 108 dp canvas. */
     private fun monoCovering(visible: Float): Drawable =

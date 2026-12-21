@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsVolumeLogic and RamsPowerMenuLogic
+# Pure-JVM host unit tests for VibeVolumeLogic and VibePowerMenuLogic
 # (stepless 0..160 volume scaling, stream labels, safety timeout, Power menu
 # slot-map & single-main-button rule, and lockdown/emergency guards).
 set -euo pipefail
@@ -23,11 +23,11 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     -jvm-target 21 \
     -cp "$runtime_cp" \
     -d "$out/classes" \
-    "$top/vendor/vibeos/ui/design/src/org/vibeos/rams/design/Spec.kt" \
-    "$here/../src/org/vibeos/rams/systemui/dialogs/RamsVolumeLogic.kt" \
-    "$here/../src/org/vibeos/rams/systemui/dialogs/RamsPowerMenuLogic.kt" \
+    "$top/vendor/vibeos/ui/design/src/org/vibeos/design/Spec.kt" \
+    "$here/../src/org/vibeos/systemui/dialogs/VibeVolumeLogic.kt" \
+    "$here/../src/org/vibeos/systemui/dialogs/VibePowerMenuLogic.kt" \
     $(find "$here/src" -name '*.kt' | sort)
 
 "$jdk/java" -cp "$out/classes:$runtime_cp" \
     org.junit.runner.JUnitCore \
-    org.vibeos.rams.systemui.dialogs.RamsDialogsLogicTest
+    org.vibeos.systemui.dialogs.VibeDialogsLogicTest

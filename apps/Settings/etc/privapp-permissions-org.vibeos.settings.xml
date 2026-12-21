@@ -3,7 +3,7 @@
   Copyright (C) 2026 The VibeOS Project
   SPDX-License-Identifier: Apache-2.0
 
-  Privileged permission allowlist for RamsSettings (/system_ext/priv-app/RamsSettings,
+  Privileged permission allowlist for VibeSettings (/system_ext/priv-app/VibeSettings,
   sharedUserId="android.uid.system"), matching AOSP frameworks/base/data/etc/com.android.settings.xml.
   Every signature|privileged permission requested in AndroidManifest.xml is listed here 1:1
   so ro.control_privapp_permissions=enforce (PermissionPolicy.kt:1675-1725) passes at boot.

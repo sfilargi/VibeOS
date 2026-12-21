@@ -22,6 +22,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -35,7 +37,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * End-to-end Compose UI flow and SQLite persistence tests for RamsPhone (VibeOS v5):
+ * End-to-end Compose UI flow and SQLite persistence tests for VibePhone (VibeOS v5):
  * 1. Single-tap on a call log row opens PhoneCallDetails and NEVER places a call.
  * 2. Opening a caller's page marks unseen missed calls read.
  * 3. Dialpad live PhoneLookup displays matched contact or "Create new contact" when unmatched.
@@ -596,5 +598,54 @@ class PhoneFlowAndStoreTest {
         }
 
         override suspend fun resolveNumberFromContactUri(uri: Uri): String? = null
+    }
+
+    @Test
+    fun legacyPhoneDeletedDbAndChannels_migrateOnceAndIdempotently() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        // 1. PhoneDeletedStore SQLite DB migration.
+        ctx.deleteDatabase(PhoneDeletedStore.DB_NAME)
+        val legacyFile = ctx.getDatabasePath(PhoneDeletedStore.LEGACY_DB_NAME)
+        legacyFile.parentFile?.mkdirs()
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(legacyFile, null).use { db ->
+            db.execSQL("CREATE TABLE legacy_probe (x INTEGER)")
+        }
+        assertTrue(legacyFile.exists())
+        PhoneDeletedStore(ctx).use { it.readableDatabase }
+        assertFalse(legacyFile.exists())
+        assertTrue(ctx.getDatabasePath(PhoneDeletedStore.DB_NAME).exists())
+
+        // 2. CallNotificationHelper channel migrations.
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)!!
+        nm.deleteNotificationChannel(org.vibeos.phone.incall.CallNotificationHelper.CHANNEL_INCOMING_CALL)
+        nm.deleteNotificationChannel(org.vibeos.phone.incall.CallNotificationHelper.CHANNEL_ONGOING_CALL)
+        nm.createNotificationChannel(
+            android.app.NotificationChannel(
+                org.vibeos.phone.incall.CallNotificationHelper.LEGACY_CHANNEL_INCOMING_CALL,
+                "Incoming calls",
+                android.app.NotificationManager.IMPORTANCE_DEFAULT,
+            ),
+        )
+        nm.createNotificationChannel(
+            android.app.NotificationChannel(
+                org.vibeos.phone.incall.CallNotificationHelper.LEGACY_CHANNEL_ONGOING_CALL,
+                "Ongoing calls",
+                android.app.NotificationManager.IMPORTANCE_MIN,
+            ),
+        )
+        org.vibeos.phone.incall.CallNotificationHelper.ensureChannels(ctx)
+        assertNull(nm.getNotificationChannel(org.vibeos.phone.incall.CallNotificationHelper.LEGACY_CHANNEL_INCOMING_CALL))
+        assertNull(nm.getNotificationChannel(org.vibeos.phone.incall.CallNotificationHelper.LEGACY_CHANNEL_ONGOING_CALL))
+        assertEquals(
+            android.app.NotificationManager.IMPORTANCE_DEFAULT,
+            nm.getNotificationChannel(org.vibeos.phone.incall.CallNotificationHelper.CHANNEL_INCOMING_CALL)!!.importance,
+        )
+        assertEquals(
+            android.app.NotificationManager.IMPORTANCE_MIN,
+            nm.getNotificationChannel(org.vibeos.phone.incall.CallNotificationHelper.CHANNEL_ONGOING_CALL)!!.importance,
+        )
+        org.vibeos.phone.incall.CallNotificationHelper.ensureChannels(ctx)
+        assertNull(nm.getNotificationChannel(org.vibeos.phone.incall.CallNotificationHelper.LEGACY_CHANNEL_INCOMING_CALL))
     }
 }

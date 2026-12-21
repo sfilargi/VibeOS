@@ -4,8 +4,8 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <resources>
-    <!-- Class name for the system InCallService in RamsPhone (org.vibeos.phone). -->
-    <string name="incall_default_class" translatable="false">org.vibeos.phone.incall.RamsInCallService</string>
-    <!-- Class name for the system main dialer activity in RamsPhone (org.vibeos.phone). -->
+    <!-- Class name for the system InCallService in VibePhone (org.vibeos.phone). -->
+    <string name="incall_default_class" translatable="false">org.vibeos.phone.incall.VibeInCallService</string>
+    <!-- Class name for the system main dialer activity in VibePhone (org.vibeos.phone). -->
     <string name="dialer_default_class" translatable="false">org.vibeos.phone.PhoneActivity</string>
 </resources>

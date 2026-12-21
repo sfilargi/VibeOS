@@ -44,7 +44,7 @@ enum class ClockOptionKind {
 }
 
 /**
- * Top-level stateful RamsClock UI host wrapped in [VibeTheme].
+ * Top-level stateful VibeClock UI host wrapped in [VibeTheme].
  */
 @Composable
 fun ClockApp(

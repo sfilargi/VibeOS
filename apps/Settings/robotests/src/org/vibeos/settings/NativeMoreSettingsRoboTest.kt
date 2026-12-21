@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
@@ -39,7 +39,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 class NativeMoreSettingsRoboTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private class FakeDeveloperBridge : DeveloperBackendBridge {
         var throwOnOp: Throwable? = null

@@ -1,33 +1,33 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsLauncher: privileged system Home app for RamsOS (org.vibeos.launcher).
-// Installed in /system_ext/priv-app/RamsLauncher and wired into rams.mk in P2.6.
+// VibeLauncher: privileged system Home app for VibeOS (org.vibeos.launcher).
+// Installed in /system_ext/priv-app/VibeLauncher and wired into vibe.mk in P2.6.
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
-// Resources-only library (sdk_version "current") linked by both RamsLauncherLib
-// and RamsLauncherRoboApp so Robolectric resolves org.vibeos.launcher.lib.R.
+// Resources-only library (sdk_version "current") linked by both VibeLauncherLib
+// and VibeLauncherRoboApp so Robolectric resolves org.vibeos.launcher.lib.R.
 android_library {
-    name: "RamsLauncherRes",
+    name: "VibeLauncherRes",
     manifest: "lib-manifest.xml",
     resource_dirs: ["res"],
     sdk_version: "current",
     min_sdk_version: "35",
 }
 
-// Reusable implementation library linked by both the shipped RamsLauncher APK
-// and the host Robolectric test suite (RamsLauncherRoboTests).
+// Reusable implementation library linked by both the shipped VibeLauncher APK
+// and the host Robolectric test suite (VibeLauncherRoboTests).
 android_library {
-    name: "RamsLauncherLib",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeLauncherLib",
+    defaults: ["VibeCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsLauncherRes",
+        "VibeDesignSystem",
+        "VibeLauncherRes",
         "SystemUISharedLib",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
@@ -39,13 +39,13 @@ android_library {
 }
 
 android_app {
-    name: "RamsLauncher",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeLauncher",
+    defaults: ["VibeCompose-defaults"],
     manifest: "AndroidManifest.xml",
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsLauncherLib",
+        "VibeDesignSystem",
+        "VibeLauncherLib",
     ],
     platform_apis: true,
     certificate: "platform",

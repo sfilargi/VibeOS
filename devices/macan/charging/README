@@ -198,7 +198,7 @@ Deviations from stock, and why
 7. VibeOS v5 UI (2026-12-18): every user-visible surface (HealthActivity,
    ChargeSettingsActivity, BatteryInfoActivity, the Smart charging "Charged by" time
    picker, and the Protection/Thermal system alert dialogs) is built with Jetpack Compose
-   on RamsDesignSystem (Theme.VibeOS: black #000000, cream #F4ECDB, orange #F26B1F, Inter
+   on VibeDesignSystem (Theme.VibeOS: black #000000, cream #F4ECDB, orange #F26B1F, Inter
    4.1), following apps/Settings' SetBattery/SetSound/SetAbout patterns and Clock's
    circular 24-hour time picker. Zero Material / SettingsLib UI libraries remain
    (SettingsLibTile is kept solely for the non-UI OtgSwitchProvider IA_SETTINGS tile).
@@ -215,7 +215,7 @@ Deviations from stock, and why
      step 20) use a local ChargingSteppedSlider variant of ScaleSlider whose major ticks
      match the 4-interval / 3-interval labels and disable touch input when gated off.
    Pages remain injected into Settings > Battery as "Battery health" and "Charging
-   settings" (and opened from RamsSettings Hardware). English strings are unchanged
+   settings" (and opened from VibeSettings Hardware). English strings are unchanged
    (charging-re/partA/battery-res-en.tsv plus strings marked VibeOS in res/values/strings.xml).
    Host Robolectric Native Graphics screenshot + behavior tests live in robotests/
    (`VibeOSMacanChargingRoboTests`, run via `./vos shell bash
@@ -372,7 +372,7 @@ Health and info:
   service call vendor.oplus.hardware.charger.ICharger/default 58
   Tap "Charged by" (with Smart charging on): opens v5 circular keypad picker, saves time
   and updates smart_charge_ready_by_minute.
-  Settings > Battery > Charging settings (and RamsSettings > Hardware > More charging
+  Settings > Battery > Charging settings (and VibeSettings > Hardware > More charging
   settings): renders in v5; Bypass charging switch is dimmed/disabled off charger and
   enabled on AC/USB; Threshold slider snaps 20/40/60/80 %.
   dial *#*#588#*#*: Battery information renders in v5 (only if eco_design_status is 1)

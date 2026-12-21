@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Host Robolectric SQLite, Compose UI, and Native Graphics (RNG) screenshot tests
-// for RamsMail (OnePlus 15R macan: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
+// for VibeMail (OnePlus 15R macan: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
 android_app {
-    name: "RamsMailRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeMailRoboApp",
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsMailLib",
+        "VibeDesignSystem",
+        "VibeMailLib",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -27,13 +27,13 @@ android_app {
 }
 
 android_robolectric_test {
-    name: "RamsMailRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeMailRoboTests",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsMailLib",
-        "RamsScreenshotRuleLib",
+        "VibeDesignSystem",
+        "VibeMailLib",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -46,6 +46,6 @@ android_robolectric_test {
         "android.test.mock.stubs.system",
     ],
     java_resource_dirs: ["config"],
-    instrumentation_for: "RamsMailRoboApp",
+    instrumentation_for: "VibeMailRoboApp",
     strict_mode: false,
 }

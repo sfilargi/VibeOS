@@ -1,8 +1,8 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// VibeOSRamsOpenEuiccRes: static product RRO styling OpenEUICC (im.angry.openeuicc)
-// Material3 surfaces and dynamic colors to the flat RamsOS Paper/Ink palette,
+// VibeOSOpenEuiccRes: static product RRO styling OpenEUICC (im.angry.openeuicc)
+// Material3 surfaces and dynamic colors to the flat VibeOS Paper/Ink palette,
 // targeting OpenEUICC's declared <overlayable name="OpenEUICC"> contract.
 
 package {
@@ -10,7 +10,7 @@ package {
 }
 
 runtime_resource_overlay {
-    name: "VibeOSRamsOpenEuiccRes",
+    name: "VibeOSOpenEuiccRes",
     product_specific: true,
     certificate: "platform",
 }

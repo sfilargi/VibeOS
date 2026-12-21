@@ -9,7 +9,7 @@ CommonVisualInterruptionSuppressors.kt and register it in
 VisualInterruptionDecisionProviderImpl.
 
 Gated by R.bool.config_headsUpCallsAndAlarmsOnly (false in base AOSP = stock
-behaviour; overlaid to true in VibeOSRamsSystemUIRes). When enabled, suppresses
+behaviour; overlaid to true in VibeOSSystemUIRes). When enabled, suppresses
 PEEK unless the notification matches AOSP's avalanche call/alarm exemptions
 (shared helpers reused by both AvalancheSuppressor and
 PeekCallsAndAlarmsOnlySuppressor):
@@ -155,7 +155,7 @@ index 91e24e59963f..84905407c3f9 100644
          ensurePeekState()
          assertShouldNotHeadsUp(buildPeekEntry())
 diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
-index e71b8fb8a47c..9cf5a7459f07 100644
+index d94b324ba050..b4522cbbca5b 100644
 --- a/packages/SystemUI/res/values/config.xml
 +++ b/packages/SystemUI/res/values/config.xml
 @@ -1344,4 +1344,8 @@

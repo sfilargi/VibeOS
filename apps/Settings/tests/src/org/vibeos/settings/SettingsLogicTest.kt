@@ -51,22 +51,22 @@ class SettingsLogicTest {
 
     @Test
     fun keyboardLanguagesNeverDisableLastLanguage() {
-        assertEquals(Pair(true, true), RamsKeyboardSettingsContract.parseEnabledLanguages(null))
-        assertEquals(Pair(true, false), RamsKeyboardSettingsContract.parseEnabledLanguages("en"))
-        assertEquals(Pair(false, true), RamsKeyboardSettingsContract.parseEnabledLanguages("el"))
+        assertEquals(Pair(true, true), VibeKeyboardSettingsContract.parseEnabledLanguages(null))
+        assertEquals(Pair(true, false), VibeKeyboardSettingsContract.parseEnabledLanguages("en"))
+        assertEquals(Pair(false, true), VibeKeyboardSettingsContract.parseEnabledLanguages("el"))
 
         // Disabling Greek when English is on succeeds
         assertEquals(
             Pair(true, false),
-            RamsKeyboardSettingsContract.toggleLanguage(true, true, "el", false),
+            VibeKeyboardSettingsContract.toggleLanguage(true, true, "el", false),
         )
         // Disabling the sole remaining language is refused
-        assertNull(RamsKeyboardSettingsContract.toggleLanguage(true, false, "en", false))
-        assertNull(RamsKeyboardSettingsContract.toggleLanguage(false, true, "el", false))
+        assertNull(VibeKeyboardSettingsContract.toggleLanguage(true, false, "en", false))
+        assertNull(VibeKeyboardSettingsContract.toggleLanguage(false, true, "el", false))
 
-        assertEquals("English and Ελληνικά", RamsKeyboardSettingsContract.summary(true, true))
-        assertEquals("English", RamsKeyboardSettingsContract.summary(true, false))
-        assertEquals("Ελληνικά", RamsKeyboardSettingsContract.summary(false, true))
+        assertEquals("English and Ελληνικά", VibeKeyboardSettingsContract.summary(true, true))
+        assertEquals("English", VibeKeyboardSettingsContract.summary(true, false))
+        assertEquals("Ελληνικά", VibeKeyboardSettingsContract.summary(false, true))
     }
 
     @Test
@@ -101,7 +101,7 @@ class SettingsLogicTest {
         assertEquals(
             SettingsLauncherMigrationPolicy.Action.SKIP,
             SettingsLauncherMigrationPolicy.decide(
-                ramsUiEnabled = false,
+                vibeUiEnabled = false,
                 markerAlreadySet = false,
                 aospSettingsInstalled = true,
                 currentComponentState = SettingsLauncherMigrationPolicy.STATE_DEFAULT,
@@ -111,7 +111,7 @@ class SettingsLogicTest {
         assertEquals(
             SettingsLauncherMigrationPolicy.Action.SKIP,
             SettingsLauncherMigrationPolicy.decide(
-                ramsUiEnabled = true,
+                vibeUiEnabled = true,
                 markerAlreadySet = true,
                 aospSettingsInstalled = true,
                 currentComponentState = SettingsLauncherMigrationPolicy.STATE_ENABLED,
@@ -121,7 +121,7 @@ class SettingsLogicTest {
         assertEquals(
             SettingsLauncherMigrationPolicy.Action.DISABLE_AND_MARK,
             SettingsLauncherMigrationPolicy.decide(
-                ramsUiEnabled = true,
+                vibeUiEnabled = true,
                 markerAlreadySet = false,
                 aospSettingsInstalled = true,
                 currentComponentState = SettingsLauncherMigrationPolicy.STATE_DEFAULT,
@@ -131,7 +131,7 @@ class SettingsLogicTest {
         assertEquals(
             SettingsLauncherMigrationPolicy.Action.MARK_ONLY,
             SettingsLauncherMigrationPolicy.decide(
-                ramsUiEnabled = true,
+                vibeUiEnabled = true,
                 markerAlreadySet = false,
                 aospSettingsInstalled = true,
                 currentComponentState = SettingsLauncherMigrationPolicy.STATE_ENABLED,

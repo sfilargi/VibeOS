@@ -67,7 +67,7 @@ What was ported
      (`ClearVoiceSettingsActivity`, also handling stock action
      `oplus.intent.action.voice_nc_page_detail` and Quick Settings long-press
      `android.service.quicksettings.action.QS_TILE_PREFERENCES`), built on the
-     VibeOS v5 Compose design system (`RamsDesignSystem`, `VibeTheme`,
+     VibeOS v5 Compose design system (`VibeDesignSystem`, `VibeTheme`,
      `Theme.VibeOS`, `ListScreen`, `ScreenHeader`, `IconBadge(VibeIcons.Mic)`,
      `VibeSwitch`, `ListRow`, `RowValue`, `AccentDot`, zero Material and zero
      SettingsLib) following `SetLocation` / `SetSound` conventions, using exact
@@ -96,7 +96,7 @@ What was ported
        `ClearVoiceOff`, `ClearVoiceOn`, and `ClearVoiceWorking` at macan
        `1272 x 2800 px @ 480 dpi` (`424 x 933 dp`) via Robolectric Native
        Graphics and asserts pure `#000000` surface, `#F4ECDB` cream ink,
-       `#F26B1F` orange accent, zero RamsOS `#F2F2F0` paper, exact stock copy,
+       `#F26B1F` orange accent, zero VibeOS `#F2F2F0` paper, exact stock copy,
        and switch/back callbacks.
 
 3. **W1.4 In-Call Audio Steering Context (Verified Complete on Macan)**

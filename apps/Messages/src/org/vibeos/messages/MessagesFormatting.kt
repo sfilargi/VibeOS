@@ -15,7 +15,7 @@ import java.util.Locale
 
 /**
  * Pure-JVM formatting, sender classification, OTP extraction, URI parsing, and day-grouping
- * rules for RamsMessages. Shared by the UI, Telephony repository, notifier, and host tests.
+ * rules for VibeMessages. Shared by the UI, Telephony repository, notifier, and host tests.
  */
 object MessagesFormatting {
 

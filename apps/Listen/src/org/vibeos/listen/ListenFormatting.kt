@@ -10,7 +10,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Day bucket labels matching RamsOS `TimeRow` / `Section` rules. */
+/** Day bucket labels matching VibeOS `TimeRow` / `Section` rules. */
 enum class DayGroup(val label: String) {
     Today("Today"),
     Yesterday("Yesterday"),
@@ -25,7 +25,7 @@ sealed class CompletionOutcome {
 }
 
 /**
- * Pure-JVM formatting, grouping, search, scale-step, and playback-completion rules for RamsListen.
+ * Pure-JVM formatting, grouping, search, scale-step, and playback-completion rules for VibeListen.
  */
 object ListenFormatting {
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)

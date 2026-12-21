@@ -172,7 +172,7 @@ class FDroidHttpClient(
             connectTimeout = connectTimeoutMs
             readTimeout = readTimeoutMs
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "VibeOS-RamsAppStore/1")
+            setRequestProperty("User-Agent", "VibeOS-VibeAppStore/1")
             setRequestProperty("Accept-Encoding", "identity")
         }
         activeConnections.add(conn)

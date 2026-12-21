@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.isUnspecified
 import androidx.compose.ui.unit.sp
-import org.vibeos.rams.design.R
+import org.vibeos.design.R
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.nextDown

@@ -4,7 +4,7 @@ AOSP `packages/modules/Wifi` builds into mainline APEX `com.android.wifi` and sh
 - **`WifiDialog` (`com.android.wifi.dialog`)** + **`ServiceWifiResources` (`com.android.wifi.resources`)**: owns `WifiDialogActivity` — mainline Wi-Fi simple dialogs, Wi-Fi Direct (P2P) invitation received/sent/PIN dialogs, and Wi-Fi Aware pairing dialogs (`WifiDialogActivity` loads its AlertDialog themes and layouts from `ServiceWifiResources`).
 - **`OsuLogin` (`com.android.hotspot2.osulogin`)**: owns `OsuLoginActivity` (`android.net.wifi.action.PASSPOINT_LAUNCH_OSU_VIEW`) for Hotspot 2.0 / Passpoint online sign-up WebView chrome.
 
-**Ownership note (`NetworkRequestDialogActivity`)**: In AOSP 17, the app-triggered `WifiNetworkSpecifier` network request dialog (`com.android.settings.wifi.action.NETWORK_REQUEST`) lives in `packages/apps/Settings` (`com.android.settings.wifi.NetworkRequestDialogActivity`), which is outside this track's module ownership (`Settings` is color-themed via `VibeOSRamsSettingsRes`).
+**Ownership note (`NetworkRequestDialogActivity`)**: In AOSP 17, the app-triggered `WifiNetworkSpecifier` network request dialog (`com.android.settings.wifi.action.NETWORK_REQUEST`) lives in `packages/apps/Settings` (`com.android.settings.wifi.NetworkRequestDialogActivity`), which is outside this track's module ownership (`Settings` is color-themed via `VibeOSSettingsRes`).
 
 ## Screens covered
 1. **Wi-Fi Simple, P2P Invitation & Wi-Fi Aware Pairing Dialogs (`ServiceWifiResources` + `WifiDialog`)**:

@@ -21,11 +21,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import kotlin.math.abs
 
 /**
- * Captures all 10 VibeOS v5 Messages mockup screens through production `RamsMessagesLib`
+ * Captures all 10 VibeOS v5 Messages mockup screens through production `VibeMessagesLib`
  * composables at OnePlus 15R (`macan`) resolution (`1272 x 2800 px` @ `480 dpi` / DPR 3)
  * for offline `pixelmatch` verification against `design/mockups/Msg*.dc.html`, plus verifies
  * the 3 native non-mockup screens (`Deleted`, `DeletedDetail`, `Erase`).
@@ -35,7 +35,7 @@ import kotlin.math.abs
 class MessagesScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private val mockupConversations = listOf(
         ConversationRowModel(1L, "Maya", "2:08 PM", "Did you get my voicemail? It’s about Saturday", unread = true),
@@ -171,13 +171,13 @@ class MessagesScreenshotTest {
 
     @Test
     fun captureAllV5MockupScreens() {
-        val filter = RamsScreenshotRule.requestedV5Screens()
+        val filter = VibeScreenshotRule.requestedV5Screens()
         val targets = if (filter != null) {
             v5Screens.filter { it.first in filter }
         } else {
             v5Screens
         }
-        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val outDir = VibeScreenshotRule.resolveV5CaptureDir()
         var captured = 0
         for ((name, content) in targets) {
             screenshotRule.composeRule.mainClock.autoAdvance = false
@@ -186,8 +186,8 @@ class MessagesScreenshotTest {
                     content()
                 }
             }
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
             bmp.recycle()
             captured++
         }
@@ -196,15 +196,15 @@ class MessagesScreenshotTest {
 
     @Test
     fun nativeNonMockupV5ScreensRenderAtMacanResolution() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val deletedBmp = screenshotRule.captureScreen("messages-v5-deleted") {
             VibeTheme {
                 MsgDeletedScreen(conversations = mockupArchived)
             }
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, deletedBmp.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, deletedBmp.height)
+        assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, deletedBmp.width)
+        assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, deletedBmp.height)
         deletedBmp.recycle()
 
         val detailBmp = screenshotRule.captureScreen("messages-v5-deleted-detail") {
@@ -212,8 +212,8 @@ class MessagesScreenshotTest {
                 MsgDeletedDetailScreen(title = "Rosa", items = mockupMomThread)
             }
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, detailBmp.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, detailBmp.height)
+        assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, detailBmp.width)
+        assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, detailBmp.height)
         detailBmp.recycle()
 
         val eraseBmp = screenshotRule.captureScreen("messages-v5-erase") {
@@ -221,14 +221,14 @@ class MessagesScreenshotTest {
                 MsgEraseScreen(deletedCount = 3)
             }
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, eraseBmp.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, eraseBmp.height)
+        assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, eraseBmp.width)
+        assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, eraseBmp.height)
         eraseBmp.recycle()
     }
 
     @Test
     fun msgSearchFilterChipsStayPinnedAndOpaqueOnScroll() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val manyResults = (1..15).map { idx ->
             SearchResultItem(

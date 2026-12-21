@@ -19,7 +19,7 @@ import java.util.Locale
 
 /**
  * Pure-JVM date, month-grid, time-entry, RFC 5545 duration, and British-English formatting logic
- * for RamsCalendar.
+ * for VibeCalendar.
  */
 object CalendarMath {
 

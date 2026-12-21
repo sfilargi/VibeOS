@@ -330,7 +330,7 @@ On-phone verification checks
 
 6. **VibeOS v5 UI (2026-12-18):**
    - `ScreenshotSettingsActivity` and `PowerOffAlarmSettingsActivity` were rebuilt on the
-     VibeOS v5 Compose design system (`RamsDesignSystem`: `VibeTheme`, `ListScreen`,
+     VibeOS v5 Compose design system (`VibeDesignSystem`: `VibeTheme`, `ListScreen`,
      `ScreenHeader`, `SectionLabel`, `VibeSwitch`, `VibeText`, `bottomDivider`), replacing
      `CollapsingToolbarBaseActivity`, `PreferenceFragmentCompat`, `FooterPreference`, and
      `Theme.SubSettingsBase`. Zero Material or SettingsLib dependencies remain.

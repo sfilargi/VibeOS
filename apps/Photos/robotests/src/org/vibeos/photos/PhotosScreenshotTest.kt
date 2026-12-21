@@ -20,7 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -29,7 +29,7 @@ import kotlin.math.abs
 /**
  * Robolectric Native Graphics (`1272 x 2800 px` @ `480 dpi` / DPR 3) VibeOS v5 screenshot tests
  * capturing all 5 Photos & Video mockups (`PhotosGrid`, `PhotosAlbums`, `PhotoView`,
- * `VideoLibrary`, `VideoPlayer`) through production `RamsPhotosLib` composables for offline
+ * `VideoLibrary`, `VideoPlayer`) through production `VibePhotosLib` composables for offline
  * pixelmatch scoring, plus render checks for all 7 native non-mockup v5 screens.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -37,7 +37,7 @@ import kotlin.math.abs
 class PhotosScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private val zone = ZoneId.of("UTC")
     private val today = LocalDate.of(2026, 12, 17)
@@ -195,19 +195,19 @@ class PhotosScreenshotTest {
 
     @Test
     fun captureV5MockupScreens() {
-        val filter = RamsScreenshotRule.requestedV5Screens()
+        val filter = VibeScreenshotRule.requestedV5Screens()
         val targets = if (filter != null) {
             v5MockupScreens.filter { it.first in filter }
         } else {
             v5MockupScreens
         }
-        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val outDir = VibeScreenshotRule.resolveV5CaptureDir()
         var captured = 0
         for ((name, content) in targets) {
             screenshotRule.composeRule.mainClock.autoAdvance = false
             val bmp = screenshotRule.captureV5Screen(name = name, outputDir = outDir, content = content)
-            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             bmp.recycle()
             captured++
         }
@@ -216,7 +216,7 @@ class PhotosScreenshotTest {
 
     @Test
     fun nativeNonMockupScreensRenderAtReferenceResolution() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val sampleItems = photosGridGroups.first().items
         val deletedItems = listOf(
@@ -289,15 +289,15 @@ class PhotosScreenshotTest {
 
         for ((name, content) in nativeScreens) {
             val bmp = screenshotRule.captureScreen(name = name, content = content)
-            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             bmp.recycle()
         }
     }
 
     @Test
     fun photosSearchBarStaysPinnedAndUndimmedOnScroll() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val manyPhotos = (1..24).map { i ->
             toneItem(1000L + i, 0.25f)

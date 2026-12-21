@@ -299,7 +299,7 @@ class SystemReachController(
     }
 
     companion object {
-        private const val TAG = "RamsAppStoreReach"
+        private const val TAG = "VibeAppStoreReach"
 
         private fun reflectGetUidFirewallRule(cm: ConnectivityManager, chain: Int, uid: Int): Int {
             val method = ConnectivityManager::class.java.getMethod(

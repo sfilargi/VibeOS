@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -29,7 +29,7 @@ import org.vibeos.rams.screenshot.RamsScreenshotRule
 class NetworkLocationV5RoboTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     @Test
     fun captureAndVerifyNetworkLocationOffState() {
@@ -45,7 +45,7 @@ class NetworkLocationV5RoboTest {
         }
         try {
             assertDimensionsAndV5BlackSurface(bitmap)
-            assertNoRamsPaper(bitmap)
+            assertNoLegacyPaper(bitmap)
             assertTrue(
                 "Screen should render VibeOS v5 cream (#F4ECDB)",
                 containsColor(bitmap, 0xFFF4ECDB.toInt(), tolerance = 16),
@@ -96,7 +96,7 @@ class NetworkLocationV5RoboTest {
         }
         try {
             assertDimensionsAndV5BlackSurface(bitmap)
-            assertNoRamsPaper(bitmap)
+            assertNoLegacyPaper(bitmap)
             assertTrue(
                 "Enabled switch should render VibeOS v5 orange accent dot (#F26B1F)",
                 containsColor(bitmap, 0xFFF26B1F.toInt(), tolerance = 18),
@@ -141,9 +141,9 @@ class NetworkLocationV5RoboTest {
         )
     }
 
-    private fun assertNoRamsPaper(bitmap: Bitmap) {
+    private fun assertNoLegacyPaper(bitmap: Bitmap) {
         assertFalse(
-            "Screen must not render legacy RamsOS paper (#F2F2F0)",
+            "Screen must not render legacy VibeOS paper (#F2F2F0)",
             containsColor(bitmap, 0xFFF2F2F0.toInt(), tolerance = 4),
         )
     }

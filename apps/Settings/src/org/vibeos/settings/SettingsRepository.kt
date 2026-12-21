@@ -91,7 +91,7 @@ import kotlin.math.roundToInt
 
 /**
  * Explicit intent builders for reaching AOSP `com.android.settings` and device companion
- * screens from RamsSettings. Every AOSP Settings intent explicitly pins `com.android.settings`
+ * screens from VibeSettings. Every AOSP Settings intent explicitly pins `com.android.settings`
  * so it can never loop back to `org.vibeos.settings`.
  */
 object SettingsIntents {
@@ -134,9 +134,9 @@ object SettingsIntents {
 }
 
 /**
- * Live Android platform controller backing [RamsSettings].
+ * Live Android platform controller backing [VibeSettings].
  *
- * Reads and writes real AOSP 17 system settings, hardware managers, RamsKeyboard
+ * Reads and writes real AOSP 17 system settings, hardware managers, VibeKeyboard
  * Settings.Secure sync keys, Do Not Disturb Modes policy/schedules, and dynamically discovered
  * device-provided hardware activities ([DeviceHardwareSettingsContract]). Every write or launch
  * returns [SettingsActionResult] with its real cause on failure — no silent swallowing, no
@@ -470,24 +470,24 @@ class SettingsRepository(
         val silenceOn = dndBackend.isDndOn()
         val flightModeOn = Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, 0) != 0
 
-        // Keyboard (RamsKeyboard reads only vibeos_keyboard_{languages,word_suggestions,clipboard_history}
+        // Keyboard (VibeKeyboard reads only vibeos_keyboard_{languages,word_suggestions,clipboard_history}
         // plus system haptic feedback via View.performHapticFeedback)
-        val (enOn, elOn) = RamsKeyboardSettingsContract.parseEnabledLanguages(
+        val (enOn, elOn) = VibeKeyboardSettingsContract.parseEnabledLanguages(
             Settings.Secure.getStringForUser(
                 cr,
-                RamsKeyboardSettingsContract.SECURE_LANGUAGES,
+                VibeKeyboardSettingsContract.SECURE_LANGUAGES,
                 userId,
             ),
         )
         val wordSuggestionsOn = Settings.Secure.getIntForUser(
             cr,
-            RamsKeyboardSettingsContract.SECURE_WORD_SUGGESTIONS,
+            VibeKeyboardSettingsContract.SECURE_WORD_SUGGESTIONS,
             1,
             userId,
         ) != 0
         val clipboardHistoryOn = Settings.Secure.getIntForUser(
             cr,
-            RamsKeyboardSettingsContract.SECURE_CLIPBOARD_HISTORY,
+            VibeKeyboardSettingsContract.SECURE_CLIPBOARD_HISTORY,
             1,
             userId,
         ) != 0
@@ -808,23 +808,23 @@ class SettingsRepository(
 
     fun setKeyboardLanguageEnabled(code: String, enabled: Boolean): SettingsActionResult {
         val userId = currentUserId()
-        val (curEn, curEl) = RamsKeyboardSettingsContract.parseEnabledLanguages(
-            Settings.Secure.getStringForUser(cr, RamsKeyboardSettingsContract.SECURE_LANGUAGES, userId),
+        val (curEn, curEl) = VibeKeyboardSettingsContract.parseEnabledLanguages(
+            Settings.Secure.getStringForUser(cr, VibeKeyboardSettingsContract.SECURE_LANGUAGES, userId),
         )
-        val next = RamsKeyboardSettingsContract.toggleLanguage(curEn, curEl, code, enabled)
+        val next = VibeKeyboardSettingsContract.toggleLanguage(curEn, curEl, code, enabled)
             ?: return SettingsActionResult.failed(
                 "Couldn’t turn off keyboard language",
                 detail = "at least one language must stay on",
             )
         return runWrite("Couldn’t update keyboard languages", "setKeyboardLanguageEnabled($code, $enabled)") {
-            val encoded = RamsKeyboardSettingsContract.encodeEnabledLanguages(next.first, next.second)
+            val encoded = VibeKeyboardSettingsContract.encodeEnabledLanguages(next.first, next.second)
             val ok = Settings.Secure.putStringForUser(
                 cr,
-                RamsKeyboardSettingsContract.SECURE_LANGUAGES,
+                VibeKeyboardSettingsContract.SECURE_LANGUAGES,
                 encoded,
                 userId,
             )
-            if (ok) syncRamsKeyboardSubtypes(next.first, next.second, userId)
+            if (ok) syncVibeKeyboardSubtypes(next.first, next.second, userId)
             ok
         }
     }
@@ -833,7 +833,7 @@ class SettingsRepository(
         runWrite("Couldn’t change Show suggestions", "setWordSuggestionsOn($enabled)") {
             Settings.Secure.putIntForUser(
                 cr,
-                RamsKeyboardSettingsContract.SECURE_WORD_SUGGESTIONS,
+                VibeKeyboardSettingsContract.SECURE_WORD_SUGGESTIONS,
                 if (enabled) 1 else 0,
                 currentUserId(),
             )
@@ -843,23 +843,23 @@ class SettingsRepository(
         runWrite("Couldn’t change Clipboard history", "setClipboardHistoryOn($enabled)") {
             Settings.Secure.putIntForUser(
                 cr,
-                RamsKeyboardSettingsContract.SECURE_CLIPBOARD_HISTORY,
+                VibeKeyboardSettingsContract.SECURE_CLIPBOARD_HISTORY,
                 if (enabled) 1 else 0,
                 currentUserId(),
             )
         }
 
-    private fun syncRamsKeyboardSubtypes(english: Boolean, greek: Boolean, userId: Int) {
+    private fun syncVibeKeyboardSubtypes(english: Boolean, greek: Boolean, userId: Int) {
         val imm = inputMethodManager ?: return
-        val ramsInfo = try {
-            imm.inputMethodList.firstOrNull { it.packageName == RamsKeyboardSettingsContract.IME_PACKAGE }
+        val vibeInfo = try {
+            imm.inputMethodList.firstOrNull { it.packageName == VibeKeyboardSettingsContract.IME_PACKAGE }
         } catch (_: Throwable) {
             null
         } ?: return
 
         val wantedSubtypes = mutableListOf<Int>()
-        for (i in 0 until ramsInfo.subtypeCount) {
-            val subtype = ramsInfo.getSubtypeAt(i)
+        for (i in 0 until vibeInfo.subtypeCount) {
+            val subtype = vibeInfo.getSubtypeAt(i)
             val locale = subtype.locale.lowercase()
             if ((english && locale.startsWith("en")) || (greek && locale.startsWith("el"))) {
                 wantedSubtypes.add(subtype.hashCode())
@@ -872,7 +872,7 @@ class SettingsRepository(
             Settings.Secure.ENABLED_INPUT_METHODS,
             userId,
         ).orEmpty()
-        val imeId = ramsInfo.id
+        val imeId = vibeInfo.id
         val newEntry = buildString {
             append(imeId)
             for (hash in wantedSubtypes) {
@@ -1007,7 +1007,7 @@ class SettingsRepository(
             val intent = Intent(Intent.ACTION_FACTORY_RESET).apply {
                 setPackage("android")
                 addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
-                putExtra(Intent.EXTRA_REASON, "RamsSettings.ErasePhone")
+                putExtra(Intent.EXTRA_REASON, "VibeSettings.ErasePhone")
                 putExtra(Intent.EXTRA_WIPE_EXTERNAL_STORAGE, true)
                 putExtra(Intent.EXTRA_WIPE_ESIMS, false)
             }
@@ -3000,7 +3000,7 @@ class SettingsRepository(
 
     /**
      * Reads real wallpaper status from `WallpaperManager`.
-     * VibeOS Launcher (`WorkspaceSpec.kt:38-40`) and Lockscreen (`RamsLockscreen.kt:238-424`)
+     * VibeOS Launcher (`WorkspaceSpec.kt:38-40`) and Lockscreen (`VibeLockscreen.kt:238-424`)
      * have fixed palette/icons/grid/clock/shortcuts with no user settings, so non-configurable
      * rows are hidden in production (`showConfigurableStyleRows = false`, summaries = `null`).
      */

@@ -130,7 +130,7 @@ data class VCardStreamSummary(
 
 /**
  * Pure-JVM helpers for Apple/iPhone vCard 3.0 extensions, vCard 2.1/3.0/4.0 block splitting,
- * date normalization, MIME/extension checks, and RamsOS import/export copy.
+ * date normalization, MIME/extension checks, and VibeOS import/export copy.
  */
 object VCardAppleMapper {
     private val APPLE_LABEL_REGEX = Regex("^_\\\$!<(.+)>!\\\$_$")

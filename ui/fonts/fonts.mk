@@ -5,7 +5,7 @@
 # VibeOS v5 system font wiring (Inter 4.1 static TTFs + /product/etc/fonts_customization.xml;
 # Verdana as a /system/fonts family, see Android.bp VibeOSVerdana).
 # Staged by `vos fonts fetch` from vendor/vibeos/prebuilts/fonts.txt into vendor/vibeos-fonts/.
-# Inherited by vendor/vibeos/ui/rams.mk.
+# Inherited by vendor/vibeos/ui/vibe.mk.
 
 PRODUCT_PACKAGES += \
     fonts_customization.xml \

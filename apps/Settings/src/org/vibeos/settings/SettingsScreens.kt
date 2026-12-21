@@ -73,7 +73,7 @@ import com.vibeos.ui.theme.vibeTextStyle
 
 /**
  * Primary VibeOS v5 Settings screens and native utility screens, built strictly
- * on `RamsDesignSystem` (`com.vibeos.ui.*`, zero Material, zero legacy RamsOS look).
+ * on `VibeDesignSystem` (`com.vibeos.ui.*`, zero Material, zero legacy VibeOS look).
  *
  * Ported from handover `SetMainScreen`, `SetDisplayScreen`, `SetDisplayTextScreen`,
  * `SetWallpaperScreen`, plus native VibeOS v5 screens (`Hardware`, `Lock`, `Licences`,

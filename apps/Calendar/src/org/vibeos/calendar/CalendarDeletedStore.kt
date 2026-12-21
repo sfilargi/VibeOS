@@ -8,13 +8,15 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import org.vibeos.design.StorageMigrations
 
 /**
  * Local SQLite store holding soft-deleted calendar events so 1-step Delete removes an event from
  * CalendarProvider immediately while allowing 1-step Put back or 2-step permanent Erase.
  * Never auto-emptied (DESIGN-RULES.md Rule 13).
  */
-class CalendarDeletedStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class CalendarDeletedStore(context: Context) :
+    SQLiteOpenHelper(prepareContext(context), DB_NAME, null, DB_VERSION) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -124,8 +126,15 @@ class CalendarDeletedStore(context: Context) : SQLiteOpenHelper(context, DB_NAME
     fun eraseAll(): Int = writableDatabase.delete(TABLE_DELETED, null, null)
 
     companion object {
-        private const val DB_NAME = "rams_calendar_deleted.db"
+        const val DB_NAME = "vibe_calendar_deleted.db"
+        // Legacy r36 DB name migrated once to DB_NAME before SQLiteOpenHelper opens it.
+        const val LEGACY_DB_NAME = "rams_calendar_deleted.db"
         private const val DB_VERSION = 1
+
+        private fun prepareContext(context: Context): Context {
+            StorageMigrations.migrateSqliteDatabase(context, LEGACY_DB_NAME, DB_NAME)
+            return context
+        }
         private const val TABLE_DELETED = "deleted_events"
         private const val COL_ID = "_id"
         private const val COL_CALENDAR_ID = "calendar_id"

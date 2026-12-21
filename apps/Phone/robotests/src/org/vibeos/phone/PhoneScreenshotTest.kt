@@ -24,11 +24,11 @@ import org.vibeos.phone.incall.ActiveCallUiState
 import org.vibeos.phone.incall.PhoneInCallScreen
 import org.vibeos.phone.incall.PhoneIncomingScreen
 import org.vibeos.phone.incall.PhoneVideoCallScreen
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import kotlin.math.abs
 
 /**
- * Captures all 17 VibeOS v5 Phone mockup screens through the production `RamsPhoneLib`
+ * Captures all 17 VibeOS v5 Phone mockup screens through the production `VibePhoneLib`
  * composables at reference phone resolution (`1272 x 2800 px` @ `480 dpi` / DPR 3)
  * for offline pixelmatch scoring against `design/mockups/<Name>.dc.html`.
  */
@@ -38,7 +38,7 @@ import kotlin.math.abs
 class PhoneScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private val mockupPeople = listOf(
         PhoneContactSummary(1, null, "Alex", "", "Alex", "+1 555 0117", "Mobile", false),
@@ -446,15 +446,15 @@ class PhoneScreenshotTest {
 
     @Test
     fun captureAllPhoneV5Screens() {
-        val filter = RamsScreenshotRule.requestedV5Screens()
+        val filter = VibeScreenshotRule.requestedV5Screens()
         val selected = screens().filter { (name, _) -> filter == null || name in filter }
-        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val outDir = VibeScreenshotRule.resolveV5CaptureDir()
         var captured = 0
         for ((name, content) in selected) {
             screenshotRule.composeRule.mainClock.autoAdvance = false
             val bmp = screenshotRule.captureV5Screen(name = name, outputDir = outDir, content = content)
-            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             bmp.recycle()
             captured++
         }
@@ -463,7 +463,7 @@ class PhoneScreenshotTest {
 
     @Test
     fun phoneRecentsFilterPillsStayPinnedAndOpaqueOnScroll() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         screenshotRule.composeRule.mainClock.autoAdvance = false
         val bmpTop = screenshotRule.captureScreen(name = null) {

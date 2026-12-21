@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// Host Robolectric behavior and Native Graphics (RNG) screenshot tests for RamsMessages
+// Host Robolectric behavior and Native Graphics (RNG) screenshot tests for VibeMessages
 // (OnePlus 15R macan: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
 
 package {
@@ -9,12 +9,12 @@ package {
 }
 
 android_app {
-    name: "RamsMessagesRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeMessagesRoboApp",
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsMessagesLib",
+        "VibeDesignSystem",
+        "VibeMessagesLib",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -27,13 +27,13 @@ android_app {
 }
 
 android_robolectric_test {
-    name: "RamsMessagesRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeMessagesRoboTests",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsMessagesLib",
-        "RamsScreenshotRuleLib",
+        "VibeDesignSystem",
+        "VibeMessagesLib",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -46,6 +46,6 @@ android_robolectric_test {
         "android.test.mock.stubs.system",
     ],
     java_resource_dirs: ["config"],
-    instrumentation_for: "RamsMessagesRoboApp",
+    instrumentation_for: "VibeMessagesRoboApp",
     strict_mode: false,
 }

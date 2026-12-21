@@ -12,10 +12,10 @@ package {
 // SDK 36 loads Theme.VibeOS and ComponentActivity cleanly.
 android_app {
     name: "VibeOSMacanScreenshotAlarmRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "VibeOSMacanScreenshotAlarmRes",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
@@ -30,12 +30,12 @@ android_app {
 
 android_robolectric_test {
     name: "VibeOSMacanScreenshotAlarmRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "VibeOSMacanScreenshotAlarmLib",
-        "RamsScreenshotRuleLib",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",

@@ -15,7 +15,7 @@
             android:name="org.vibeos.launcher.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.RamsLauncher.Home">
+            android:theme="@style/Theme.VibeLauncher.Home">
             <intent-filter android:priority="10">
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
@@ -27,6 +27,6 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.RamsLauncher.Home" />
+            android:theme="@style/Theme.VibeLauncher.Home" />
     </application>
 </manifest>

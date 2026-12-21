@@ -15,7 +15,7 @@ interface LocationSource {
 }
 
 /**
- * Enforces RamsMaps' strict GPS privacy contract (DESIGN-RULES.md & Maps.kt):
+ * Enforces VibeMaps' strict GPS privacy contract (DESIGN-RULES.md & Maps.kt):
  *  - "Your position" starts OFF by default (`positionToggleOn == false`).
  *  - `LocationManager.GPS_PROVIDER` is bound ONLY while `positionToggleOn == true`
  *    OR `directionsRunning == true`.

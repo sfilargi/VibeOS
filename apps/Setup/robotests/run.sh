@@ -1,19 +1,19 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Runs RamsSetupRoboTests on the host using Robolectric Native Graphics (SDK 36).
+# Runs VibeSetupRoboTests on the host using Robolectric Native Graphics (SDK 36).
 # Build first with:
 #   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-#     ./vos build RamsSetupRoboTests
+#     ./vos build VibeSetupRoboTests
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../../../../.." && pwd)
-tc="$top/out/host/linux-x86/testcases/RamsSetupRoboTests"
+tc="$top/out/host/linux-x86/testcases/VibeSetupRoboTests"
 android_all=$(ls "$top/out/host/linux-x86/testcases/android-all"/android-all-16-robolectric-*.jar 2>/dev/null | head -n 1 || true)
 
-if [ ! -f "$tc/RamsSetupRoboTests.jar" ] || [ -z "$android_all" ]; then
-  echo "RamsSetupRoboTests is not built yet. Run:" >&2
-  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build RamsSetupRoboTests" >&2
+if [ ! -f "$tc/VibeSetupRoboTests.jar" ] || [ -z "$android_all" ]; then
+  echo "VibeSetupRoboTests is not built yet. Run:" >&2
+  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build VibeSetupRoboTests" >&2
   exit 1
 fi
 
@@ -36,8 +36,8 @@ exec "$jdk" \
   -Drobolectric.offline=true \
   -Drobolectric.dependency.dir=../android-all \
   -Dnet.bytebuddy.experimental=true \
-  -Drams.screenshot.outputDir="$top/out/host/linux-x86/rams-screenshots/setup" \
-  ${RAMS_SCREENSHOT_JVM_OPTS:-} \
+  -Dvibe.screenshot.outputDir="$top/out/host/linux-x86/vibe-screenshots/setup" \
+  ${VIBE_SCREENSHOT_JVM_OPTS:-} \
   --enable-native-access=ALL-UNNAMED \
   --add-modules=jdk.compiler \
   --add-opens=java.base/jdk.internal.ref=ALL-UNNAMED \
@@ -55,6 +55,6 @@ exec "$jdk" \
   --add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED \
-  -cp "RamsSetupRoboTests.jar:$android_all" \
+  -cp "VibeSetupRoboTests.jar:$android_all" \
   org.junit.runner.JUnitCore \
   "${classes[@]}"

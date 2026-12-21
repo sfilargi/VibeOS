@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host tests for RamsDesignSystem spec constants (Spec.kt):
+# Pure-JVM host tests for VibeDesignSystem spec constants (Spec.kt):
 # WCAG 2.0 contrast ratios, grid math, wallpaper contrast hints,
 # motion timings, and the 15 named typography styles.
 set -euo pipefail
@@ -23,9 +23,9 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     -jvm-target 21 \
     -cp "$runtime_cp" \
     -d "$out/classes" \
-    "$here/../src/org/vibeos/rams/design/Spec.kt" \
+    "$here/../src/org/vibeos/design/Spec.kt" \
     $(find "$here/src" -name '*.kt' | sort)
 
 "$jdk/java" -cp "$out/classes:$runtime_cp" \
     org.junit.runner.JUnitCore \
-    org.vibeos.rams.design.RamsDesignSpecTest
+    org.vibeos.design.VibeDesignSpecTest

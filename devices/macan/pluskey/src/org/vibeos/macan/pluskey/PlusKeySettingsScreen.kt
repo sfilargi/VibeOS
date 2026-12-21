@@ -114,7 +114,7 @@ internal val PlusKeyCameraModeOptions: List<PlusKeyCameraModeOption> = listOf(
 private val FootnoteStyle = vibeTextStyle(13.sp, FontWeight.Light, 1.45.em)
 
 /**
- * Settings > Plus Key screen built on the VibeOS v5 design system (`RamsDesignSystem`, zero
+ * Settings > Plus Key screen built on the VibeOS v5 design system (`VibeDesignSystem`, zero
  * Material). Follows `SetGestures` / `SetNetwork` (`ListScreen` + `ScreenHeader` + `IconBadge`
  * `ListRow`), `PhoneDisplayOptions` (26 dp `RadioMark` with 10 dp orange `AccentDot`),
  * `SetLanguages` (`13 sp / 1.45 em` muted footnote), and `SettingsLockScreen` (`Chip` row for

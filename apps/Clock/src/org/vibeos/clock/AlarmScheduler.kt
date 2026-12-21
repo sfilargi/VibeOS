@@ -23,7 +23,7 @@ object AlarmScheduler {
     const val EXTRA_ALARM_ID = "alarm_id"
     const val EXTRA_TRIGGER_MILLIS = "trigger_millis"
 
-    private const val TAG = "RamsClockScheduler"
+    private const val TAG = "VibeClockScheduler"
     private const val REQ_NEXT_ALARM = 1001
     private const val REQ_SHOW_ALARMS = 1002
     private const val REQ_TIMER = 1003

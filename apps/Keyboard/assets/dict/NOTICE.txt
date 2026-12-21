@@ -1,4 +1,4 @@
-RamsKeyboard Offline Dictionaries (assets/dict/en.txt, assets/dict/el.txt)
+VibeKeyboard Offline Dictionaries (assets/dict/en.txt, assets/dict/el.txt)
 License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
 https://creativecommons.org/licenses/by-sa/4.0/
 

@@ -71,7 +71,7 @@ import com.vibeos.ui.theme.interNormalLineHeight
 import com.vibeos.ui.theme.vibeTextStyle
 
 /**
- * Shared VibeOS v5 building blocks for RamsPeople, ported from the v5 handover
+ * Shared VibeOS v5 building blocks for VibePeople, ported from the v5 handover
  * (`PhoneFormParts.kt`, `PhoneTabsParts.kt`) with exact CSS border-box / content-box
  * insets using [cssBorderInset] (`4 px` at 3x for `1.5 dp`).
  */

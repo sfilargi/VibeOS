@@ -104,7 +104,7 @@ What was ported
      post-connection unmute delay in `AudioDeviceBroker` when no conflicting
      Bluetooth routing messages are queued.
    - **Settings UI (VibeOS v5)**: injects **Settings > Sound & vibration > Audio features**
-     (`AudioSettingsActivity`, built with `RamsDesignSystem` Compose — `VibeTheme`, `ListScreen`,
+     (`AudioSettingsActivity`, built with `VibeDesignSystem` Compose — `VibeTheme`, `ListScreen`,
      `ScreenHeader`, `SectionLabel`, `Chip`, `VibeSwitch`, zero Material / SettingsLib dependencies)
      exposing the stock Settings keys (`oplus_customize_default_volume_type`,
      `multi_sounds_play`, `op_voice_call_nc_enabled` when not delegated to `VibeOSMacanCallVoice`,

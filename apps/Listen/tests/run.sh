@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsListen RSS 2.0 / iTunes / Atom parser,
+# Pure-JVM host unit tests for VibeListen RSS 2.0 / iTunes / Atom parser,
 # alphabetical grouping, position scale steps, and Play-on completion rules.
 set -euo pipefail
 

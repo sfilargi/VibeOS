@@ -10,10 +10,10 @@ package {
 
 android_app {
     name: "VibeOSCameraRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "VibeOSCameraUiLib",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
@@ -28,12 +28,12 @@ android_app {
 
 android_robolectric_test {
     name: "VibeOSCameraRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "VibeOSCameraUiLib",
-        "RamsScreenshotRuleLib",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",

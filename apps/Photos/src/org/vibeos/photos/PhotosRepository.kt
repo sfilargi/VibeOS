@@ -20,7 +20,7 @@ import android.util.Log
 import java.io.File
 
 /**
- * Abstraction over MediaStore for RamsPhotos so host Robolectric tests can substitute a fake
+ * Abstraction over MediaStore for VibePhotos so host Robolectric tests can substitute a fake
  * or exercise MediaStore queries cleanly.
  */
 interface PhotosDataSource {
@@ -38,7 +38,7 @@ interface PhotosDataSource {
 }
 
 /**
- * Production MediaStore-backed repository for RamsPhotos (`ROLE_SYSTEM_GALLERY`).
+ * Production MediaStore-backed repository for VibePhotos (`ROLE_SYSTEM_GALLERY`).
  *
  * Uses `MediaStore.MediaColumns.IS_TRASHED` for 1-step soft Delete and `Put back`, and
  * `ContentResolver.delete` for 2-step permanent Erase. Because `ROLE_SYSTEM_GALLERY` grants
@@ -52,7 +52,14 @@ class MediaStorePhotosRepository(
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
     private val deletedMeta = PhotosDeletedMetaStore(appContext)
-    private val playbackPrefs = appContext.getSharedPreferences(PREFS_VIDEO_RESUME, Context.MODE_PRIVATE)
+    private val playbackPrefs = run {
+        org.vibeos.design.StorageMigrations.migrateSharedPreferences(
+            appContext,
+            LEGACY_PREFS_VIDEO_RESUME,
+            PREFS_VIDEO_RESUME,
+        )
+        appContext.getSharedPreferences(PREFS_VIDEO_RESUME, Context.MODE_PRIVATE)
+    }
 
     override fun loadActiveMedia(): List<MediaItem> {
         val args = Bundle().apply {
@@ -535,8 +542,10 @@ class MediaStorePhotosRepository(
     }
 
     companion object {
-        private const val TAG = "RamsPhotosRepo"
-        private const val PREFS_VIDEO_RESUME = "rams_photos_video_resume"
+        private const val TAG = "VibePhotosRepo"
+        const val PREFS_VIDEO_RESUME = "vibe_photos_video_resume"
+        // Legacy r36 SharedPreferences name migrated once to PREFS_VIDEO_RESUME on first read.
+        const val LEGACY_PREFS_VIDEO_RESUME = "rams_photos_video_resume"
         private const val KEY_RESUME_ID = "item_id"
         private const val KEY_RESUME_POS = "position_sec"
         private const val KEY_RESUME_DUR = "duration_sec"

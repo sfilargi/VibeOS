@@ -28,7 +28,7 @@ enum class SetupStep(
         get() = stepIndex?.let { "Step $it of 4" }
 }
 
-/** Languages offered on step 1, paired with RamsKeyboard's en_US / el_GR subtypes. */
+/** Languages offered on step 1, paired with VibeKeyboard's en_US / el_GR subtypes. */
 enum class SetupLanguage(
     val label: String,
     val regionLabel: String,
@@ -41,14 +41,14 @@ enum class SetupLanguage(
         regionLabel = "United Kingdom",
         locale = Locale("en", "GB"),
         imeSubtypeLocale = "en_US",
-        keyboardSummary = "RamsKeyboard · English and Greek",
+        keyboardSummary = "VibeOS Keyboard · English and Greek",
     ),
     GREEK(
         label = "Ελληνικά",
         regionLabel = "Ελλάδα",
         locale = Locale("el", "GR"),
         imeSubtypeLocale = "el_GR",
-        keyboardSummary = "RamsKeyboard · Greek and English",
+        keyboardSummary = "VibeOS Keyboard · Greek and English",
     );
 
     companion object {

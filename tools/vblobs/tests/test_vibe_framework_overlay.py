@@ -1,0 +1,443 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Host XML parser and policy tests for VibeOSFrameworkRes (P1.4)."""
+
+from __future__ import annotations
+
+import pathlib
+import struct
+import unittest
+import xml.etree.ElementTree as ET
+import zlib
+
+
+VIBEOS_ROOT = pathlib.Path(__file__).resolve().parents[3]
+TREE_ROOT = VIBEOS_ROOT.parents[1]
+FRAMEWORK_RRO = VIBEOS_ROOT / "ui" / "overlays" / "framework-res"
+FRAMEWORK_TARGET_RES = TREE_ROOT / "frameworks/base/core/res/res"
+MACAN_DIR = VIBEOS_ROOT / "devices" / "macan"
+
+ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
+
+SCALAR_RESOURCE_TAGS = {
+    "bool",
+    "color",
+    "dimen",
+    "fraction",
+    "integer",
+    "string",
+    "string-array",
+    "integer-array",
+    "array",
+}
+
+
+def _collect_resources(
+    res_dir: pathlib.Path,
+    subdirs: tuple[str, ...] | None = None,
+) -> dict[tuple[str, str], str]:
+    """Return {(type, name): text} for scalar and style entries under res_dir."""
+    found: dict[tuple[str, str], str] = {}
+    if subdirs is None:
+        xml_files = sorted(res_dir.glob("values*/*.xml"))
+    else:
+        xml_files = [p for sub in subdirs for p in sorted((res_dir / sub).glob("*.xml"))]
+    for path in xml_files:
+        root = ET.parse(path).getroot()
+        if root.tag != "resources":
+            continue
+        for child in root:
+            tag = child.tag
+            if tag == "item":
+                res_type = child.attrib.get("type")
+            elif tag in SCALAR_RESOURCE_TAGS or tag == "style":
+                res_type = tag
+            else:
+                continue
+            name = child.attrib.get("name")
+            if res_type and name:
+                found[(res_type, name)] = (child.text or "").strip()
+    return found
+
+
+def _normalize_style_parent(name: str, parent: str | None) -> str | None:
+    """Resolve explicit or implicit dot-notation parent to a bare framework style name."""
+    if parent is None:
+        return name.rsplit(".", 1)[0] if "." in name else None
+    if parent == "":
+        return None
+    for prefix in ("@*android:style/", "@android:style/", "@style/", "android:"):
+        if parent.startswith(prefix):
+            return parent[len(prefix):]
+    return parent
+
+
+def _normalize_attr_name(attr_name: str) -> str:
+    """Strip android: / *android: / androidprv: prefix so AOSP and RRO item keys match."""
+    for prefix in ("*android:", "androidprv:", "android:"):
+        if attr_name.startswith(prefix):
+            return attr_name[len(prefix):]
+    return attr_name
+
+
+def _collect_styles(res_dir: pathlib.Path, subdir: str) -> dict[str, tuple[str | None, dict[str, str]]]:
+    """Return {style_name: (parent, {item_name: item_value})} for a values* dir."""
+    styles: dict[str, tuple[str | None, dict[str, str]]] = {}
+    for path in sorted((res_dir / subdir).glob("*.xml")):
+        root = ET.parse(path).getroot()
+        if root.tag != "resources":
+            continue
+        for child in root:
+            if child.tag != "style":
+                continue
+            name = child.attrib.get("name")
+            if not name:
+                continue
+            parent = child.attrib.get("parent")
+            items = {
+                item.attrib["name"]: (item.text or "").strip()
+                for item in child
+                if item.tag == "item" and "name" in item.attrib
+            }
+            styles[name] = (parent, items)
+    return styles
+
+
+def _resolve_style_attrs(
+    styles: dict[str, tuple[str | None, dict[str, str]]],
+    style_name: str,
+) -> dict[str, str]:
+    """Walk the parent chain of style_name and return {bare_attr_name: value}."""
+    resolved: dict[str, str] = {}
+    cur: str | None = style_name
+    seen: set[str] = set()
+    while cur and cur not in seen:
+        seen.add(cur)
+        entry = styles.get(cur)
+        if entry is None:
+            break
+        parent, items = entry
+        for attr_name, val in items.items():
+            bare = _normalize_attr_name(attr_name)
+            if bare not in resolved:
+                resolved[bare] = val
+        cur = _normalize_style_parent(cur, parent)
+    return resolved
+
+
+class VibeFrameworkOverlayTest(unittest.TestCase):
+    def test_manifest_and_bp(self) -> None:
+        bp = (FRAMEWORK_RRO / "Android.bp").read_text(encoding="utf-8")
+        self.assertIn("runtime_resource_overlay", bp)
+        self.assertIn('name: "VibeOSFrameworkRes"', bp)
+        self.assertIn("product_specific: true", bp)
+        self.assertIn('certificate: "platform"', bp)
+
+        manifest = ET.parse(FRAMEWORK_RRO / "AndroidManifest.xml").getroot()
+        overlay = manifest.find("overlay")
+        self.assertIsNotNone(overlay, "VibeOSFrameworkRes missing <overlay>")
+        assert overlay is not None
+        self.assertEqual(overlay.attrib.get(ANDROID_NS + "targetPackage"), "android")
+        self.assertEqual(overlay.attrib.get(ANDROID_NS + "isStatic"), "true")
+        self.assertEqual(int(overlay.attrib.get(ANDROID_NS + "priority", "0")), 980)
+
+        app = manifest.find("application")
+        self.assertIsNotNone(app, "VibeOSFrameworkRes missing <application>")
+        assert app is not None
+        self.assertEqual(app.attrib.get(ANDROID_NS + "hasCode"), "false")
+
+    def test_v5_dark_palette_and_dimensions(self) -> None:
+        day = _collect_resources(FRAMEWORK_RRO / "res", ("values",))
+
+        # VibeOS v5: Black (#000000) surface, Cream (#F4ECDB) primary ink, Muted Cream (#B3F4ECDB),
+        # Orange (#F26B1F) single accent, Line (#59F4ECDB) dividers.
+        self.assertEqual(day[("color", "background_device_default_light")], "#FF000000")
+        self.assertEqual(day[("color", "background_device_default_dark")], "#FF000000")
+        self.assertEqual(day[("color", "background_floating_device_default_light")], "#FF000000")
+        self.assertEqual(day[("color", "background_floating_device_default_dark")], "#FF000000")
+        self.assertEqual(day[("color", "accent_device_default_light")], "#FFF26B1F")
+        self.assertEqual(day[("color", "accent_device_default_dark")], "#FFF26B1F")
+        self.assertEqual(day[("color", "accent_device_default")], "#FFF26B1F")
+        self.assertEqual(day[("color", "foreground_device_default_light")], "#FFF4ECDB")
+        self.assertEqual(day[("color", "foreground_device_default_dark")], "#FFF4ECDB")
+        self.assertEqual(day[("color", "system_on_surface_light")], "#FFF4ECDB")
+        self.assertEqual(day[("color", "system_on_surface_variant_light")], "#B3F4ECDB")
+        self.assertEqual(day[("color", "error_color_device_default_light")], "#FFF26B1F")
+        self.assertEqual(day[("color", "system_on_error_container_light")], "#FFF26B1F")
+        self.assertEqual(day[("color", "list_divider_color_light")], "#59F4ECDB")
+
+        # Dialog & button corner radii and casing.
+        self.assertEqual(day[("dimen", "config_dialogCornerRadius")], "10dp")
+        self.assertEqual(day[("dimen", "config_bottomDialogCornerRadius")], "10dp")
+        self.assertEqual(day[("dimen", "config_buttonCornerRadius")], "24dp")
+        self.assertEqual(day[("bool", "config_buttonTextAllCaps")], "false")
+
+    def test_night_mode_parity(self) -> None:
+        day = _collect_resources(FRAMEWORK_RRO / "res", ("values",))
+        night = _collect_resources(FRAMEWORK_RRO / "res", ("values-night",))
+
+        self.assertTrue(night, "values-night/ must define resources for night parity")
+        for key, night_val in night.items():
+            if key[0] == "color":
+                self.assertIn(key, day, f"Night color {key[1]} missing from values/colors.xml")
+                self.assertEqual(
+                    night_val,
+                    day[key],
+                    f"Night mode color mismatch for {key[1]}: day={day[key]} night={night_val}",
+                )
+
+        # Every system_*_dark token must match its system_*_light counterpart.
+        for (res_type, name), val in day.items():
+            if res_type == "color" and name.startswith("system_") and name.endswith("_dark"):
+                light_name = name[: -len("_dark")] + "_light"
+                self.assertIn(("color", light_name), day)
+                self.assertEqual(
+                    val,
+                    day[("color", light_name)],
+                    f"Dark token {name} ({val}) differs from {light_name} ({day[('color', light_name)]})",
+                )
+
+    def test_themes_and_alert_dialog_force_dark_disabled(self) -> None:
+        day_styles = _collect_styles(FRAMEWORK_RRO / "res", "values")
+        night_styles = _collect_styles(FRAMEWORK_RRO / "res", "values-night")
+
+        # Theme.DeviceDefault.Light must not be stripped by an overlay; its palette
+        # and radii come from values/colors.xml and values/dimens.xml.
+        self.assertNotIn("Theme.DeviceDefault.Light", day_styles)
+
+        self.assertEqual(
+            day_styles["Theme.DeviceDefault"][0],
+            "@*android:style/Theme.DeviceDefaultBase",
+        )
+        self.assertEqual(
+            day_styles["Theme.DeviceDefault"][1].get("android:forceDarkAllowed"),
+            "false",
+        )
+        self.assertEqual(
+            day_styles["Theme.DeviceDefault"][1].get("android:windowLightStatusBar"),
+            "false",
+        )
+        self.assertEqual(
+            day_styles["Theme.DeviceDefault"][1].get("android:windowLightNavigationBar"),
+            "false",
+        )
+
+        for theme_name in (
+            "Theme.DeviceDefault.Dialog.Alert",
+            "Theme.DeviceDefault.Light.Dialog.Alert",
+        ):
+            self.assertIn(theme_name, day_styles, f"Missing {theme_name} in values/themes.xml")
+            _, items = day_styles[theme_name]
+            self.assertEqual(items.get("android:forceDarkAllowed"), "false")
+
+        alert_dark_items = day_styles["Theme.DeviceDefault.Dialog.Alert"][1]
+        self.assertEqual(alert_dark_items.get("android:windowElevation"), "0dp")
+        self.assertEqual(alert_dark_items.get("android:backgroundDimAmount"), "0.22")
+        self.assertEqual(
+            day_styles["Theme.DeviceDefault.Light.Dialog.Alert"][0],
+            "@android:style/Theme.DeviceDefault.Dialog.Alert",
+        )
+
+        for theme_name in ("Theme.DeviceDefault.DayNight", "Theme.DeviceDefault.Dialog.Alert.DayNight"):
+            self.assertIn(theme_name, day_styles)
+            self.assertIn(theme_name, night_styles)
+            self.assertEqual(day_styles[theme_name][1].get("android:forceDarkAllowed"), "false")
+            self.assertEqual(night_styles[theme_name][1].get("android:forceDarkAllowed"), "false")
+            self.assertEqual(
+                night_styles[theme_name][0],
+                day_styles[theme_name][0],
+                f"{theme_name} must keep the same dark parent in values-night/",
+            )
+
+        for night_theme in ("Theme.DeviceDefault.Settings", "Theme.DeviceDefault.SystemUI"):
+            self.assertIn(night_theme, night_styles)
+            self.assertEqual(night_styles[night_theme][1].get("android:forceDarkAllowed"), "false")
+
+        self.assertIn("AlertDialog.DeviceDefault", day_styles)
+        self.assertIn("AlertDialog.DeviceDefault.Light", day_styles)
+
+    def test_overlaid_styles_preserve_all_aosp_attributes(self) -> None:
+        aosp_day = _collect_styles(FRAMEWORK_TARGET_RES, "values")
+        aosp_night_only = _collect_styles(FRAMEWORK_TARGET_RES, "values-night")
+        aosp_night = dict(aosp_day)
+        aosp_night.update(aosp_night_only)
+
+        rro_day = _collect_styles(FRAMEWORK_RRO / "res", "values")
+        rro_night = _collect_styles(FRAMEWORK_RRO / "res", "values-night")
+
+        # Simulate Android RRO style replacement (entire ResTable_map_entry replaced per config,
+        # with config specificity beating overlay layering: OV(night) > FW(night) > OV() > FW()).
+        merged_day = dict(aosp_day)
+        merged_day.update(rro_day)
+        merged_night = dict(aosp_day)
+        merged_night.update(rro_day)
+        merged_night.update(aosp_night_only)
+        merged_night.update(rro_night)
+
+        for style_name in sorted(rro_day):
+            expected = set(_resolve_style_attrs(aosp_day, style_name))
+            actual = set(_resolve_style_attrs(merged_day, style_name))
+            missing = sorted(expected - actual)
+            self.assertEqual(
+                missing,
+                [],
+                f"Overlaid day style {style_name} lost AOSP attributes: {missing}",
+            )
+
+        for style_name in sorted(set(rro_day) | set(rro_night)):
+            expected = set(_resolve_style_attrs(aosp_night, style_name))
+            actual = set(_resolve_style_attrs(merged_night, style_name))
+            missing = sorted(expected - actual)
+            self.assertEqual(
+                missing,
+                [],
+                f"Overlaid night style {style_name} lost AOSP attributes: {missing}",
+            )
+
+        # Verify critical dark-mode & Settings/SystemUI theme attributes resolve after overlay.
+        self.assertEqual(
+            _resolve_style_attrs(merged_day, "Theme.DeviceDefault").get("isLightTheme"),
+            "false",
+        )
+        self.assertEqual(
+            _resolve_style_attrs(merged_day, "Theme.DeviceDefault.Dialog.Alert").get("isLightTheme"),
+            "false",
+        )
+        for critical_theme in ("Theme.DeviceDefault.Settings", "Theme.DeviceDefault.SystemUI"):
+            for config_name, style_map in (("day", merged_day), ("night", merged_night)):
+                attrs = _resolve_style_attrs(style_map, critical_theme)
+                for req in (
+                    "colorAccentPrimary",
+                    "colorSurface",
+                    "colorSecondary",
+                    "colorControlNormal",
+                    "toolbarStyle",
+                    "buttonBarButtonStyle",
+                    "progressBarCornerRadius",
+                ):
+                    self.assertIn(
+                        req,
+                        attrs,
+                        f"{critical_theme} ({config_name}) missing required attribute {req}",
+                    )
+
+    def test_no_overlay_resource_shadowed_by_aosp_night(self) -> None:
+        aosp_night = set(_collect_resources(FRAMEWORK_TARGET_RES, ("values-night",)))
+        rro_day = set(_collect_resources(FRAMEWORK_RRO / "res", ("values",)))
+        rro_night = set(_collect_resources(FRAMEWORK_RRO / "res", ("values-night",)))
+        shadowed = sorted((rro_day & aosp_night) - rro_night)
+        self.assertEqual(
+            shadowed,
+            [],
+            "VibeOSFrameworkRes values/ resources shadowed by AOSP values-night/ "
+            f"without a matching values-night/ override: {shadowed}",
+        )
+
+    def test_schema_matches_aosp_framework_res(self) -> None:
+        target = _collect_resources(FRAMEWORK_TARGET_RES, ("values", "values-night"))
+        overlay = _collect_resources(FRAMEWORK_RRO / "res", ("values", "values-night"))
+        self.assertTrue(overlay, "VibeOSFrameworkRes has no resources")
+        missing = sorted(key for key in overlay if key not in target)
+        self.assertEqual(
+            missing,
+            [],
+            f"VibeOSFrameworkRes declares keys missing from frameworks/base/core/res/res/: {missing}",
+        )
+
+    def test_no_collision_with_macan_hardware_overlays(self) -> None:
+        vibe_keys = set(_collect_resources(FRAMEWORK_RRO / "res", ("values", "values-night")))
+
+        # Explicit guard for critical macan hardware keys.
+        for protected_key in (
+            ("integer-array", "config_udfps_sensor_props"),
+            ("string", "config_mainBuiltInDisplayCutout"),
+            ("dimen", "rounded_corner_radius"),
+        ):
+            self.assertNotIn(protected_key, vibe_keys)
+
+        # Scan every macan overlay targeting android.
+        macan_android_overlays: list[pathlib.Path] = []
+        for manifest_path in sorted(MACAN_DIR.rglob("AndroidManifest.xml")):
+            root = ET.parse(manifest_path).getroot()
+            overlay = root.find("overlay")
+            if overlay is not None and overlay.attrib.get(ANDROID_NS + "targetPackage") == "android":
+                macan_android_overlays.append(manifest_path.parent / "res")
+
+        self.assertTrue(macan_android_overlays, "Expected at least one macan android overlay")
+        for macan_res in macan_android_overlays:
+            macan_keys = set(_collect_resources(macan_res))
+            overlap = sorted(vibe_keys & macan_keys)
+            self.assertEqual(
+                overlap,
+                [],
+                f"VibeOSFrameworkRes collides with {macan_res}: {overlap}",
+            )
+
+
+    def test_default_wallpaper_overlay_is_v5_black_png(self) -> None:
+        """Every default_wallpaper.png in VibeOSFrameworkRes decodes to pure v5 Black #000000."""
+        expected_rgb = (0x00, 0x00, 0x00)
+        for qualifier in ("drawable-nodpi", "drawable-sw600dp-nodpi", "drawable-sw720dp-nodpi"):
+            png_path = FRAMEWORK_RRO / "res" / qualifier / "default_wallpaper.png"
+            self.assertTrue(png_path.is_file(), f"Missing {png_path}")
+            data = png_path.read_bytes()
+            self.assertLessEqual(
+                len(data),
+                1024,
+                f"{png_path} should be a compact solid-color PNG, got {len(data)} bytes",
+            )
+            self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n", f"Invalid PNG header in {png_path}")
+
+            pos = 8
+            width = height = bit_depth = color_type = None
+            idat_chunks: list[bytes] = []
+            while pos < len(data):
+                length = struct.unpack(">I", data[pos : pos + 4])[0]
+                chunk_type = data[pos + 4 : pos + 8]
+                chunk_data = data[pos + 8 : pos + 8 + length]
+                chunk_crc = struct.unpack(">I", data[pos + 8 + length : pos + 12 + length])[0]
+                self.assertEqual(
+                    zlib.crc32(chunk_type + chunk_data) & 0xFFFFFFFF,
+                    chunk_crc,
+                    f"CRC mismatch in {png_path} chunk {chunk_type!r}",
+                )
+                pos += 12 + length
+                if chunk_type == b"IHDR":
+                    width, height, bit_depth, color_type, comp, filt, interlace = struct.unpack(
+                        ">IIBBBBB", chunk_data
+                    )
+                    self.assertEqual(comp, 0)
+                    self.assertEqual(filt, 0)
+                    self.assertEqual(interlace, 0)
+                elif chunk_type == b"IDAT":
+                    idat_chunks.append(chunk_data)
+                elif chunk_type == b"IEND":
+                    break
+
+            self.assertIsNotNone(width)
+            self.assertIsNotNone(height)
+            assert width is not None and height is not None
+            self.assertGreaterEqual(width, 1)
+            self.assertGreaterEqual(height, 1)
+            self.assertEqual(bit_depth, 8)
+            self.assertIn(color_type, (2, 6), f"Expected RGB/RGBA PNG in {png_path}, got type {color_type}")
+            channels = 3 if color_type == 2 else 4
+            raw = zlib.decompress(b"".join(idat_chunks))
+            stride = 1 + width * channels
+            self.assertEqual(len(raw), height * stride)
+            for y in range(height):
+                row_start = y * stride
+                self.assertEqual(raw[row_start], 0, f"Expected PNG filter 0 on row {y} in {png_path}")
+                for x in range(width):
+                    px = row_start + 1 + x * channels
+                    rgb = (raw[px], raw[px + 1], raw[px + 2])
+                    self.assertEqual(
+                        rgb,
+                        expected_rgb,
+                        f"Pixel ({x},{y}) in {png_path} is {rgb}, expected {expected_rgb} (#000000)",
+                    )
+                    if channels == 4:
+                        self.assertEqual(raw[px + 3], 0xFF)
+
+
+if __name__ == "__main__":
+    unittest.main()

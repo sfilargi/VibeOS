@@ -124,7 +124,7 @@ enum class OptionPickerKind(val title: String) {
 }
 
 /**
- * Navigation routes for RamsCalendar (VibeOS v5).
+ * Navigation routes for VibeCalendar (VibeOS v5).
  */
 sealed interface CalendarRoute {
     data class Month(
@@ -215,7 +215,7 @@ sealed interface CalendarRoute {
 }
 
 /**
- * Root stateful coordinator for RamsCalendar, wired to [CalendarStore] and [CalendarSettings].
+ * Root stateful coordinator for VibeCalendar, wired to [CalendarStore] and [CalendarSettings].
  * All [CalendarStore] reads and writes run on [ioDispatcher] (off the main UI thread).
  */
 @Composable

@@ -22,7 +22,7 @@ import java.io.File
 class PlacesRepository(context: Context) {
 
     private class SavedDbHelper(context: Context) :
-        SQLiteOpenHelper(context, "rams_maps_saved.db", null, 1) {
+        SQLiteOpenHelper(prepareSavedDbContext(context), SAVED_DB_NAME, null, 1) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 """CREATE TABLE saved_places (
@@ -203,6 +203,19 @@ class PlacesRepository(context: Context) {
     }
 
     companion object {
+        const val SAVED_DB_NAME = "vibe_maps_saved.db"
+        // Legacy r36 DB name migrated once to SAVED_DB_NAME before SQLiteOpenHelper opens it.
+        const val LEGACY_SAVED_DB_NAME = "rams_maps_saved.db"
+
+        private fun prepareSavedDbContext(context: Context): Context {
+            org.vibeos.design.StorageMigrations.migrateSqliteDatabase(
+                context,
+                LEGACY_SAVED_DB_NAME,
+                SAVED_DB_NAME,
+            )
+            return context
+        }
+
         fun tokenizeQuery(rawQuery: String): List<String> =
             rawQuery
                 .trim()

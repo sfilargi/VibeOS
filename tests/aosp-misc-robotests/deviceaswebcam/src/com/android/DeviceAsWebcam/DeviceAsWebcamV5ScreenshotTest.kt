@@ -47,8 +47,8 @@ class DeviceAsWebcamV5ScreenshotTest {
 
     private val outDir: File
         get() {
-            val base = System.getProperty("rams.screenshot.outputDir")
-                ?: "/src/out/host/linux-x86/rams-screenshots"
+            val base = System.getProperty("vibe.screenshot.outputDir")
+                ?: "/src/out/host/linux-x86/vibe-screenshots"
             return File(base, "v36-aosp-misc/deviceaswebcam").apply { mkdirs() }
         }
 

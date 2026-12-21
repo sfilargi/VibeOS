@@ -1,19 +1,19 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Runs RamsCalculatorRoboTests on the host using Robolectric Native Graphics (SDK 36).
+# Runs VibeCalculatorRoboTests on the host using Robolectric Native Graphics (SDK 36).
 # Build first with:
 #   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-#     ./vos build RamsCalculatorRoboTests
+#     ./vos build VibeCalculatorRoboTests
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../../../../.." && pwd)
-tc="$top/out/host/linux-x86/testcases/RamsCalculatorRoboTests"
+tc="$top/out/host/linux-x86/testcases/VibeCalculatorRoboTests"
 android_all=$(ls "$top/out/host/linux-x86/testcases/android-all"/android-all-16-robolectric-*.jar 2>/dev/null | head -n 1 || true)
 
-if [ ! -f "$tc/RamsCalculatorRoboTests.jar" ] || [ -z "$android_all" ]; then
-  echo "RamsCalculatorRoboTests is not built yet. Run:" >&2
-  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build RamsCalculatorRoboTests" >&2
+if [ ! -f "$tc/VibeCalculatorRoboTests.jar" ] || [ -z "$android_all" ]; then
+  echo "VibeCalculatorRoboTests is not built yet. Run:" >&2
+  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build VibeCalculatorRoboTests" >&2
   exit 1
 fi
 
@@ -37,8 +37,8 @@ exec "$jdk" \
   -Drobolectric.offline=true \
   -Drobolectric.dependency.dir=../android-all \
   -Dnet.bytebuddy.experimental=true \
-  -Drams.screenshot.outputDir="$top/out/host/linux-x86/rams-screenshots/calculator" \
-  ${RAMS_SCREENSHOT_JVM_OPTS:-} \
+  -Dvibe.screenshot.outputDir="$top/out/host/linux-x86/vibe-screenshots/calculator" \
+  ${VIBE_SCREENSHOT_JVM_OPTS:-} \
   --enable-native-access=ALL-UNNAMED \
   --add-modules=jdk.compiler \
   --add-opens=java.base/jdk.internal.ref=ALL-UNNAMED \
@@ -56,6 +56,6 @@ exec "$jdk" \
   --add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED \
-  -cp "RamsCalculatorRoboTests.jar:$android_all" \
+  -cp "VibeCalculatorRoboTests.jar:$android_all" \
   org.junit.runner.JUnitCore \
   "${classes[@]}"

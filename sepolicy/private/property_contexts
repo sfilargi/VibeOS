@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-# Runtime kill switch for optional RamsOS SystemUI surfaces.
-persist.vibeos.rams.systemui                 u:object_r:vibeos_rams_systemui_prop:s0 exact string
-# RamsOS UI feature flags (readable by RamsSettings / platform_app).
+# Runtime kill switch for optional VibeOS SystemUI surfaces.
+persist.vibeos.vibe.systemui                 u:object_r:vibeos_vibe_systemui_prop:s0 exact string
+# Legacy OTA migration key (read once & cleared by system_server at boot; never read by SystemUI).
+persist.vibeos.rams.systemui                 u:object_r:vibeos_vibe_systemui_prop:s0 exact string
+# VibeOS UI feature flags (readable by VibeSettings / platform_app).
 ro.vibeos.ui.                                u:object_r:exported_system_prop:s0

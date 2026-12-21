@@ -27,7 +27,7 @@ import kotlinx.coroutines.withContext
  * Exported Open-with / Share target for `.vcf` contact files (`text/x-vcard`, `text/vcard`,
  * `text/directory`) from Files, Mail, Messages, and other apps.
  *
- * Streams the incoming file once to count contacts, displays a RamsOS confirmation screen
+ * Streams the incoming file once to count contacts, displays a VibeOS confirmation screen
  * with the count, and starts [VCardTransferService] when the user confirms.
  */
 class VCardImportActivity : ComponentActivity() {

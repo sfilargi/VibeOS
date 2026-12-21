@@ -7,7 +7,7 @@
     package="org.vibeos.keyboard">
 
     <!--
-      directBootAware="true" on both <application> and <service> so RamsKeyboard
+      directBootAware="true" on both <application> and <service> so VibeKeyboard
       can type passwords on the Lockscreen Bouncer before FBE CE storage unlocks.
       defaultToDeviceProtectedStorage is intentionally NOT set: KeyboardSettings
       explicitly uses Device-Protected (DE) storage while ClipboardHistory keeps
@@ -24,7 +24,7 @@
         android:theme="@style/Theme.VibeOS">
 
         <service
-            android:name=".RamsImeService"
+            android:name=".VibeImeService"
             android:directBootAware="true"
             android:exported="true"
             android:label="@string/ime_name"

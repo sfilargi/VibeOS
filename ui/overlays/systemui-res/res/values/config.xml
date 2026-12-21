@@ -2,15 +2,15 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
     <!-- Suppress stock ClipboardOverlayController confirmation chip (ClipboardListener.java:127).
-         RamsKeyboard surfaces "Copied" / Paste in its own strip instead. -->
+         VibeKeyboard surfaces "Copied" / Paste in its own strip instead. -->
     <bool name="config_showClipboardConfirmation">false</bool>
 
     <!-- Keep wallpaper zoom animation disabled behind bouncer/shade (Owner decision 2026-12-17). -->
     <bool name="config_wallpaperZoomEnabled">false</bool>
 
-    <!-- Activate RamsOS SystemUI surfaces (StatusLine, Controls, Lockscreen, Bouncer,
+    <!-- Activate VibeOS SystemUI surfaces (StatusLine, Controls, Lockscreen, Bouncer,
          Volume sheet, Power menu) via gated SystemUI integration hooks (P3.7). -->
-    <bool name="config_vibeosRamsUiEnabled">true</bool>
+    <bool name="config_vibeosVibeUiEnabled">true</bool>
 
     <!-- No notification shelf on the lock screen (owner 2026-12-20: "I don't want the top left
          pill to be there in the lock screen"). The lock screen places no notification stack

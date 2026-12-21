@@ -14,9 +14,9 @@ PRODUCT_BRAND := VibeOS
 PRODUCT_MANUFACTURER := VibeOS
 PRODUCT_MODEL := VibeOS Cuttlefish x86_64
 
-# RamsOS UI, the same as VibeOS phone products, so Cuttlefish boots
+# VibeOS UI, the same as VibeOS phone products, so Cuttlefish boots
 # the same SystemUI, launcher, apps and overlays as phone targets.
-$(call inherit-product, vendor/vibeos/ui/rams.mk)
+$(call inherit-product, vendor/vibeos/ui/vibe.mk)
 
 # The system image comes from this product's PRODUCT_PACKAGES (Kati), as on
 # VibeOS phone targets, not from aosp_cf.mk's aosp_shared_system_image: see

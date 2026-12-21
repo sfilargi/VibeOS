@@ -44,7 +44,7 @@ What is implemented
     and Settings injection.
 - VibeOS v5 Compose Settings UI (`VibeOSNetworkLocationUiLib` + `NetworkLocationSettingsActivity.kt`):
   - Rebuilt `NetworkLocationSettingsActivity` as a `ComponentActivity` hosting
-    `NetworkLocationScreen` (`NetworkLocationV5Screen.kt`) on `RamsDesignSystem`
+    `NetworkLocationScreen` (`NetworkLocationV5Screen.kt`) on `VibeDesignSystem`
     (`VibeTheme`, `ListScreen`, `ScreenHeader`, `IconBadge(VibeIcons.MapPin)`, `VibeSwitch`,
     `VibeText`, `bottomDivider`, `vibeClickable`; zero Material or AOSP SettingsLib
     dependencies).

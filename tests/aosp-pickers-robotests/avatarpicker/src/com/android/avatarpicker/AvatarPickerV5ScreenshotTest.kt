@@ -34,17 +34,17 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w424dp-h933dp-xxhdpi")
 class AvatarPickerV5ScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private val outDir: File
-        get() = File(RamsScreenshotRule.resolveOutputDir(), "v36-aosp-pickers/avatarpicker").apply {
+        get() = File(VibeScreenshotRule.resolveOutputDir(), "v36-aosp-pickers/avatarpicker").apply {
             mkdirs()
         }
 

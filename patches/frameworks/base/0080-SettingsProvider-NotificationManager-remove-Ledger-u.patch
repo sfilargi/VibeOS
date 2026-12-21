@@ -4,34 +4,139 @@ Date: Fri, 18 Dec 2026 17:07:26 -0800
 Subject: [PATCH] SettingsProvider/NotificationManager: remove Ledger upgrades
  and restore heads-up on OTA
 
-Remove RamsLedgerListenerUpgrade from NotificationManagerService (the Ledger
+Remove VibeLedgerListenerUpgrade from NotificationManagerService (the Ledger
 NotificationListenerService is removed in release 30) and replace
-RamsHeadsUpUpgrade in SettingsProvider with RamsHeadsUpRestoreUpgrade.
+VibeHeadsUpUpgrade in SettingsProvider with VibeHeadsUpRestoreUpgrade.
 
-On OTA upgrades from releases 19-28 (where vibeos_rams_heads_up_upgrade_v1=1
+On OTA upgrades from releases 19-28 (where vibeos_vibe_heads_up_upgrade_v1=1
 disabled heads_up_notifications_enabled for the Ledger), restore
 heads_up_notifications_enabled=1 once and record
-vibeos_rams_heads_up_restore_v1=1 so subsequent manual changes persist.
-Complete no-op when ro.vibeos.ui.rams is false.
+vibeos_vibe_heads_up_restore_v1=1 so subsequent manual changes persist.
+Complete no-op when ro.vibeos.ui.vibe is false.
 
 Change-Id: I6832fda28e7fc16134c26800000560a6d3c4a97a
 ---
- .../settings/RamsHeadsUpRestoreUpgrade.java   | 73 ++++++++++++++++
- .../settings/RamsHeadsUpUpgrade.java          | 85 -------------------
- .../providers/settings/SettingsProvider.java  | 39 +++++----
+ .../providers/settings/SettingsProvider.java  | 53 ++++++++----
+ .../settings/VibeHeadsUpRestoreUpgrade.java   | 86 +++++++++++++++++++
+ .../settings/VibeHeadsUpUpgrade.java          | 85 ------------------
  .../NotificationManagerService.java           | 56 ------------
- .../RamsLedgerListenerUpgrade.java            | 84 ------------------
- 5 files changed, 97 insertions(+), 240 deletions(-)
- create mode 100644 packages/SettingsProvider/src/com/android/providers/settings/RamsHeadsUpRestoreUpgrade.java
- delete mode 100644 packages/SettingsProvider/src/com/android/providers/settings/RamsHeadsUpUpgrade.java
- delete mode 100644 services/core/java/com/android/server/notification/RamsLedgerListenerUpgrade.java
+ .../VibeLedgerListenerUpgrade.java            | 84 ------------------
+ 5 files changed, 124 insertions(+), 240 deletions(-)
+ create mode 100644 packages/SettingsProvider/src/com/android/providers/settings/VibeHeadsUpRestoreUpgrade.java
+ delete mode 100644 packages/SettingsProvider/src/com/android/providers/settings/VibeHeadsUpUpgrade.java
+ delete mode 100644 services/core/java/com/android/server/notification/VibeLedgerListenerUpgrade.java
 
-diff --git a/packages/SettingsProvider/src/com/android/providers/settings/RamsHeadsUpRestoreUpgrade.java b/packages/SettingsProvider/src/com/android/providers/settings/RamsHeadsUpRestoreUpgrade.java
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index 442ed01fb4ed..04d54a636742 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -4553,49 +4553,66 @@ public class SettingsProvider extends ContentProvider {
+                 if (mUserId == UserHandle.USER_SYSTEM) {
+                     final SettingsState updatedGlobalSettings =
+                             getSettingsLocked(SETTINGS_TYPE_GLOBAL, mUserId, mDeviceId);
+-                    maybeUpgradeVibeHeadsUpLocked(updatedGlobalSettings);
++                    maybeRestoreVibeHeadsUpLocked(updatedGlobalSettings);
+                 }
+             }
+ 
+             @SuppressWarnings("GuardedBy")
+-            private void maybeUpgradeVibeHeadsUpLocked(
++            private void maybeRestoreVibeHeadsUpLocked(
+                     @Nullable SettingsState globalSettings) {
+-                if (globalSettings == null || mPackageManager == null) {
++                if (globalSettings == null) {
+                     return;
+                 }
+                 final boolean gateEnabled = SystemProperties.getBoolean(
+-                        VibeHeadsUpUpgrade.GATE_PROPERTY, false);
++                        VibeHeadsUpRestoreUpgrade.GATE_PROPERTY, false);
+                 if (!gateEnabled) {
+                     return;
+                 }
+ 
+                 final Setting markerSetting = globalSettings.getSettingLocked(
+-                        VibeHeadsUpUpgrade.MARKER_SETTING);
+-                final String markerValue =
++                        VibeHeadsUpRestoreUpgrade.MARKER_SETTING);
++                final String restoreMarkerValue =
+                         (markerSetting == null || markerSetting.isNull())
+                                 ? null
+                                 : markerSetting.getValue();
+-                if (VibeHeadsUpUpgrade.MARKER_DONE.equals(markerValue)) {
++                if (VibeHeadsUpRestoreUpgrade.MARKER_DONE.equals(restoreMarkerValue)) {
+                     return;
+                 }
+ 
++                final Setting legacyRestoreSetting = globalSettings.getSettingLocked(
++                        VibeHeadsUpRestoreUpgrade.LEGACY_RESTORE_MARKER);
++                final String legacyRestoreValue =
++                        (legacyRestoreSetting == null || legacyRestoreSetting.isNull())
++                                ? null
++                                : legacyRestoreSetting.getValue();
++
++                final Setting legacyMarkerSetting = globalSettings.getSettingLocked(
++                        VibeHeadsUpRestoreUpgrade.LEGACY_LEDGER_MARKER);
++                final String legacyMarkerValue =
++                        (legacyMarkerSetting == null || legacyMarkerSetting.isNull())
++                                ? null
++                                : legacyMarkerSetting.getValue();
++
+                 final Setting headsUpSetting = globalSettings.getSettingLocked(
+                         Settings.Global.HEADS_UP_NOTIFICATIONS_ENABLED);
+                 final String currentHeadsUp =
+                         (headsUpSetting == null || headsUpSetting.isNull())
+                                 ? null
+                                 : headsUpSetting.getValue();
+-                final boolean ledgerHostInstalled = isImePackageAvailableForUser(
+-                        VibeHeadsUpUpgrade.LEDGER_HOST_PACKAGE, UserHandle.USER_SYSTEM);
+ 
+-                final VibeHeadsUpUpgrade.Decision decision = VibeHeadsUpUpgrade.evaluate(
+-                        gateEnabled, markerValue, currentHeadsUp, ledgerHostInstalled);
++                final VibeHeadsUpRestoreUpgrade.Decision decision =
++                        VibeHeadsUpRestoreUpgrade.evaluate(
++                                gateEnabled,
++                                restoreMarkerValue,
++                                legacyRestoreValue,
++                                legacyMarkerValue,
++                                currentHeadsUp);
+                 if (decision.shouldWriteHeadsUp()) {
+                     Slog.i(
+                             LOG_TAG,
+-                            "VibeOS upgrade: setting heads_up_notifications_enabled="
++                            "VibeOS upgrade: restoring heads_up_notifications_enabled="
+                                     + decision.headsUpValue
+-                                    + " for VibeOS Ledger");
++                                    + " after removing Ledger");
+                     globalSettings.insertSettingLocked(
+                             Settings.Global.HEADS_UP_NOTIFICATIONS_ENABLED,
+                             decision.headsUpValue,
+@@ -4605,12 +4622,18 @@ public class SettingsProvider extends ContentProvider {
+                 }
+                 if (decision.recordMarker) {
+                     globalSettings.insertSettingLocked(
+-                            VibeHeadsUpUpgrade.MARKER_SETTING,
+-                            VibeHeadsUpUpgrade.MARKER_DONE,
++                            VibeHeadsUpRestoreUpgrade.MARKER_SETTING,
++                            VibeHeadsUpRestoreUpgrade.MARKER_DONE,
+                             null,
+                             true,
+                             SettingsState.SYSTEM_PACKAGE_NAME);
+                 }
++                if (decision.deleteLegacyMarkers) {
++                    globalSettings.deleteSettingLocked(
++                            VibeHeadsUpRestoreUpgrade.LEGACY_RESTORE_MARKER);
++                    globalSettings.deleteSettingLocked(
++                            VibeHeadsUpRestoreUpgrade.LEGACY_LEDGER_MARKER);
++                }
+             }
+ 
+             @SuppressWarnings("GuardedBy")
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/VibeHeadsUpRestoreUpgrade.java b/packages/SettingsProvider/src/com/android/providers/settings/VibeHeadsUpRestoreUpgrade.java
 new file mode 100644
-index 000000000000..fec94a6d7210
+index 000000000000..6f789008401f
 --- /dev/null
-+++ b/packages/SettingsProvider/src/com/android/providers/settings/RamsHeadsUpRestoreUpgrade.java
-@@ -0,0 +1,73 @@
++++ b/packages/SettingsProvider/src/com/android/providers/settings/VibeHeadsUpRestoreUpgrade.java
+@@ -0,0 +1,86 @@
 +/*
 + * Copyright (C) 2026 The VibeOS Project
 + *
@@ -52,20 +157,16 @@ index 000000000000..fec94a6d7210
 +
 +/**
 + * Pure decision logic for one-time OTA restoration of {@code heads_up_notifications_enabled}
-+ * after removing the RamsOS Ledger in release 30.
-+ *
-+ * <p>Releases 19–28 set {@code heads_up_notifications_enabled = 0} and recorded Global marker
-+ * {@code vibeos_rams_heads_up_upgrade_v1 = 1} when the Ledger replaced stock notifications.
-+ * Release 30 removes the Ledger and restores {@code def_heads_up_enabled = 1}. On OTA upgrades
-+ * from releases 19–28, this step runs once in {@code SettingsProvider.UpgradeController} to
-+ * restore {@code heads_up_notifications_enabled = 1} when the old Ledger marker is {@code "1"}
-+ * and heads-up is still {@code "0"}, recording {@link #MARKER_SETTING} = {@code "1"} so later
-+ * manual changes persist.
++ * after removing the Ledger in release 30, plus one-time migration of the legacy r36 restore
++ * marker ({@link #LEGACY_RESTORE_MARKER}) to {@link #MARKER_SETTING}.
 + */
-+final class RamsHeadsUpRestoreUpgrade {
-+    static final String GATE_PROPERTY = "ro.vibeos.ui.rams";
++final class VibeHeadsUpRestoreUpgrade {
++    static final String GATE_PROPERTY = "ro.vibeos.ui.vibe";
++    // Legacy r19-r28 Ledger marker (deleted once restore finishes).
 +    static final String LEGACY_LEDGER_MARKER = "vibeos_rams_heads_up_upgrade_v1";
-+    static final String MARKER_SETTING = "vibeos_rams_heads_up_restore_v1";
++    // Legacy r30-r36 restore marker migrated once to MARKER_SETTING and deleted.
++    static final String LEGACY_RESTORE_MARKER = "vibeos_rams_heads_up_restore_v1";
++    static final String MARKER_SETTING = "vibeos_vibe_heads_up_restore_v1";
 +    static final String MARKER_DONE = "1";
 +
 +    static final String HEADS_UP_ON = "1";
@@ -74,10 +175,12 @@ index 000000000000..fec94a6d7210
 +    static final class Decision {
 +        final boolean recordMarker;
 +        final String headsUpValue;
++        final boolean deleteLegacyMarkers;
 +
-+        Decision(boolean recordMarker, String headsUpValue) {
++        Decision(boolean recordMarker, String headsUpValue, boolean deleteLegacyMarkers) {
 +            this.recordMarker = recordMarker;
 +            this.headsUpValue = headsUpValue;
++            this.deleteLegacyMarkers = deleteLegacyMarkers;
 +        }
 +
 +        boolean shouldWriteHeadsUp() {
@@ -85,30 +188,45 @@ index 000000000000..fec94a6d7210
 +        }
 +    }
 +
-+    private RamsHeadsUpRestoreUpgrade() {}
++    private VibeHeadsUpRestoreUpgrade() {}
 +
 +    static Decision evaluate(
 +            boolean gateEnabled,
 +            String restoreMarkerValue,
 +            String legacyLedgerMarkerValue,
 +            String currentHeadsUpValue) {
++        return evaluate(
++                gateEnabled, restoreMarkerValue, null, legacyLedgerMarkerValue, currentHeadsUpValue);
++    }
++
++    static Decision evaluate(
++            boolean gateEnabled,
++            String restoreMarkerValue,
++            String legacyRestoreMarkerValue,
++            String legacyLedgerMarkerValue,
++            String currentHeadsUpValue) {
 +        if (!gateEnabled) {
-+            return new Decision(false, null);
++            return new Decision(false, null, false);
 +        }
 +        if (MARKER_DONE.equals(restoreMarkerValue)) {
-+            return new Decision(false, null);
++            return new Decision(false, null, false);
++        }
++        final boolean hasLegacy = legacyRestoreMarkerValue != null || legacyLedgerMarkerValue != null;
++        if (MARKER_DONE.equals(legacyRestoreMarkerValue)) {
++            // Already restored on r30-r36: migrate marker only and preserve user choice.
++            return new Decision(/* recordMarker= */ true, null, /* deleteLegacyMarkers= */ true);
 +        }
 +        final String trimmed = currentHeadsUpValue == null ? "" : currentHeadsUpValue.trim();
 +        if (MARKER_DONE.equals(legacyLedgerMarkerValue) && HEADS_UP_OFF.equals(trimmed)) {
-+            return new Decision(/* recordMarker= */ true, HEADS_UP_ON);
++            return new Decision(/* recordMarker= */ true, HEADS_UP_ON, true);
 +        }
-+        return new Decision(/* recordMarker= */ true, null);
++        return new Decision(/* recordMarker= */ true, null, hasLegacy);
 +    }
 +}
-diff --git a/packages/SettingsProvider/src/com/android/providers/settings/RamsHeadsUpUpgrade.java b/packages/SettingsProvider/src/com/android/providers/settings/RamsHeadsUpUpgrade.java
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/VibeHeadsUpUpgrade.java b/packages/SettingsProvider/src/com/android/providers/settings/VibeHeadsUpUpgrade.java
 deleted file mode 100644
-index 92406e0a4cfe..000000000000
---- a/packages/SettingsProvider/src/com/android/providers/settings/RamsHeadsUpUpgrade.java
+index 14a500052f73..000000000000
+--- a/packages/SettingsProvider/src/com/android/providers/settings/VibeHeadsUpUpgrade.java
 +++ /dev/null
 @@ -1,85 +0,0 @@
 -/*
@@ -130,11 +248,11 @@ index 92406e0a4cfe..000000000000
 -package com.android.providers.settings;
 -
 -/**
-- * Pure decision logic for VibeOS gated one-time RamsOS heads-up suppression upgrade (P3.1).
+- * Pure decision logic for VibeOS gated one-time VibeOS heads-up suppression upgrade (P3.1).
 - *
 - * <p>Release 18 shipped Phase 2 with {@code def_heads_up_enabled = 1} while stock notifications
-- * were still active. Release 19 introduces the RamsOS Ledger ({@code RamsLedgerLib}) and flips
-- * {@code def_heads_up_enabled = 0} in {@code VibeOSRamsSettingsProviderRes}. Because
+- * were still active. Release 19 introduces the VibeOS Ledger ({@code VibeLedgerLib}) and flips
+- * {@code def_heads_up_enabled = 0} in {@code VibeOSSettingsProviderRes}. Because
 - * {@code SettingsProvider} only reads {@code def_heads_up_enabled} on initial database creation,
 - * devices upgrading OTA from Release 18 retain {@code heads_up_notifications_enabled = 1}.
 - *
@@ -145,9 +263,9 @@ index 92406e0a4cfe..000000000000
 - * records {@link #MARKER_SETTING} = {@code "1"} so a user who later manually re-enables
 - * heads-up notifications is never overridden.
 - */
--final class RamsHeadsUpUpgrade {
--    static final String GATE_PROPERTY = "ro.vibeos.ui.rams";
--    static final String MARKER_SETTING = "vibeos_rams_heads_up_upgrade_v1";
+-final class VibeHeadsUpUpgrade {
+-    static final String GATE_PROPERTY = "ro.vibeos.ui.vibe";
+-    static final String MARKER_SETTING = "vibeos_vibe_heads_up_upgrade_v1";
 -    static final String MARKER_DONE = "1";
 -
 -    static final String LEDGER_HOST_PACKAGE = "org.vibeos.launcher";
@@ -168,7 +286,7 @@ index 92406e0a4cfe..000000000000
 -        }
 -    }
 -
--    private RamsHeadsUpUpgrade() {}
+-    private VibeHeadsUpUpgrade() {}
 -
 -    static Decision evaluate(
 -            boolean gateEnabled,
@@ -182,7 +300,7 @@ index 92406e0a4cfe..000000000000
 -            return new Decision(false, null);
 -        }
 -        if (!ledgerHostInstalled) {
--            // Do not suppress heads-up or burn the marker if RamsLauncher is not installed.
+-            // Do not suppress heads-up or burn the marker if VibeLauncher is not installed.
 -            return new Decision(false, null);
 -        }
 -
@@ -196,104 +314,17 @@ index 92406e0a4cfe..000000000000
 -        return new Decision(/* recordMarker= */ true, null);
 -    }
 -}
-diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-index c001fc63b036..092c838298b2 100644
---- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-+++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-@@ -4553,49 +4553,58 @@ public class SettingsProvider extends ContentProvider {
-                 if (mUserId == UserHandle.USER_SYSTEM) {
-                     final SettingsState updatedGlobalSettings =
-                             getSettingsLocked(SETTINGS_TYPE_GLOBAL, mUserId, mDeviceId);
--                    maybeUpgradeRamsHeadsUpLocked(updatedGlobalSettings);
-+                    maybeRestoreRamsHeadsUpLocked(updatedGlobalSettings);
-                 }
-             }
- 
-             @SuppressWarnings("GuardedBy")
--            private void maybeUpgradeRamsHeadsUpLocked(
-+            private void maybeRestoreRamsHeadsUpLocked(
-                     @Nullable SettingsState globalSettings) {
--                if (globalSettings == null || mPackageManager == null) {
-+                if (globalSettings == null) {
-                     return;
-                 }
-                 final boolean gateEnabled = SystemProperties.getBoolean(
--                        RamsHeadsUpUpgrade.GATE_PROPERTY, false);
-+                        RamsHeadsUpRestoreUpgrade.GATE_PROPERTY, false);
-                 if (!gateEnabled) {
-                     return;
-                 }
- 
-                 final Setting markerSetting = globalSettings.getSettingLocked(
--                        RamsHeadsUpUpgrade.MARKER_SETTING);
--                final String markerValue =
-+                        RamsHeadsUpRestoreUpgrade.MARKER_SETTING);
-+                final String restoreMarkerValue =
-                         (markerSetting == null || markerSetting.isNull())
-                                 ? null
-                                 : markerSetting.getValue();
--                if (RamsHeadsUpUpgrade.MARKER_DONE.equals(markerValue)) {
-+                if (RamsHeadsUpRestoreUpgrade.MARKER_DONE.equals(restoreMarkerValue)) {
-                     return;
-                 }
- 
-+                final Setting legacyMarkerSetting = globalSettings.getSettingLocked(
-+                        RamsHeadsUpRestoreUpgrade.LEGACY_LEDGER_MARKER);
-+                final String legacyMarkerValue =
-+                        (legacyMarkerSetting == null || legacyMarkerSetting.isNull())
-+                                ? null
-+                                : legacyMarkerSetting.getValue();
-+
-                 final Setting headsUpSetting = globalSettings.getSettingLocked(
-                         Settings.Global.HEADS_UP_NOTIFICATIONS_ENABLED);
-                 final String currentHeadsUp =
-                         (headsUpSetting == null || headsUpSetting.isNull())
-                                 ? null
-                                 : headsUpSetting.getValue();
--                final boolean ledgerHostInstalled = isImePackageAvailableForUser(
--                        RamsHeadsUpUpgrade.LEDGER_HOST_PACKAGE, UserHandle.USER_SYSTEM);
- 
--                final RamsHeadsUpUpgrade.Decision decision = RamsHeadsUpUpgrade.evaluate(
--                        gateEnabled, markerValue, currentHeadsUp, ledgerHostInstalled);
-+                final RamsHeadsUpRestoreUpgrade.Decision decision =
-+                        RamsHeadsUpRestoreUpgrade.evaluate(
-+                                gateEnabled,
-+                                restoreMarkerValue,
-+                                legacyMarkerValue,
-+                                currentHeadsUp);
-                 if (decision.shouldWriteHeadsUp()) {
-                     Slog.i(
-                             LOG_TAG,
--                            "VibeOS upgrade: setting heads_up_notifications_enabled="
-+                            "VibeOS upgrade: restoring heads_up_notifications_enabled="
-                                     + decision.headsUpValue
--                                    + " for RamsOS Ledger");
-+                                    + " after removing Ledger");
-                     globalSettings.insertSettingLocked(
-                             Settings.Global.HEADS_UP_NOTIFICATIONS_ENABLED,
-                             decision.headsUpValue,
-@@ -4656,8 +4665,8 @@ public class SettingsProvider extends ContentProvider {
-                 }
-                 if (decision.recordMarker) {
-                     globalSettings.insertSettingLocked(
--                            RamsHeadsUpUpgrade.MARKER_SETTING,
--                            RamsHeadsUpUpgrade.MARKER_DONE,
-+                            RamsHeadsUpRestoreUpgrade.MARKER_SETTING,
-+                            RamsHeadsUpRestoreUpgrade.MARKER_DONE,
-                             null,
-                             true,
-                             SettingsState.SYSTEM_PACKAGE_NAME);
 diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
-index 79a44653e2a6..93e18e10adf0 100644
+index a3430ca71e5d..93e18e10adf0 100644
 --- a/services/core/java/com/android/server/notification/NotificationManagerService.java
 +++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
 @@ -1092,61 +1092,6 @@ public class NotificationManagerService extends SystemService {
                  Secure.DND_CONFIGS_MIGRATED, 1, userId);
      }
  
--    private void maybeUpgradeRamsLedgerListener() {
+-    private void maybeUpgradeVibeLedgerListener() {
 -        final boolean gateEnabled = SystemProperties.getBoolean(
--                RamsLedgerListenerUpgrade.GATE_PROPERTY, false);
+-                VibeLedgerListenerUpgrade.GATE_PROPERTY, false);
 -        if (!gateEnabled) {
 -            return;
 -        }
@@ -302,8 +333,8 @@ index 79a44653e2a6..93e18e10adf0 100644
 -        // already existed before the upgrade.
 -        mListeners.loadDefaultsFromConfig();
 -        final ComponentName targetComponent = new ComponentName(
--                RamsLedgerListenerUpgrade.LEDGER_PACKAGE,
--                RamsLedgerListenerUpgrade.LEDGER_SERVICE_CLASS);
+-                VibeLedgerListenerUpgrade.LEDGER_PACKAGE,
+-                VibeLedgerListenerUpgrade.LEDGER_SERVICE_CLASS);
 -        final boolean defaultPresent = mListeners.getDefaultComponents().contains(targetComponent);
 -        if (!defaultPresent) {
 -            return;
@@ -315,15 +346,15 @@ index 79a44653e2a6..93e18e10adf0 100644
 -            final boolean isProfile = isProfileUser(userInfo);
 -            final int markerValue = Secure.getIntForUser(
 -                    getContext().getContentResolver(),
--                    RamsLedgerListenerUpgrade.MARKER_SETTING,
+-                    VibeLedgerListenerUpgrade.MARKER_SETTING,
 -                    0,
 -                    userId);
 -            final boolean alreadyAllowed =
 -                    mListeners.getAllowedComponents(userId).contains(targetComponent);
 -            final boolean userSet = isNotificationListenerAccessUserSet(targetComponent, userId);
 -
--            final RamsLedgerListenerUpgrade.Decision decision =
--                    RamsLedgerListenerUpgrade.evaluate(
+-            final VibeLedgerListenerUpgrade.Decision decision =
+-                    VibeLedgerListenerUpgrade.evaluate(
 -                            gateEnabled,
 -                            markerValue,
 -                            isProfile,
@@ -331,7 +362,7 @@ index 79a44653e2a6..93e18e10adf0 100644
 -                            alreadyAllowed,
 -                            userSet);
 -            if (decision.grantListener) {
--                Slog.i(TAG, "VibeOS upgrade: granting RamsOS Ledger listener access for user "
+-                Slog.i(TAG, "VibeOS upgrade: granting VibeOS Ledger listener access for user "
 -                        + userId);
 -                setNotificationListenerAccessGrantedForUserInternal(
 -                        targetComponent, userId, /* granted= */ true, /* userSet= */ false);
@@ -339,8 +370,8 @@ index 79a44653e2a6..93e18e10adf0 100644
 -            if (decision.recordMarker) {
 -                Secure.putIntForUser(
 -                        getContext().getContentResolver(),
--                        RamsLedgerListenerUpgrade.MARKER_SETTING,
--                        RamsLedgerListenerUpgrade.MARKER_DONE,
+-                        VibeLedgerListenerUpgrade.MARKER_SETTING,
+-                        VibeLedgerListenerUpgrade.MARKER_DONE,
 -                        userId);
 -            }
 -        }
@@ -353,14 +384,14 @@ index 79a44653e2a6..93e18e10adf0 100644
                  migrateDefaultNAS();
              }
              migrateStatusBarIconSettings();
--            maybeUpgradeRamsLedgerListener();
+-            maybeUpgradeVibeLedgerListener();
              maybeShowInitialReviewPermissionsNotification();
  
              if (!refactorModesCode()) {
-diff --git a/services/core/java/com/android/server/notification/RamsLedgerListenerUpgrade.java b/services/core/java/com/android/server/notification/RamsLedgerListenerUpgrade.java
+diff --git a/services/core/java/com/android/server/notification/VibeLedgerListenerUpgrade.java b/services/core/java/com/android/server/notification/VibeLedgerListenerUpgrade.java
 deleted file mode 100644
-index 2812b36b227e..000000000000
---- a/services/core/java/com/android/server/notification/RamsLedgerListenerUpgrade.java
+index 98dfb72497e6..000000000000
+--- a/services/core/java/com/android/server/notification/VibeLedgerListenerUpgrade.java
 +++ /dev/null
 @@ -1,84 +0,0 @@
 -/*
@@ -382,7 +413,7 @@ index 2812b36b227e..000000000000
 -package com.android.server.notification;
 -
 -/**
-- * Pure decision logic for VibeOS gated one-time per-user RamsOS Ledger NotificationListener
+- * Pure decision logic for VibeOS gated one-time per-user VibeOS Ledger NotificationListener
 - * upgrade (P3.1).
 - *
 - * <p>On a clean boot, {@code NotificationManagerService.loadPolicyFile()} catches
@@ -398,14 +429,14 @@ index 2812b36b227e..000000000000
 - * ({@code userSet = false}) and record {@link #MARKER_SETTING} = {@code 1} so a user who later
 - * revokes listener access in Settings is never overridden.
 - */
--final class RamsLedgerListenerUpgrade {
--    static final String GATE_PROPERTY = "ro.vibeos.ui.rams";
--    static final String MARKER_SETTING = "vibeos_rams_ledger_listener_upgrade_v1";
+-final class VibeLedgerListenerUpgrade {
+-    static final String GATE_PROPERTY = "ro.vibeos.ui.vibe";
+-    static final String MARKER_SETTING = "vibeos_vibe_ledger_listener_upgrade_v1";
 -    static final int MARKER_DONE = 1;
 -
 -    static final String LEDGER_PACKAGE = "org.vibeos.launcher";
 -    static final String LEDGER_SERVICE_CLASS =
--            "org.vibeos.rams.ledger.LedgerNotificationService";
+-            "org.vibeos.ledger.LedgerNotificationService";
 -
 -    static final class Decision {
 -        final boolean grantListener;
@@ -417,7 +448,7 @@ index 2812b36b227e..000000000000
 -        }
 -    }
 -
--    private RamsLedgerListenerUpgrade() {}
+-    private VibeLedgerListenerUpgrade() {}
 -
 -    static Decision evaluate(
 -            boolean gateEnabled,
@@ -436,7 +467,7 @@ index 2812b36b227e..000000000000
 -            return new Decision(false, false);
 -        }
 -        if (!defaultComponentPresent) {
--            // Do not burn the marker if RamsLauncher LedgerNotificationService is not present.
+-            // Do not burn the marker if VibeLauncher LedgerNotificationService is not present.
 -            return new Decision(false, false);
 -        }
 -        if (alreadyAllowed || userSet) {

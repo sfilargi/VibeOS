@@ -9,13 +9,13 @@ package {
 
 android_library {
     name: "VibeOSMacanChargingUiLib",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     manifest: "ui-lib-manifest.xml",
     srcs: [
         "ui/**/*.kt",
     ],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
     ],
     sdk_version: "current",
     min_sdk_version: "35",
@@ -23,7 +23,7 @@ android_library {
 
 android_app {
     name: "VibeOSMacanCharging",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     srcs: [
         "src/**/*.java",
         "src/**/*.kt",
@@ -34,7 +34,7 @@ android_app {
     certificate: "platform",
     system_ext_specific: true,
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "VibeOSMacanChargingUiLib",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",

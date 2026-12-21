@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 prebuilt_etc {
-    name: "sysconfig-vibeos-rams.xml",
-    src: "sysconfig-vibeos-rams.xml",
-    filename: "sysconfig-vibeos-rams.xml",
+    name: "sysconfig-vibeos-vibe.xml",
+    src: "sysconfig-vibeos-vibe.xml",
+    filename: "sysconfig-vibeos-vibe.xml",
     system_ext_specific: true,
     relative_install_path: "sysconfig",
 }

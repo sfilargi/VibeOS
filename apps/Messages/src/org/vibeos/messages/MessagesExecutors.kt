@@ -9,13 +9,13 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
 /**
- * Serialized background executor for RamsMessages receivers, [RespondViaMessageService],
+ * Serialized background executor for VibeMessages receivers, [RespondViaMessageService],
  * and [PendingQueueJobService] so no ContentProvider, SQLite, or disk I/O runs on the main thread.
  */
 object MessagesExecutors {
 
     private val defaultExecutor: Executor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "RamsMessages-IO").apply { isDaemon = true }
+        Thread(runnable, "VibeMessages-IO").apply { isDaemon = true }
     }
 
     /** Optional override for deterministic host/Robolectric tests. */

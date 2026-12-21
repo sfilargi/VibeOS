@@ -46,7 +46,7 @@ data class ClearVoiceUiState(
 
 /**
  * Settings > Sound & vibration > "Clear Voice" and Settings > Privacy > "Clear Voice"
- * rendered on the VibeOS v5 Compose design system (`RamsDesignSystem`, zero Material).
+ * rendered on the VibeOS v5 Compose design system (`VibeDesignSystem`, zero Material).
  *
  * Follows `SetLocation` / `SetSound` (`ListScreen` + `ScreenHeader` + switch row +
  * `ListRow`/`RowValue` status + `S187` 13 sp / 1.45 em muted footnote).

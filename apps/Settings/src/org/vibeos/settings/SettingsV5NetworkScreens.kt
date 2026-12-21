@@ -54,7 +54,7 @@ import com.vibeos.ui.theme.vibeTextStyle
  * Native VibeOS v5 VPN, Private DNS, Data Saver, Mobile/SIM/APN, Cast, Printing, and NFC
  * Settings screens (`v36-native-network`).
  *
- * Built strictly from existing VibeOS v5 components (`RamsDesignSystem` / `SettingsV5Parts`),
+ * Built strictly from existing VibeOS v5 components (`VibeDesignSystem` / `SettingsV5Parts`),
  * zero Material components, zero fake/embedded keyboards.
  */
 

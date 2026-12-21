@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.update
 
 /**
  * Control bridge from the in-call UI / notification actions back to the bound
- * [RamsInCallService] (or a test fake in host/Robolectric tests).
+ * [VibeInCallService] (or a test fake in host/Robolectric tests).
  */
 interface CallControlDelegate {
     fun answer()
@@ -29,7 +29,7 @@ interface CallControlDelegate {
 }
 
 /**
- * Shared in-process state repository between [RamsInCallService], [InCallActivity],
+ * Shared in-process state repository between [VibeInCallService], [InCallActivity],
  * and [CallActionReceiver].
  *
  * Holds no static Android Context references, keeping all state immutable and safe across

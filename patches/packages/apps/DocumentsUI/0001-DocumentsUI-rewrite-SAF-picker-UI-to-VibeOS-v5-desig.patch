@@ -11,7 +11,7 @@ surfaces, cream #F4ECDB text and 1.5 dp outlines, orange #F26B1F accent,
 
 Preserves all Storage Access Framework contracts (ACTION_OPEN_DOCUMENT,
 ACTION_CREATE_DOCUMENT, ACTION_OPEN_DOCUMENT_TREE, ACTION_GET_CONTENT) and
-remains compatible with VibeOSRamsDocumentsUIRes.
+remains compatible with VibeOSDocumentsUIRes.
 
 References:
 - vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt

@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsMessages formatting, OTP extraction, automated
+# Pure-JVM host unit tests for VibeMessages formatting, OTP extraction, automated
 # sender classification, URI parsing, and OMA MMS PDU codec.
 set -euo pipefail
 

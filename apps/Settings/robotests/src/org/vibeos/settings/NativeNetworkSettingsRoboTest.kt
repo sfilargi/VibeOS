@@ -28,7 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
@@ -42,7 +42,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 class NativeNetworkSettingsRoboTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private class FakeNetworkBridge : NetworkPlatformBridge {
         var throwOnWifiOp: Throwable? = null
@@ -998,8 +998,8 @@ class NativeNetworkSettingsRoboTest {
                     content()
                 }
             }
-            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             assertEquals(Color.BLACK, bmp.getPixel(12, 1400))
             bmp.recycle()
         }

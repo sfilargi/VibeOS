@@ -11,7 +11,7 @@ import org.vibeos.launcher.LauncherCatalogSpec
 
 /**
  * Pure-Kotlin workspace model, grid layout engine, folder rules, and first-run seeding
- * for RamsLauncher's free-placement home screen.
+ * for VibeLauncher's free-placement home screen.
  *
  * Ports AOSP Launcher3's `LauncherSettings.Favorites` schema
  * (`packages/apps/Launcher3/src/com/android/launcher3/LauncherSettings.java:63-360`),

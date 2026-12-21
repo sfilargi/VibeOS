@@ -5,7 +5,7 @@ Subject: [PATCH] ContactsPicker: rewrite UI to VibeOS v5 design system
 
 Replace dynamic light/dark Material Expressive styling across ContactsPicker
 with VibeOS v5 tokens and components from vendor/vibeos/ui/design
-(RamsDesignSystem): pure black surfaces, cream #F4ECDB content and 1.5 dp
+(VibeDesignSystem): pure black surfaces, cream #F4ECDB content and 1.5 dp
 outlines, orange #F26B1F accents, Inter typography, VibePressIndication
 without Material ripples, and dark translucent activity window chrome.
 
@@ -39,14 +39,14 @@ Change-Id: Ia7163f0c680870b361f08adfdb842831985eff49
  18 files changed, 454 insertions(+), 185 deletions(-)
 
 diff --git a/Android.bp b/Android.bp
-index b1f03a8..29c5899 100644
+index b1f03a8..1ac4d30 100644
 --- a/Android.bp
 +++ b/Android.bp
 @@ -48,6 +48,7 @@ android_library {
          "androidx.exifinterface_exifinterface",
          "androidx.room_room-runtime",
          "androidx.room_room-ktx",
-+        "RamsDesignSystem",
++        "VibeDesignSystem",
          "contactspicker_aconfig_flags_java_lib",
          "glide-prebuilt",
          "glide-ktx-prebuilt",

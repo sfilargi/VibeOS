@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
  * via memory-mapped [FileChannel] (zero Java heap pressure even for state-scale graphs).
  *
  * Computes quickest-first candidate routes (primary + distinct alternative when available)
- * and turns edge chains into RamsOS turn-by-turn directions.
+ * and turns edge chains into VibeOS turn-by-turn directions.
  */
 class OfflineRouter(file: File) : Closeable {
 
@@ -446,7 +446,7 @@ class OfflineRouter(file: File) : Closeable {
             12.5, // rail
         )
 
-        /** Pure-JVM turn-by-turn builder converting edges & road names into clear RamsOS steps. */
+        /** Pure-JVM turn-by-turn builder converting edges & road names into clear VibeOS steps. */
         fun buildTurnByTurnSteps(
             points: List<GeoPoint>,
             edgeNames: List<String>,

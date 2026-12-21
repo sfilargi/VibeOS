@@ -1,8 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsAppStore: RFC 8259 JSON parser, F-Droid signed entry.jar
+# Pure-JVM host unit tests for VibeAppStore: RFC 8259 JSON parser, F-Droid signed entry.jar
 # verification (real keytool + jarsigner), Index v2 parsing, A-to-Z search, permission-delta
-# update hold policy, and RamsOS formatting.
+# update hold policy, and VibeOS formatting.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

@@ -28,7 +28,7 @@ import org.vibeos.launcher.quickstep.QuickStepController
  * Fallback Recents activity declared in framework `config_recentsComponentName`
  * (`org.vibeos.launcher/org.vibeos.launcher.recents.RecentsActivity`).
  *
- * When RamsLauncher holds `ROLE_HOME` (default VibeOS), Recents is hosted directly inside
+ * When VibeLauncher holds `ROLE_HOME` (default VibeOS), Recents is hosted directly inside
  * [org.vibeos.launcher.MainActivity] with zero window switch. When a user selects a third-party
  * Home app, WM Shell launches this activity (`ACTIVITY_TYPE_RECENTS`) over the system wallpaper
  * with the same VibeOS v5 Recents UI.
@@ -141,6 +141,6 @@ class RecentsActivity : ComponentActivity(), FallbackRecentsHostCallbacks {
     override fun getDecorView(): View? = window?.decorView
 
     companion object {
-        private const val TAG = "RamsRecentsActivity"
+        private const val TAG = "VibeRecentsActivity"
     }
 }

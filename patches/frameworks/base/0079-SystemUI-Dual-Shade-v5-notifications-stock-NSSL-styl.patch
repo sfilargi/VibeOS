@@ -4,24 +4,24 @@ Date: Sun, 20 Dec 2026 14:53:53 -0800
 Subject: [PATCH] SystemUI: Dual Shade v5 notifications, stock NSSL styling,
  and real lockscreen counts
 
-Remove the RamsOS Ledger suppression in SceneWindowRootViewBinder so AOSP's real
+Remove the VibeOS Ledger suppression in SceneWindowRootViewBinder so AOSP's real
 NotificationStackScrollLayout (RemoteViews, groups, bundling, inline reply,
 actions, snooze, guts, swipe-to-dismiss, heads-up, and media) runs natively in
 VibeOS v5's dark outlined style on AOSP Dual Shade:
 
-- Dual Shade split: RamsStatusBarHost routes left-half pull/tap to
+- Dual Shade split: VibeStatusBarHost routes left-half pull/tap to
   expandNotificationsShade and right-half to expandQuickSettingsShade
-  (RamsControlsHost stays Control center on the right half), matching AOSP
+  (VibeControlsHost stays Control center on the right half), matching AOSP
   Dual Shade split semantics (config_invocationGestureSplitRatio).
 - Notifications shade: NotificationsShadeOverlay mounts AOSP's
   ScrollingNotificationPanel on a pure #000000 canvas, while
-  RamsNotificationsShadeHost mounts floating opaque haloed top header and
+  VibeNotificationsShadeHost mounts floating opaque haloed top header and
   bottom Manage / Clear all pills above SharedNotificationContainer (suppressing
   the duplicate scrolling FooterView in NotificationListViewBinder).
 - Card styling: ActivatableNotificationView and NotificationBackgroundView apply
   pure black #000000 fill, CSS-snapped 1.5 dp #F4ECDB cream outline, zero blur,
-  and zero fake shadow when RamsUiConfig is enabled.
-- Lock screen: RamsLockscreenHost replaces Ledger counts with integer-only
+  and zero fake shadow when VibeUiConfig is enabled.
+- Lock screen: VibeLockscreenHost replaces Ledger counts with integer-only
   ActiveNotificationsInteractor counts, and LockscreenContent mounts AOSP's
   real LockscreenElementKeys.Notifications.Stack in the vertical band between
   the lock glance and the UDFPS ring.
@@ -30,19 +30,19 @@ Change-Id: I190b63bdca7973c405a5acbf0403ce585525e67a
 ---
  .../ui/composable/LockscreenContent.kt        |  25 +-
  .../composable/NotificationsShadeOverlay.kt   | 100 ++++++-
- .../android/systemui/rams/RamsControlsHost.kt |   6 +-
- .../systemui/rams/RamsLockscreenHost.kt       |  73 ++++-
- .../rams/RamsNotificationsShadeHost.kt        | 267 ++++++++++++++++++
- .../systemui/rams/RamsStatusBarHost.kt        |  10 +-
  .../ui/view/SceneWindowRootViewBinder.kt      |  21 +-
  .../row/ActivatableNotificationView.java      |  16 +-
  .../row/NotificationBackgroundView.java       |  29 +-
  .../viewbinder/NotificationListViewBinder.kt  |  18 +-
+ .../android/systemui/vibe/VibeControlsHost.kt |   6 +-
+ .../systemui/vibe/VibeLockscreenHost.kt       |  73 ++++-
+ .../vibe/VibeNotificationsShadeHost.kt        | 267 ++++++++++++++++++
+ .../systemui/vibe/VibeStatusBarHost.kt        |  10 +-
  10 files changed, 526 insertions(+), 39 deletions(-)
- create mode 100644 packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt
+ create mode 100644 packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationsShadeHost.kt
 
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
-index d6455866cd08..07535ca393cf 100644
+index 9cfae97400db..9d62c075c026 100644
 --- a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
 +++ b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
 @@ -21,7 +21,11 @@ import androidx.annotation.VisibleForTesting
@@ -58,20 +58,20 @@ index d6455866cd08..07535ca393cf 100644
  import androidx.compose.runtime.LaunchedEffect
  import androidx.compose.runtime.getValue
 @@ -167,11 +171,11 @@ class LockscreenContent(
-             ramsLockscreenHost != null &&
-                 com.android.systemui.rams.RamsUiConfig.isEnabled(LocalContext.current)
+             vibeLockscreenHost != null &&
+                 com.android.systemui.vibe.VibeUiConfig.isEnabled(LocalContext.current)
          ) {
--            ramsLockscreenHost
+-            vibeLockscreenHost
 -                .get()
 -                .Content(
-+            val host = ramsLockscreenHost.get()
++            val host = vibeLockscreenHost.get()
 +            Box(modifier = modifier.fillMaxSize()) {
 +                host.Content(
                      modifier =
 -                        modifier
 +                        Modifier.fillMaxSize()
                              // The lock screen elements' key, so the scene transitions (fades
-                             // on unlock) apply to the RamsOS lock screen as they do to the
+                             // on unlock) apply to the VibeOS lock screen as they do to the
                              // stock one's LockscreenElement(Root).
 @@ -182,6 +186,19 @@ class LockscreenContent(
                              }
@@ -94,7 +94,7 @@ index d6455866cd08..07535ca393cf 100644
              with(lockscreenElements) {
                  LockscreenElement(
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt b/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt
-index 8d5d74531345..c8ad8a5c175d 100644
+index 911a8e148874..447696b71481 100644
 --- a/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt
 +++ b/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt
 @@ -16,16 +16,22 @@
@@ -136,18 +136,18 @@ index 8d5d74531345..c8ad8a5c175d 100644
      private val stackScrollView: Lazy<NotificationScrollView>,
      private val jankMonitor: InteractionJankMonitor,
      private val lockscreenElements: LockscreenElements,
--    private val ramsControlsHost: Lazy<com.android.systemui.rams.RamsControlsHost>,
+-    private val vibeControlsHost: Lazy<com.android.systemui.vibe.VibeControlsHost>,
 -) : Overlay {
-+    private val ramsNotificationsShadeHost:
-+        Lazy<com.android.systemui.rams.RamsNotificationsShadeHost> =
-+        Lazy { error("ramsNotificationsShadeHost not provided") },
-+) : Overlay, com.android.systemui.rams.RamsNotificationsShadeChromeProvider {
++    private val vibeNotificationsShadeHost:
++        Lazy<com.android.systemui.vibe.VibeNotificationsShadeHost> =
++        Lazy { error("vibeNotificationsShadeHost not provided") },
++) : Overlay, com.android.systemui.vibe.VibeNotificationsShadeChromeProvider {
      override val key = Overlays.NotificationsShade
  
 +    override fun createChromeOverlayView(
 +        context: Context,
 +        windowInsets: State<WindowInsets?>,
-+    ): View = ramsNotificationsShadeHost.get().createChromeOverlayView(context, windowInsets)
++    ): View = vibeNotificationsShadeHost.get().createChromeOverlayView(context, windowInsets)
 +
      private val actionsViewModel: NotificationsShadeOverlayActionsViewModel by lazy {
          actionsViewModelFactory.create()
@@ -156,12 +156,12 @@ index 8d5d74531345..c8ad8a5c175d 100644
  
      @Composable
      override fun ContentScope.Content(modifier: Modifier) {
--        if (com.android.systemui.rams.RamsUiConfig.isEnabled(LocalContext.current)) {
--            ramsControlsHost.get().Content(modifier = modifier)
+-        if (com.android.systemui.vibe.VibeUiConfig.isEnabled(LocalContext.current)) {
+-            vibeControlsHost.get().Content(modifier = modifier)
 -            return
 -        }
 -
-+        val isRamsUi = com.android.systemui.rams.RamsUiConfig.isEnabled(LocalContext.current)
++        val isVibeUi = com.android.systemui.vibe.VibeUiConfig.isEnabled(LocalContext.current)
          val isFullWidth = ShadeDimens.IsFullWidth
          val shadeDimensions =
              if (Flags.unifiedShadeDimensions()) ShadeDimens.Notifications else null
@@ -169,15 +169,15 @@ index 8d5d74531345..c8ad8a5c175d 100644
  
          LaunchedEffectWithLifecycle(Unit) { viewModel.detectIsShadeTouchable() }
  
-+        if (isRamsUi) {
++        if (isVibeUi) {
 +            val density = LocalDensity.current
 +            val statusBarExtraDp =
 +                with(density) { (viewModel.statusBarHeightPx.toDp() - 40.dp).coerceAtLeast(0.dp) }
 +            val topPaddingDp =
-+                com.android.systemui.rams.RamsNotificationsShadeHost.STACK_TOP_PADDING_DP +
++                com.android.systemui.vibe.VibeNotificationsShadeHost.STACK_TOP_PADDING_DP +
 +                    statusBarExtraDp
 +            val bottomPaddingDp =
-+                com.android.systemui.rams.RamsNotificationsShadeHost.STACK_BOTTOM_PADDING_DP
++                com.android.systemui.vibe.VibeNotificationsShadeHost.STACK_BOTTOM_PADDING_DP
 +            val accessibilityTitle = stringResource(R.string.accessibility_desc_notification_shade)
 +            val stackScrollView = stackScrollView.get()
 +
@@ -219,7 +219,7 @@ index 8d5d74531345..c8ad8a5c175d 100644
 +                            )
 +                        }
 +
-+                        ramsNotificationsShadeHost
++                        vibeNotificationsShadeHost
 +                            .get()
 +                            .EmptyShadeContent(modifier = Modifier.fillMaxWidth())
 +
@@ -245,27 +245,185 @@ index 8d5d74531345..c8ad8a5c175d 100644
          val targetBlurRadiusPx: Float by
              remember(layoutState) {
                  derivedStateOf { viewModel.calculateTargetBlurRadius(layoutState.transitionState) }
-diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
-index f60c80102b25..5c8fe6df943a 100644
---- a/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
-+++ b/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
-@@ -56,9 +56,9 @@ import org.vibeos.rams.systemui.controls.TorchUnavailableReason
+diff --git a/packages/SystemUI/src/com/android/systemui/scene/ui/view/SceneWindowRootViewBinder.kt b/packages/SystemUI/src/com/android/systemui/scene/ui/view/SceneWindowRootViewBinder.kt
+index 9fa8632de03e..902122c8eafc 100644
+--- a/packages/SystemUI/src/com/android/systemui/scene/ui/view/SceneWindowRootViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/scene/ui/view/SceneWindowRootViewBinder.kt
+@@ -189,13 +189,6 @@ object SceneWindowRootViewBinder {
+                         sharedNotificationContainer
+                     )
+                     view.addView(sharedNotificationContainer)
+-                    if (com.android.systemui.vibe.VibeUiConfig.isEnabled(view.context)) {
+-                        // VibeOS routes notifications to Ledger; suppress stock NSSL cards over
+-                        // Lockscreen and Controls while keeping fullScreenIntent calls/alarms intact.
+-                        sharedNotificationContainer.isVisible = false
+-                        sharedNotificationContainer.importantForAccessibility =
+-                            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+-                    }
+                     // Reset any margins in case the sharedNotificationContainer still holds
+                     // non-zero margins from its time as a child of legacyView.
+                     val marginLayoutParams =
+@@ -207,6 +200,20 @@ object SceneWindowRootViewBinder {
+                         bottomMargin = 0
+                     }
+ 
++                    if (com.android.systemui.vibe.VibeUiConfig.isEnabled(view.context)) {
++                        val notificationsOverlay =
++                            unsortedOverlayByKey[Overlays.NotificationsShade]
++                                as? com.android.systemui.vibe.VibeNotificationsShadeChromeProvider
++                        if (notificationsOverlay != null) {
++                            view.addView(
++                                notificationsOverlay.createChromeOverlayView(
++                                    context = view.context,
++                                    windowInsets = windowInsets,
++                                )
++                            )
++                        }
++                    }
++
+                     if (enableDualShadeEducationalTooltips(view.context)) {
+                         view.addView(
+                             createDualShadeEducationalTooltipsView(
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java
+index 5b460de2e56f..16c898db3236 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java
+@@ -161,9 +161,16 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView
+     }
+ 
+     protected void updateColors() {
+-        mNormalColor = SurfaceEffectColors.surfaceEffect1(getContext());
+-        mOpaqueColor = mContext.getColor(
+-                com.android.internal.R.color.materialColorSurfaceContainer);
++        if (com.android.systemui.vibe.VibeUiConfig.isEnabled(mContext)) {
++            mNormalColor = org.vibeos.systemui.notifications.VibeNotificationsStyle
++                    .CARD_BACKGROUND_ARGB;
++            mOpaqueColor = org.vibeos.systemui.notifications.VibeNotificationsStyle
++                    .CARD_BACKGROUND_ARGB;
++        } else {
++            mNormalColor = SurfaceEffectColors.surfaceEffect1(getContext());
++            mOpaqueColor = mContext.getColor(
++                    com.android.internal.R.color.materialColorSurfaceContainer);
++        }
+         mTintedRippleColor = mContext.getColor(
+                 R.color.notification_ripple_tinted_color);
+         mNormalRippleColor = mContext.getColor(
+@@ -819,6 +826,9 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView
+     @Override
+     public void setFakeShadowIntensity(float shadowIntensity, float outlineAlpha, int shadowYEnd,
+             int outlineTranslation) {
++        if (com.android.systemui.vibe.VibeUiConfig.isEnabled(mContext)) {
++            shadowIntensity = 0.0f;
++        }
+         boolean hiddenBefore = mShadowHidden;
+         mShadowHidden = shadowIntensity == 0.0f;
+         if (!mShadowHidden || !hiddenBefore) {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
+index 442c3ad648cf..c2465e1e26ab 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
+@@ -119,7 +119,9 @@ public class NotificationBackgroundView extends View implements Dumpable,
+                 R.color.notification_state_color_light);
+         mDarkColoredStatefulColors = getResources().getColorStateList(
+                 R.color.notification_state_color_dark);
+-        mNormalColor = SurfaceEffectColors.surfaceEffect1(getContext());
++        mNormalColor = com.android.systemui.vibe.VibeUiConfig.isEnabled(getContext())
++                ? org.vibeos.systemui.notifications.VibeNotificationsStyle.CARD_BACKGROUND_ARGB
++                : SurfaceEffectColors.surfaceEffect1(getContext());
+         mBlurRadius = getResources().getDimensionPixelSize(
+                 R.dimen.notification_background_blur_radius);
+     }
+@@ -322,6 +324,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
+     }
+ 
+     public void setShouldBlurBehind(boolean shouldBlurBehind) {
++        if (com.android.systemui.vibe.VibeUiConfig.isEnabled(mContext)) {
++            mShouldBlurBehind = false;
++            return;
++        }
+         if (!isLockscreenBlurForNotificationsEnabled() || mShouldBlurBehind == shouldBlurBehind) {
+             return;
+         }
+@@ -427,8 +433,25 @@ public class NotificationBackgroundView extends View implements Dumpable,
+ 
+     public void setTint(int tintColor) {
+         Drawable baseLayer = getBaseBackgroundLayer();
+-        ((GradientDrawable) baseLayer.mutate()).setColor(tintColor);
+-        mTintColor = tintColor;
++        GradientDrawable gradient = (GradientDrawable) baseLayer.mutate();
++        if (com.android.systemui.vibe.VibeUiConfig.isEnabled(mContext)) {
++            final int bg = org.vibeos.systemui.notifications.VibeNotificationsStyle
++                    .CARD_BACKGROUND_ARGB;
++            final int strokePx = org.vibeos.systemui.notifications.VibeNotificationsStyle
++                    .snappedOutlinePx(
++                            getResources().getDisplayMetrics().density,
++                            org.vibeos.systemui.notifications.VibeNotificationsStyle
++                                    .CARD_OUTLINE_WIDTH_DP);
++            gradient.setColor(bg);
++            gradient.setStroke(
++                    strokePx,
++                    org.vibeos.systemui.notifications.VibeNotificationsStyle
++                            .CARD_OUTLINE_ARGB);
++            mTintColor = bg;
++        } else {
++            gradient.setColor(tintColor);
++            mTintColor = tintColor;
++        }
+         setStatefulColors();
+         invalidate();
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewbinder/NotificationListViewBinder.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewbinder/NotificationListViewBinder.kt
+index 2ae65734492f..b1abcfc6ca3b 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewbinder/NotificationListViewBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewbinder/NotificationListViewBinder.kt
+@@ -254,12 +254,22 @@ constructor(
+                 }
+             }
+             launch {
++                val hideForVibeShade =
++                    com.android.systemui.vibe.VibeUiConfig.isEnabled(parentView.context)
+                 viewModel.shouldShowFooterView.collect { animatedVisibility ->
+-                    footerView.setVisible(
+-                        /* visible = */ animatedVisibility.value,
+-                        /* animate = */ animatedVisibility.isAnimating,
+-                    ) {
++                    if (hideForVibeShade) {
++                        // VibeOS v5 mounts floating opaque haloed "Manage" / "Clear all" pills
++                        // above SharedNotificationContainer, so suppress AOSP's scrolling footer
++                        // to avoid duplicate controls.
++                        footerView.setVisible(/* visible = */ false, /* animate = */ false)
+                         animatedVisibility.stopAnimating()
++                    } else {
++                        footerView.setVisible(
++                            /* visible = */ animatedVisibility.value,
++                            /* animate = */ animatedVisibility.isAnimating,
++                        ) {
++                            animatedVisibility.stopAnimating()
++                        }
+                     }
+                 }
+             }
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeControlsHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeControlsHost.kt
+index 3a84804762cc..ecc8590e6d49 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeControlsHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeControlsHost.kt
+@@ -56,9 +56,9 @@ import org.vibeos.systemui.controls.TorchUnavailableReason
   * Bridges SystemUI's brightness, auto-brightness (`SystemSettings` + `UserTracker`), media volume
   * (`VolumeDialogStateInteractor` + `VolumeDialogController`), flashlight (`FlashlightInteractor`),
   * zen mode, flight mode (`AirplaneModeInteractor`), activity starter, and shade interactors into
-- * [LiveRamsControlsSheet] when `R.bool.config_vibeosRamsUiEnabled` is true. Mounted across
+- * [LiveVibeControlsSheet] when `R.bool.config_vibeosVibeUiEnabled` is true. Mounted across
 - * `QuickSettingsScene`, `ShadeScene`, `QuickSettingsShadeOverlay`, and `NotificationsShadeOverlay`
-- * so every pull-down or Controls button opens the single RamsOS sheet.
-+ * [LiveRamsControlsSheet] when `R.bool.config_vibeosRamsUiEnabled` is true. Mounted as Control
+- * so every pull-down or Controls button opens the single VibeOS sheet.
++ * [LiveVibeControlsSheet] when `R.bool.config_vibeosVibeUiEnabled` is true. Mounted as Control
 + * center in `QuickSettingsShadeOverlay` (top-right half in Dual Shade) as well as fallback
 + * `QuickSettingsScene` / `ShadeScene`.
   */
  @SysUISingleton
- class RamsControlsHost
-diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt
-index fe5d538e0f6d..7931a2d5f9e4 100644
---- a/packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt
-+++ b/packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt
+ class VibeControlsHost
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
+index bf9d7ba6130c..73e0fbb798d4 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
 @@ -30,25 +30,30 @@ import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor
  import com.android.systemui.flashlight.domain.interactor.FlashlightInteractor
  import com.android.systemui.flashlight.shared.model.FlashlightModel
@@ -281,27 +439,27 @@ index fe5d538e0f6d..7931a2d5f9e4 100644
  import dagger.Lazy
  import java.util.concurrent.Executor
  import javax.inject.Inject
- import org.vibeos.rams.systemui.keyguard.LiveRamsLockscreen
- import org.vibeos.rams.systemui.keyguard.RamsLockscreenBridgeState
-+import org.vibeos.rams.systemui.keyguard.RamsLockscreenNotificationCounts
- import org.vibeos.rams.systemui.keyguard.UdfpsLockState
- import org.vibeos.rams.systemui.keyguard.UdfpsSensorPixels
+ import org.vibeos.systemui.keyguard.LiveVibeLockscreen
+ import org.vibeos.systemui.keyguard.VibeLockscreenBridgeState
++import org.vibeos.systemui.keyguard.VibeLockscreenNotificationCounts
+ import org.vibeos.systemui.keyguard.UdfpsLockState
+ import org.vibeos.systemui.keyguard.UdfpsSensorPixels
  
  /**
 - * Bridges SystemUI's keyguard, ultrasonic UDFPS (`DECISION-8 = B`: single 8 dp unlit ink ring while
 - * armed, no icon/ripple), flashlight, and secure-camera occlusion (`Scenes.Occluded`) interactors
-- * into [LiveRamsLockscreen] when `R.bool.config_vibeosRamsUiEnabled` is true.
+- * into [LiveVibeLockscreen] when `R.bool.config_vibeosVibeUiEnabled` is true.
 + * Bridges SystemUI's keyguard, ultrasonic UDFPS, flashlight, secure-camera occlusion
 + * (`Scenes.Occluded`), and real `ActiveNotificationsInteractor` pipeline counts into
-+ * [LiveRamsLockscreen] when `R.bool.config_vibeosRamsUiEnabled` is true.
++ * [LiveVibeLockscreen] when `R.bool.config_vibeosVibeUiEnabled` is true.
   *
 - * Strictly Direct-Boot safe: delegates `Next` calendar gating and RAM-only BFU `Ledger` count
-- * queries to `RamsLockscreenController` and `LedgerCountProvider`.
-+ * Strictly Direct-Boot safe: delegates `Next` calendar gating to `RamsLockscreenController`
-+ * and passes only integer notification counts (zero PII) into [LiveRamsLockscreen].
+- * queries to `VibeLockscreenController` and `LedgerCountProvider`.
++ * Strictly Direct-Boot safe: delegates `Next` calendar gating to `VibeLockscreenController`
++ * and passes only integer notification counts (zero PII) into [LiveVibeLockscreen].
   */
  @SysUISingleton
- class RamsLockscreenHost
+ class VibeLockscreenHost
 @@ -62,6 +67,7 @@ constructor(
      private val sceneInteractor: Lazy<SceneInteractor>,
      private val devicePolicyManager: DevicePolicyManager,
@@ -361,11 +519,11 @@ index fe5d538e0f6d..7931a2d5f9e4 100644
 +    }
 +
      private companion object {
-         private const val TAG = "RamsLockscreenHost"
+         private const val TAG = "VibeLockscreenHost"
 +
 +        private fun computeNotificationCounts(
 +            notifications: Collection<ActiveNotificationModel>
-+        ): RamsLockscreenNotificationCounts {
++        ): VibeLockscreenNotificationCounts {
 +            var missedCalls = 0
 +            var messages = 0
 +            var other = 0
@@ -381,7 +539,7 @@ index fe5d538e0f6d..7931a2d5f9e4 100644
 +                    else -> other++
 +                }
 +            }
-+            return RamsLockscreenNotificationCounts(
++            return VibeLockscreenNotificationCounts(
 +                missedCalls = missedCalls,
 +                messages = messages,
 +                other = other,
@@ -389,18 +547,18 @@ index fe5d538e0f6d..7931a2d5f9e4 100644
 +        }
      }
  }
-diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationsShadeHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationsShadeHost.kt
 new file mode 100644
-index 000000000000..c418ff123b42
+index 000000000000..b52058315324
 --- /dev/null
-+++ b/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationsShadeHost.kt
 @@ -0,0 +1,267 @@
 +/*
 + * Copyright (C) 2026 The VibeOS Project
 + * SPDX-License-Identifier: Apache-2.0
 + */
 +
-+package com.android.systemui.rams
++package com.android.systemui.vibe
 +
 +import android.content.Context
 +import android.content.Intent
@@ -442,12 +600,12 @@ index 000000000000..c418ff123b42
 +import java.time.LocalDateTime
 +import javax.inject.Inject
 +import kotlinx.coroutines.delay
-+import org.vibeos.rams.systemui.controls.formatPanelDate
-+import org.vibeos.rams.systemui.controls.formatPanelTime
-+import org.vibeos.rams.systemui.notifications.VibeNotificationsEmptyShade
-+import org.vibeos.rams.systemui.notifications.VibeNotificationsShadeFooter
-+import org.vibeos.rams.systemui.notifications.VibeNotificationsShadeHeader
-+import org.vibeos.rams.systemui.notifications.VibeNotificationsStyle
++import org.vibeos.systemui.controls.formatPanelDate
++import org.vibeos.systemui.controls.formatPanelTime
++import org.vibeos.systemui.notifications.VibeNotificationsEmptyShade
++import org.vibeos.systemui.notifications.VibeNotificationsShadeFooter
++import org.vibeos.systemui.notifications.VibeNotificationsShadeHeader
++import org.vibeos.systemui.notifications.VibeNotificationsStyle
 +
 +/**
 + * Implemented by [com.android.systemui.notifications.ui.composable.NotificationsShadeOverlay]
@@ -455,7 +613,7 @@ index 000000000000..c418ff123b42
 + * VibeOS v5 header and bottom pills directly above `SharedNotificationContainer` (and below
 + * the bouncer) without changing `SceneWindowRootView.init` signatures.
 + */
-+interface RamsNotificationsShadeChromeProvider {
++interface VibeNotificationsShadeChromeProvider {
 +    fun createChromeOverlayView(
 +        context: Context,
 +        windowInsets: State<WindowInsets?>,
@@ -465,14 +623,14 @@ index 000000000000..c418ff123b42
 +/**
 + * Hosts the VibeOS v5 Notifications Shade floating chrome (opaque haloed top header + bottom
 + * `"Manage"` and `"Clear all"` pills) above AOSP's real `NotificationStackScrollLayout` when
-+ * `R.bool.config_vibeosRamsUiEnabled` is true.
++ * `R.bool.config_vibeosVibeUiEnabled` is true.
 + *
 + * Keeps all real AOSP notification behaviour (RemoteViews, groups, bundling, inline reply,
 + * actions, snooze, guts, swipe-to-dismiss, media) while matching VibeOS v5 visuals and
 + * VibeOS v5's floating Manage / Clear all strip over AOSP Dual Shade.
 + */
 +@SysUISingleton
-+class RamsNotificationsShadeHost
++class VibeNotificationsShadeHost
 +@Inject
 +constructor(
 +    private val shadeInteractor: Lazy<ShadeInteractor>,
@@ -617,7 +775,7 @@ index 000000000000..c418ff123b42
 +                }
 +            }
 +
-+        return object : TouchLoggingViewWrapper(context, "RamsNotificationsShadeChrome") {
++        return object : TouchLoggingViewWrapper(context, "VibeNotificationsShadeChrome") {
 +                private var trackingTouch = false
 +
 +                override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -662,188 +820,30 @@ index 000000000000..c418ff123b42
 +        val STACK_BOTTOM_PADDING_DP = VibeNotificationsStyle.STACK_BOTTOM_PADDING_DP.dp
 +    }
 +}
-diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsStatusBarHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsStatusBarHost.kt
-index 877fac939736..9058ae787f0c 100644
---- a/packages/SystemUI/src/com/android/systemui/rams/RamsStatusBarHost.kt
-+++ b/packages/SystemUI/src/com/android/systemui/rams/RamsStatusBarHost.kt
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeStatusBarHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeStatusBarHost.kt
+index 868d380c7059..4e10d6c9b46e 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeStatusBarHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeStatusBarHost.kt
 @@ -165,11 +165,17 @@ constructor(
              textColor = surfaceColors.primaryText,
              quietColor = surfaceColors.secondaryText,
              textShadow = surfaceColors.textShadow,
 +            onOpenNotifications = {
-+                shadeInteractor.get().expandNotificationsShade("RamsStatusLine tap left")
++                shadeInteractor.get().expandNotificationsShade("VibeStatusLine tap left")
 +            },
 +            onPullDownNotifications = {
-+                shadeInteractor.get().expandNotificationsShade("RamsStatusLine pull left")
++                shadeInteractor.get().expandNotificationsShade("VibeStatusLine pull left")
 +            },
              onOpenControls = {
--                shadeInteractor.get().expandQuickSettingsShade("RamsStatusLine tap")
-+                shadeInteractor.get().expandQuickSettingsShade("RamsStatusLine tap right")
+-                shadeInteractor.get().expandQuickSettingsShade("VibeStatusLine tap")
++                shadeInteractor.get().expandQuickSettingsShade("VibeStatusLine tap right")
              },
              onPullDownControls = {
--                shadeInteractor.get().expandQuickSettingsShade("RamsStatusLine pull")
-+                shadeInteractor.get().expandQuickSettingsShade("RamsStatusLine pull right")
+-                shadeInteractor.get().expandQuickSettingsShade("VibeStatusLine pull")
++                shadeInteractor.get().expandQuickSettingsShade("VibeStatusLine pull right")
              },
          )
      }
-diff --git a/packages/SystemUI/src/com/android/systemui/scene/ui/view/SceneWindowRootViewBinder.kt b/packages/SystemUI/src/com/android/systemui/scene/ui/view/SceneWindowRootViewBinder.kt
-index 075e6a7f69cc..c2a02433aa51 100644
---- a/packages/SystemUI/src/com/android/systemui/scene/ui/view/SceneWindowRootViewBinder.kt
-+++ b/packages/SystemUI/src/com/android/systemui/scene/ui/view/SceneWindowRootViewBinder.kt
-@@ -189,13 +189,6 @@ object SceneWindowRootViewBinder {
-                         sharedNotificationContainer
-                     )
-                     view.addView(sharedNotificationContainer)
--                    if (com.android.systemui.rams.RamsUiConfig.isEnabled(view.context)) {
--                        // RamsOS routes notifications to Ledger; suppress stock NSSL cards over
--                        // Lockscreen and Controls while keeping fullScreenIntent calls/alarms intact.
--                        sharedNotificationContainer.isVisible = false
--                        sharedNotificationContainer.importantForAccessibility =
--                            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
--                    }
-                     // Reset any margins in case the sharedNotificationContainer still holds
-                     // non-zero margins from its time as a child of legacyView.
-                     val marginLayoutParams =
-@@ -207,6 +200,20 @@ object SceneWindowRootViewBinder {
-                         bottomMargin = 0
-                     }
- 
-+                    if (com.android.systemui.rams.RamsUiConfig.isEnabled(view.context)) {
-+                        val notificationsOverlay =
-+                            unsortedOverlayByKey[Overlays.NotificationsShade]
-+                                as? com.android.systemui.rams.RamsNotificationsShadeChromeProvider
-+                        if (notificationsOverlay != null) {
-+                            view.addView(
-+                                notificationsOverlay.createChromeOverlayView(
-+                                    context = view.context,
-+                                    windowInsets = windowInsets,
-+                                )
-+                            )
-+                        }
-+                    }
-+
-                     if (enableDualShadeEducationalTooltips(view.context)) {
-                         view.addView(
-                             createDualShadeEducationalTooltipsView(
-diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java
-index 5b460de2e56f..6a772afddf83 100644
---- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java
-+++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java
-@@ -161,9 +161,16 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView
-     }
- 
-     protected void updateColors() {
--        mNormalColor = SurfaceEffectColors.surfaceEffect1(getContext());
--        mOpaqueColor = mContext.getColor(
--                com.android.internal.R.color.materialColorSurfaceContainer);
-+        if (com.android.systemui.rams.RamsUiConfig.isEnabled(mContext)) {
-+            mNormalColor = org.vibeos.rams.systemui.notifications.VibeNotificationsStyle
-+                    .CARD_BACKGROUND_ARGB;
-+            mOpaqueColor = org.vibeos.rams.systemui.notifications.VibeNotificationsStyle
-+                    .CARD_BACKGROUND_ARGB;
-+        } else {
-+            mNormalColor = SurfaceEffectColors.surfaceEffect1(getContext());
-+            mOpaqueColor = mContext.getColor(
-+                    com.android.internal.R.color.materialColorSurfaceContainer);
-+        }
-         mTintedRippleColor = mContext.getColor(
-                 R.color.notification_ripple_tinted_color);
-         mNormalRippleColor = mContext.getColor(
-@@ -819,6 +826,9 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView
-     @Override
-     public void setFakeShadowIntensity(float shadowIntensity, float outlineAlpha, int shadowYEnd,
-             int outlineTranslation) {
-+        if (com.android.systemui.rams.RamsUiConfig.isEnabled(mContext)) {
-+            shadowIntensity = 0.0f;
-+        }
-         boolean hiddenBefore = mShadowHidden;
-         mShadowHidden = shadowIntensity == 0.0f;
-         if (!mShadowHidden || !hiddenBefore) {
-diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
-index 442c3ad648cf..47004076184a 100644
---- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
-+++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
-@@ -119,7 +119,9 @@ public class NotificationBackgroundView extends View implements Dumpable,
-                 R.color.notification_state_color_light);
-         mDarkColoredStatefulColors = getResources().getColorStateList(
-                 R.color.notification_state_color_dark);
--        mNormalColor = SurfaceEffectColors.surfaceEffect1(getContext());
-+        mNormalColor = com.android.systemui.rams.RamsUiConfig.isEnabled(getContext())
-+                ? org.vibeos.rams.systemui.notifications.VibeNotificationsStyle.CARD_BACKGROUND_ARGB
-+                : SurfaceEffectColors.surfaceEffect1(getContext());
-         mBlurRadius = getResources().getDimensionPixelSize(
-                 R.dimen.notification_background_blur_radius);
-     }
-@@ -322,6 +324,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
-     }
- 
-     public void setShouldBlurBehind(boolean shouldBlurBehind) {
-+        if (com.android.systemui.rams.RamsUiConfig.isEnabled(mContext)) {
-+            mShouldBlurBehind = false;
-+            return;
-+        }
-         if (!isLockscreenBlurForNotificationsEnabled() || mShouldBlurBehind == shouldBlurBehind) {
-             return;
-         }
-@@ -427,8 +433,25 @@ public class NotificationBackgroundView extends View implements Dumpable,
- 
-     public void setTint(int tintColor) {
-         Drawable baseLayer = getBaseBackgroundLayer();
--        ((GradientDrawable) baseLayer.mutate()).setColor(tintColor);
--        mTintColor = tintColor;
-+        GradientDrawable gradient = (GradientDrawable) baseLayer.mutate();
-+        if (com.android.systemui.rams.RamsUiConfig.isEnabled(mContext)) {
-+            final int bg = org.vibeos.rams.systemui.notifications.VibeNotificationsStyle
-+                    .CARD_BACKGROUND_ARGB;
-+            final int strokePx = org.vibeos.rams.systemui.notifications.VibeNotificationsStyle
-+                    .snappedOutlinePx(
-+                            getResources().getDisplayMetrics().density,
-+                            org.vibeos.rams.systemui.notifications.VibeNotificationsStyle
-+                                    .CARD_OUTLINE_WIDTH_DP);
-+            gradient.setColor(bg);
-+            gradient.setStroke(
-+                    strokePx,
-+                    org.vibeos.rams.systemui.notifications.VibeNotificationsStyle
-+                            .CARD_OUTLINE_ARGB);
-+            mTintColor = bg;
-+        } else {
-+            gradient.setColor(tintColor);
-+            mTintColor = tintColor;
-+        }
-         setStatefulColors();
-         invalidate();
-     }
-diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewbinder/NotificationListViewBinder.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewbinder/NotificationListViewBinder.kt
-index 2ae65734492f..aee5e5e9a6ac 100644
---- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewbinder/NotificationListViewBinder.kt
-+++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewbinder/NotificationListViewBinder.kt
-@@ -254,12 +254,22 @@ constructor(
-                 }
-             }
-             launch {
-+                val hideForVibeShade =
-+                    com.android.systemui.rams.RamsUiConfig.isEnabled(parentView.context)
-                 viewModel.shouldShowFooterView.collect { animatedVisibility ->
--                    footerView.setVisible(
--                        /* visible = */ animatedVisibility.value,
--                        /* animate = */ animatedVisibility.isAnimating,
--                    ) {
-+                    if (hideForVibeShade) {
-+                        // VibeOS v5 mounts floating opaque haloed "Manage" / "Clear all" pills
-+                        // above SharedNotificationContainer, so suppress AOSP's scrolling footer
-+                        // to avoid duplicate controls.
-+                        footerView.setVisible(/* visible = */ false, /* animate = */ false)
-                         animatedVisibility.stopAnimating()
-+                    } else {
-+                        footerView.setVisible(
-+                            /* visible = */ animatedVisibility.value,
-+                            /* animate = */ animatedVisibility.isAnimating,
-+                        ) {
-+                            animatedVisibility.stopAnimating()
-+                        }
-                     }
-                 }
-             }
 -- 
 2.47.3
 

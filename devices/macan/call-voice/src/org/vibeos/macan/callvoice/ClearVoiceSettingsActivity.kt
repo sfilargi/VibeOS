@@ -24,7 +24,7 @@ import com.vibeos.ui.theme.VibeTheme
 /**
  * Settings > Sound & vibration > "Clear Voice" and Settings > Privacy > "Clear Voice"
  * (matching stock PhoneManager `VoiceCallNCDetailActivity`), rendered on VibeOS v5 Compose
- * (`RamsDesignSystem`, zero Material / zero SettingsLib).
+ * (`VibeDesignSystem`, zero Material / zero SettingsLib).
  *
  * Writes stock `Settings.System.op_voice_call_nc_enabled` (0/1, default 0) and records
  * `Settings.System.has_show_voice_call_nc_detail = 1` so subsequent Quick Settings tile

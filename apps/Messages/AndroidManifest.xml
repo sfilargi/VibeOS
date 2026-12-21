@@ -3,7 +3,7 @@
   Copyright (C) 2026 The VibeOS Project
   SPDX-License-Identifier: Apache-2.0
 
-  RamsMessages: RamsOS default SMS/MMS application (ROLE_SMS).
+  VibeMessages: VibeOS default SMS/MMS application (ROLE_SMS).
   Declares all 4 mandatory ROLE_SMS components from PermissionController roles.xml:
     1. SmsDeliverReceiver (BROADCAST_SMS / android.provider.Telephony.SMS_DELIVER)
     2. MmsWapPushReceiver (BROADCAST_WAP_PUSH / android.provider.Telephony.WAP_PUSH_DELIVER)

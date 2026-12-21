@@ -9,7 +9,7 @@
   DocumentsUI's PreBootReceiver reads is_launcher_enabled and handle_view_downloads_intent
   from this system overlay on both clean boot and OTA (ACTION_PRE_BOOT_COMPLETED) and
   disables com.android.documentsui.LauncherActivity and ViewDownloadsActivity so only
-  RamsFiles appears in All apps while PickActivity continues serving all SAF intents.
+  VibeFiles appears in All apps while PickActivity continues serving all SAF intents.
 -->
 <resources>
     <bool name="is_launcher_enabled">false</bool>

@@ -27,7 +27,7 @@ class FilesRepositoryAndModelTest {
 
     @Before
     fun setUp() {
-        tempRoot = Files.createTempDirectory("rams-files-test-").toFile()
+        tempRoot = Files.createTempDirectory("vibe-files-test-").toFile()
         repo = FilesRepository(tempRoot)
     }
 
@@ -90,7 +90,7 @@ class FilesRepositoryAndModelTest {
     fun listDirectorySortsFoldersBeforeFilesAlphabeticallyAndHidesDotEntries() {
         File(tempRoot, "Downloads").mkdirs()
         File(tempRoot, "Documents").mkdirs()
-        File(tempRoot, ".RamsDeleted").mkdirs()
+        File(tempRoot, ".VibeDeleted").mkdirs()
         File(tempRoot, ".nomedia").writeText("")
         File(tempRoot, "zebra.txt").writeText("z")
         File(tempRoot, "alpha.pdf").writeText("a")
@@ -161,12 +161,12 @@ class FilesRepositoryAndModelTest {
         }
         repo.setOriginInfo("Downloads/Boarding pass.pdf", "Browser, from rail.example, 11 Dec at 08:02")
 
-        // 1-step Delete moves into .RamsDeleted/ with metadata.
+        // 1-step Delete moves into .VibeDeleted/ with metadata.
         val t1 = millis(2026, 12, 13, 20, 14)
         val deleted = repo.deleteEntries(listOf("Downloads/Boarding pass.pdf"), nowMs = t1)
         assertEquals(1, deleted.size)
         assertFalse(ticket.exists())
-        assertTrue(File(tempRoot, ".RamsDeleted/index.json").exists())
+        assertTrue(File(tempRoot, ".VibeDeleted/index.json").exists())
 
         val listed = repo.listDeleted()
         assertEquals(1, listed.size)
@@ -192,7 +192,7 @@ class FilesRepositoryAndModelTest {
         assertEquals(1, erased)
         assertTrue(repo.listDeleted().isEmpty())
         assertFalse(ticket.exists())
-        val remainingTrashFiles = File(tempRoot, ".RamsDeleted/items").listFiles().orEmpty()
+        val remainingTrashFiles = File(tempRoot, ".VibeDeleted/items").listFiles().orEmpty()
         assertEquals(0, remainingTrashFiles.size)
     }
 
@@ -241,7 +241,7 @@ class FilesRepositoryAndModelTest {
     fun tamperedTrashIndexCannotTraverseOrDeleteOutsideTrash() {
         repo.createFolder("", "Documents")
         val precious = File(tempRoot, "Documents/keep.txt").apply { writeText("important") }
-        val trashDir = File(tempRoot, ".RamsDeleted").apply { mkdirs() }
+        val trashDir = File(tempRoot, ".VibeDeleted").apply { mkdirs() }
         File(trashDir, "items").mkdirs()
         File(trashDir, "index.json").writeText(
             """
@@ -269,15 +269,15 @@ class FilesRepositoryAndModelTest {
 
     @Test
     fun privateMetaDirMigratesLegacyMetadataAndIsolatesJson() {
-        val privateMeta = Files.createTempDirectory("rams-files-meta-").toFile()
+        val privateMeta = Files.createTempDirectory("vibe-files-meta-").toFile()
         try {
             // Seed legacy external metadata via default repo (Release 19 layout).
             repo.createFolder("", "Downloads")
             File(tempRoot, "Downloads/report.pdf").writeText("pdf")
             repo.setOriginInfo("Downloads/report.pdf", "Browser")
             repo.deleteEntries(listOf("Downloads/report.pdf"), nowMs = 5000L)
-            assertTrue(File(tempRoot, ".RamsDeleted/index.json").exists())
-            assertTrue(File(tempRoot, ".RamsDeleted/.nomedia").exists())
+            assertTrue(File(tempRoot, ".VibeDeleted/index.json").exists())
+            assertTrue(File(tempRoot, ".VibeDeleted/.nomedia").exists())
 
             // Open with private metaDir (Release 20 layout) -> migrates & removes legacy JSON.
             val migratedRepo = FilesRepository(tempRoot, metaDir = privateMeta)
@@ -286,7 +286,7 @@ class FilesRepositoryAndModelTest {
             assertEquals("report.pdf", deleted[0].name)
             assertEquals("Browser", deleted[0].originInfo)
             assertTrue(File(privateMeta, "index.json").exists())
-            assertFalse(File(tempRoot, ".RamsDeleted/index.json").exists())
+            assertFalse(File(tempRoot, ".VibeDeleted/index.json").exists())
         } finally {
             privateMeta.deleteRecursively()
         }
@@ -333,7 +333,7 @@ class FilesRepositoryAndModelTest {
         File(tempRoot, "Documents/saved.txt").writeText("important")
         repo.deleteEntries(listOf("Documents/saved.txt"), nowMs = 2000L)
         // Corrupt index.json on disk.
-        File(tempRoot, ".RamsDeleted/index.json").writeText("[{\"id\": t")
+        File(tempRoot, ".VibeDeleted/index.json").writeText("[{\"id\": t")
 
         val salvaged = repo.listDeleted()
         assertEquals(1, salvaged.size)
@@ -341,7 +341,7 @@ class FilesRepositoryAndModelTest {
 
         var jsonRejected = false
         try {
-            RamsJson.parseDeletedList("[{\"id\": t}]")
+            VibeJson.parseDeletedList("[{\"id\": t}]")
         } catch (_: IllegalArgumentException) {
             jsonRejected = true
         }
@@ -415,5 +415,34 @@ class FilesRepositoryAndModelTest {
         assertEquals(FilesSortOrder.Name, FilesSortOrder.Date.next())
         assertEquals(FilesSortOrder.Size, FilesSortOrder.Name.next())
         assertEquals(FilesSortOrder.Date, FilesSortOrder.Size.next())
+    }
+
+    @Test
+    fun legacyTrashDirectoryMigratesOnceAndIsIdempotent() {
+        val freshRoot = java.nio.file.Files.createTempDirectory("vibe_files_mig_").toFile()
+        try {
+            // Nothing present -> nothing created.
+            val emptyRepo = FilesRepository(freshRoot)
+            assertFalse(File(freshRoot, FilesFormatting.TRASH_DIR_NAME).exists())
+            assertFalse(File(freshRoot, FilesFormatting.LEGACY_TRASH_DIR_NAME).exists())
+            assertTrue(emptyRepo.listDeleted().isEmpty())
+
+            // Legacy trash folder present -> moved to .VibeDeleted and legacy removed.
+            val legacyTrash = File(freshRoot, FilesFormatting.LEGACY_TRASH_DIR_NAME).apply { mkdirs() }
+            File(legacyTrash, "items/slot1").mkdirs()
+            File(legacyTrash, "items/slot1/note.txt").writeText("kept")
+            val migratedRepo = FilesRepository(freshRoot)
+            assertFalse(legacyTrash.exists())
+            assertTrue(File(freshRoot, "${FilesFormatting.TRASH_DIR_NAME}/items/slot1/note.txt").exists())
+            assertEquals("kept", File(freshRoot, "${FilesFormatting.TRASH_DIR_NAME}/items/slot1/note.txt").readText())
+
+            // Second init is a no-op.
+            assertFalse(migratedRepo.migrateLegacyTrashDirIfNeeded())
+            val secondRepo = FilesRepository(freshRoot)
+            assertFalse(secondRepo.migrateLegacyTrashDirIfNeeded())
+            assertTrue(File(freshRoot, "${FilesFormatting.TRASH_DIR_NAME}/items/slot1/note.txt").exists())
+        } finally {
+            freshRoot.deleteRecursively()
+        }
     }
 }

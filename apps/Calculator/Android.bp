@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsCalculator: standalone VibeOS v5 calculator app with exact BigDecimal
+// VibeCalculator: standalone VibeOS v5 calculator app with exact BigDecimal
 // expression evaluation, parentheses, and live preview.
 
 package {
@@ -9,13 +9,13 @@ package {
 }
 
 android_library {
-    name: "RamsCalculatorLib",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeCalculatorLib",
+    defaults: ["VibeCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
         "androidx.core_core",
@@ -26,13 +26,13 @@ android_library {
 }
 
 android_app {
-    name: "RamsCalculator",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeCalculator",
+    defaults: ["VibeCompose-defaults"],
     manifest: "AndroidManifest.xml",
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsCalculatorLib",
+        "VibeDesignSystem",
+        "VibeCalculatorLib",
     ],
     sdk_version: "current",
     min_sdk_version: "35",

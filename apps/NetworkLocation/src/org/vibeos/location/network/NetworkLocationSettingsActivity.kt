@@ -22,7 +22,7 @@ import com.vibeos.ui.theme.VibeTheme
 /**
  * Settings page opened from Settings > Location > Location services > "Wi-Fi & mobile network
  * location". Controls [SettingsKeys.KEY_ENABLED] (off by default) and documents BeaconDB
- * lookup privacy, rendered on VibeOS v5 Compose (`RamsDesignSystem`, zero Material / SettingsLib).
+ * lookup privacy, rendered on VibeOS v5 Compose (`VibeDesignSystem`, zero Material / SettingsLib).
  */
 class NetworkLocationSettingsActivity : ComponentActivity() {
 

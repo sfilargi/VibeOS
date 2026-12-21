@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsCalendar month math, RRULE/DURATION mapping,
+# Pure-JVM host unit tests for VibeCalendar month math, RRULE/DURATION mapping,
 # time-entry keypad buffer, and British-English formatting.
 set -euo pipefail
 

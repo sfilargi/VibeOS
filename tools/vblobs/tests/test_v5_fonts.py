@@ -23,7 +23,7 @@ FONTS_BP = UI_FONTS_DIR / "Android.bp"
 FONTS_MK = UI_FONTS_DIR / "fonts.mk"
 DESIGN_DIR = VIBEOS_ROOT / "ui" / "design"
 FRAMEWORK_CONFIG = VIBEOS_ROOT / "ui" / "overlays" / "framework-res" / "res" / "values" / "config.xml"
-RAMS_MK = VIBEOS_ROOT / "ui" / "rams.mk"
+VIBE_MK = VIBEOS_ROOT / "ui" / "vibe.mk"
 VOS_SCRIPT = VIBEOS_ROOT / "vos"
 
 EXPECTED_WEIGHTS = (100, 200, 300, 400, 500, 600, 700, 800, 900)
@@ -413,9 +413,9 @@ class V5FontsConfigAndOverlayTests(unittest.TestCase):
         for generic in arrays["config_defaultGenericFamilies"]:
             self.assertIn(generic, named, f"config_defaultGenericFamilies item {generic!r} must be a named family")
 
-    def test_rams_mk_and_vos_wiring(self) -> None:
-        rams_text = RAMS_MK.read_text(encoding="utf-8")
-        self.assertIn("$(call inherit-product, vendor/vibeos/ui/fonts/fonts.mk)", rams_text)
+    def test_vibe_mk_and_vos_wiring(self) -> None:
+        vibe_text = VIBE_MK.read_text(encoding="utf-8")
+        self.assertIn("$(call inherit-product, vendor/vibeos/ui/fonts/fonts.mk)", vibe_text)
 
         vos_text = VOS_SCRIPT.read_text(encoding="utf-8")
         self.assertIn("fonts)", vos_text)

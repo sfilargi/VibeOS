@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// Host Robolectric behavior and Native Graphics (RNG) screenshot tests for RamsSettings
+// Host Robolectric behavior and Native Graphics (RNG) screenshot tests for VibeSettings
 // (reference phone: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
 
 package {
@@ -11,11 +11,11 @@ package {
 // Stub APK pinned to sdk_version "current" / min_sdk_version "35" so Robolectric
 // SDK 36 loads Theme.VibeOS and ComponentActivity cleanly.
 android_app {
-    name: "RamsSettingsRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeSettingsRoboApp",
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -28,14 +28,14 @@ android_app {
 }
 
 android_robolectric_test {
-    name: "RamsSettingsRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeSettingsRoboTests",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsKeyboardLib",
-        "RamsSettingsLib",
-        "RamsScreenshotRuleLib",
+        "VibeDesignSystem",
+        "VibeKeyboardLib",
+        "VibeSettingsLib",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -48,6 +48,6 @@ android_robolectric_test {
         "android.test.mock.stubs.system",
     ],
     java_resource_dirs: ["config"],
-    instrumentation_for: "RamsSettingsRoboApp",
+    instrumentation_for: "VibeSettingsRoboApp",
     strict_mode: false,
 }

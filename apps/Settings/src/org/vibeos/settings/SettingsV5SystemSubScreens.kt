@@ -60,7 +60,7 @@ import java.util.Locale
  * Native VibeOS v5 Security/Privacy/Backup, Location, Multiple Users, Accounts/Credentials,
  * Languages/Regional/TTS, Virtual Keyboards, and Date & Time sub-screens (`v36-native-system`).
  *
- * Built strictly from existing VibeOS v5 components (`RamsDesignSystem` / `SettingsV5Parts`),
+ * Built strictly from existing VibeOS v5 components (`VibeDesignSystem` / `SettingsV5Parts`),
  * zero Material components, zero fake/embedded keyboards.
  */
 

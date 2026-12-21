@@ -5,7 +5,7 @@
 package org.vibeos.appstore
 
 /**
- * Core domain models for RamsAppStore: F-Droid Index v2 entries, reach permissions,
+ * Core domain models for VibeAppStore: F-Droid Index v2 entries, reach permissions,
  * update candidates, and unified Delete / Put back / Erase records.
  */
 

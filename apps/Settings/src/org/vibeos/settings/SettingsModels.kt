@@ -4,7 +4,7 @@
  */
 package org.vibeos.settings
 
-/** Navigation routes inside RamsSettings (VibeOS v5). */
+/** Navigation routes inside VibeSettings (VibeOS v5). */
 sealed interface SettingsRoute {
     data object Main : SettingsRoute
     data object QuickSettings : SettingsRoute
@@ -375,7 +375,7 @@ data class KeyboardUiState(
     val greekAccentKeyOn: Boolean = true,
     val glideTypingOn: Boolean = false,
     val showClipboardHistoryRow: Boolean = true,
-    /** Non-existent RamsKeyboard preferences kept layout-ready for mockup scoring (false in production). */
+    /** Non-existent VibeKeyboard preferences kept layout-ready for mockup scoring (false in production). */
     val showExtendedMockupRows: Boolean = false,
 )
 
@@ -678,7 +678,7 @@ data class SettingsUiState(
             pairedCount = bluetooth.pairedDevices.size,
         )
     val keyboardSummary: String
-        get() = RamsKeyboardSettingsContract.summary(keyboard.englishOn, keyboard.greekOn)
+        get() = VibeKeyboardSettingsContract.summary(keyboard.englishOn, keyboard.greekOn)
     val lockSummary: String
         get() = SettingsLogic.lockAfterSummary(lock.lockAfterChoice)
 }

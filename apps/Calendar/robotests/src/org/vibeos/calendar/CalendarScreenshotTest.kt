@@ -11,7 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -20,7 +20,7 @@ import java.time.ZonedDateTime
 /**
  * Robolectric Native Graphics (1272 x 2800 px @ 480 dpi) VibeOS v5 screenshot tests capturing all
  * 7 Calendar mockups (`CalMonth`, `CalWeek`, `CalDay`, `CalSchedule`, `CalEvent`, `CalNewEvent`,
- * `CalSettings`) through production `RamsCalendarLib` composables for offline pixelmatch scoring,
+ * `CalSettings`) through production `VibeCalendarLib` composables for offline pixelmatch scoring,
  * plus render checks for all native non-mockup v5 screens.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -28,7 +28,7 @@ import java.time.ZonedDateTime
 class CalendarScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private val zoneId = "America/Los_Angeles"
     private val zone: ZoneId = ZoneId.of(zoneId)
@@ -255,13 +255,13 @@ class CalendarScreenshotTest {
 
     @Test
     fun captureV5CalendarScreens() {
-        val filter = RamsScreenshotRule.requestedV5Screens()
+        val filter = VibeScreenshotRule.requestedV5Screens()
         val selected = if (filter != null) {
             v5Screens.filter { it.first in filter }
         } else {
             v5Screens
         }
-        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val outDir = VibeScreenshotRule.resolveV5CaptureDir()
         var captured = 0
         for ((name, content) in selected) {
             screenshotRule.composeRule.mainClock.autoAdvance = false
@@ -272,8 +272,8 @@ class CalendarScreenshotTest {
                 timezoneId = zoneId,
                 content = content,
             )
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
             bmp.recycle()
             captured++
         }
@@ -282,7 +282,7 @@ class CalendarScreenshotTest {
 
     @Test
     fun nativeNonMockupV5ScreensRenderAtMacanResolution() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
         val deleted = listOf(designReviewEvent.copy(id = 99L, deletedAtMillis = captureNowMillis))
         val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
             "cal-pick-day" to {
@@ -337,8 +337,8 @@ class CalendarScreenshotTest {
                 timezoneId = zoneId,
                 content = content,
             )
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
             bmp.recycle()
         }
     }

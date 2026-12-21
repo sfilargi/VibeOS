@@ -367,10 +367,10 @@ class InCallFlowTest {
         val headset = CallEndpoint("Headset", CallEndpoint.TYPE_WIRED_HEADSET, ParcelUuid(UUID.randomUUID()))
         val bt = CallEndpoint("Car BT", CallEndpoint.TYPE_BLUETOOTH, ParcelUuid(UUID.randomUUID()))
 
-        assertEquals(speaker, RamsInCallService.selectTargetEndpoint(true, listOf(earpiece, speaker, bt)))
-        assertEquals(bt, RamsInCallService.selectTargetEndpoint(false, listOf(earpiece, speaker, headset, bt)))
-        assertEquals(headset, RamsInCallService.selectTargetEndpoint(false, listOf(earpiece, speaker, headset)))
-        assertEquals(earpiece, RamsInCallService.selectTargetEndpoint(false, listOf(earpiece, speaker)))
+        assertEquals(speaker, VibeInCallService.selectTargetEndpoint(true, listOf(earpiece, speaker, bt)))
+        assertEquals(bt, VibeInCallService.selectTargetEndpoint(false, listOf(earpiece, speaker, headset, bt)))
+        assertEquals(headset, VibeInCallService.selectTargetEndpoint(false, listOf(earpiece, speaker, headset)))
+        assertEquals(earpiece, VibeInCallService.selectTargetEndpoint(false, listOf(earpiece, speaker)))
     }
 
     @Test
@@ -527,8 +527,8 @@ class InCallFlowTest {
 
     @Test
     fun inCallServiceMuteStateOnlyUpdatesFromOnMuteStateChanged() {
-        val service = Robolectric.setupService(RamsInCallService::class.java)
-        val field = RamsInCallService::class.java.getDeclaredField("isMuted").apply {
+        val service = Robolectric.setupService(VibeInCallService::class.java)
+        val field = VibeInCallService::class.java.getDeclaredField("isMuted").apply {
             isAccessible = true
         }
         assertEquals(false, field.getBoolean(service))

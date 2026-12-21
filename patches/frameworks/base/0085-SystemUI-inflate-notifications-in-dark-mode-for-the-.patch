@@ -10,11 +10,11 @@ dark grey on black.
 
 Use AOSP's own dark notification inflation path instead of post-mutating view
 trees:
-- Add RamsNotificationDarkMode.toNightContext() / nightContextIfRams(),
+- Add VibeNotificationDarkMode.toNightContext() / nightContextIfRams(),
   building a Configuration.UI_MODE_NIGHT_YES configuration context via
   Context.createConfigurationContext().
 - In NotificationRowContentBinderImpl, wrap both the SystemUI inflationContext
-  and the app packageContext with UI_MODE_NIGHT_YES when RamsUiConfig is
+  and the app packageContext with UI_MODE_NIGHT_YES when VibeUiConfig is
   enabled (gated on SystemUI's context only so app resources are never queried
   for SystemUI booleans), so AOSP's Notification.Builder / NotificationColorUtil
   and RemoteViews inflate natively with dark-mode colours.
@@ -32,77 +32,16 @@ References:
 
 Change-Id: I82515d613b47ed3169881b1bddb9f2d44bce4208
 ---
- .../systemui/rams/RamsNotificationDarkMode.kt | 55 +++++++++++++++++++
  .../row/ExpandableNotificationRow.java        |  4 +-
  .../notification/row/NotificationGuts.java    |  4 +-
  .../notification/row/NotificationMenuRow.java | 21 ++++---
  .../row/NotificationRowContentBinderImpl.kt   | 29 ++++++++--
+ .../systemui/vibe/VibeNotificationDarkMode.kt | 55 +++++++++++++++++++
  5 files changed, 96 insertions(+), 17 deletions(-)
- create mode 100644 packages/SystemUI/src/com/android/systemui/rams/RamsNotificationDarkMode.kt
+ create mode 100644 packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationDarkMode.kt
 
-diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationDarkMode.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationDarkMode.kt
-new file mode 100644
-index 000000000000..0e85448571d4
---- /dev/null
-+++ b/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationDarkMode.kt
-@@ -0,0 +1,55 @@
-+/*
-+ * Copyright (C) 2026 The VibeOS Project
-+ * SPDX-License-Identifier: Apache-2.0
-+ */
-+
-+package com.android.systemui.rams
-+
-+import android.content.Context
-+import android.content.res.Configuration
-+
-+/**
-+ * Provides a `Configuration.UI_MODE_NIGHT_YES` [Context] for inflating notification templates,
-+ * smart replies, single-line views, guts, and menu panels on the always-black VibeOS v5 shade.
-+ *
-+ * Uses AOSP's own dark notification path:
-+ * - `Notification.Builder` (`core/java/android/app/Notification.java:5152-5155,18662-18755`) reads
-+ *   `UI_MODE_NIGHT_YES` to resolve dark-palette colours and contrast them via
-+ *   `com.android.internal.util.ContrastColorUtil`;
-+ * - `NotificationRowContentBinderImpl` inflates `RemoteViews` with a night-mode package context so
-+ *   both standard templates and DayNight custom views resolve `values-night` resources natively;
-+ * - `NotificationViewWrapper.needsInversion` (`NotificationViewWrapper.java:136-138`) detects
-+ *   `UI_MODE_NIGHT_YES` on the inflated view's configuration for legacy pre-Q custom views.
-+ */
-+object RamsNotificationDarkMode {
-+
-+    /**
-+     * Returns [context] wrapped with `UI_MODE_NIGHT_YES` (preserving all other configuration
-+     * fields such as font scale, density, and locale) if it is not already in night mode.
-+     *
-+     * Safe to call on any context, including an app's `packageContext` (does not look up SystemUI
-+     * resources).
-+     */
-+    @JvmStatic
-+    fun toNightContext(context: Context): Context {
-+        val configuration = context.resources.configuration
-+        val night = Configuration.UI_MODE_NIGHT_YES
-+        if (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == night) {
-+            return context
-+        }
-+        val nightConfiguration = Configuration(configuration)
-+        nightConfiguration.uiMode =
-+            (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
-+        return context.createConfigurationContext(nightConfiguration)
-+    }
-+
-+    /**
-+     * Returns [toNightContext] of [sysuiContext] when the VibeOS v5 UI is active; otherwise
-+     * returns [sysuiContext] unchanged. Must only be called with a SystemUI context.
-+     */
-+    @JvmStatic
-+    fun nightContextIfRams(sysuiContext: Context): Context {
-+        if (!RamsUiConfig.isEnabled(sysuiContext)) return sysuiContext
-+        return toNightContext(sysuiContext)
-+    }
-+}
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java
-index ff2ec45342c6..18c5117a388a 100644
+index ff2ec45342c6..3ff411938842 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java
 @@ -821,7 +821,9 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
@@ -111,13 +50,13 @@ index ff2ec45342c6..18c5117a388a 100644
          } else {
 -            return mEntryAdapter.getContrastedColor(mContext, mIsMinimized && !isExpanded(),
 +            return mEntryAdapter.getContrastedColor(
-+                    com.android.systemui.rams.RamsNotificationDarkMode.nightContextIfRams(mContext),
++                    com.android.systemui.vibe.VibeNotificationDarkMode.nightContextIfRams(mContext),
 +                    mIsMinimized && !isExpanded(),
                      getBackgroundColorWithoutTint());
          }
      }
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationGuts.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationGuts.java
-index c6fd2380f3d7..ec8192f0fafa 100644
+index c6fd2380f3d7..04e3903ea776 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationGuts.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationGuts.java
 @@ -214,7 +214,9 @@ public class NotificationGuts extends FrameLayout {
@@ -125,23 +64,23 @@ index c6fd2380f3d7..ec8192f0fafa 100644
      protected void onFinishInflate() {
          super.onFinishInflate();
 -        mBackground = mContext.getDrawable(R.drawable.notification_guts_bg).mutate();
-+        // RamsOS: the panel surface matches its night-resource content on the v5 shade.
-+        mBackground = com.android.systemui.rams.RamsNotificationDarkMode.nightContextIfRams(
++        // VibeOS: the panel surface matches its night-resource content on the v5 shade.
++        mBackground = com.android.systemui.vibe.VibeNotificationDarkMode.nightContextIfRams(
 +                mContext).getDrawable(R.drawable.notification_guts_bg).mutate();
          if (mBackground != null) {
              mBackground.setCallback(this);
          }
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationMenuRow.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationMenuRow.java
-index eecf787b9702..fd89e8bd08a7 100644
+index eecf787b9702..a0726c91acfc 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationMenuRow.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationMenuRow.java
 @@ -257,6 +257,9 @@ public class NotificationMenuRow implements NotificationMenuRowPlugin, View.OnCl
  
      private void createMenuViews(boolean resetState) {
          final Resources res = mContext.getResources();
-+        // RamsOS: snooze and info panels use night resources on the always-black v5 shade.
++        // VibeOS: snooze and info panels use night resources on the always-black v5 shade.
 +        final Context itemContext =
-+                com.android.systemui.rams.RamsNotificationDarkMode.nightContextIfRams(mContext);
++                com.android.systemui.vibe.VibeNotificationDarkMode.nightContextIfRams(mContext);
          mHorizSpaceForIcon = res.getDimensionPixelSize(R.dimen.notification_menu_icon_size);
          mVertSpaceForIcons = res.getDimensionPixelSize(R.dimen.notification_min_height);
          mLeftMenuItems.clear();
@@ -194,7 +133,7 @@ index eecf787b9702..fd89e8bd08a7 100644
  
  
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationRowContentBinderImpl.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationRowContentBinderImpl.kt
-index e88de81ce8e9..7fb654b3a3db 100644
+index e88de81ce8e9..0b3cdbec9b1a 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationRowContentBinderImpl.kt
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationRowContentBinderImpl.kt
 @@ -427,12 +427,29 @@ constructor(
@@ -205,10 +144,10 @@ index e88de81ce8e9..7fb654b3a3db 100644
 +            // On the always-black v5 shade, inflate templates, smart replies, and single-line
 +            // views with a UI_MODE_NIGHT_YES context so AOSP's Notification.Builder and
 +            // ContrastColorUtil resolve dark-mode colours natively even under a light system theme.
-+            val forceNight = com.android.systemui.rams.RamsUiConfig.isEnabled(context)
++            val forceNight = com.android.systemui.vibe.VibeUiConfig.isEnabled(context)
 +            val inflationContext =
 +                if (forceNight) {
-+                    com.android.systemui.rams.RamsNotificationDarkMode.toNightContext(context)
++                    com.android.systemui.vibe.VibeNotificationDarkMode.toNightContext(context)
 +                } else {
 +                    context
 +                }
@@ -222,7 +161,7 @@ index e88de81ce8e9..7fb654b3a3db 100644
 +            var packageContext: Context = sbn.getPackageContext(inflationContext)
 +            if (forceNight) {
 +                packageContext =
-+                    com.android.systemui.rams.RamsNotificationDarkMode.toNightContext(
++                    com.android.systemui.vibe.VibeNotificationDarkMode.toNightContext(
 +                        packageContext
 +                    )
 +            }
@@ -265,6 +204,67 @@ index e88de81ce8e9..7fb654b3a3db 100644
                          logger = logger,
                      )
                  }
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationDarkMode.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationDarkMode.kt
+new file mode 100644
+index 000000000000..176887cce596
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationDarkMode.kt
+@@ -0,0 +1,55 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.systemui.vibe
++
++import android.content.Context
++import android.content.res.Configuration
++
++/**
++ * Provides a `Configuration.UI_MODE_NIGHT_YES` [Context] for inflating notification templates,
++ * smart replies, single-line views, guts, and menu panels on the always-black VibeOS v5 shade.
++ *
++ * Uses AOSP's own dark notification path:
++ * - `Notification.Builder` (`core/java/android/app/Notification.java:5152-5155,18662-18755`) reads
++ *   `UI_MODE_NIGHT_YES` to resolve dark-palette colours and contrast them via
++ *   `com.android.internal.util.ContrastColorUtil`;
++ * - `NotificationRowContentBinderImpl` inflates `RemoteViews` with a night-mode package context so
++ *   both standard templates and DayNight custom views resolve `values-night` resources natively;
++ * - `NotificationViewWrapper.needsInversion` (`NotificationViewWrapper.java:136-138`) detects
++ *   `UI_MODE_NIGHT_YES` on the inflated view's configuration for legacy pre-Q custom views.
++ */
++object VibeNotificationDarkMode {
++
++    /**
++     * Returns [context] wrapped with `UI_MODE_NIGHT_YES` (preserving all other configuration
++     * fields such as font scale, density, and locale) if it is not already in night mode.
++     *
++     * Safe to call on any context, including an app's `packageContext` (does not look up SystemUI
++     * resources).
++     */
++    @JvmStatic
++    fun toNightContext(context: Context): Context {
++        val configuration = context.resources.configuration
++        val night = Configuration.UI_MODE_NIGHT_YES
++        if (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == night) {
++            return context
++        }
++        val nightConfiguration = Configuration(configuration)
++        nightConfiguration.uiMode =
++            (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
++        return context.createConfigurationContext(nightConfiguration)
++    }
++
++    /**
++     * Returns [toNightContext] of [sysuiContext] when the VibeOS v5 UI is active; otherwise
++     * returns [sysuiContext] unchanged. Must only be called with a SystemUI context.
++     */
++    @JvmStatic
++    fun nightContextIfRams(sysuiContext: Context): Context {
++        if (!VibeUiConfig.isEnabled(sysuiContext)) return sysuiContext
++        return toNightContext(sysuiContext)
++    }
++}
 -- 
 2.47.3
 

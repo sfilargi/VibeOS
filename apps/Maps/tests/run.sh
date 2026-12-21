@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsMaps geodesy, PMTiles v3 / MVT v2.1 reader,
+# Pure-JVM host unit tests for VibeMaps geodesy, PMTiles v3 / MVT v2.1 reader,
 # VRG1 4-mode offline router, off-route no-auto-reroute invariant, and GPS privacy controller.
 set -euo pipefail
 

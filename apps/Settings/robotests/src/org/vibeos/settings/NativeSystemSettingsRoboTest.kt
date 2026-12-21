@@ -27,7 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
@@ -42,7 +42,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 class NativeSystemSettingsRoboTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private class FakeSystemBridge : SystemPlatformBridge {
         var throwOnOp: Throwable? = null
@@ -304,7 +304,7 @@ class NativeSystemSettingsRoboTest {
         var keyboards = ManageKeyboardsUiState(
             keyboards = listOf(
                 VirtualKeyboardItemUi(
-                    "org.vibeos.keyboard/.RamsImeService",
+                    "org.vibeos.keyboard/.VibeImeService",
                     "org.vibeos.keyboard",
                     "VibeOS Keyboard",
                     "2 layouts",
@@ -322,7 +322,7 @@ class NativeSystemSettingsRoboTest {
                     isAlwaysChecked = false,
                 ),
             ),
-            currentDefaultId = "org.vibeos.keyboard/.RamsImeService",
+            currentDefaultId = "org.vibeos.keyboard/.VibeImeService",
         )
         var dateTimeManual = DateTimeManualUiState(
             autoTimeOn = false,
@@ -1169,8 +1169,8 @@ class NativeSystemSettingsRoboTest {
                     content()
                 }
             }
-            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             assertEquals(Color.BLACK, bmp.getPixel(12, 1400))
             bmp.recycle()
         }

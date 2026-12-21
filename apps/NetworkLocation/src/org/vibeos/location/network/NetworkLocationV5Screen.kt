@@ -38,7 +38,7 @@ data class NetworkLocationUiState(
 
 /**
  * Settings > Location > Location services > "Wi-Fi & mobile network location"
- * rendered on the VibeOS v5 Compose design system (`RamsDesignSystem`, zero Material).
+ * rendered on the VibeOS v5 Compose design system (`VibeDesignSystem`, zero Material).
  *
  * Follows `SetLocation` (`SettingsV5SystemScreens.kt:163-213`, `SettingsV5Parts.kt:247-274`)
  * and `ClearVoiceScreen` (`ClearVoiceV5Screen.kt:55-147`): `ListScreen`, `ScreenHeader`,

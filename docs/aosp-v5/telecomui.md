@@ -18,6 +18,6 @@ AOSP `packages/services/Telecomm/TelecomUi` ships inside mainline APEX `com.andr
 - Dialing a call-forwarding MMI code (triggers `CallForwardingConfirmationDialogActivity`) or using a third-party `CallRedirectionService`.
 
 ## On-phone checks
-1. Confirm `macan` boots cleanly with the rebuilt `com.android.telephonycore.capex` and normal voice calls route through `RamsPhone`.
+1. Confirm `macan` boots cleanly with the rebuilt `com.android.telephonycore.capex` and normal voice calls route through `VibePhone`.
 2. Open **Respond via SMS** or trigger `MANAGE_BLOCKED_NUMBERS` and verify pure black background, cream text, orange **Add a number** action, and cream-outlined dialogs.
 3. Dial a call-forwarding setup code or test call-redirection dialog and verify the dark cream-outlined confirmation dialog.

@@ -54,7 +54,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * End-to-end Robolectric UI flow and SQLite [PeopleDeletedStore] tests for RamsPeople:
+ * End-to-end Robolectric UI flow and SQLite [PeopleDeletedStore] tests for VibePeople:
  * create, edit, multi-number Choice, 1-step Delete -> Deleted -> Put back, 2-step Erase,
  * search, and ACTION_INSERT / ACTION_PICK intents.
  */
@@ -594,5 +594,18 @@ class PeopleFlowAndStoreTest {
         }
 
         override fun eraseAllDeleted(): Int = deletedStore.clearAll()
+    }
+
+    @Test
+    fun legacyPeopleDeletedDb_migratesOnceAndIsIdempotent() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        ctx.deleteDatabase(PeopleDeletedStore.DB_NAME)
+        val legacyFile = ctx.getDatabasePath(PeopleDeletedStore.LEGACY_DB_NAME)
+        legacyFile.parentFile?.mkdirs()
+        PeopleDeletedStore(ctx, PeopleDeletedStore.LEGACY_DB_NAME).use { it.writableDatabase }
+        assertTrue(legacyFile.exists())
+        PeopleDeletedStore(ctx).use { it.readableDatabase }
+        assertFalse(legacyFile.exists())
+        assertTrue(ctx.getDatabasePath(PeopleDeletedStore.DB_NAME).exists())
     }
 }

@@ -56,7 +56,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowContentResolver
 
 /**
- * End-to-end Robolectric tests for RamsPeople vCard import, export, iPhone vCard 3.0
+ * End-to-end Robolectric tests for VibePeople vCard import, export, iPhone vCard 3.0
  * compatibility, vCard 2.1 QP/CHARSET, vCard 4.0, batching/cancellation, and Open-with UI flows.
  * Uses only synthetic fixtures (no real personal data).
  */

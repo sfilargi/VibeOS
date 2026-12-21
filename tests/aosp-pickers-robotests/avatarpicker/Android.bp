@@ -7,11 +7,11 @@ package {
 
 android_app {
     name: "AvatarPickerRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
         "AvatarProviderLib",
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -25,12 +25,12 @@ android_app {
 
 android_robolectric_test {
     name: "AvatarPickerRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
         "AvatarProviderLib",
-        "RamsDesignSystem",
-        "RamsScreenshotRuleLib",
+        "VibeDesignSystem",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.material3_material3",
         "androidx.compose.ui_ui-test",

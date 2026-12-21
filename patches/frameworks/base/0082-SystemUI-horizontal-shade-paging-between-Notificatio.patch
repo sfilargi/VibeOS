@@ -15,13 +15,13 @@ center):
 - Declare Swipe.Start -> UserActionResult.ReplaceByOverlay(QuickSettingsShade)
   in NotificationsShadeOverlay.userActions and Swipe.End ->
   UserActionResult.ReplaceByOverlay(NotificationsShade) in
-  QuickSettingsShadeOverlay.userActions (gated by RamsControlsHost's
+  QuickSettingsShadeOverlay.userActions (gated by VibeControlsHost's
   canPageToNotifications so page 2 of Control center's HorizontalPager and edit
   mode handle horizontal drags first).
 - Use SceneTransitionLayout's disableSwipesWhenScrolling() on
   QuickSettingsShadeOverlay so horizontal drags on sliders and inner pager
   pages take priority before overlay paging.
-- Synchronize NotificationStackScrollLayout and RamsNotificationsShadeChrome
+- Synchronize NotificationStackScrollLayout and VibeNotificationsShadeChrome
   translationX with the overlay transition progress so cards, header, and pills
   slide together in lockstep.
 
@@ -37,13 +37,13 @@ Change-Id: I55ecb2d83e1a61731c6b98eb5f68cc4ce1816775
  .../composable/QuickSettingsShadeOverlay.kt   | 35 +++++++-
  .../composable/SceneContainerTransitions.kt   | 10 +++
  ...ionsShadeToQuickSettingsShadeTransition.kt | 33 ++++++++
- .../android/systemui/rams/RamsControlsHost.kt | 13 +++
- .../rams/RamsNotificationsShadeHost.kt        | 79 +++++++++++++++++--
+ .../android/systemui/vibe/VibeControlsHost.kt | 13 +++
+ .../vibe/VibeNotificationsShadeHost.kt        | 79 +++++++++++++++++--
  6 files changed, 173 insertions(+), 9 deletions(-)
  create mode 100644 packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromNotificationsShadeToQuickSettingsShadeTransition.kt
 
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt b/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt
-index c8ad8a5c175d..5ddef54ba6f0 100644
+index 447696b71481..5daadd294abf 100644
 --- a/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt
 +++ b/packages/SystemUI/compose/features/src/com/android/systemui/notifications/ui/composable/NotificationsShadeOverlay.kt
 @@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
@@ -69,7 +69,7 @@ index c8ad8a5c175d..5ddef54ba6f0 100644
 -    override val userActions: Flow<Map<UserAction, UserActionResult>> = actionsViewModel.actions
 +    override val userActions: Flow<Map<UserAction, UserActionResult>> =
 +        actionsViewModel.actions.map { actions ->
-+            if (ramsNotificationsShadeHost.get().isRamsUiEnabled) {
++            if (vibeNotificationsShadeHost.get().isVibeUiEnabled) {
 +                actions +
 +                    (Swipe.Start to UserActionResult.ReplaceByOverlay(Overlays.QuickSettingsShade))
 +            } else {
@@ -80,7 +80,7 @@ index c8ad8a5c175d..5ddef54ba6f0 100644
      override val alwaysCompose: Boolean = DualShadeFlag.isEnabled
  
 diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
-index 0f8539fd446f..6379cded037d 100644
+index de146e57f8e4..8720b7656a58 100644
 --- a/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
 +++ b/packages/SystemUI/compose/features/src/com/android/systemui/qs/ui/composable/QuickSettingsShadeOverlay.kt
 @@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Column
@@ -119,8 +119,8 @@ index 0f8539fd446f..6379cded037d 100644
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    override val userActions: Flow<Map<UserAction, UserActionResult>> =
 +        actionsViewModel.actions.flatMapLatest { actions ->
-+            val host = ramsControlsHost.get()
-+            if (host.isRamsUiEnabled) {
++            val host = vibeControlsHost.get()
++            if (host.isVibeUiEnabled) {
 +                host.canPageToNotifications.map { canPage ->
 +                    if (canPage) {
 +                        actions +
@@ -140,8 +140,8 @@ index 0f8539fd446f..6379cded037d 100644
 @@ -175,7 +198,15 @@ constructor(
      @Composable
      override fun ContentScope.Content(modifier: Modifier) {
-         if (com.android.systemui.rams.RamsUiConfig.isEnabled(LocalContext.current)) {
--            ramsControlsHost.get().Content(modifier = modifier)
+         if (com.android.systemui.vibe.VibeUiConfig.isEnabled(LocalContext.current)) {
+-            vibeControlsHost.get().Content(modifier = modifier)
 +            Box(
 +                modifier =
 +                    modifier
@@ -149,7 +149,7 @@ index 0f8539fd446f..6379cded037d 100644
 +                        .element(QuickSettingsShade.Elements.Panel)
 +                        .disableSwipesWhenScrolling()
 +            ) {
-+                ramsControlsHost.get().Content(modifier = Modifier.fillMaxSize())
++                vibeControlsHost.get().Content(modifier = Modifier.fillMaxSize())
 +            }
              return
          }
@@ -221,10 +221,10 @@ index 000000000000..7fd007f80638
 +    translate(NotificationsShade.Elements.Panel, Edge.Start)
 +    translate(QuickSettingsShade.Elements.Panel, Edge.End)
 +}
-diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
-index 5c8fe6df943a..0373edcf73d5 100644
---- a/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
-+++ b/packages/SystemUI/src/com/android/systemui/rams/RamsControlsHost.kt
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeControlsHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeControlsHost.kt
+index ecc8590e6d49..0a04d904e130 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeControlsHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeControlsHost.kt
 @@ -43,6 +43,8 @@ import javax.inject.Inject
  import kotlinx.coroutines.CoroutineDispatcher
  import kotlinx.coroutines.CoroutineScope
@@ -238,8 +238,8 @@ index 5c8fe6df943a..0373edcf73d5 100644
      private val activityStarter: ActivityStarter,
      private val shadeInteractor: Lazy<ShadeInteractor>,
  ) {
-+    val isRamsUiEnabled: Boolean
-+        get() = RamsUiConfig.isEnabled(context)
++    val isVibeUiEnabled: Boolean
++        get() = VibeUiConfig.isEnabled(context)
 +
 +    private val _canPageToNotifications = MutableStateFlow(true)
 +    val canPageToNotifications: StateFlow<Boolean> = _canPageToNotifications.asStateFlow()
@@ -255,8 +255,8 @@ index 5c8fe6df943a..0373edcf73d5 100644
 +            onDispose { _canPageToNotifications.value = true }
 +        }
 +
-         LiveRamsControlsSheet(
-             onClose = { shadeInteractor.get().collapseEitherShade("RamsControls close") },
+         LiveVibeControlsSheet(
+             onClose = { shadeInteractor.get().collapseEitherShade("VibeControls close") },
              modifier = modifier,
 @@ -296,6 +308,7 @@ constructor(
              fullScreen = false,
@@ -266,10 +266,10 @@ index 5c8fe6df943a..0373edcf73d5 100644
          )
      }
  
-diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt
-index c418ff123b42..25dcb1f34a9f 100644
---- a/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt
-+++ b/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationsShadeHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationsShadeHost.kt
+index b52058315324..02515bc3a635 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationsShadeHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationsShadeHost.kt
 @@ -23,14 +23,19 @@ import androidx.compose.runtime.mutableIntStateOf
  import androidx.compose.runtime.mutableStateOf
  import androidx.compose.runtime.remember
@@ -290,7 +290,7 @@ index c418ff123b42..25dcb1f34a9f 100644
  import com.android.systemui.plugins.ActivityStarter
  import com.android.systemui.scene.domain.interactor.SceneInteractor
  import com.android.systemui.scene.shared.model.Overlays
-@@ -72,12 +77,13 @@ interface RamsNotificationsShadeChromeProvider {
+@@ -72,12 +77,13 @@ interface VibeNotificationsShadeChromeProvider {
   *
   * Keeps all real AOSP notification behaviour (RemoteViews, groups, bundling, inline reply,
   * actions, snooze, guts, swipe-to-dismiss, media) while matching VibeOS v5 visuals and
@@ -298,7 +298,7 @@ index c418ff123b42..25dcb1f34a9f 100644
 + * AOSP Dual Shade.
   */
  @SysUISingleton
- class RamsNotificationsShadeHost
+ class VibeNotificationsShadeHost
  @Inject
  constructor(
 +    @Application private val context: Context,
@@ -309,8 +309,8 @@ index c418ff123b42..25dcb1f34a9f 100644
      private val batteryController: BatteryController,
      private val wifiInteractor: WifiInteractor,
  ) {
-+    val isRamsUiEnabled: Boolean
-+        get() = RamsUiConfig.isEnabled(context)
++    val isVibeUiEnabled: Boolean
++        get() = VibeUiConfig.isEnabled(context)
  
      @Composable
      fun EmptyShadeContent(modifier: Modifier = Modifier) {

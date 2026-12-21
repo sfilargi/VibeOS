@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 13:45:18 -0800
+Subject: [PATCH] SystemUI: tell the VibeOS lock screen when the bouncer is
+ open
+
+VibeLockscreen keeps its unlock knob locked at the top from the swipe
+until the lock screen goes away. When the bouncer overlay opens over
+the lock screen and is then dismissed, the lock screen shows again and
+must put the knob back, as AOSP keyguard resets its views when it is
+shown again. Pass the Overlays.Bouncer state the host already reads
+(it gates UDFPS) through VibeLockscreenBridgeState.
+
+Change-Id: Ic93857a048798a2dde286e96c3f387eb417e9685
+---
+ .../SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
+index e20779b01053..bf9d7ba6130c 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
+@@ -206,6 +206,7 @@ constructor(
+                 ledgerCounts = null,
+                 supportsDarkText = supportsDarkText,
+                 isDozing = isDozing,
++                isBouncerOpen = isBouncerOpen,
+                 onToggleTorch = { flashlightInteractor.setEnabled(!torchOn) },
+                 onOpenCamera = {
+                     cameraGestureHelper
+-- 
+2.47.3
+

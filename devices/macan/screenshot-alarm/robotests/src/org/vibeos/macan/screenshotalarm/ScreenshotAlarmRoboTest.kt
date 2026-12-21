@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 
 /**
  * Robolectric Native Graphics (RNG) behavior and screenshot tests for
@@ -33,7 +33,7 @@ import org.vibeos.rams.screenshot.RamsScreenshotRule
 class ScreenshotAlarmRoboTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     @Test
     fun powerOffAlarmSettingsScreen_rendersAndTogglesSwitch() {
@@ -80,7 +80,7 @@ class ScreenshotAlarmRoboTest {
 
     @Test
     fun captureV5DeviceScreenScreenshots() {
-        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val outDir = VibeScreenshotRule.resolveV5CaptureDir()
 
         screenshotRule.composeRule.mainClock.autoAdvance = false
         val alarmArmedBmp = screenshotRule.captureV5Screen(
@@ -96,8 +96,8 @@ class ScreenshotAlarmRoboTest {
                 )
             }
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, alarmArmedBmp.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, alarmArmedBmp.height)
+        assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, alarmArmedBmp.width)
+        assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, alarmArmedBmp.height)
         alarmArmedBmp.recycle()
 
         screenshotRule.composeRule.mainClock.autoAdvance = false
@@ -114,8 +114,8 @@ class ScreenshotAlarmRoboTest {
                 )
             }
         }
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, alarmDisabledBmp.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, alarmDisabledBmp.height)
+        assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, alarmDisabledBmp.width)
+        assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, alarmDisabledBmp.height)
         alarmDisabledBmp.recycle()
     }
 }

@@ -26,7 +26,7 @@
         android:allowBackup="false"
         android:supportsRtl="true">
 
-        <!-- Settings > Hardware > "Clear Voice" (discovered dynamically by RamsSettings)
+        <!-- Settings > Hardware > "Clear Voice" (discovered dynamically by VibeSettings)
              and long-press on the Clear Voice Quick Settings tile. -->
         <activity
             android:name=".ClearVoiceSettingsActivity"

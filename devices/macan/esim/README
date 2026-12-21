@@ -92,7 +92,7 @@ tree:
    - `vendor/vibeos/patches/packages/apps/OpenEUICC/0002-OpenEUICC-declare-Soong-license-metadata-for-GPL-3.0.patch`
      (Soong GPL-3.0-only, LGPL-2.1-only, and MIT license metadata).
    - `vendor/vibeos/patches/packages/apps/OpenEUICC/0003-OpenEUICC-optional-overlay-config-to-force-light-mod.patch`
-     (optional `config_force_light_mode` overlay for the RamsOS Paper RRO).
+     (optional `config_force_light_mode` overlay for the VibeOS Paper RRO).
    - `vendor/vibeos/patches/packages/apps/OpenEUICC/0004-OpenEUICC-add-ES10a-addresses-and-SM-DS-carrier-eSIM.patch`
      (ES10a `GetEuiccConfiguredAddresses`, ES11 SM-DS discovery returning
      `eventId` + `rspServerAddress` records, carrier eSIM discovery flow in the
@@ -263,11 +263,11 @@ Airplane mode):
      adb logcat -d | grep -E "Carrier eSIM discovery|DownloadWizardDiscovery"
      # Expected: server hostnames + event counts only; zero EID hex strings
      ```
-   - Verify RamsOS Paper and macan eUICC overlays are active:
+   - Verify VibeOS Paper and macan eUICC overlays are active:
      ```sh
      adb shell cmd overlay list im.angry.openeuicc
      # Expected:
-     #   [x] org.vibeos.overlay.rams.openeuiccres
+     #   [x] org.vibeos.overlay.openeuiccres
      #   [x] org.vibeos.overlay.macan.openeuiccres
      ```
 

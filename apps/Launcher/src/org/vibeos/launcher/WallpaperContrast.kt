@@ -136,7 +136,7 @@ class LauncherWallpaperColorHints(
     }
 
     companion object {
-        private const val TAG = "RamsWallpaperHints"
+        private const val TAG = "VibeWallpaperHints"
     }
 }
 

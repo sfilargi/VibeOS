@@ -1,6 +1,6 @@
 # PrivateSpace — VibeOS v5
 
-AOSP `packages/apps/PrivateSpace` (`com.android.privatespace`) provides the Private Space file-transfer flow (`PrivateSpaceActivity`, move/copy dialog, progress indicator, and error dialogs). Note: the Private Space creation/authentication wizard activities (`PrivateSpaceSetupActivity`, `PrivateSpaceAuthenticationActivity`, `PrivateSpaceDeleteActivity`) live inside `packages/apps/Settings` (outside `v36-aosp-misc`, inheriting `VibeOSRamsSettingsRes` and tracked separately).
+AOSP `packages/apps/PrivateSpace` (`com.android.privatespace`) provides the Private Space file-transfer flow (`PrivateSpaceActivity`, move/copy dialog, progress indicator, and error dialogs). Note: the Private Space creation/authentication wizard activities (`PrivateSpaceSetupActivity`, `PrivateSpaceAuthenticationActivity`, `PrivateSpaceDeleteActivity`) live inside `packages/apps/Settings` (outside `v36-aosp-misc`, inheriting `VibeOSSettingsRes` and tracked separately).
 
 ## Screens covered
 1. **Move / Copy Files to Private Space Dialog** (`PrivateSpaceActivityScreen`, `ThreeButtonAlertDialog.kt`, `PrivateSpaceAppTheme.kt`):

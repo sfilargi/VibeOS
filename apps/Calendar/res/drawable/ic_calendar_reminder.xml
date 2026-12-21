@@ -2,7 +2,7 @@
 <!--
   Copyright (C) 2026 The VibeOS Project
   SPDX-License-Identifier: Apache-2.0
-  Monoline 24dp calendar reminder status icon matching RamsOS 64-unit glyph geometry.
+  Monoline 24dp calendar reminder status icon matching VibeOS 64-unit glyph geometry.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"

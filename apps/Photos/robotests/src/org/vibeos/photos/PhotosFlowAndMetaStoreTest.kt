@@ -490,4 +490,43 @@ class PhotosFlowAndMetaStoreTest {
         composeRule.onNodeWithTag("photo_zoom_viewport").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Play").assertIsDisplayed()
     }
+
+    @Test
+    fun legacyPhotosResumePrefsAndMetaDb_migrateOnceAndIdempotently() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        // 1. Photos video resume SharedPreferences migration.
+        ctx.getSharedPreferences(MediaStorePhotosRepository.PREFS_VIDEO_RESUME, android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        ctx.getSharedPreferences(MediaStorePhotosRepository.LEGACY_PREFS_VIDEO_RESUME, android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putLong("item_id", 99L)
+            .putInt("position_sec", 42)
+            .putInt("duration_sec", 120)
+            .commit()
+        val repo = MediaStorePhotosRepository(ctx)
+        val resume = repo.loadLatestVideoResume(setOf(99L))!!
+        assertEquals(99L, resume.itemId)
+        assertEquals(42, resume.positionSeconds)
+        assertTrue(
+            ctx.getSharedPreferences(MediaStorePhotosRepository.LEGACY_PREFS_VIDEO_RESUME, android.content.Context.MODE_PRIVATE)
+                .all.isEmpty(),
+        )
+        assertEquals(42, MediaStorePhotosRepository(ctx).loadLatestVideoResume(setOf(99L))!!.positionSeconds)
+
+        // 2. PhotosDeletedMetaStore SQLite DB migration.
+        ctx.deleteDatabase(PhotosDeletedMetaStore.DB_NAME)
+        val legacyFile = ctx.getDatabasePath(PhotosDeletedMetaStore.LEGACY_DB_NAME)
+        legacyFile.parentFile?.mkdirs()
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(legacyFile, null).use { db ->
+            db.execSQL("CREATE TABLE deleted_meta (media_id INTEGER PRIMARY KEY, deleted_at_millis INTEGER NOT NULL)")
+            db.execSQL("INSERT INTO deleted_meta (media_id, deleted_at_millis) VALUES (7, 1700000000000)")
+            db.version = 1
+        }
+        PhotosDeletedMetaStore(ctx).use { store ->
+            assertEquals(1700000000000L, store.loadAll()[7L])
+        }
+        assertFalse(legacyFile.exists())
+        assertTrue(ctx.getDatabasePath(PhotosDeletedMetaStore.DB_NAME).exists())
+    }
 }

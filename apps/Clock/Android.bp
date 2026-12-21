@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsClock: standalone directBootAware RamsOS Clock app (alarms, timer, stopwatch)
+// VibeClock: standalone directBootAware VibeOS Clock app (alarms, timer, stopwatch)
 // replacing AOSP DeskClock / AlarmClock.
 
 package {
@@ -9,13 +9,13 @@ package {
 }
 
 android_library {
-    name: "RamsClockLib",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeClockLib",
+    defaults: ["VibeCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
         "androidx.core_core",
@@ -28,13 +28,13 @@ android_library {
 }
 
 android_app {
-    name: "RamsClock",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeClock",
+    defaults: ["VibeCompose-defaults"],
     manifest: "AndroidManifest.xml",
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsClockLib",
+        "VibeDesignSystem",
+        "VibeClockLib",
     ],
     overrides: [
         "DeskClock",

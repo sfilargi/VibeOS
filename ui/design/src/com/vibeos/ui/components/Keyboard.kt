@@ -216,7 +216,7 @@ private class VibeKeySpec(
 /**
  * The VibeOS keyboard, docked at the bottom: suggestion strip, four full-width rows of 58 dp keys
  * (0 dp outer padding, 3 dp key gap, 6 dp row gap, 1.5x edge keys on 9-key English row 2), home
- * bar. 344 dp tall with a hairline on top, matching the system IME (`RamsKeyboard`). [enterLabel]
+ * bar. 344 dp tall with a hairline on top, matching the system IME (`VibeKeyboard`). [enterLabel]
  * names the Enter key for talkback ("Send"); [onEnter] replaces the default new line.
  */
 @Composable

@@ -25,7 +25,7 @@ import java.util.Locale
 
 /**
  * Coordinates local SQLite storage, IMAP4rev1 sync, SMTP sending, attachment saving
- * into `/storage/emulated/0/Mail`, `RamsFiles` handoff, on-demand remote image loading,
+ * into `/storage/emulated/0/Mail`, `VibeFiles` handoff, on-demand remote image loading,
  * and standard notifications for new messages.
  */
 class MailRepository(
@@ -424,7 +424,7 @@ class MailRepository(
 
     /**
      * App-private directory where Mail saves received attachments (always writable under
-     * Android 17 scoped storage and shared via unexported [FileProvider] into `RamsFiles`).
+     * Android 17 scoped storage and shared via unexported [FileProvider] into `VibeFiles`).
      */
     fun attachmentsDirectory(): File {
         mailDirOverride?.let {
@@ -464,7 +464,7 @@ class MailRepository(
     }
 
     /**
-     * Builds an `ACTION_VIEW` intent targeting `RamsFiles` (`org.vibeos.files/.FilesActivity`)
+     * Builds an `ACTION_VIEW` intent targeting `VibeFiles` (`org.vibeos.files/.FilesActivity`)
      * with a `FileProvider` `content://` URI, `FLAG_GRANT_READ_URI_PERMISSION`,
      * `EXTRA_BACK_LABEL = "Mail"`, and `EXTRA_ORIGIN_INFO` so `Files` saves/renders its
      * attachment detail page and returns cleanly to `Mail` on Back.
@@ -500,12 +500,7 @@ class MailRepository(
     internal fun postIncomingNotification(message: MailMessage) {
         try {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
-            val channel = NotificationChannel(
-                CHANNEL_NEW_MAIL,
-                "Mail",
-                NotificationManager.IMPORTANCE_DEFAULT,
-            )
-            nm.createNotificationChannel(channel)
+            ensureNotificationChannel(context)
 
             val openIntent = Intent(context, MailActivity::class.java).apply {
                 putExtra(MailActivity.EXTRA_MESSAGE_ID, message.id)
@@ -584,12 +579,25 @@ class MailRepository(
         const val EXTRA_FILES_BACK_LABEL = "org.vibeos.files.EXTRA_BACK_LABEL"
         const val EXTRA_FILES_ORIGIN_INFO = "org.vibeos.files.EXTRA_ORIGIN_INFO"
 
-        const val NOTIFICATION_EXTRA_AUTOMATED = "org.vibeos.rams.extra.AUTOMATED"
-        const val NOTIFICATION_EXTRA_SENDER_KEY = "org.vibeos.rams.extra.SENDER_KEY"
+        const val NOTIFICATION_EXTRA_AUTOMATED = "org.vibeos.extra.AUTOMATED"
+        const val NOTIFICATION_EXTRA_SENDER_KEY = "org.vibeos.extra.SENDER_KEY"
 
-        private const val CHANNEL_NEW_MAIL = "rams_mail_incoming"
+        const val CHANNEL_NEW_MAIL = "vibe_mail_incoming"
+        // Legacy r36 channel ID migrated once (preserving user choices) and deleted.
+        const val LEGACY_CHANNEL_NEW_MAIL = "rams_mail_incoming"
         private const val MAX_REMOTE_IMAGES = 12
         private const val MAX_REMOTE_IMAGE_BYTES = 4 * 1024 * 1024
+
+        fun ensureNotificationChannel(context: Context) {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            org.vibeos.design.StorageMigrations.migrateNotificationChannel(
+                nm = nm,
+                oldId = LEGACY_CHANNEL_NEW_MAIL,
+                newId = CHANNEL_NEW_MAIL,
+                name = "Mail",
+                defaultImportance = NotificationManager.IMPORTANCE_DEFAULT,
+            )
+        }
 
         fun guessMimeType(fileName: String): String {
             val ext = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)

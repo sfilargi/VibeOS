@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsNotes: standalone VibeOS v5 notes app backed by local SQLite.
+// VibeNotes: standalone VibeOS v5 notes app backed by local SQLite.
 // Implements NotesList and NoteEdit mockups, live search, checklist insertion,
 // ACTION_SEND text/plain share & ingestion, 1-step soft Delete (Put back),
 // and 2-step permanent Erase.
@@ -11,13 +11,13 @@ package {
 }
 
 android_library {
-    name: "RamsNotesLib",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeNotesLib",
+    defaults: ["VibeCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
         "androidx.core_core",
@@ -30,13 +30,13 @@ android_library {
 }
 
 android_app {
-    name: "RamsNotes",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeNotes",
+    defaults: ["VibeCompose-defaults"],
     manifest: "AndroidManifest.xml",
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsNotesLib",
+        "VibeDesignSystem",
+        "VibeNotesLib",
     ],
     sdk_version: "current",
     min_sdk_version: "35",

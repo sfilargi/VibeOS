@@ -462,29 +462,29 @@ compatible with GNU General Public License</pre>
                 self.assertEqual(prebuilt["FDroid"]["package"], f[1])
                 self.assertEqual(prebuilt["FDroid"]["versionCode"], int(f[2]))
 
-    def test_cc_by_sa_rams_keyboard_scoped_to_module_dir(self) -> None:
+    def test_cc_by_sa_vibe_keyboard_scoped_to_module_dir(self) -> None:
         (self.root / "vendor/vibeos/.git").mkdir(parents=True)
         (self.root / "vendor/vibeos/apps/Keyboard/assets/dict").mkdir(parents=True)
         notice_txt = (
-            b"RamsKeyboard Offline Dictionaries (assets/dict/en.txt, assets/dict/el.txt)\n"
+            b"VibeKeyboard Offline Dictionaries (assets/dict/en.txt, assets/dict/el.txt)\n"
             b"License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)\n"
         )
         (self.root / "vendor/vibeos/apps/Keyboard/assets/dict/NOTICE.txt").write_bytes(notice_txt)
 
         notice_xml = b"""<?xml version="1.0" encoding="utf-8"?>
 <licenses>
-  <file-name contentId="ccbysa1" lib="vibeos_rams_keyboard_dict_license">/product/app/RamsKeyboard/RamsKeyboard.apk</file-name>
+  <file-name contentId="ccbysa1" lib="vibeos_keyboard_dict_license">/product/app/VibeKeyboard/VibeKeyboard.apk</file-name>
   <file-content contentId="ccbysa1">Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)</file-content>
 </licenses>
 """
         out_prod = self.root / "out/target/product/macan"
         lic_dir = out_prod / "gen/META/lic_intermediates/out/target/product/macan"
         lic_dir.mkdir(parents=True)
-        # Mirror a real product.img.meta_lic -> obj/METAAPPS/.../RamsKeyboard.meta_lic edge.
-        kb_ml = out_prod / "obj/METAAPPS/RamsKeyboard_intermediates/RamsKeyboard.meta_lic"
+        # Mirror a real product.img.meta_lic -> obj/METAAPPS/.../VibeKeyboard.meta_lic edge.
+        kb_ml = out_prod / "obj/METAAPPS/VibeKeyboard_intermediates/VibeKeyboard.meta_lic"
         kb_ml.parent.mkdir(parents=True)
         kb_ml.write_text(
-            'module_name: "RamsKeyboard"\n'
+            'module_name: "VibeKeyboard"\n'
             'projects: "vendor/vibeos"\n'
             'license_kinds: "SPDX-license-identifier-Apache-2.0"\n'
             'license_kinds: "SPDX-license-identifier-CC-BY-SA-4.0"\n'
@@ -492,15 +492,15 @@ compatible with GNU General Public License</pre>
             encoding="utf-8",
         )
         (lic_dir / "product.img.meta_lic").write_text(
-            'deps: { file: "out/target/product/macan/obj/METAAPPS/RamsKeyboard_intermediates/RamsKeyboard.meta_lic" }\n',
+            'deps: { file: "out/target/product/macan/obj/METAAPPS/VibeKeyboard_intermediates/VibeKeyboard.meta_lic" }\n',
             encoding="utf-8",
         )
         (out_prod / "module-info.json").write_text(
             json.dumps(
                 {
-                    "RamsKeyboard": {
+                    "VibeKeyboard": {
                         "path": ["vendor/vibeos/apps/Keyboard"],
-                        "installed": ["out/target/product/macan/product/app/RamsKeyboard/RamsKeyboard.apk"],
+                        "installed": ["out/target/product/macan/product/app/VibeKeyboard/VibeKeyboard.apk"],
                     }
                 }
             ),

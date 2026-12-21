@@ -57,16 +57,16 @@ class EsimFollowupHostTests(unittest.TestCase):
         self.assertEqual(ints.get("config_es10x_mss_default"), "255")
         self.assertNotIn("config_power_cycle_slot_on_switch_refresh", bools)
 
-        # 2. Wired in macan esim.mk (not in product-wide RamsOS UI overlay)
+        # 2. Wired in macan esim.mk (not in product-wide VibeOS UI overlay)
         with open(os.path.join(MACAN_ESIM, "esim.mk"), encoding="utf-8") as f:
             mk = f.read()
         self.assertIn("VibeOSMacanOpenEuiccRes", mk)
 
-        rams_cfg = ET.parse(
+        vibe_cfg = ET.parse(
             os.path.join(VIBEOS, "ui", "overlays", "openeuicc-res", "res", "values", "config.xml")
         ).getroot()
-        self.assertIsNone(rams_cfg.find("integer[@name='config_es10x_mss_default']"))
-        self.assertIsNone(rams_cfg.find("bool[@name='config_power_cycle_slot_on_switch_refresh']"))
+        self.assertIsNone(vibe_cfg.find("integer[@name='config_es10x_mss_default']"))
+        self.assertIsNone(vibe_cfg.find("bool[@name='config_power_cycle_slot_on_switch_refresh']"))
 
         # 3. Upstream OpenEUICC defaults remain safe no-ops for other devices and
         #    slot power-cycle flag is removed.

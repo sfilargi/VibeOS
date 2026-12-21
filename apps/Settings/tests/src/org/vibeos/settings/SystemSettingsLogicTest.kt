@@ -116,15 +116,15 @@ class SystemSettingsLogicTest {
         assertEquals(100, SystemSettingsLogic.sliderPercentToTtsPitch(50))
 
         // Virtual keyboards ENABLED_INPUT_METHODS preserving subtype hashes
-        val imes = "org.vibeos.keyboard/.RamsImeService;12345:com.other/.Ime"
+        val imes = "org.vibeos.keyboard/.VibeImeService;12345:com.other/.Ime"
         assertEquals(
-            "org.vibeos.keyboard/.RamsImeService;12345",
+            "org.vibeos.keyboard/.VibeImeService;12345",
             SystemSettingsLogic.updateEnabledInputMethods(imes, "com.other/.Ime", false),
         )
         assertEquals(
-            "org.vibeos.keyboard/.RamsImeService;12345:com.third/.Ime",
+            "org.vibeos.keyboard/.VibeImeService;12345:com.third/.Ime",
             SystemSettingsLogic.updateEnabledInputMethods(
-                "org.vibeos.keyboard/.RamsImeService;12345",
+                "org.vibeos.keyboard/.VibeImeService;12345",
                 "com.third/.Ime",
                 true,
             ),

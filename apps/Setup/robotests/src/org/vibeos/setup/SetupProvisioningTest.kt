@@ -35,7 +35,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.abs
@@ -46,7 +46,7 @@ import kotlin.math.abs
 class SetupProvisioningTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     @Test
     fun completeSetupWritesProvisionedSettingsDisablesActivityAndLaunchesHome() {
@@ -107,7 +107,7 @@ class SetupProvisioningTest {
     }
 
     @Test
-    fun ensureRamsKeyboardDefaultSetsDefaultAndPreservesOtherImes() {
+    fun ensureVibeKeyboardDefaultSetsDefaultAndPreservesOtherImes() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val resolver = context.contentResolver
         Settings.Secure.putString(
@@ -116,19 +116,19 @@ class SetupProvisioningTest {
             "com.example.other/.Ime",
         )
 
-        SetupProvisioner.ensureRamsKeyboardDefault(context, SetupLanguage.GREEK)
+        SetupProvisioner.ensureVibeKeyboardDefault(context, SetupLanguage.GREEK)
 
         assertEquals(
-            SetupProvisioner.RAMS_IME_ID,
+            SetupProvisioner.VIBE_IME_ID,
             Settings.Secure.getString(resolver, Settings.Secure.DEFAULT_INPUT_METHOD),
         )
         val enabled = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_INPUT_METHODS)
-        assertEquals("${SetupProvisioner.RAMS_IME_ID}:com.example.other/.Ime", enabled)
+        assertEquals("${SetupProvisioner.VIBE_IME_ID}:com.example.other/.Ime", enabled)
 
-        // Calling a second time must not duplicate RamsKeyboard.
-        SetupProvisioner.ensureRamsKeyboardDefault(context, SetupLanguage.ENGLISH)
+        // Calling a second time must not duplicate VibeKeyboard.
+        SetupProvisioner.ensureVibeKeyboardDefault(context, SetupLanguage.ENGLISH)
         assertEquals(
-            "${SetupProvisioner.RAMS_IME_ID}:com.example.other/.Ime",
+            "${SetupProvisioner.VIBE_IME_ID}:com.example.other/.Ime",
             Settings.Secure.getString(resolver, Settings.Secure.ENABLED_INPUT_METHODS),
         )
     }
@@ -375,8 +375,8 @@ class SetupProvisioningTest {
     }
 
     private fun assertDimensionsAndV5DarkSurface(bitmap: Bitmap) {
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)
+        assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
+        assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)
         val sample = bitmap.getPixel(bitmap.width / 2, (bitmap.height * 0.72f).toInt())
         assertEquals("Expected pure VibeOS v5 black background", 0xFF000000.toInt(), sample)
     }

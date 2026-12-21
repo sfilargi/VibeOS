@@ -2,20 +2,20 @@ From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: VibeOS <vibeos@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 00:00:00 +0000
 Subject: [PATCH] SystemUI: wire wallpaper color hints and AOD state into
- RamsLockscreenHost and RamsStatusBarHost
+ VibeLockscreenHost and VibeStatusBarHost
 
 Observe SysuiColorExtractor (HINT_SUPPORTS_DARK_TEXT) and
-KeyguardInteractor.isDozing in RamsLockscreenHost and RamsStatusBarHost so:
-- LiveRamsLockscreen renders transparently over the lock wallpaper with
+KeyguardInteractor.isDozing in VibeLockscreenHost and VibeStatusBarHost so:
+- LiveVibeLockscreen renders transparently over the lock wallpaper with
   contrast-adapted text and UDFPS ring (dark ink on paper-white default
   wallpaper, white text with drop shadow on dark wallpapers), and switches to
   white text over black LightRevealScrim with interactive controls hidden
   while dozing on AOD.
-- LiveRamsStatusLine renders transparently with wallpaper-adapted notice
+- LiveVibeStatusLine renders transparently with wallpaper-adapted notice
   contrast while on Lockscreen (non-bouncer) or Home, keeping opaque Paper
   over regular apps and Bouncer.
 
-Remains gated behind R.bool.config_vibeosRamsUiEnabled (false in base AOSP).
+Remains gated behind R.bool.config_vibeosVibeUiEnabled (false in base AOSP).
 
 References:
 - frameworks/base/packages/SystemUI/src/com/android/systemui/colorextraction/SysuiColorExtractor.java:92-130
@@ -28,14 +28,14 @@ References:
 
 Change-Id: If902e205589bd54f0452a02ea52cf753374262d0
 ---
- .../systemui/rams/RamsLockscreenHost.kt       | 21 ++++++
- .../systemui/rams/RamsStatusBarHost.kt        | 64 +++++++++++++++++++
+ .../systemui/vibe/VibeLockscreenHost.kt       | 21 ++++++
+ .../systemui/vibe/VibeStatusBarHost.kt        | 64 +++++++++++++++++++
  2 files changed, 85 insertions(+)
 
-diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt
-index 5ab0d4d0e927..aae4b586f2eb 100644
---- a/packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt
-+++ b/packages/SystemUI/src/com/android/systemui/rams/RamsLockscreenHost.kt
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
+index 7eedd64799d7..e20779b01053 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
 @@ -19,14 +19,17 @@ import androidx.compose.runtime.remember
  import androidx.compose.runtime.setValue
  import androidx.compose.ui.Modifier
@@ -82,7 +82,7 @@ index 5ab0d4d0e927..aae4b586f2eb 100644
 +        }
 +
          val bridge =
-             RamsLockscreenBridgeState(
+             VibeLockscreenBridgeState(
                  udfpsState = udfpsState,
 @@ -185,6 +204,8 @@ constructor(
                  showLockscreenNotifications = showLockscreenNotifications,
@@ -93,12 +93,12 @@ index 5ab0d4d0e927..aae4b586f2eb 100644
                  onToggleTorch = { flashlightInteractor.setEnabled(!torchOn) },
                  onOpenCamera = {
                      cameraGestureHelper
-diff --git a/packages/SystemUI/src/com/android/systemui/rams/RamsStatusBarHost.kt b/packages/SystemUI/src/com/android/systemui/rams/RamsStatusBarHost.kt
-index cae589525a3d..877fac939736 100644
---- a/packages/SystemUI/src/com/android/systemui/rams/RamsStatusBarHost.kt
-+++ b/packages/SystemUI/src/com/android/systemui/rams/RamsStatusBarHost.kt
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeStatusBarHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeStatusBarHost.kt
+index 7929e16e7f33..868d380c7059 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeStatusBarHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeStatusBarHost.kt
 @@ -6,17 +6,27 @@
- package com.android.systemui.rams
+ package com.android.systemui.vibe
  
  import android.app.ActivityManager
 +import android.app.WallpaperColors
@@ -129,10 +129,10 @@ index cae589525a3d..877fac939736 100644
  import kotlinx.coroutines.flow.MutableSharedFlow
  import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.withContext
-+import org.vibeos.rams.design.Rams
-+import org.vibeos.rams.design.WallpaperSurfaceColors
- import org.vibeos.rams.systemui.statusbar.LiveRamsStatusLine
- import org.vibeos.rams.systemui.statusbar.OngoingCallBridgeState
++import org.vibeos.design.Vibe
++import org.vibeos.design.WallpaperSurfaceColors
+ import org.vibeos.systemui.statusbar.LiveVibeStatusLine
+ import org.vibeos.systemui.statusbar.OngoingCallBridgeState
  
 @@ -46,11 +58,33 @@ constructor(
      private val ongoingCallInteractor: OngoingCallInteractor,
@@ -192,22 +192,22 @@ index cae589525a3d..877fac939736 100644
 +                }
 +            }
 +
-         LiveRamsStatusLine(
+         LiveVibeStatusLine(
              modifier = modifier,
              isLockscreenVisible = isLockscreenVisible,
              isHomeFaceVisible = isHomeFaceVisible,
              ongoingCall = ongoingCall,
-+            backgroundColor = if (overWallpaper) Color.Transparent else Rams.Paper,
++            backgroundColor = if (overWallpaper) Color.Transparent else Vibe.Paper,
 +            textColor = surfaceColors.primaryText,
 +            quietColor = surfaceColors.secondaryText,
 +            textShadow = surfaceColors.textShadow,
              onOpenControls = {
-                 shadeInteractor.get().expandQuickSettingsShade("RamsStatusLine tap")
+                 shadeInteractor.get().expandQuickSettingsShade("VibeStatusLine tap")
              },
 @@ -122,5 +180,11 @@ constructor(
  
-         private fun isRamsLauncherHome(taskInfo: ActivityManager.RunningTaskInfo?): Boolean =
-             taskInfo?.topActivity == RAMS_HOME_COMPONENT
+         private fun isVibeLauncherHome(taskInfo: ActivityManager.RunningTaskInfo?): Boolean =
+             taskInfo?.topActivity == VIBE_HOME_COMPONENT
 +
 +        private fun readSystemSupportsDarkText(colorExtractor: SysuiColorExtractor): Boolean {
 +            val sysColors = colorExtractor.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)

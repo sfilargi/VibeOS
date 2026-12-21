@@ -1,8 +1,8 @@
-# RamsFiles (`org.vibeos.files`)
+# VibeFiles (`org.vibeos.files`)
 
-Privileged VibeOS v5 file manager (`RamsFiles`, module name retained) built on `RamsDesignSystem`
+Privileged VibeOS v5 file manager (`VibeFiles`, module name retained) built on `VibeDesignSystem`
 (`com.vibeos.ui.*`, `Theme.VibeOS`, OLED `#000000` / Cream `#F4ECDB` / Orange `#F26B1F`, Inter 4.1,
-zero Material dependencies), paired with the static product overlay `VibeOSRamsDocumentsUIRes`
+zero Material dependencies), paired with the static product overlay `VibeOSDocumentsUIRes`
 (`vendor/vibeos/ui/overlays/documentsui-res/`) so AOSP `DocumentsUI` (`com.android.documentsui`)
 remains installed headless to preserve Android Storage Access Framework (`ACTION_OPEN_DOCUMENT`,
 `CREATE_DOCUMENT`, `OPEN_DOCUMENT_TREE`, `GET_CONTENT`) contracts.
@@ -28,14 +28,14 @@ remains installed headless to preserve Android Storage Access Framework (`ACTION
   - `FilesMoveCopyScreen` (flat destination picker for Move, Copy, and `ACTION_SEND` `SaveShared`)
   - `FilesShareScreen` (`In Messages`, `In Mail` via `FileProvider` `org.vibeos.files.provider`)
   - `FilesDeletedScreen`, `FilesDeletedDetailScreen`, and `FilesEraseScreen` (1-step reversible
-    `.RamsDeleted/` trash with JSON origin preservation, `Put back`, and 2-step permanent `Erase`)
+    `.VibeDeleted/` trash with JSON origin preservation, `Put back`, and 2-step permanent `Erase`)
   - `FilesViewerScreen` (built-in PDF via `PdfRenderer`, EXIF-oriented Image via `ImageDecoder`,
     and UTF-8 text preview for local files and `content://` URIs)
   - `FilesPermissionNeededScreen` (fallback when `MANAGE_EXTERNAL_STORAGE` is manually revoked)
 - **Manifest & legacy cleanup**:
-  - Migrated `AndroidManifest.xml` and `robotests/robo-manifest.xml` from `@style/Theme.RamsOS`
+  - Migrated `AndroidManifest.xml` and `robotests/robo-manifest.xml` from `@style/Theme.VibeOS`
     to `@style/Theme.VibeOS`.
-  - Removed all legacy `org.vibeos.rams.design` UI imports and `RamsStorybookCatalog` test deps.
+  - Removed all legacy `org.vibeos.design` UI imports and `VibeStorybookCatalog` test deps.
 
 ## Deviations from Mockups
 
@@ -47,23 +47,23 @@ remains installed headless to preserve Android Storage Access Framework (`ACTION
   (for subfolders) `Rename this folder` below the list; virtual categories and the `FilesBrowse`
   mockup capture render strictly the mockup elements.
 - **`Apps` category tile**: Displays real `.apk` / `.apkm` / `.apks` / `.xapk` files scanned from
-  `/storage/emulated/0` (never fake installed-app totals, since `RamsFiles` does not hold
+  `/storage/emulated/0` (never fake installed-app totals, since `VibeFiles` does not hold
   `PACKAGE_USAGE_STATS` / `StorageStatsManager`). Tracked as `DECISION` in the v5-files report.
 
 ## Build
 
 ```bash
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-  ./vos build RamsFiles RamsFilesRoboTests VibeOSRamsDocumentsUIRes
+  ./vos build VibeFiles VibeFilesRoboTests VibeOSDocumentsUIRes
 ```
 
 ## Tests & Scoring
 
-- Pure-JVM filesystem, category/overview, sorting, `.RamsDeleted` trash, and formatting tests:
+- Pure-JVM filesystem, category/overview, sorting, `.VibeDeleted` trash, and formatting tests:
   ```bash
   bash vendor/vibeos/apps/Files/tests/run.sh
   ```
-- Host Python verification (including `VibeOSRamsDocumentsUIRes` overlayable & full-style checks):
+- Host Python verification (including `VibeOSDocumentsUIRes` overlayable & full-style checks):
   ```bash
   ./vos test
   ```
@@ -98,10 +98,10 @@ adb shell am start -a android.intent.action.OPEN_DOCUMENT -t "*/*"
 3. Built-in `PdfRenderer` multi-page PDF viewing (`Previous`/`Next`), EXIF-oriented `ImageDecoder`
    viewing, external app resolution (`QUERY_ALL_PACKAGES`), `FileProvider` `Share` to Messages/Mail,
    and incoming `ACTION_SEND` / `ACTION_SEND_MULTIPLE` ("Share -> In Files") copy flow.
-4. Reversible `.RamsDeleted/` Delete -> `Put back` (preserving `"Came from"` origin metadata) and
+4. Reversible `.VibeDeleted/` Delete -> `Put back` (preserving `"Came from"` origin metadata) and
    2-step permanent `Erase`.
 5. Third-party SAF `ACTION_OPEN_DOCUMENT` / `OPEN_DOCUMENT_TREE` picker still opens headless
-   `DocumentsUI` styled with dark `VibeOSRamsDocumentsUIRes`.
+   `DocumentsUI` styled with dark `VibeOSDocumentsUIRes`.
 6. **Pinned `"Search files"` bar (`FilesSearchScreen`, owner 2026-12-19):** Moved the search pill
    from the scrolling `ListScreen` into shared `PinnedListScreen` (`FloatingSearchPill`, `16 dp`
    below the `"Search"` title row). Verify the search bar sits right under the title, is fully

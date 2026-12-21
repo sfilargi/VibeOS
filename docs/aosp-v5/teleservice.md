@@ -2,7 +2,7 @@
 
 AOSP `packages/services/Telephony` (`TeleService.apk`, `system/priv-app/TeleService`) serves the system **Emergency Dialer** (`com.android.phone.EmergencyDialer.DIAL`, invoked from VibeOS Phone, SystemUI lock-screen bouncer, and the power menu), carrier **call settings**, **USSD/MMI dialogs**, **SIM PIN / FDN screens**, **Emergency Callback Mode dialogs**, and telephony notifications.
 
-VibeOS Phone (`RamsPhone`, `org.vibeos.phone`) owns normal dialing and in-call UI (`RamsInCallService` via `VibeOSRamsTelecomRes`), while `TeleService` continues to own `EmergencyDialer` and carrier/SIM telephony flows.
+VibeOS Phone (`VibePhone`, `org.vibeos.phone`) owns normal dialing and in-call UI (`VibeInCallService` via `VibeOSTelecomRes`), while `TeleService` continues to own `EmergencyDialer` and carrier/SIM telephony flows.
 
 ## Screens covered
 1. **Emergency Dialer (`EmergencyDialer`, `EmergencyDialerTheme`, `emergency_dialer.xml`, `emergency_information.xml`, `emergency_shortcut_button.xml`)**:

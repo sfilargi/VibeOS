@@ -394,7 +394,7 @@ class MessagesRepository(
             )
         }
 
-        val txId = "rams-${UUID.randomUUID().toString().take(12)}"
+        val txId = "vibe-${UUID.randomUUID().toString().take(12)}"
         val pdu = MmsPduCodec.encodeSendReq(
             transactionId = txId,
             recipients = listOf(cleanAddress),
@@ -866,7 +866,7 @@ class MessagesRepository(
 
     /**
      * 1-step reversible Delete: crash-safely moves the entire conversation (all SMS fields, MMS
-     * fields, addresses, and binary parts) OUT of `TelephonyProvider` into RamsMessages' private
+     * fields, addresses, and binary parts) OUT of `TelephonyProvider` into VibeMessages' private
      * store so other SMS apps and `READ_SMS` holders cannot see it until Put back or Erase.
      *
      * Crash-safety order:
@@ -912,7 +912,7 @@ class MessagesRepository(
         return restoreArchivedThreadInternal(initial)
     }
 
-    /** 2-step permanent Erase: permanently deletes all conversations in RamsMessages' private Deleted store. */
+    /** 2-step permanent Erase: permanently deletes all conversations in VibeMessages' private Deleted store. */
     fun eraseAllDeletedThreads(): Int {
         recoverPendingOperations()
         val (count, blobs) = deletedStore.clearAllArchivedThreads()
@@ -921,7 +921,7 @@ class MessagesRepository(
         return count
     }
 
-    /** Resolves metadata for a shared attachment URI (e.g. from RamsPhotos or RamsFiles). */
+    /** Resolves metadata for a shared attachment URI (e.g. from VibePhotos or VibeFiles). */
     fun describeAttachmentUri(uri: Uri, fallbackMime: String?): MessageAttachment {
         val cr = context.contentResolver
         val mime = cr.getType(uri) ?: fallbackMime ?: "application/octet-stream"
@@ -2191,7 +2191,7 @@ class MessagesRepository(
     private fun Cursor.longOrDefault(colName: String, default: Long): Long = longOrNull(colName) ?: default
 
     companion object {
-        private const val TAG = "RamsMessagesRepo"
+        private const val TAG = "VibeMessagesRepo"
         const val MAX_MMS_DOWNLOAD_RETRIES = 3
         const val MMS_DOWNLOAD_FAILED_PLACEHOLDER = "Multimedia message could not be downloaded."
         private const val RETRY_BASE_DELAY_MILLIS = 30_000L

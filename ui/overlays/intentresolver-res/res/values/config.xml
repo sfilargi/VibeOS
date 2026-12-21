@@ -4,9 +4,9 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <resources>
-    <!-- Enable unranked alphabetical monochrome RamsOS chooser sheet. -->
-    <bool name="config_ramsIntentResolverEnabled">true</bool>
+    <!-- Enable unranked alphabetical monochrome VibeOS chooser sheet. -->
+    <bool name="config_vibeIntentResolverEnabled">true</bool>
 
-    <!-- Single-column vertical list of 64dp RamsOS AppRows. -->
+    <!-- Single-column vertical list of 64dp VibeOS AppRows. -->
     <integer name="config_chooser_max_targets_per_row">1</integer>
 </resources>

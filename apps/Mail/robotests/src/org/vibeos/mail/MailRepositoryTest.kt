@@ -510,4 +510,85 @@ class MailRepositoryTest {
         assertEquals(Mailbox.Inbox, restored.mailbox)
         assertTrue(repo.listMailbox(Mailbox.Archive).isEmpty())
     }
+
+    @Test
+    fun accountStoreDbAndChannel_migrateFromLegacyOnceAndIdempotently() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        // 1. AccountStore SharedPreferences + KeyStore alias re-encryption migration.
+        var legacyKeyDeleted = 0
+        val reencryptCipher = object : PasswordCipher {
+            override fun encrypt(plain: String): Pair<String, String> = "new:$plain" to "newiv"
+            override fun decrypt(encoded: String, ivEncoded: String): String {
+                require(encoded.startsWith("new:") && ivEncoded == "newiv")
+                return encoded.removePrefix("new:")
+            }
+            override fun decryptLegacy(encoded: String, ivEncoded: String): String {
+                require(encoded.startsWith("legacy:") && ivEncoded == "oldiv")
+                return encoded.removePrefix("legacy:")
+            }
+            override fun deleteLegacyKey() {
+                legacyKeyDeleted++
+            }
+        }
+        ctx.getSharedPreferences(AccountStore.PREFS_NAME, android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        ctx.getSharedPreferences(AccountStore.LEGACY_PREFS_NAME, android.content.Context.MODE_PRIVATE).edit()
+            .putString("email", "alice@example.com")
+            .putString("display_name", "Alice")
+            .putString("username", "alice")
+            .putString("password_enc", "legacy:s3cr3t")
+            .putString("password_iv", "oldiv")
+            .putString("imap_host", "imap.example.com")
+            .putInt("imap_port", 993)
+            .putString("smtp_host", "smtp.example.com")
+            .putInt("smtp_port", 465)
+            .commit()
+
+        val migratedStore = AccountStore(ctx, reencryptCipher)
+        val loaded = migratedStore.load()!!
+        assertEquals("alice@example.com", loaded.emailAddress)
+        assertEquals("s3cr3t", loaded.password)
+        assertEquals(1, legacyKeyDeleted)
+        assertTrue(
+            ctx.getSharedPreferences(AccountStore.LEGACY_PREFS_NAME, android.content.Context.MODE_PRIVATE).all.isEmpty(),
+        )
+        // Second init is a no-op.
+        val secondStore = AccountStore(ctx, reencryptCipher)
+        assertEquals("s3cr3t", secondStore.load()!!.password)
+        assertEquals(1, legacyKeyDeleted)
+
+        // 2. MailDatabaseHelper SQLite DB migration.
+        ctx.deleteDatabase(MailDatabaseHelper.DB_NAME)
+        val legacyDbFile = ctx.getDatabasePath(MailDatabaseHelper.LEGACY_DB_NAME)
+        legacyDbFile.parentFile?.mkdirs()
+        MailDatabaseHelper(ctx, MailDatabaseHelper.LEGACY_DB_NAME).use { legacyDb ->
+            legacyDb.writableDatabase
+        }
+        assertTrue(legacyDbFile.exists())
+        MailDatabaseHelper(ctx).use { migratedDb ->
+            migratedDb.readableDatabase
+        }
+        assertFalse(legacyDbFile.exists())
+        assertTrue(ctx.getDatabasePath(MailDatabaseHelper.DB_NAME).exists())
+
+        // 3. Mail incoming notification channel migration.
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)!!
+        nm.deleteNotificationChannel(MailRepository.CHANNEL_NEW_MAIL)
+        nm.createNotificationChannel(
+            android.app.NotificationChannel(
+                MailRepository.LEGACY_CHANNEL_NEW_MAIL,
+                "Mail",
+                android.app.NotificationManager.IMPORTANCE_LOW,
+            ),
+        )
+        MailRepository.ensureNotificationChannel(ctx)
+        assertNull(nm.getNotificationChannel(MailRepository.LEGACY_CHANNEL_NEW_MAIL))
+        assertEquals(
+            android.app.NotificationManager.IMPORTANCE_LOW,
+            nm.getNotificationChannel(MailRepository.CHANNEL_NEW_MAIL)!!.importance,
+        )
+        // Idempotent second call.
+        MailRepository.ensureNotificationChannel(ctx)
+        assertNull(nm.getNotificationChannel(MailRepository.LEGACY_CHANNEL_NEW_MAIL))
+    }
 }

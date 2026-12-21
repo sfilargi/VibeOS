@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Host Robolectric Native Graphics (RNG) VibeOS v5 screenshot tests and
-// repository/reach/update-hold/delete-erase integration tests for RamsAppStore.
+// repository/reach/update-hold/delete-erase integration tests for VibeAppStore.
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
@@ -11,11 +11,11 @@ package {
 // Stub APK pinned to sdk_version "current" / min_sdk_version "35" so Robolectric
 // SDK 36 (Baklava) loads Theme.VibeOS and ComponentActivity cleanly.
 android_app {
-    name: "RamsAppStoreRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeAppStoreRoboApp",
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -28,13 +28,13 @@ android_app {
 }
 
 android_robolectric_test {
-    name: "RamsAppStoreRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeAppStoreRoboTests",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsAppStoreLib",
-        "RamsScreenshotRuleLib",
+        "VibeDesignSystem",
+        "VibeAppStoreLib",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -47,6 +47,6 @@ android_robolectric_test {
         "android.test.mock.stubs.system",
     ],
     java_resource_dirs: ["config"],
-    instrumentation_for: "RamsAppStoreRoboApp",
+    instrumentation_for: "VibeAppStoreRoboApp",
     strict_mode: false,
 }

@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsBouncerLogic (lockout deadlines, StrongAuthTracker
+# Pure-JVM host unit tests for VibeBouncerLogic (lockout deadlines, StrongAuthTracker
 # boot/lockdown/timeout rules, 20-second inactivity timeout, buffer zeroization,
 # 3x3 pattern interpolation, and SIM PIN / 3-step SIM PUK state transitions).
 set -euo pipefail
@@ -23,9 +23,9 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     -jvm-target 21 \
     -cp "$runtime_cp" \
     -d "$out/classes" \
-    "$here/../src/org/vibeos/rams/systemui/bouncer/RamsBouncerLogic.kt" \
+    "$here/../src/org/vibeos/systemui/bouncer/VibeBouncerLogic.kt" \
     $(find "$here/src" -name '*.kt' | sort)
 
 "$jdk/java" -cp "$out/classes:$runtime_cp" \
     org.junit.runner.JUnitCore \
-    org.vibeos.rams.systemui.bouncer.RamsBouncerLogicTest
+    org.vibeos.systemui.bouncer.VibeBouncerLogicTest

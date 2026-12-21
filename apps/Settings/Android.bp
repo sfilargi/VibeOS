@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsSettings: privileged RamsOS Settings app front-end covering all 7 storybook
+// VibeSettings: privileged VibeOS Settings app front-end covering all 7 storybook
 // screens plus native Internet, Bluetooth, and dynamically discovered device Hardware pages,
 // while leaving AOSP com.android.settings installed headless for external
 // android.settings.* deep links, FallbackHome, and Gatekeeper credential enrollment.
@@ -10,17 +10,17 @@ package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
-// Reusable library linked by both the shipped RamsSettings APK and host Robolectric tests.
+// Reusable library linked by both the shipped VibeSettings APK and host Robolectric tests.
 android_library {
-    name: "RamsSettingsLib",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeSettingsLib",
+    defaults: ["VibeCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: [
         "src/**/*.kt",
     ],
     resource_dirs: ["res"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
         "androidx.core_core",
@@ -35,13 +35,13 @@ android_library {
 // XML because DefaultPermissionGrantPolicy.java:512,1883 auto-grants runtime
 // permissions to appId < FIRST_APPLICATION_UID).
 android_app {
-    name: "RamsSettings",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeSettings",
+    defaults: ["VibeCompose-defaults"],
     manifest: "AndroidManifest.xml",
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsSettingsLib",
+        "VibeDesignSystem",
+        "VibeSettingsLib",
     ],
     platform_apis: true,
     certificate: "platform",

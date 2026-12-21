@@ -5,7 +5,7 @@ AOSP `packages/modules/Bluetooth` builds into mainline APEX `com.android.bt` (`B
 - **Bluetooth OPP Transfer History**: `BluetoothOppTransferHistory` (`com.android.bluetooth.action.TransferHistory`).
 - **Bluetooth PBAP (phonebook access) dialog**: `BluetoothPbapActivity`.
 
-**Ownership note (Bluetooth Pairing & Permission dialogs)**: In AOSP 17, `BluetoothPairingDialog` (`android.bluetooth.device.action.PAIRING_REQUEST`), `BluetoothPairingDeviceInfoDialog`, `RequestPermissionActivity` (BT enable/discoverable), and `BluetoothPermissionActivity` (MAP/PBAP/SAP connection access) live in `packages/apps/Settings`, outside this track's module ownership (`Settings` is color-themed via `VibeOSRamsSettingsRes`).
+**Ownership note (Bluetooth Pairing & Permission dialogs)**: In AOSP 17, `BluetoothPairingDialog` (`android.bluetooth.device.action.PAIRING_REQUEST`), `BluetoothPairingDeviceInfoDialog`, `RequestPermissionActivity` (BT enable/discoverable), and `BluetoothPermissionActivity` (MAP/PBAP/SAP connection access) live in `packages/apps/Settings`, outside this track's module ownership (`Settings` is color-themed via `VibeOSSettingsRes`).
 
 ## Screens covered
 1. **OPP & PBAP Alert Dialogs (`dialog`, `dialog_day_night`, `vibe_dialog_bg.xml`, `incoming_dialog.xml`, `file_transfer.xml`)**:

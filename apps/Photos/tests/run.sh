@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsPhotos formatting, day grouping, and EXIF lens mapping.
+# Pure-JVM host unit tests for VibePhotos formatting, day grouping, and EXIF lens mapping.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

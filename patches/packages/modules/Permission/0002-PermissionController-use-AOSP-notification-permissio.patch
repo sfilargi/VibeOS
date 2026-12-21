@@ -4,21 +4,21 @@ Date: Fri, 18 Dec 2026 18:18:23 -0800
 Subject: [PATCH] PermissionController: use AOSP notification permission
  wording instead of Ledger
 
-Remove the last user-visible "Ledger" label from RamsPermissionPromptFormatter
+Remove the last user-visible "Ledger" label from VibePermissionPromptFormatter
 (android.permission-group.NOTIFICATIONS -> "Notifications") and preserve AOSP's
 POST_NOTIFICATIONS permission prompt wording (permgrouprequest_notifications:
 "Allow <App> to send you notifications?", strings.xml:1764).
 
 Change-Id: I260aabb97a9cd7484d941a9719913c51b5caecbf
 ---
- .../ui/handheld/RamsPermissionPromptFormatter.kt     | 12 +++++++++++-
+ .../ui/handheld/VibePermissionPromptFormatter.kt     | 12 +++++++++++-
  1 file changed, 11 insertions(+), 1 deletion(-)
 
-diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/RamsPermissionPromptFormatter.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/RamsPermissionPromptFormatter.kt
-index ae46ef1bce..67f0640a57 100644
---- a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/RamsPermissionPromptFormatter.kt
-+++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/RamsPermissionPromptFormatter.kt
-@@ -58,7 +58,7 @@ object RamsPermissionPromptFormatter {
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/VibePermissionPromptFormatter.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/VibePermissionPromptFormatter.kt
+index 5966d13bd9..b81b1ef2e3 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/VibePermissionPromptFormatter.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/VibePermissionPromptFormatter.kt
+@@ -58,7 +58,7 @@ object VibePermissionPromptFormatter {
          "android.permission-group.READ_MEDIA_VISUAL" to "Photos and videos",
          "android.permission-group.READ_MEDIA_AURAL" to "Music and audio",
          "android.permission-group.NEARBY_DEVICES" to "Nearby devices",
@@ -27,7 +27,7 @@ index ae46ef1bce..67f0640a57 100644
          "android.permission-group.ACTIVITY_RECOGNITION" to "Physical activity",
          "android.permission-group.SENSORS" to "Body sensors",
      )
-@@ -123,6 +123,16 @@ object RamsPermissionPromptFormatter {
+@@ -123,6 +123,16 @@ object VibePermissionPromptFormatter {
              return fallback
          }
          val cleanApp = appLabel?.trim().orEmpty()

@@ -15,7 +15,7 @@
             android:turnScreenOn="true"
             android:theme="@style/Theme.VibeOS" />
         <service
-            android:name="org.vibeos.phone.incall.RamsInCallService"
+            android:name="org.vibeos.phone.incall.VibeInCallService"
             android:exported="true"
             android:permission="android.permission.BIND_INCALL_SERVICE" />
         <receiver

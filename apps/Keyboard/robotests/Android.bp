@@ -1,18 +1,18 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// Host Robolectric Native Graphics (RNG) screenshot and interaction tests for RamsKeyboard.
+// Host Robolectric Native Graphics (RNG) screenshot and interaction tests for VibeKeyboard.
 // Renders all VibeOS v5 keyboard mockup screens (KeyboardEnglish, KeyboardGreek, KeyboardSymbols)
 // and non-mockup IME states at exact reference phone geometry (424 x 933 dp, 1272 x 2800 px
 // @ 480 dpi) and verifies numeric/phone Keypad modes and gap-free touch routing.
 
 android_app {
-    name: "RamsKeyboardRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeKeyboardRoboApp",
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsKeyboardLib",
+        "VibeDesignSystem",
+        "VibeKeyboardLib",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -25,13 +25,13 @@ android_app {
 }
 
 android_robolectric_test {
-    name: "RamsKeyboardRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeKeyboardRoboTests",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsKeyboardLib",
-        "RamsScreenshotRuleLib",
+        "VibeDesignSystem",
+        "VibeKeyboardLib",
+        "VibeScreenshotRuleLib",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
         "androidx.test.core",
@@ -43,6 +43,6 @@ android_robolectric_test {
         "android.test.mock.stubs.system",
     ],
     java_resource_dirs: ["config"],
-    instrumentation_for: "RamsKeyboardRoboApp",
+    instrumentation_for: "VibeKeyboardRoboApp",
     strict_mode: false,
 }

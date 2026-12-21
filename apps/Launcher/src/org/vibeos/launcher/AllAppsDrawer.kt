@@ -88,7 +88,7 @@ import com.vibeos.ui.theme.VibeTheme
 import org.vibeos.launcher.notifications.NotificationDotOverlay
 import org.vibeos.launcher.notifications.NotificationDotState
 import org.vibeos.launcher.notifications.hasDot
-import org.vibeos.rams.design.DrawerState
+import org.vibeos.design.DrawerState
 import org.vibeos.launcher.search.LauncherSearchField
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.layout.imePadding

@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
 
-/** Navigation destinations inside RamsPeople. */
+/** Navigation destinations inside VibePeople. */
 sealed interface PeopleRoute {
     data object List : PeopleRoute
     data class PersonDetail(val personId: Long) : PeopleRoute
@@ -51,7 +51,7 @@ sealed interface PeopleRoute {
 }
 
 /**
- * Main entry point for RamsPeople (`org.vibeos.people`).
+ * Main entry point for VibePeople (`org.vibeos.people`).
  * Handles LAUNCHER/APP_CONTACTS as well as ContactsContract VIEW, INSERT, EDIT,
  * INSERT_OR_EDIT, and PICK intents while keeping ContactsProvider and ContactsPicker intact.
  */

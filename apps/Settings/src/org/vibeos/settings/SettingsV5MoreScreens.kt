@@ -55,7 +55,7 @@ import com.vibeos.ui.theme.VibeTheme
  * - `SetUsbPreferencesScreen` (`UsbDetailsFragment`)
  * - `SetSandboxedGooglePlayScreen` (`GmsCompatAppController` + GrapheneOS `GmsCompat`)
  *
- * Built strictly from existing `RamsDesignSystem` components (`com.vibeos.ui.*`),
+ * Built strictly from existing `VibeDesignSystem` components (`com.vibeos.ui.*`),
  * zero Material components, real system-IME inputs with `imePadding()`.
  */
 

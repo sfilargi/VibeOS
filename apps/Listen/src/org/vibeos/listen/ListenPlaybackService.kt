@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Foreground [MediaSession] audio playback service for RamsListen.
+ * Foreground [MediaSession] audio playback service for VibeListen.
  *
  * Rules enforced:
  * - Zero autoplay: loading a track or episode prepares metadata and saved position silently;
@@ -100,7 +100,7 @@ class ListenPlaybackService : Service() {
         audioManager = getSystemService(AudioManager::class.java)
         ensureNotificationChannel()
 
-        mediaSession = MediaSession(this, "RamsListen").apply {
+        mediaSession = MediaSession(this, "VibeListen").apply {
             setCallback(
                 object : MediaSession.Callback() {
                     override fun onPlay() = play()
@@ -620,16 +620,7 @@ class ListenPlaybackService : Service() {
     }
 
     private fun ensureNotificationChannel() {
-        val nm = getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    "Playback",
-                    NotificationManager.IMPORTANCE_LOW,
-                ),
-            )
-        }
+        ensureNotificationChannel(this)
     }
 
     private fun isSameMedia(a: LoadedMedia?, b: LoadedMedia): Boolean = when {
@@ -643,7 +634,20 @@ class ListenPlaybackService : Service() {
     companion object {
         const val ACTION_PLAY = "org.vibeos.listen.ACTION_PLAY"
         const val ACTION_PAUSE = "org.vibeos.listen.ACTION_PAUSE"
-        private const val CHANNEL_ID = "rams_listen_playback"
+        const val CHANNEL_ID = "vibe_listen_playback"
+        // Legacy r36 channel ID migrated once (preserving user choices) and deleted.
+        const val LEGACY_CHANNEL_ID = "rams_listen_playback"
         private const val NOTIFICATION_ID = 6101
+
+        fun ensureNotificationChannel(context: Context) {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            org.vibeos.design.StorageMigrations.migrateNotificationChannel(
+                nm = nm,
+                oldId = LEGACY_CHANNEL_ID,
+                newId = CHANNEL_ID,
+                name = "Playback",
+                defaultImportance = NotificationManager.IMPORTANCE_LOW,
+            )
+        }
     }
 }

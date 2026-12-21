@@ -1,13 +1,13 @@
-# RamsAppStore (`org.vibeos.appstore`)
+# VibeAppStore (`org.vibeos.appstore`)
 
 Native privileged VibeOS App store speaking F-Droid Index v2 JSON (`DECISION-6` Option A),
-styled in the **VibeOS v5** design system (`RamsDesignSystem`, `com.vibeos.ui.*`, `@style/Theme.VibeOS`,
-Inter 4.1, zero Material), installed at `/system_ext/priv-app/RamsAppStore/RamsAppStore.apk`.
+styled in the **VibeOS v5** design system (`VibeDesignSystem`, `com.vibeos.ui.*`, `@style/Theme.VibeOS`,
+Inter 4.1, zero Material), installed at `/system_ext/priv-app/VibeAppStore/VibeAppStore.apk`.
 
 ## What Changed in VibeOS v5
 
-- Replaced all legacy RamsOS Paper/Ink composables (`org.vibeos.rams.design.*`) and
-  `@style/Theme.RamsOS` with `VibeTheme`, `@style/Theme.VibeOS`, and `com.vibeos.ui.*`
+- Replaced all legacy VibeOS Paper/Ink composables (`org.vibeos.design.*`) and
+  `@style/Theme.VibeOS` with `VibeTheme`, `@style/Theme.VibeOS`, and `com.vibeos.ui.*`
   components (pure OLED black `#000000`, cream `#F4ECDB` ink and 1.5 dp snapped outlines,
   orange `#F26B1F` live accent, Inter 4.1 ExtraLight/Light).
 - Restyled all 12 AppStore screens following the closest v5 mockup patterns (AppStore has no
@@ -34,9 +34,9 @@ Inter 4.1, zero Material), installed at `/system_ext/priv-app/RamsAppStore/RamsA
     `SetApps`/`MsgDetails` `titleMedium` sub-screen headers, reversible trash list with
     `IconBadge(Trash)` step-1 `Erase deleted apps`, read-only kept facts with `Put back` pill
     (`RotateCcw`), and step-2 plain-English `Erase` confirmation pill.
-- Updated `AppStoreScreenshotTest` to capture all 12 screens via `RamsScreenshotRule.captureV5Screen`
-  at `1272 x 2800 px` @ `480 dpi` (DPR 3) and removed the legacy `RamsStorybookCatalog` dependency.
-- Updated user-facing footnote copy from `"RamsOS"` to `"VibeOS"`.
+- Updated `AppStoreScreenshotTest` to capture all 12 screens via `VibeScreenshotRule.captureV5Screen`
+  at `1272 x 2800 px` @ `480 dpi` (DPR 3) and removed the legacy `VibeStorybookCatalog` dependency.
+- Updated user-facing footnote copy from `"VibeOS"` to `"VibeOS"`.
 
 ## Deviations from Mockups
 
@@ -85,7 +85,7 @@ picks, stars, or telemetry:
     `ConnectivityManager.FIREWALL_CHAIN_OEM_DENY_1`, enforced in the OS before committing to
     Device-Protected SQLite and re-applied on `LOCKED_BOOT_COMPLETED` / `BOOT_COMPLETED`.
     Live state is read directly from `ConnectivityManager.getUidFirewallRule`; if reading fails,
-    the failure is logged under `RamsAppStoreReach` and the row shows `"Unknown."` without a
+    the failure is logged under `VibeAppStoreReach` and the row shows `"Unknown."` without a
     misleading OFF toggle.
 - **Updates & automatic updates (`NightlyUpdateJobService`):** off by default (`"Updates wait here
   until you install them."`). When switched on, schedules a nightly charging + idle + unmetered
@@ -96,18 +96,18 @@ picks, stars, or telemetry:
   while keeping its APK and `/data/data/<pkg>` intact; `Put back` re-enables the app and restores
   its saved reach toggles; 2-step `Erase` runs `PackageInstaller.uninstall` permanently.
 - **`DECISION-6` clean-image transition:** `preinstall_FDroid` is removed from `devices/macan/device.mk`
-  so clean images ship only `RamsAppStore`, while existing Release 18 installs upgrading via OTA
+  so clean images ship only `VibeAppStore`, while existing Release 18 installs upgrading via OTA
   keep their already-installed user-app `org.fdroid.fdroid` untouched.
 
 ## How It Is Built
 
 ```bash
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-  ./vos build RamsAppStore RamsAppStoreRoboTests
+  ./vos build VibeAppStore VibeAppStoreRoboTests
 ```
 
 Built outputs:
-- `out/target/product/macan/system_ext/priv-app/RamsAppStore/RamsAppStore.apk`
+- `out/target/product/macan/system_ext/priv-app/VibeAppStore/VibeAppStore.apk`
 - `out/target/product/macan/system_ext/etc/permissions/privapp-permissions-org.vibeos.appstore.xml`
 
 ## How To Test
@@ -128,8 +128,8 @@ bash vendor/vibeos/apps/AppStore/tests/run.sh
 
 - Confirm cold start opens directly on pure OLED black (`#000000`, `@style/Theme.VibeOS`) with
   cream outlines, orange live accents, Inter 4.1 typography, and dark status/nav bar contrast
-  (no RamsOS paper `#F2F2F0` flash).
-- Confirm clean image has `org.vibeos.appstore` in `/system_ext/priv-app/RamsAppStore` and no
+  (no VibeOS paper `#F2F2F0` flash).
+- Confirm clean image has `org.vibeos.appstore` in `/system_ext/priv-app/VibeAppStore` and no
   `/product/etc/preinstall/FDroid.preinstall`; confirm OTA from Release 18 keeps existing
   `org.fdroid.fdroid` intact.
 - `adb shell dumpsys package org.vibeos.appstore | grep -E 'INSTALL_PACKAGES|DELETE_PACKAGES|NETWORK_SETTINGS|GRANT_RUNTIME_PERMISSIONS'`
@@ -138,7 +138,7 @@ bash vendor/vibeos/apps/AppStore/tests/run.sh
   verify the orange download progress bar animates smoothly and `Internet` is blocked in
   `dumpsys connectivity` (`FIREWALL_CHAIN_OEM_DENY_1`) until switched ON, and verify the rule
   persists across reboot.
-- `adb logcat -d -s RamsAppStoreReach RamsAppStoreRepo` while opening an installed app's detail
+- `adb logcat -d -s VibeAppStoreReach VibeAppStoreRepo` while opening an installed app's detail
   page and toggling `Internet` off/on: verify `getUidFirewallRule` succeeds cleanly (or if denied,
   logs the real exception and renders `"Unknown."` instead of `"It cannot connect."`).
 - Delete an installed app, confirm it vanishes from `Installed` and appears under `Deleted`, tap

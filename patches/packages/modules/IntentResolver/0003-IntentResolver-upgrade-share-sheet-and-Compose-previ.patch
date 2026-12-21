@@ -4,11 +4,11 @@ Date: Sun, 20 Dec 2026 01:15:09 -0800
 Subject: [PATCH] IntentResolver: upgrade share sheet and Compose previews to
  VibeOS v5
 
-Upgrade the RamsOS share sheet from light Paper (#F2F2F0) to VibeOS v5
+Upgrade the VibeOS share sheet from light Paper (#F2F2F0) to VibeOS v5
 across all View layouts, drawables, and Compose surfaces:
 - Pure #000000 sheet, 72 dp hairline-divided rows (#59F4ECDB at 24 dp
   margins), #F4ECDB Inter Light titles, and dark status/navigation bars.
-- RamsAppTileDrawable circular 44 dp IconBadge (#000000 fill, 1.5 dp
+- VibeAppTileDrawable circular 44 dp IconBadge (#000000 fill, 1.5 dp
   #F4ECDB outline, cream monoline glyph or monogram).
 - Cream-outlined 999 dp action pills, 24 dp dialog border, preview cards,
   and v5 overrides for all 13 materialColor* tokens used in chooser layouts.
@@ -18,7 +18,7 @@ across all View layouts, drawables, and Compose surfaces:
 
 References:
 - vendor/vibeos/ui/design/src/com/vibeos/ui/theme/Color.kt
-- vendor/vibeos/patches/packages/modules/IntentResolver/0001-rams-ui.patch
+- vendor/vibeos/patches/packages/modules/IntentResolver/0001-vibe-ui.patch
 
 Change-Id: Ie40284dd834c9dd68928e0ef9b1cca5220dc522e
 ---
@@ -26,13 +26,13 @@ Change-Id: Ie40284dd834c9dd68928e0ef9b1cca5220dc522e
  .../res/drawable/chooser_action_button_bg.xml | 25 ++++++++--
  .../chooser_content_preview_rounded.xml       |  6 +--
  .../drawable/chooser_dialog_background.xml    |  5 +-
- java/res/drawable/chooser_rams_row_bg.xml     |  4 +-
- java/res/layout/chooser_rams_row.xml          | 28 +++++------
+ java/res/drawable/chooser_vibe_row_bg.xml     |  4 +-
+ java/res/layout/chooser_vibe_row.xml          | 28 +++++------
  java/res/values-night/colors.xml              |  4 +-
  java/res/values/colors.xml                    | 47 ++++++++++++-------
  java/res/values/styles.xml                    | 21 +++++----
  java/res/values/vibe_theme_colors.xml         | 17 +++++++
- .../intentresolver/RamsAppTileDrawable.kt     | 24 +++++-----
+ .../intentresolver/VibeAppTileDrawable.kt     | 24 +++++-----
  .../intentresolver/VibeIntentResolverTheme.kt | 47 +++++++++++++++++++
  .../ShareouselContentPreviewUi.kt             | 14 +-----
  .../ui/TapShareNotificationViewFactory.kt     | 14 +-----
@@ -125,10 +125,10 @@ index 9c38cb37..96c316bf 100644
 +    <solid android:color="#FF000000" />
 +    <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
  </shape>
-diff --git a/java/res/drawable/chooser_rams_row_bg.xml b/java/res/drawable/chooser_rams_row_bg.xml
+diff --git a/java/res/drawable/chooser_vibe_row_bg.xml b/java/res/drawable/chooser_vibe_row_bg.xml
 index 21d1d3a9..944835cf 100644
---- a/java/res/drawable/chooser_rams_row_bg.xml
-+++ b/java/res/drawable/chooser_rams_row_bg.xml
+--- a/java/res/drawable/chooser_vibe_row_bg.xml
++++ b/java/res/drawable/chooser_vibe_row_bg.xml
 @@ -18,9 +18,9 @@
      android:enterFadeDuration="0"
      android:exitFadeDuration="0">
@@ -141,10 +141,10 @@ index 21d1d3a9..944835cf 100644
 +        <color android:color="#FF000000" />
      </item>
  </selector>
-diff --git a/java/res/layout/chooser_rams_row.xml b/java/res/layout/chooser_rams_row.xml
-index 698b65a8..b9b7e55f 100644
---- a/java/res/layout/chooser_rams_row.xml
-+++ b/java/res/layout/chooser_rams_row.xml
+diff --git a/java/res/layout/chooser_vibe_row.xml b/java/res/layout/chooser_vibe_row.xml
+index f0d2f723..e8a4df74 100644
+--- a/java/res/layout/chooser_vibe_row.xml
++++ b/java/res/layout/chooser_vibe_row.xml
 @@ -25,17 +25,17 @@
      android:focusable="true"
      android:forceDarkAllowed="false"
@@ -158,7 +158,7 @@ index 698b65a8..b9b7e55f 100644
 +    app:focusOutlineCornerRadius="12dp"
 +    app:focusOutlineWidth="1.5dp">
  
--    <!-- 64dp RamsOS AppRow: 24dp margin + 44dp tile + 17dp gap = 85dp text column. -->
+-    <!-- 64dp VibeOS AppRow: 24dp margin + 44dp tile + 17dp gap = 85dp text column. -->
 +    <!-- 72dp VibeOS v5 ListRow: 24dp margin + 44dp circular badge + 16dp gap. -->
      <LinearLayout
          android:layout_width="match_parent"
@@ -361,11 +361,11 @@ index 00000000..4ffed107
 +    <color name="vibe_theme_cream_70">#B3F4ECDB</color>
 +    <color name="vibe_theme_orange">#FFF26B1F</color>
 +</resources>
-diff --git a/java/src/com/android/intentresolver/RamsAppTileDrawable.kt b/java/src/com/android/intentresolver/RamsAppTileDrawable.kt
-index 3720ded3..241e77b3 100644
---- a/java/src/com/android/intentresolver/RamsAppTileDrawable.kt
-+++ b/java/src/com/android/intentresolver/RamsAppTileDrawable.kt
-@@ -82,18 +82,18 @@ class RamsAppTileDrawable(
+diff --git a/java/src/com/android/intentresolver/VibeAppTileDrawable.kt b/java/src/com/android/intentresolver/VibeAppTileDrawable.kt
+index dafb8d76..611ad48e 100644
+--- a/java/src/com/android/intentresolver/VibeAppTileDrawable.kt
++++ b/java/src/com/android/intentresolver/VibeAppTileDrawable.kt
+@@ -82,18 +82,18 @@ class VibeAppTileDrawable(
  
          val side = minOf(w, h)
          val scale = side / GRID_UNITS
@@ -390,16 +390,16 @@ index 3720ded3..241e77b3 100644
  
          drawGlyph(canvas)
          canvas.restore()
-@@ -198,7 +198,7 @@ class RamsAppTileDrawable(
+@@ -198,7 +198,7 @@ class VibeAppTileDrawable(
                  canvas.drawPath(GlyphPaths.tray, strokePaint)
              }
-             RamsGlyph.Monogram -> {
+             VibeGlyph.Monogram -> {
 -                textPaint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
 +                textPaint.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
                  textPaint.textSize = 26f
                  canvas.drawText(monogram.uppercase(), 32f, 41f, textPaint)
              }
-@@ -269,11 +269,11 @@ class RamsAppTileDrawable(
+@@ -269,11 +269,11 @@ class VibeAppTileDrawable(
  
      companion object {
          private const val GRID_UNITS = 64f
@@ -415,7 +415,7 @@ index 3720ded3..241e77b3 100644
 +        private const val COLOR_QUIET_INK = 0xFFF4ECDB.toInt()
  
          @JvmStatic
-         fun create(packageName: String?, label: CharSequence?, sizePx: Int): RamsAppTileDrawable {
+         fun create(packageName: String?, label: CharSequence?, sizePx: Int): VibeAppTileDrawable {
 diff --git a/java/src/com/android/intentresolver/VibeIntentResolverTheme.kt b/java/src/com/android/intentresolver/VibeIntentResolverTheme.kt
 new file mode 100644
 index 00000000..1e0b36cc

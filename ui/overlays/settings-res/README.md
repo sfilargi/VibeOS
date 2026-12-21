@@ -1,4 +1,4 @@
-# VibeOSRamsSettingsRes
+# VibeOSSettingsRes
 
 Static product Runtime Resource Overlay (`com.android.settings`, priority `980`) for VibeOS v5.
 
@@ -27,7 +27,7 @@ All overrides are pure scalar `<color>` resources (448 total, **zero `<style>` o
 3. **Biometric & credential SetupDesign/Glif flows (`res/values/colors.xml`, `res/values-night/colors.xml`)**
    - Overrides `sud_color_*`, `sud_system_*`, `sud_glif_*`, `biometric_enroll_*`, `fingerprint_enrollment_*`, `sfps_enrollment_*`, and `udfps_*` for `BiometricEnrollActivity` (`GlifTheme.Light`), `ChooseLockGeneric`, and expressive dialogs.
 4. **No collisions**: zero overlapping keys with `device NFC settings overlays` (`priority="950"`), `device display overlays`, or `device face overlays`.
-5. **Launcher icon**: hiding AOSP `com.android.settings/.Settings`'s launcher alias is performed once per user by `RamsSettings`'s `SettingsLauncherMigrationReceiver`.
+5. **Launcher icon**: hiding AOSP `com.android.settings/.Settings`'s launcher alias is performed once per user by `VibeSettings`'s `SettingsLauncherMigrationReceiver`.
 
 ## AOSP references
 
@@ -45,13 +45,13 @@ All overrides are pure scalar `<color>` resources (448 total, **zero `<style>` o
 
 ```bash
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug \
-  ./vos build VibeOSRamsSettingsRes SpaLib Settings VibeOSRamsSettingsResRoboTests
+  ./vos build VibeOSSettingsRes SpaLib Settings VibeOSSettingsResRoboTests
 
 bash vendor/vibeos/ui/overlays/settings-res/robotests/run.sh
 ./vos test
 ```
 
-Host Robolectric tests (`VibeOSRamsSettingsResRoboTests`, never shipped in `PRODUCT_PACKAGES`) verify that `SettingsTheme` and `BrowseActivity` (App notifications, App info, All apps) resolve the v5 dark palette and dark system-bar contrast in system light mode (`notnight`), match in night mode, and leave classic `SettingsLib` tokens unchanged.
+Host Robolectric tests (`VibeOSSettingsResRoboTests`, never shipped in `PRODUCT_PACKAGES`) verify that `SettingsTheme` and `BrowseActivity` (App notifications, App info, All apps) resolve the v5 dark palette and dark system-bar contrast in system light mode (`notnight`), match in night mode, and leave classic `SettingsLib` tokens unchanged.
 
 ## On-phone checks
 

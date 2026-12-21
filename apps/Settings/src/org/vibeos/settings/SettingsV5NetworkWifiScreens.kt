@@ -77,7 +77,7 @@ import com.vibeos.ui.theme.vibeTextStyle
  * - `SetHotspotTetheringScreen` (AOSP `TetherSettings`)
  * - `SetWifiHotspotScreen` (AOSP `WifiTetherSettings`)
  *
- * Built strictly from existing VibeOS v5 components (`RamsDesignSystem` / `SettingsV5Parts`),
+ * Built strictly from existing VibeOS v5 components (`VibeDesignSystem` / `SettingsV5Parts`),
  * zero Material dependencies, real system-IME `BasicTextField` with `imePadding()`.
  */
 

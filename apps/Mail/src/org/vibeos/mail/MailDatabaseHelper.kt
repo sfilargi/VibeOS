@@ -11,9 +11,10 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
+import org.vibeos.design.StorageMigrations
 
 /**
- * Local SQLite cache and draft/trash store for [RamsMail].
+ * Local SQLite cache and draft/trash store for [VibeMail].
  *
  * Preserves `origin_mailbox` on soft-deleted messages so `Put back` returns a message
  * to the exact mailbox it came from, and remembers per-message `pictures_loaded` opt-in.
@@ -21,7 +22,7 @@ import org.json.JSONObject
 class MailDatabaseHelper(
     context: Context,
     dbName: String = DB_NAME,
-) : SQLiteOpenHelper(context, dbName, null, DB_VERSION) {
+) : SQLiteOpenHelper(prepareContext(context, dbName), dbName, null, DB_VERSION) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -573,7 +574,16 @@ class MailDatabaseHelper(
     }
 
     companion object {
-        const val DB_NAME = "rams_mail.db"
+        const val DB_NAME = "vibe_mail.db"
+        // Legacy r36 DB name migrated once to DB_NAME before SQLiteOpenHelper opens it.
+        const val LEGACY_DB_NAME = "rams_mail.db"
         const val DB_VERSION = 3
+
+        private fun prepareContext(context: Context, dbName: String): Context {
+            if (dbName == DB_NAME) {
+                StorageMigrations.migrateSqliteDatabase(context, LEGACY_DB_NAME, DB_NAME)
+            }
+            return context
+        }
     }
 }

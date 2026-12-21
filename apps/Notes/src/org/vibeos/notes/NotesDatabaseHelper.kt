@@ -7,16 +7,17 @@ package org.vibeos.notes
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import org.vibeos.design.StorageMigrations
 
 /**
  * Local-only SQLite database storing active and soft-deleted notes.
  * Deleted notes remain in the table with a non-null `deleted_at` timestamp until
  * the user explicitly completes the 2-step Erase flow (never auto-emptied).
  */
-internal class NotesDatabaseHelper(
+class NotesDatabaseHelper(
     context: Context,
     databaseName: String? = DB_NAME,
-) : SQLiteOpenHelper(context, databaseName, null, DB_VERSION) {
+) : SQLiteOpenHelper(prepareContext(context, databaseName), databaseName, null, DB_VERSION) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -44,8 +45,17 @@ internal class NotesDatabaseHelper(
     }
 
     companion object {
-        const val DB_NAME = "rams_notes.db"
+        const val DB_NAME = "vibe_notes.db"
+        // Legacy r36 DB name migrated once to DB_NAME before SQLiteOpenHelper opens it.
+        const val LEGACY_DB_NAME = "rams_notes.db"
         const val DB_VERSION = 1
+
+        private fun prepareContext(context: Context, databaseName: String?): Context {
+            if (databaseName == DB_NAME) {
+                StorageMigrations.migrateSqliteDatabase(context, LEGACY_DB_NAME, DB_NAME)
+            }
+            return context
+        }
 
         const val TABLE_NOTES = "notes"
         const val COL_ID = "_id"

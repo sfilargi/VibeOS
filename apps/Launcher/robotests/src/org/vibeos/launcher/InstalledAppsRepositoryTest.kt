@@ -372,4 +372,51 @@ class InstalledAppsRepositoryTest {
             lastLaunchedOptions = activityOptions
         }
     }
+
+    @Test
+    fun legacyLauncherPrefsAndWorkspaceDb_migrateOnceAndIdempotently() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val deCtx = ctx.createDeviceProtectedStorageContext()
+
+        // 1. PrimaryToolsStore DE SharedPreferences migration.
+        deCtx.getSharedPreferences(PrimaryToolsStore.PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        deCtx.getSharedPreferences(PrimaryToolsStore.LEGACY_PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString(PrimaryToolsStore.KEY_HOME_LAYOUT_MODE, HomeLayoutMode.FiveTools.storageValue)
+            .putString(
+                PrimaryToolsStore.KEY_PRIMARY_TOOLS,
+                LauncherCatalogSpec.encodePrimaryKeys(listOf("phone", "messages")),
+            )
+            .commit()
+
+        val migratedStore = PrimaryToolsStore(ctx)
+        assertEquals(HomeLayoutMode.FiveTools, migratedStore.readLayoutMode())
+        assertEquals(listOf("phone", "messages"), migratedStore.readPrimaryKeys())
+        assertTrue(
+            deCtx.getSharedPreferences(PrimaryToolsStore.LEGACY_PREFS_NAME, android.content.Context.MODE_PRIVATE)
+                .all.isEmpty(),
+        )
+        // Second init is a no-op.
+        assertEquals(HomeLayoutMode.FiveTools, PrimaryToolsStore(ctx).readLayoutMode())
+
+        // 2. WorkspaceDatabase DE SQLite DB migration.
+        deCtx.deleteDatabase(org.vibeos.launcher.workspace.WorkspaceDatabase.DATABASE_NAME)
+        val legacyDb = deCtx.getDatabasePath(org.vibeos.launcher.workspace.WorkspaceDatabase.LEGACY_DATABASE_NAME)
+        legacyDb.parentFile?.mkdirs()
+        org.vibeos.launcher.workspace.WorkspaceDatabase(
+            ctx,
+            org.vibeos.launcher.workspace.WorkspaceDatabase.LEGACY_DATABASE_NAME,
+        ).use { db ->
+            db.writableDatabase
+        }
+        assertTrue(legacyDb.exists())
+        org.vibeos.launcher.workspace.WorkspaceDatabase(ctx).use { db ->
+            db.readableDatabase
+        }
+        assertFalse(legacyDb.exists())
+        assertTrue(
+            deCtx.getDatabasePath(org.vibeos.launcher.workspace.WorkspaceDatabase.DATABASE_NAME).exists(),
+        )
+    }
 }

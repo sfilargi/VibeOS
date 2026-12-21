@@ -1,20 +1,20 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Host JVM runner for RamsImeDefaultUpgrade decision logic: compiles the production
+# Host JVM runner for VibeImeDefaultUpgrade decision logic: compiles the production
 # Java class directly from frameworks/base together with its JUnit 4 unit tests against
 # the AOSP tree's JDK 21 and JUnit 4.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../../../.." && pwd)
-ime_prod="$top/frameworks/base/packages/SettingsProvider/src/com/android/providers/settings/RamsImeDefaultUpgrade.java"
-ime_test="$here/RamsImeDefaultUpgradeTest.java"
-wp_prod="$top/frameworks/base/services/core/java/com/android/server/wallpaper/RamsDefaultWallpaperUpgrade.java"
-wp_test="$here/RamsDefaultWallpaperUpgradeTest.java"
-hu_prod="$top/frameworks/base/packages/SettingsProvider/src/com/android/providers/settings/RamsHeadsUpRestoreUpgrade.java"
-hu_test="$here/RamsHeadsUpRestoreUpgradeTest.java"
-snooze_prod="$top/frameworks/base/packages/SettingsProvider/src/com/android/providers/settings/RamsNotificationSnoozeUpgrade.java"
-snooze_test="$here/RamsNotificationSnoozeUpgradeTest.java"
+ime_prod="$top/frameworks/base/packages/SettingsProvider/src/com/android/providers/settings/VibeImeDefaultUpgrade.java"
+ime_test="$here/VibeImeDefaultUpgradeTest.java"
+wp_prod="$top/frameworks/base/services/core/java/com/android/server/wallpaper/VibeDefaultWallpaperUpgrade.java"
+wp_test="$here/VibeDefaultWallpaperUpgradeTest.java"
+hu_prod="$top/frameworks/base/packages/SettingsProvider/src/com/android/providers/settings/VibeHeadsUpRestoreUpgrade.java"
+hu_test="$here/VibeHeadsUpRestoreUpgradeTest.java"
+snooze_prod="$top/frameworks/base/packages/SettingsProvider/src/com/android/providers/settings/VibeNotificationSnoozeUpgrade.java"
+snooze_test="$here/VibeNotificationSnoozeUpgradeTest.java"
 
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
@@ -41,7 +41,7 @@ cp="$junit:$hamcrest"
 "$jdk/bin/java" \
     -cp "$out:$cp" \
     org.junit.runner.JUnitCore \
-    com.android.providers.settings.RamsImeDefaultUpgradeTest \
-    com.android.providers.settings.RamsHeadsUpRestoreUpgradeTest \
-    com.android.providers.settings.RamsNotificationSnoozeUpgradeTest \
-    com.android.server.wallpaper.RamsDefaultWallpaperUpgradeTest
+    com.android.providers.settings.VibeImeDefaultUpgradeTest \
+    com.android.providers.settings.VibeHeadsUpRestoreUpgradeTest \
+    com.android.providers.settings.VibeNotificationSnoozeUpgradeTest \
+    com.android.server.wallpaper.VibeDefaultWallpaperUpgradeTest

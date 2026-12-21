@@ -11,7 +11,7 @@ package {
 // Reusable library linked by both the shipped VibeOSUpdater APK and host Robolectric tests.
 android_library {
     name: "VibeOSUpdaterLib",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: [
         "src/**/*.java",
@@ -19,7 +19,7 @@ android_library {
     ],
     resource_dirs: ["res"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
         "androidx.core_core",
@@ -30,11 +30,11 @@ android_library {
 
 android_app {
     name: "VibeOSUpdater",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     manifest: "AndroidManifest.xml",
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "VibeOSUpdaterLib",
     ],
     platform_apis: true,

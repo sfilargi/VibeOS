@@ -423,9 +423,15 @@ class SystemLauncherAppsSource(
  */
 class PrimaryToolsStore(context: Context) {
 
-    private val prefs: SharedPreferences =
-        context.createDeviceProtectedStorageContext()
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = run {
+        val deContext = context.createDeviceProtectedStorageContext()
+        org.vibeos.design.StorageMigrations.migrateSharedPreferences(
+            deContext,
+            LEGACY_PREFS_NAME,
+            PREFS_NAME,
+        )
+        deContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
 
     fun readPrimaryKeys(): List<String> =
         LauncherCatalogSpec.decodePrimaryKeys(prefs.getString(KEY_PRIMARY_TOOLS, null))
@@ -449,7 +455,9 @@ class PrimaryToolsStore(context: Context) {
     }
 
     companion object {
-        const val PREFS_NAME = "rams_launcher_prefs"
+        const val PREFS_NAME = "vibe_launcher_prefs"
+        // Legacy r36 SharedPreferences name migrated once to PREFS_NAME on first read.
+        const val LEGACY_PREFS_NAME = "rams_launcher_prefs"
         const val KEY_PRIMARY_TOOLS = "primary_tools"
         const val KEY_HOME_LAYOUT_MODE = "home_layout_mode"
     }

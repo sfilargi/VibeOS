@@ -21,7 +21,7 @@ class NotesRepositoryTest {
 
     private var clockMillis = 1_765_660_800_000L
     private lateinit var repo: NotesRepository
-    private val dbName = "test_rams_notes.db"
+    private val dbName = "test_vibe_notes.db"
 
     @Before
     fun setUp() {
@@ -124,5 +124,27 @@ class NotesRepositoryTest {
         assertEquals("Persisted active", repo.activeNotes.value.single().text)
         assertEquals(listOf(deleted.id), repo.deletedNotes.value.map { it.id })
         assertEquals("Persisted deleted", repo.deletedNotes.value.single().text)
+    }
+
+    @Test
+    fun legacyNotesDb_migratesOnceAndIsIdempotent() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        ctx.deleteDatabase(NotesDatabaseHelper.DB_NAME)
+        val legacyFile = ctx.getDatabasePath(NotesDatabaseHelper.LEGACY_DB_NAME)
+        legacyFile.parentFile?.mkdirs()
+        NotesDatabaseHelper(ctx, NotesDatabaseHelper.LEGACY_DB_NAME).use { helper ->
+            helper.writableDatabase.execSQL(
+                "INSERT INTO ${NotesDatabaseHelper.TABLE_NOTES} (${NotesDatabaseHelper.COL_TEXT}, ${NotesDatabaseHelper.COL_EDITED_AT}) VALUES ('Legacy note', 1000)",
+            )
+        }
+        assertTrue(legacyFile.exists())
+        val migratedRepo = NotesRepository(ctx, databaseName = NotesDatabaseHelper.DB_NAME)
+        try {
+            assertEquals(listOf("Legacy note"), migratedRepo.activeNotes.value.map { it.text })
+            assertFalse(legacyFile.exists())
+            assertTrue(ctx.getDatabasePath(NotesDatabaseHelper.DB_NAME).exists())
+        } finally {
+            migratedRepo.close()
+        }
     }
 }

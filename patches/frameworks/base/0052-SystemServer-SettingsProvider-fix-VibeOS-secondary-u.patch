@@ -1,0 +1,171 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SystemServer/SettingsProvider: fix VibeOS secondary-user HOME
+ race and IME query identity
+
+In VibeHomeRoleUpgradeService, run onUserStarting() only for
+USER_SYSTEM (user 0), where SystemServiceManager dispatches serially in
+registration order after RoleService. For all non-system users
+(userId != 0), SystemServiceManager runs startOtherServices on a
+parallel thread pool; handle them in onUserSwitching() and
+onUserUnlocking(), which execute serially on UserController.mHandler
+strictly after USER_START_MSG (and RoleService.onUserStarting())
+completes. Also raise ROLE_UPDATE_TIMEOUT_SECONDS from 10 to 20.
+
+In SettingsProvider.isImePackageAvailableForUser(), clear and restore
+the Binder calling identity around mPackageManager.getApplicationInfo()
+and catch RuntimeException in addition to RemoteException so lazy
+settings initialization from non-system Binder callers cannot fail with
+cross-user SecurityException or package visibility filtering.
+
+Remains gated by ro.vibeos.ui.vibe.
+
+Change-Id: I4adb9158cd046e41be99b42a386b835c0ac3099c
+---
+ .../providers/settings/SettingsProvider.java  |  5 ++-
+ .../policy/role/VibeHomeRoleUpgrade.java      | 21 ++++++++++
+ .../role/VibeHomeRoleUpgradeService.java      | 41 ++++++++++++++++---
+ 3 files changed, 60 insertions(+), 7 deletions(-)
+
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index 700290657718..442ed01fb4ed 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -4714,6 +4714,7 @@ public class SettingsProvider extends ContentProvider {
+                 final long flags = PackageManager.MATCH_DIRECT_BOOT_AWARE
+                         | PackageManager.MATCH_DIRECT_BOOT_UNAWARE
+                         | PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS;
++                final long token = Binder.clearCallingIdentity();
+                 try {
+                     final ApplicationInfo ai =
+                             mPackageManager.getApplicationInfo(packageName, flags, userId);
+@@ -4722,10 +4723,12 @@ public class SettingsProvider extends ContentProvider {
+                                     || ai.enabledSetting
+                                             == PackageManager
+                                                     .COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED);
+-                } catch (RemoteException e) {
++                } catch (RemoteException | RuntimeException e) {
+                     Slog.w(LOG_TAG, "Failed to query package " + packageName + " for user "
+                             + userId, e);
+                     return false;
++                } finally {
++                    Binder.restoreCallingIdentity(token);
+                 }
+             }
+ 
+diff --git a/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgrade.java b/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgrade.java
+index de59bde79a61..ec0514b46a54 100644
+--- a/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgrade.java
++++ b/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgrade.java
+@@ -38,6 +38,7 @@ public final class VibeHomeRoleUpgrade {
+     public static final String MARKER_DONE = "1";
+     public static final String LEGACY_HOME_PACKAGE = "com.android.launcher3";
+     public static final String TARGET_HOME_PACKAGE = "org.vibeos.launcher";
++    public static final int USER_SYSTEM_ID = 0;
+ 
+     public static final class Decision {
+         public final boolean promoteTarget;
+@@ -51,6 +52,26 @@ public final class VibeHomeRoleUpgrade {
+ 
+     private VibeHomeRoleUpgrade() {}
+ 
++    /**
++     * Returns whether {@code VibeHomeRoleUpgradeService} should run in {@code onUserStarting}.
++     * Only {@code USER_SYSTEM} (user 0) dispatches {@code onUserStarting} serially in
++     * {@code SystemServiceManager}; non-system users run {@code startOtherServices} services
++     * in parallel on a thread pool, which would race {@code RoleService.onUserStarting}.
++     */
++    public static boolean shouldRunOnUserStarting(int userId) {
++        return userId == USER_SYSTEM_ID;
++    }
++
++    /**
++     * Returns whether {@code VibeHomeRoleUpgradeService} should run in {@code onUserSwitching}
++     * and {@code onUserUnlocking}. For non-system users, both run serially on
++     * {@code UserController.mHandler} strictly after {@code USER_START_MSG} (and
++     * {@code RoleService.onUserStarting}) completes.
++     */
++    public static boolean shouldRunOnUserSwitchingOrUnlocking(int userId) {
++        return userId != USER_SYSTEM_ID;
++    }
++
+     /**
+      * Evaluates what the one-time {@code ROLE_HOME} upgrade should do for a single user.
+      *
+diff --git a/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgradeService.java b/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgradeService.java
+index 586a10827a9f..4649fe0d7fb6 100644
+--- a/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgradeService.java
++++ b/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgradeService.java
+@@ -17,6 +17,7 @@
+ package com.android.server.policy.role;
+ 
+ import android.annotation.NonNull;
++import android.annotation.Nullable;
+ import android.annotation.UserIdInt;
+ import android.app.role.RoleManager;
+ import android.content.ContentResolver;
+@@ -42,14 +43,19 @@ import java.util.concurrent.TimeoutException;
+  * Gated one-time per-user OTA upgrade service for VibeOS {@code ROLE_HOME}.
+  *
+  * <p>Registered in {@code SystemServer} immediately after {@code RoleService} when
+- * {@link VibeHomeRoleUpgrade#GATE_PROPERTY} is {@code true}. Because {@code SystemServiceManager}
+- * dispatches {@link #onUserStarting} in registration order, this runs right after
+- * {@code RoleService.onUserStarting} finishes {@code maybeGrantDefaultRolesSync} and before
+- * {@code ActivityManagerService} launches the user's home activity.
++ * {@link VibeHomeRoleUpgrade#GATE_PROPERTY} is {@code true}. For {@code USER_SYSTEM} (user 0),
++ * {@code SystemServiceManager} dispatches {@link #onUserStarting} serially in registration order,
++ * so this runs right after {@code RoleService.onUserStarting} finishes
++ * {@code maybeGrantDefaultRolesSync} and before {@code ActivityManagerService} launches the home
++ * activity. For non-system users ({@code userId != 0}), {@code SystemServiceManager} runs
++ * {@code startOtherServices} {@link #onUserStarting} callbacks in parallel on a thread pool, so
++ * non-system users are handled in {@link #onUserSwitching} and {@link #onUserUnlocking}, both of
++ * which execute serially on {@code UserController.mHandler} strictly after {@code USER_START_MSG}
++ * (including {@code RoleService.onUserStarting}) has finished.
+  */
+ public final class VibeHomeRoleUpgradeService extends SystemService {
+     private static final String TAG = "VibeHomeRoleUpgrade";
+-    private static final long ROLE_UPDATE_TIMEOUT_SECONDS = 10;
++    private static final long ROLE_UPDATE_TIMEOUT_SECONDS = 20;
+ 
+     public VibeHomeRoleUpgradeService(@NonNull Context context) {
+         super(context);
+@@ -57,11 +63,34 @@ public final class VibeHomeRoleUpgradeService extends SystemService {
+ 
+     @Override
+     public void onStart() {
+-        // No binder service to publish; work runs per user in onUserStarting.
++        // No binder service to publish; work runs per user in lifecycle callbacks.
+     }
+ 
+     @Override
+     public void onUserStarting(@NonNull TargetUser user) {
++        if (!VibeHomeRoleUpgrade.shouldRunOnUserStarting(user.getUserIdentifier())) {
++            return;
++        }
++        runForUser(user);
++    }
++
++    @Override
++    public void onUserSwitching(@Nullable TargetUser from, @NonNull TargetUser to) {
++        if (!VibeHomeRoleUpgrade.shouldRunOnUserSwitchingOrUnlocking(to.getUserIdentifier())) {
++            return;
++        }
++        runForUser(to);
++    }
++
++    @Override
++    public void onUserUnlocking(@NonNull TargetUser user) {
++        if (!VibeHomeRoleUpgrade.shouldRunOnUserSwitchingOrUnlocking(user.getUserIdentifier())) {
++            return;
++        }
++        runForUser(user);
++    }
++
++    private void runForUser(@NonNull TargetUser user) {
+         final boolean gateEnabled = SystemProperties.getBoolean(
+                 VibeHomeRoleUpgrade.GATE_PROPERTY, false);
+         if (!gateEnabled) {
+-- 
+2.47.3
+

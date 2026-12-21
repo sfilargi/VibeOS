@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsMessages: standalone RamsOS SMS/MMS app (ROLE_SMS, overrides AOSP messaging).
+// VibeMessages: standalone VibeOS SMS/MMS app (ROLE_SMS, overrides AOSP messaging).
 // Keeps TelephonyProvider & MmsService untouched, implements no-bubble MessagesMockup
 // and ConversationMockup geometry, 6-digit sensitive OTP copying, MMS attachments,
 // soft-Deleted threads (Put back) and 2-step permanent Erase, and incoming notifications.
@@ -11,13 +11,13 @@ package {
 }
 
 android_library {
-    name: "RamsMessagesLib",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeMessagesLib",
+    defaults: ["VibeCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
         "androidx.core_core",
@@ -30,13 +30,13 @@ android_library {
 }
 
 android_app {
-    name: "RamsMessages",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeMessages",
+    defaults: ["VibeCompose-defaults"],
     manifest: "AndroidManifest.xml",
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsMessagesLib",
+        "VibeDesignSystem",
+        "VibeMessagesLib",
     ],
     overrides: ["messaging"],
     sdk_version: "current",

@@ -1,14 +1,14 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// VibeOS v5 shared Compose design system (module name RamsDesignSystem retained
+// VibeOS v5 shared Compose design system (module name VibeDesignSystem retained
 // for cross-module compatibility) and Soong Compose build defaults.
 //
 // Soong attaches kotlin-compose-compiler-plugin only when
 // "androidx.compose.runtime_runtime" appears directly in a module's static_libs
 // (or inherited java_defaults), never transitively through an android_library.
 // Every VibeOS Compose library, app, and test module inherits
-// RamsCompose-defaults so Compose compilation stays consistent and zero
+// VibeCompose-defaults so Compose compilation stays consistent and zero
 // Material dependencies enter the graph.
 
 package {
@@ -27,7 +27,7 @@ license {
 }
 
 java_defaults {
-    name: "RamsCompose-defaults",
+    name: "VibeCompose-defaults",
     static_libs: [
         "androidx.compose.animation_animation",
         "androidx.compose.animation_animation-core",
@@ -50,8 +50,8 @@ java_defaults {
 }
 
 android_library {
-    name: "RamsDesignSystem",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeDesignSystem",
+    defaults: ["VibeCompose-defaults"],
     licenses: [
         "Android-Apache-2.0",
         "vibeos_design_inter_license",

@@ -4,15 +4,15 @@ Date: Sat, 19 Dec 2026 11:00:32 -0800
 Subject: [PATCH] WallpaperManagerService: refresh default wallpaper colours
  whenever the default changes
 
-The RamsOS default wallpaper colour refresh (RamsDefaultWallpaperUpgrade) ran
-once per user, gated by vibeos_rams_default_wallpaper_upgrade_v1=1. When v5
+The VibeOS default wallpaper colour refresh (VibeDefaultWallpaperUpgrade) ran
+once per user, gated by vibeos_vibe_default_wallpaper_upgrade_v1=1. When v5
 replaced the paper-white default_wallpaper.png with black, phones that had
 already run it kept the cached paper-white primaryColors (fff2f2f0,
 HINT_SUPPORTS_DARK_TEXT), so the home status line drew dark text on the black
 home screen.
 
 Record which default the cached colours belong to instead: the new per-user
-Secure setting vibeos_rams_default_wallpaper_id holds the SHA-256 of the raw
+Secure setting vibeos_vibe_default_wallpaper_id holds the SHA-256 of the raw
 default wallpaper (WallpaperManager.openRawDefaultWallpaper, the image
 ImageWallpaper decodes). Whenever it differs and no user- or app-set
 wallpaper exists, the stale crops and primaryColors are cleared as before, as
@@ -24,15 +24,15 @@ a paper-white -> black default change.
 
 Change-Id: I2002e2a781699efa4806ee1a1a1870ab782b330b
 ---
- .../RamsDefaultWallpaperUpgrade.java          | 77 ++++++++++++++-----
- .../wallpaper/WallpaperManagerService.java    | 15 ++--
- 2 files changed, 68 insertions(+), 24 deletions(-)
+ .../VibeDefaultWallpaperUpgrade.java          | 104 ++++++++++++++----
+ .../wallpaper/WallpaperManagerService.java    |  49 ++++++++-
+ 2 files changed, 128 insertions(+), 25 deletions(-)
 
-diff --git a/services/core/java/com/android/server/wallpaper/RamsDefaultWallpaperUpgrade.java b/services/core/java/com/android/server/wallpaper/RamsDefaultWallpaperUpgrade.java
-index ea11ee5502fc..4392295c71c9 100644
---- a/services/core/java/com/android/server/wallpaper/RamsDefaultWallpaperUpgrade.java
-+++ b/services/core/java/com/android/server/wallpaper/RamsDefaultWallpaperUpgrade.java
-@@ -16,31 +16,38 @@
+diff --git a/services/core/java/com/android/server/wallpaper/VibeDefaultWallpaperUpgrade.java b/services/core/java/com/android/server/wallpaper/VibeDefaultWallpaperUpgrade.java
+index 164d18fdcb61..da0e939d7fbd 100644
+--- a/services/core/java/com/android/server/wallpaper/VibeDefaultWallpaperUpgrade.java
++++ b/services/core/java/com/android/server/wallpaper/VibeDefaultWallpaperUpgrade.java
+@@ -16,31 +16,65 @@
  
  package com.android.server.wallpaper;
  
@@ -62,7 +62,7 @@ index ea11ee5502fc..4392295c71c9 100644
 + * clear them because its {@code clearWallpaperLocked()} call runs while
 + * {@code mCurrentUserId == USER_NULL} and fails {@code checkCallingPermission()} inside
 + * {@code system_server}. {@code attachEngine()} then skips {@code requestWallpaperColors()} and
-+ * Home/Lockscreen draw text in the contrast of the old default (RamsOS paper white -> dark text,
++ * Home/Lockscreen draw text in the contrast of the old default (VibeOS paper white -> dark text,
 + * now invisible on the black v5 default).
   *
 - * <p>Following AOSP's {@code WallpaperUpdateReceiver.isUserSetWallpaper()} predicate
@@ -78,19 +78,46 @@ index ea11ee5502fc..4392295c71c9 100644
 + * neither the user nor an app has set a custom system image, lock image, or live wallpaper, the
 + * stale cached default crops and {@code primaryColors} are cleared so they are recomputed.
   */
- final class RamsDefaultWallpaperUpgrade {
+ final class VibeDefaultWallpaperUpgrade {
  
-     static final String GATE_PROPERTY = "ro.vibeos.ui.rams";
--    static final String MARKER_SETTING = "vibeos_rams_default_wallpaper_upgrade_v1";
+     static final String GATE_PROPERTY = "ro.vibeos.ui.vibe";
+-    static final String MARKER_SETTING = "vibeos_vibe_default_wallpaper_upgrade_v1";
 -    static final String MARKER_DONE = "1";
-+    /** Replaces the one-shot {@code vibeos_rams_default_wallpaper_upgrade_v1} flag. */
-+    static final String MARKER_SETTING = "vibeos_rams_default_wallpaper_id";
++    /** Replaces the one-shot {@code vibeos_vibe_default_wallpaper_upgrade_v1} flag. */
++    static final String MARKER_SETTING = "vibeos_vibe_default_wallpaper_id";
++    // Legacy r36 default-wallpaper marker migrated once to MARKER_SETTING and deleted.
++    static final String LEGACY_MARKER_SETTING = "vibeos_rams_default_wallpaper_id";
++    // Retired v1 flag deleted if still present.
++    static final String LEGACY_V1_MARKER_SETTING = "vibeos_rams_default_wallpaper_upgrade_v1";
++
++    static final class MarkerMigration {
++        final String effectiveMarker;
++        final boolean shouldWriteNew;
++        final boolean shouldDeleteLegacy;
++
++        MarkerMigration(String effectiveMarker, boolean shouldWriteNew, boolean shouldDeleteLegacy) {
++            this.effectiveMarker = effectiveMarker;
++            this.shouldWriteNew = shouldWriteNew;
++            this.shouldDeleteLegacy = shouldDeleteLegacy;
++        }
++    }
++
++    /** Computes one-time, idempotent migration from {@link #LEGACY_MARKER_SETTING} to {@link #MARKER_SETTING}. */
++    static MarkerMigration resolveMarkerMigration(String legacyMarker, String currentMarker) {
++        if (legacyMarker == null) {
++            return new MarkerMigration(currentMarker, false, false);
++        }
++        if (currentMarker == null) {
++            return new MarkerMigration(legacyMarker, true, true);
++        }
++        return new MarkerMigration(currentMarker, false, true);
++    }
  
      static final class Decision {
          final boolean shouldResetDefaultWallpaper;
-@@ -54,11 +61,42 @@ final class RamsDefaultWallpaperUpgrade {
+@@ -54,11 +88,42 @@ final class VibeDefaultWallpaperUpgrade {
  
-     private RamsDefaultWallpaperUpgrade() {}
+     private VibeDefaultWallpaperUpgrade() {}
  
 +    /**
 +     * Identifies a default wallpaper image by the SHA-256 of its bytes, lower-case hex.
@@ -131,7 +158,7 @@ index ea11ee5502fc..4392295c71c9 100644
       * @param systemIsStaticImageComponent true if system wallpaper is unset or {@code ImageWallpaper}
       * @param systemHasCustomFiles true if {@code wallpaper_orig} or {@code wallpaper} exists on disk
       * @param lockSeparateFromSystem true if a distinct lock-screen {@code WallpaperData} exists
-@@ -68,15 +106,16 @@ final class RamsDefaultWallpaperUpgrade {
+@@ -68,15 +133,16 @@ final class VibeDefaultWallpaperUpgrade {
      static Decision evaluate(
              boolean gateEnabled,
              String markerValue,
@@ -151,7 +178,7 @@ index ea11ee5502fc..4392295c71c9 100644
          }
  
 diff --git a/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java b/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java
-index 6f4593c7ae9e..3fd88a8dab0f 100644
+index 215f5682ba88..08201e4a2b99 100644
 --- a/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java
 +++ b/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java
 @@ -149,6 +149,7 @@ import java.io.File;
@@ -162,49 +189,82 @@ index 6f4593c7ae9e..3fd88a8dab0f 100644
  import java.io.PrintWriter;
  import java.util.ArrayList;
  import java.util.Arrays;
-@@ -1961,18 +1962,21 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
-             final boolean ramsGateEnabled = SystemProperties.getBoolean(
-                     RamsDefaultWallpaperUpgrade.GATE_PROPERTY, false);
-             String ramsWallpaperMarker = null;
-+            String ramsDefaultWallpaperId = null;
-             boolean ramsMarkerReadOk = false;
-             if (ramsGateEnabled) {
+@@ -1961,18 +1962,53 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
+             final boolean vibeGateEnabled = SystemProperties.getBoolean(
+                     VibeDefaultWallpaperUpgrade.GATE_PROPERTY, false);
+             String vibeWallpaperMarker = null;
++            String vibeDefaultWallpaperId = null;
+             boolean vibeMarkerReadOk = false;
+             if (vibeGateEnabled) {
                  final long token = Binder.clearCallingIdentity();
 -                try {
+-                    vibeWallpaperMarker = Settings.Secure.getStringForUser(
 +                try (InputStream defaultWallpaper =
 +                        WallpaperManager.openRawDefaultWallpaper(mContext)) {
-                     ramsWallpaperMarker = Settings.Secure.getStringForUser(
++                    final String currentMarker = Settings.Secure.getStringForUser(
                              mContext.getContentResolver(),
-                             RamsDefaultWallpaperUpgrade.MARKER_SETTING,
+                             VibeDefaultWallpaperUpgrade.MARKER_SETTING,
                              userId);
-+                    ramsDefaultWallpaperId = RamsDefaultWallpaperUpgrade.identify(defaultWallpaper);
-                     ramsMarkerReadOk = true;
++                    final String legacyMarker = Settings.Secure.getStringForUser(
++                            mContext.getContentResolver(),
++                            VibeDefaultWallpaperUpgrade.LEGACY_MARKER_SETTING,
++                            userId);
++                    final VibeDefaultWallpaperUpgrade.MarkerMigration markerMigration =
++                            VibeDefaultWallpaperUpgrade.resolveMarkerMigration(
++                                    legacyMarker, currentMarker);
++                    if (markerMigration.shouldWriteNew) {
++                        Settings.Secure.putStringForUser(
++                                mContext.getContentResolver(),
++                                VibeDefaultWallpaperUpgrade.MARKER_SETTING,
++                                markerMigration.effectiveMarker,
++                                userId);
++                    }
++                    if (markerMigration.shouldDeleteLegacy) {
++                        Settings.Secure.putStringForUser(
++                                mContext.getContentResolver(),
++                                VibeDefaultWallpaperUpgrade.LEGACY_MARKER_SETTING,
++                                null,
++                                userId);
++                    }
++                    if (Settings.Secure.getStringForUser(
++                            mContext.getContentResolver(),
++                            VibeDefaultWallpaperUpgrade.LEGACY_V1_MARKER_SETTING,
++                            userId) != null) {
++                        Settings.Secure.putStringForUser(
++                                mContext.getContentResolver(),
++                                VibeDefaultWallpaperUpgrade.LEGACY_V1_MARKER_SETTING,
++                                null,
++                                userId);
++                    }
++                    vibeWallpaperMarker = markerMigration.effectiveMarker;
++                    vibeDefaultWallpaperId = VibeDefaultWallpaperUpgrade.identify(defaultWallpaper);
+                     vibeMarkerReadOk = true;
 -                } catch (RuntimeException e) {
--                    Slog.e(TAG, "RamsDefaultWallpaperUpgrade: failed to read marker for user "
+-                    Slog.e(TAG, "VibeDefaultWallpaperUpgrade: failed to read marker for user "
 -                            + userId, e);
 +                } catch (IOException | RuntimeException e) {
-+                    Slog.e(TAG, "RamsDefaultWallpaperUpgrade: failed to read marker or default"
++                    Slog.e(TAG, "VibeDefaultWallpaperUpgrade: failed to read marker or default"
 +                            + " wallpaper for user " + userId, e);
                  } finally {
                      Binder.restoreCallingIdentity(token);
                  }
-@@ -2010,6 +2014,7 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
-                             RamsDefaultWallpaperUpgrade.evaluate(
-                                     ramsGateEnabled,
-                                     ramsWallpaperMarker,
-+                                    ramsDefaultWallpaperId,
+@@ -2010,6 +2046,7 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
+                             VibeDefaultWallpaperUpgrade.evaluate(
+                                     vibeGateEnabled,
+                                     vibeWallpaperMarker,
++                                    vibeDefaultWallpaperId,
                                      systemIsStatic,
                                      systemHasCustomFiles,
                                      lockSeparate,
-@@ -2074,7 +2079,7 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
+@@ -2074,7 +2111,7 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
                      Settings.Secure.putStringForUser(
                              mContext.getContentResolver(),
-                             RamsDefaultWallpaperUpgrade.MARKER_SETTING,
--                            RamsDefaultWallpaperUpgrade.MARKER_DONE,
-+                            ramsDefaultWallpaperId,
+                             VibeDefaultWallpaperUpgrade.MARKER_SETTING,
+-                            VibeDefaultWallpaperUpgrade.MARKER_DONE,
++                            vibeDefaultWallpaperId,
                              userId);
                  } catch (RuntimeException e) {
-                     Slog.e(TAG, "RamsDefaultWallpaperUpgrade: failed to persist marker for user "
+                     Slog.e(TAG, "VibeDefaultWallpaperUpgrade: failed to persist marker for user "
 -- 
 2.47.3
 

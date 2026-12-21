@@ -702,7 +702,7 @@ private fun DragHandle() {
     }
 }
 
-/** Settings › System › Keyboard (mockup SetKeyboard, synced live with RamsKeyboard). */
+/** Settings › System › Keyboard (mockup SetKeyboard, synced live with VibeKeyboard). */
 @Composable
 fun SetKeyboardScreen(
     state: KeyboardUiState,

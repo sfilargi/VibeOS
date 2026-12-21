@@ -7,9 +7,10 @@ package org.vibeos.listen
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import org.vibeos.design.StorageMigrations
 
 /**
- * Local SQLite database for RamsListen:
+ * Local SQLite database for VibeListen:
  * - `podcast_feeds`: user-subscribed RSS/Atom addresses (zero directory, zero background polling).
  * - `podcast_episodes`: fetched episodes, saved playback position, unseen (`is_new`) flag, and soft-delete state.
  * - `album_prefs`: per-album `play_on` rule and soft-delete state.
@@ -17,7 +18,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class ListenDatabaseHelper(
     context: Context,
     name: String? = DATABASE_NAME,
-) : SQLiteOpenHelper(context, name, null, DATABASE_VERSION) {
+) : SQLiteOpenHelper(prepareContext(context, name), name, null, DATABASE_VERSION) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -83,8 +84,17 @@ class ListenDatabaseHelper(
     }
 
     companion object {
-        const val DATABASE_NAME = "rams_listen.db"
+        const val DATABASE_NAME = "vibe_listen.db"
+        // Legacy r36 DB name migrated once to DATABASE_NAME before SQLiteOpenHelper opens it.
+        const val LEGACY_DATABASE_NAME = "rams_listen.db"
         const val DATABASE_VERSION = 2
+
+        private fun prepareContext(context: Context, name: String?): Context {
+            if (name == DATABASE_NAME) {
+                StorageMigrations.migrateSqliteDatabase(context, LEGACY_DATABASE_NAME, DATABASE_NAME)
+            }
+            return context
+        }
         const val TABLE_FEEDS = "podcast_feeds"
         const val TABLE_EPISODES = "podcast_episodes"
         const val TABLE_ALBUM_PREFS = "album_prefs"

@@ -5,7 +5,7 @@ Subject: [PATCH] OpenEUICC: declare Material3 color tokens in overlayable.xml
 
 Expose the 160 Material 3 color tokens (m3_sys_color_*) in OpenEUICC
 <overlayable name="OpenEUICC"> under policy system|product|vendor so
-VibeOSRamsOpenEuiccRes can target current SDK with android:targetName="OpenEUICC"
+VibeOSOpenEuiccRes can target current SDK with android:targetName="OpenEUICC"
 instead of pinning sdk_version 28 to bypass overlayable enforcement.
 ---
  .../src/main/res/values/overlayable.xml       | 160 ++++++++++++++++++

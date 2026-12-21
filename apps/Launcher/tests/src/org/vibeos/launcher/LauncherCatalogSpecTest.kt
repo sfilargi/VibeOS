@@ -14,7 +14,7 @@ import org.junit.Test
 class LauncherCatalogSpecTest {
 
     @Test
-    fun allSixteenSystemToolsMapBothRamsAndLegacyPackages() {
+    fun allSixteenSystemToolsMapBothVibeAndLegacyPackages() {
         val expected = mapOf(
             "org.vibeos.phone" to KnownTool.Phone,
             "com.android.dialer" to KnownTool.Phone,
@@ -87,9 +87,9 @@ class LauncherCatalogSpecTest {
     }
 
     @Test
-    fun sortAllAppsExcludesRamsLauncherAndOrdersAlphabetically() {
+    fun sortAllAppsExcludesVibeLauncherAndOrdersAlphabetically() {
         val entries = listOf(
-            AppEntrySpec(LauncherCatalogSpec.LAUNCHER_PACKAGE, ".MainActivity", 0L, "RamsOS", false),
+            AppEntrySpec(LauncherCatalogSpec.LAUNCHER_PACKAGE, ".MainActivity", 0L, "VibeOS", false),
             AppEntrySpec("com.example.transit", ".Main", 0L, "Transit", false),
             AppEntrySpec("com.example.auth", ".Main", 0L, "authenticator", false),
             AppEntrySpec("org.vibeos.camera", ".Camera", 0L, "Camera", false),
@@ -101,7 +101,7 @@ class LauncherCatalogSpecTest {
     @Test
     fun primaryToolsFollowFixedDefaultOrderPreferVibeosAndOmitUninstalled() {
         val dialer = AppEntrySpec("com.android.dialer", ".Dialtacts", 0L, "Phone", false)
-        val ramsPhone = AppEntrySpec("org.vibeos.phone", ".PhoneActivity", 0L, "Phone", false)
+        val vibePhone = AppEntrySpec("org.vibeos.phone", ".PhoneActivity", 0L, "Phone", false)
         val workPhone = AppEntrySpec("org.vibeos.phone", ".PhoneActivity", 10L, "Phone", true)
         val messages = AppEntrySpec("com.android.messaging", ".Main", 0L, "Messages", false)
         val camera = AppEntrySpec("org.vibeos.camera", ".Camera", 0L, "Camera", false)
@@ -111,9 +111,9 @@ class LauncherCatalogSpecTest {
 
         // Full 5-tool set prefers personal org.vibeos.phone over legacy dialer and work profile.
         val resolvedFull = LauncherCatalogSpec.resolvePrimaryEntries(
-            listOf(maps, browser, workPhone, dialer, camera, messages, notes, ramsPhone),
+            listOf(maps, browser, workPhone, dialer, camera, messages, notes, vibePhone),
         )
-        assertEquals(listOf(ramsPhone, messages, camera, notes, maps), resolvedFull)
+        assertEquals(listOf(vibePhone, messages, camera, notes, maps), resolvedFull)
 
         // Phase 2 partial install (Notes and Maps absent): omits uninstalled tools, never invents.
         val resolvedPartial = LauncherCatalogSpec.resolvePrimaryEntries(

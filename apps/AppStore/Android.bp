@@ -1,21 +1,21 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsAppStore: native privileged F-Droid Index v2 client for VibeOS (org.vibeos.appstore).
-// Installed in /system_ext/priv-app/RamsAppStore (DECISION-6 Option A).
+// VibeAppStore: native privileged F-Droid Index v2 client for VibeOS (org.vibeos.appstore).
+// Installed in /system_ext/priv-app/VibeAppStore (DECISION-6 Option A).
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
 android_library {
-    name: "RamsAppStoreLib",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeAppStoreLib",
+    defaults: ["VibeCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
         "androidx.core_core",
@@ -27,13 +27,13 @@ android_library {
 }
 
 android_app {
-    name: "RamsAppStore",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeAppStore",
+    defaults: ["VibeCompose-defaults"],
     manifest: "AndroidManifest.xml",
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsAppStoreLib",
+        "VibeDesignSystem",
+        "VibeAppStoreLib",
     ],
     platform_apis: true,
     certificate: "platform",

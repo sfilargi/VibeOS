@@ -79,7 +79,7 @@ class NightlyUpdateJobService : JobService() {
     }
 
     companion object {
-        private const val TAG = "RamsAppStoreNightly"
+        private const val TAG = "VibeAppStoreNightly"
         const val JOB_ID = 6201
 
         fun syncSchedule(context: Context, enabled: Boolean) {
@@ -130,7 +130,7 @@ class AppStoreBootReceiver : BroadcastReceiver() {
                     val result = reach.applyAllReach(pkg, policies)
                     if (result.isFailure) {
                         Log.e(
-                            "RamsAppStoreBoot",
+                            "VibeAppStoreBoot",
                             "Failed to apply reach policies for $pkg on $action",
                             result.exceptionOrNull(),
                         )

@@ -35,7 +35,7 @@ object PodcastFetcher {
     private const val MAX_EPISODE_BYTES = 500L * 1024L * 1024L // 500 MB safety ceiling
     private const val MIN_FREE_SPACE_HEADROOM = 64L * 1024L * 1024L
     private const val MAX_REDIRECTS = 5
-    private const val USER_AGENT = "VibeOS-RamsListen/1.0"
+    private const val USER_AGENT = "VibeOS-VibeListen/1.0"
 
     suspend fun fetchFeed(url: String): ParsedFeed = withContext(Dispatchers.IO) {
         val conn = openValidatedConnection(

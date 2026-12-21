@@ -55,13 +55,13 @@ import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.interNormalLineHeight
 import com.vibeos.ui.theme.vibeTextStyle
-import org.vibeos.rams.design.KeyHitArea
-import org.vibeos.rams.design.keyHitTarget
+import org.vibeos.design.KeyHitArea
+import org.vibeos.design.keyHitTarget
 
 private enum class NumericKeyLook { Digit, Special, Enter }
 
 /**
- * VibeOS v5 numeric and phone input surface for [RamsImeService] when `EditorInfo.inputType` is
+ * VibeOS v5 numeric and phone input surface for [VibeImeService] when `EditorInfo.inputType` is
  * `TYPE_CLASS_NUMBER` ([InputMode.Number]) or `TYPE_CLASS_PHONE` ([InputMode.Phone]).
  *
  * Built on the VibeOS v5 keyboard palette and key language (`#000000` surface with `topDivider`,
@@ -266,7 +266,7 @@ fun NumericKeyboard(
             KeyHitArea(
                 Modifier
                     .fillMaxWidth()
-                    .semantics { testTag = RamsKeyboardTags.KEY_AREA },
+                    .semantics { testTag = VibeKeyboardTags.KEY_AREA },
             ) {
                 Box(
                     Modifier

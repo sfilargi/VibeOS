@@ -34,7 +34,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 
 /**
  * Robolectric behavior tests for:
@@ -48,7 +48,7 @@ import org.vibeos.rams.screenshot.RamsScreenshotRule
 class DndAndFailureSettingsRoboTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private class FakeDndBridge : DndPlatformBridge {
         var currentZenMode: Int = Settings.Global.ZEN_MODE_OFF

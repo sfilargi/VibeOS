@@ -34,14 +34,14 @@ import org.robolectric.annotation.Config
 import org.vibeos.launcher.workspace.WorkspaceGridEngine
 import org.vibeos.launcher.workspace.WorkspaceHomeScreen
 import org.vibeos.launcher.workspace.WorkspaceItem
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
 class HomeScreenScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private fun sampleWorkspace() = TestWorkspaces.withPageApps(
         listOf(

@@ -201,7 +201,7 @@ class KeyboardSettingsCore(
         const val KEY_WORD_SUGGESTIONS = "word_suggestions"
         const val KEY_CLIPBOARD_HISTORY = "clipboard_history"
 
-        // Settings.Secure keys shared with RamsSettings (org.vibeos.settings).
+        // Settings.Secure keys shared with VibeSettings (org.vibeos.settings).
         const val SECURE_LANGUAGES = "vibeos_keyboard_languages"
         const val SECURE_WORD_SUGGESTIONS = "vibeos_keyboard_word_suggestions"
         const val SECURE_CLIPBOARD_HISTORY = "vibeos_keyboard_clipboard_history"
@@ -223,7 +223,7 @@ class KeyboardSettingsCore(
 enum class AccentState { Off, Tonos, Dialytika, DialytikaTonos }
 
 /**
- * Pure-Kotlin symbol rows and Greek accent mapping shared by [RamsKeyboard] and JVM host tests.
+ * Pure-Kotlin symbol rows and Greek accent mapping shared by [VibeImeKeyboard] and JVM host tests.
  *
  * Together with [KeyboardLanguage.English] letters (lower/upper) and the bottom-row space,
  * comma, and period keys, [SYMBOLS_ROWS] (`123`) and [SYMBOLS_MORE_ROWS] (`#+=`) make every

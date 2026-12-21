@@ -3,7 +3,7 @@ From: localadmin <localadmin@gpu1.lan>
 Date: Sun, 20 Dec 2026 01:02:00 -0800
 Subject: [PATCH] EyeDropper: rewrite touchscreen reticle controls to VibeOS v5
 
-Link RamsDesignSystem into EyeDropperLib, replace dynamic Material color
+Link VibeDesignSystem into EyeDropperLib, replace dynamic Material color
 schemes in EyeDropperControllerService with VibeTheme and v5 dark colors,
 and restyle TouchscreenReticle floating controls with a 1.5 dp cream outline,
 blackHalo separation, cream-outlined cancel circle, filled cream apply circle,
@@ -21,14 +21,14 @@ Change-Id: Id95ff3ccbcbffd88d7704ce857d9bfc3d3323015
  3 files changed, 68 insertions(+), 27 deletions(-)
 
 diff --git a/Android.bp b/Android.bp
-index d263e2e..da0457b 100644
+index d263e2e..66ad785 100644
 --- a/Android.bp
 +++ b/Android.bp
 @@ -27,6 +27,7 @@ android_library {
          "androidx.compose.foundation_foundation-layout",
  
          "androidx.compose.material3_material3",
-+        "RamsDesignSystem",
++        "VibeDesignSystem",
  
          // Lifecycle, ViewModel, SavedState for ComposeView
          "androidx.lifecycle_lifecycle-service",

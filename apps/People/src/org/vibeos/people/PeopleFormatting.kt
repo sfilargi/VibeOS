@@ -13,7 +13,7 @@ import java.util.Locale
 
 /**
  * Pure-JVM formatting, alphabetical grouping, search, and draft normalisation helpers for People.
- * All wording follows British English and RamsOS DESIGN-RULES.md (no favourites, no ranking).
+ * All wording follows British English and VibeOS DESIGN-RULES.md (no favourites, no ranking).
  */
 object PeopleFormatting {
     private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)

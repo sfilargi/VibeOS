@@ -1,8 +1,8 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsFiles: privileged RamsOS file manager (org.vibeos.files) with MANAGE_EXTERNAL_STORAGE.
-// Ships alongside headless Paper-themed DocumentsUI (VibeOSRamsDocumentsUIRes) so SAF picker
+// VibeFiles: privileged VibeOS file manager (org.vibeos.files) with MANAGE_EXTERNAL_STORAGE.
+// Ships alongside headless Paper-themed DocumentsUI (VibeOSDocumentsUIRes) so SAF picker
 // intents (ACTION_OPEN_DOCUMENT / CREATE_DOCUMENT / OPEN_DOCUMENT_TREE) stay intact.
 
 package {
@@ -10,13 +10,13 @@ package {
 }
 
 android_library {
-    name: "RamsFilesLib",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeFilesLib",
+    defaults: ["VibeCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
         "androidx.core_core",
@@ -29,13 +29,13 @@ android_library {
 }
 
 android_app {
-    name: "RamsFiles",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeFiles",
+    defaults: ["VibeCompose-defaults"],
     manifest: "AndroidManifest.xml",
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsFilesLib",
+        "VibeDesignSystem",
+        "VibeFilesLib",
     ],
     sdk_version: "current",
     min_sdk_version: "35",

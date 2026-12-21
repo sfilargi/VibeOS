@@ -19,8 +19,8 @@ class MacanBrightnessDefault(unittest.TestCase):
         ns = "{http://schemas.android.com/apk/res/android}"
         self.assertEqual(ov.attrib[ns + "targetPackage"], "com.android.providers.settings")
         self.assertGreaterEqual(int(ov.attrib[ns + "priority"]), 980)
-        with open(os.path.join(VIBEOS, "ui/rams.mk")) as f:
-            self.assertIn("VibeOSRamsSettingsProviderRes", f.read())
+        with open(os.path.join(VIBEOS, "ui/vibe.mk")) as f:
+            self.assertIn("VibeOSSettingsProviderRes", f.read())
 
 
 if __name__ == "__main__":

@@ -51,7 +51,7 @@ import org.vibeos.launcher.workspace.WorkspaceConstants
 import org.vibeos.launcher.workspace.WorkspaceGridEngine
 import org.vibeos.launcher.workspace.WorkspaceHomeScreen
 import org.vibeos.launcher.workspace.WorkspaceItem
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 
 /**
  * Robolectric UI tests and visual review captures for the VibeOS v5.1 free-placement home screen:
@@ -64,7 +64,7 @@ import org.vibeos.rams.screenshot.RamsScreenshotRule
 class FreeHomeInteractionTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private fun sampleInstalledApps(): List<InstalledApp> {
         val user = Process.myUserHandle()
@@ -121,8 +121,8 @@ class FreeHomeInteractionTest {
                 onOpenSearch = { searchOpened = true },
             )
         }
-        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
-        assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
+        assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+        assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithText("Mail").assertIsDisplayed().performClick()
@@ -192,7 +192,7 @@ class FreeHomeInteractionTest {
                 externalDrag = activeDrag,
             )
         }
-        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+        assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithContentDescription("Remove").assertIsDisplayed()
@@ -341,7 +341,7 @@ class FreeHomeInteractionTest {
                 )
             }
         }
-        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+        assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithContentDescription("Rename folder Productivity").assertIsDisplayed()
@@ -399,7 +399,7 @@ class FreeHomeInteractionTest {
                 onClose = {},
             )
         }
-        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, pickerBmp.width)
+        assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, pickerBmp.width)
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithText("World clock").assertIsDisplayed().performClick()
@@ -436,7 +436,7 @@ class FreeHomeInteractionTest {
                 onOpenSearch = {},
             )
         }
-        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, widgetBmp.width)
+        assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, widgetBmp.width)
         rule.onNodeWithText("World clock").assertIsDisplayed()
     }
 
@@ -463,7 +463,7 @@ class FreeHomeInteractionTest {
                 onDismiss = {},
             )
         }
-        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+        assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithText("Widgets").assertIsDisplayed().performClick()
@@ -505,7 +505,7 @@ class FreeHomeInteractionTest {
                 initialKeyboardVisible = false,
             )
         }
-        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+        assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithText("Apps").assertIsDisplayed()

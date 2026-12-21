@@ -1,0 +1,464 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 00:00:00 +0000
+Subject: [PATCH] SystemUI/AppErrors: add VibeOS SystemUI runtime kill switch
+ and crash-loop guard
+
+Because VibeOSSystemUIRes is a static RRO, config_vibeosVibeUiEnabled
+cannot be toggled off at runtime on an OTA-only phone. If a VibeOS
+SystemUI surface enters a crash loop, RescueParty could escalate to a
+factory-reset prompt before an OTA can be delivered.
+
+Add a runtime kill switch and automatic crash-loop fallback:
+- VibeUiConfig (via pure VibeUiGate) now requires both
+  R.bool.config_vibeosVibeUiEnabled and system property
+  persist.vibeos.vibe.systemui != "0" (default: on). Setting
+  persist.vibeos.vibe.systemui=0 and restarting SystemUI (or rebooting)
+  reverts all SystemUI surfaces to stock AOSP. VibeSystemUiStartable logs
+  a clear warning when disabled by the kill switch.
+- AppErrors (via pure VibeSystemUiCrashGuard) tracks com.android.systemui
+  Java and native crashes in a 120-second monotonic sliding window when
+  ro.vibeos.ui.vibe=true and persist.vibeos.vibe.systemui != "0". On
+  the 3rd crash within 120 seconds (before PackageWatchdog reaches 5
+  crashes in 60 seconds and invokes RescueParty), system_server sets
+  persist.vibeos.vibe.systemui=0 and logs the fallback locally.
+
+Remains a complete no-op on non-VibeOS devices where
+config_vibeosVibeUiEnabled and ro.vibeos.ui.vibe are false.
+
+Change-Id: I564f210b8ca5d05a7bf054cb2b6cf266c1e63251
+---
+ .../com/android/systemui/vibe/VibeUiConfig.kt |  45 ++++-
+ .../com/android/systemui/vibe/VibeUiGate.kt   |  30 +++
+ .../java/com/android/server/am/AppErrors.java |  72 +++++++
+ .../server/am/VibeSystemUiCrashGuard.java     | 186 ++++++++++++++++++
+ 4 files changed, 327 insertions(+), 6 deletions(-)
+ create mode 100644 packages/SystemUI/src/com/android/systemui/vibe/VibeUiGate.kt
+ create mode 100644 services/core/java/com/android/server/am/VibeSystemUiCrashGuard.java
+
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeUiConfig.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeUiConfig.kt
+index bf08c464d4c9..8aea6dcecfb4 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeUiConfig.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeUiConfig.kt
+@@ -6,6 +6,8 @@
+ package com.android.systemui.vibe
+ 
+ import android.content.Context
++import android.os.SystemProperties
++import android.util.Log
+ import com.android.systemui.CoreStartable
+ import com.android.systemui.dagger.SysUISingleton
+ import com.android.systemui.dagger.qualifiers.Application
+@@ -15,16 +17,34 @@ import dagger.Lazy
+ import javax.inject.Inject
+ import org.vibeos.systemui.controls.VibeControlsExpandReceiver
+ 
+-/** Gate helper for optional VibeOS SystemUI surfaces. */
++/**
++ * Gate helper for optional VibeOS SystemUI surfaces.
++ *
++ * Requires both `R.bool.config_vibeosVibeUiEnabled == true` (set by the static RRO
++ * `VibeOSSystemUIRes`) and system property `persist.vibeos.vibe.systemui != "0"` (default: on).
++ * When `config_vibeosVibeUiEnabled` is `false`, returns immediately without touching properties so
++ * non-VibeOS devices remain a complete no-op.
++ */
+ object VibeUiConfig {
++    const val KILL_SWITCH_PROPERTY: String = VibeUiGate.KILL_SWITCH_PROPERTY
++    const val KILL_SWITCH_DISABLED_VALUE: String = VibeUiGate.KILL_SWITCH_DISABLED_VALUE
++
+     @JvmStatic
+-    fun isEnabled(context: Context): Boolean =
+-        context.resources.getBoolean(R.bool.config_vibeosVibeUiEnabled)
++    fun isEnabled(context: Context): Boolean {
++        if (!context.resources.getBoolean(R.bool.config_vibeosVibeUiEnabled)) {
++            return false
++        }
++        return VibeUiGate.shouldEnable(
++            configEnabled = true,
++            killSwitchPropertyValue = SystemProperties.get(KILL_SWITCH_PROPERTY, ""),
++        )
++    }
+ }
+ 
+ /**
+- * Registers the privileged `ACTION_EXPAND_CONTROLS` fallback broadcast receiver when
+- * [R.bool.config_vibeosVibeUiEnabled] is true. Complete no-op when disabled.
++ * Registers the privileged `ACTION_EXPAND_CONTROLS` fallback broadcast receiver when VibeOS
++ * SystemUI surfaces are active. Complete no-op when `config_vibeosVibeUiEnabled` is false; logs a
++ * clear warning when disabled via the runtime kill switch `persist.vibeos.vibe.systemui=0`.
+  */
+ @SysUISingleton
+ class VibeSystemUiStartable
+@@ -35,9 +55,22 @@ constructor(
+ ) : CoreStartable {
+ 
+     override fun start() {
+-        if (!VibeUiConfig.isEnabled(context)) return
++        if (!context.resources.getBoolean(R.bool.config_vibeosVibeUiEnabled)) return
++        if (!VibeUiConfig.isEnabled(context)) {
++            Log.w(
++                TAG,
++                "VibeOS SystemUI surfaces disabled by " +
++                    "${VibeUiConfig.KILL_SWITCH_PROPERTY}=${VibeUiConfig.KILL_SWITCH_DISABLED_VALUE}; " +
++                    "running stock AOSP SystemUI surfaces",
++            )
++            return
++        }
+         VibeControlsExpandReceiver.register(context) {
+             shadeInteractor.get().expandQuickSettingsShade("VibeControlsExpandReceiver")
+         }
+     }
++
++    private companion object {
++        private const val TAG = "VibeSystemUiStartable"
++    }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeUiGate.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeUiGate.kt
+new file mode 100644
+index 000000000000..bcf657226734
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeUiGate.kt
+@@ -0,0 +1,30 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.systemui.vibe
++
++/**
++ * Pure runtime gate decision for optional VibeOS SystemUI surfaces.
++ *
++ * Kept free of Android framework dependencies so it can be compiled and tested directly on the
++ * host JVM.
++ */
++object VibeUiGate {
++    /** Persistent runtime kill-switch property; default is on unless explicitly set to `"0"`. */
++    const val KILL_SWITCH_PROPERTY: String = "persist.vibeos.vibe.systemui"
++
++    /** Value of [KILL_SWITCH_PROPERTY] that disables VibeOS SystemUI surfaces at runtime. */
++    const val KILL_SWITCH_DISABLED_VALUE: String = "0"
++
++    /**
++     * Returns `true` iff the static build/overlay resource `config_vibeosVibeUiEnabled` is `true`
++     * AND [killSwitchPropertyValue] is not `"0"` (ignoring leading/trailing whitespace).
++     */
++    @JvmStatic
++    fun shouldEnable(configEnabled: Boolean, killSwitchPropertyValue: String?): Boolean {
++        if (!configEnabled) return false
++        return killSwitchPropertyValue?.trim() != KILL_SWITCH_DISABLED_VALUE
++    }
++}
+diff --git a/services/core/java/com/android/server/am/AppErrors.java b/services/core/java/com/android/server/am/AppErrors.java
+index c4ae5c032729..1440dcaa7cff 100644
+--- a/services/core/java/com/android/server/am/AppErrors.java
++++ b/services/core/java/com/android/server/am/AppErrors.java
+@@ -51,6 +51,7 @@ import android.os.Bundle;
+ import android.os.Message;
+ import android.os.Process;
+ import android.os.SystemClock;
++import android.os.SystemProperties;
+ import android.os.UserHandle;
+ import android.os.UserManager;
+ import android.provider.Settings;
+@@ -88,6 +89,7 @@ class AppErrors {
+     private final ActivityManagerGlobalLock mProcLock;
+     private final Context mContext;
+     private final PackageWatchdog mPackageWatchdog;
++    private final VibeSystemUiCrashGuard mVibeSystemUiCrashGuard = new VibeSystemUiCrashGuard();
+ 
+     @GuardedBy("mBadProcessLock")
+     private ArraySet<String> mAppsNotReportingCrashes;
+@@ -154,6 +156,34 @@ class AppErrors {
+         mProcLock = service.mProcLock;
+         mContext = context;
+         mPackageWatchdog = watchdog;
++        migrateLegacyVibeSystemUiKillSwitchProperty();
++    }
++
++    private static void migrateLegacyVibeSystemUiKillSwitchProperty() {
++        final String legacyValue = SystemProperties.get(
++                VibeSystemUiCrashGuard.LEGACY_KILL_SWITCH_PROPERTY, "");
++        final String currentValue = SystemProperties.get(
++                VibeSystemUiCrashGuard.KILL_SWITCH_PROPERTY, "");
++        final VibeSystemUiCrashGuard.MigrationDecision decision =
++                VibeSystemUiCrashGuard.computeLegacyKillSwitchMigration(legacyValue, currentValue);
++        if (!decision.shouldWriteNew && !decision.shouldClearLegacy) {
++            return;
++        }
++        try {
++            if (decision.shouldWriteNew) {
++                SystemProperties.set(
++                        VibeSystemUiCrashGuard.KILL_SWITCH_PROPERTY, decision.newValue);
++                Slog.i(TAG, "Migrated " + VibeSystemUiCrashGuard.LEGACY_KILL_SWITCH_PROPERTY
++                        + " -> " + VibeSystemUiCrashGuard.KILL_SWITCH_PROPERTY
++                        + "=" + decision.newValue);
++            }
++            if (decision.shouldClearLegacy) {
++                SystemProperties.set(VibeSystemUiCrashGuard.LEGACY_KILL_SWITCH_PROPERTY, "");
++            }
++        } catch (RuntimeException e) {
++            Slog.e(TAG, "Failed to migrate " + VibeSystemUiCrashGuard.LEGACY_KILL_SWITCH_PROPERTY,
++                    e);
++        }
+     }
+ 
+     /** Resets the current state but leaves the constructor-provided fields unchanged. */
+@@ -167,6 +197,7 @@ class AppErrors {
+             mProcessCrashCounts.clear();
+             mBadProcesses = new ProcessMap<>();
+         }
++        mVibeSystemUiCrashGuard.reset();
+     }
+ 
+     @GuardedBy("mProcLock")
+@@ -663,6 +694,7 @@ class AppErrors {
+         }
+ 
+         if (r != null) {
++            maybeDisableVibeSystemUiOnCrashLoop(r);
+             mPackageWatchdog.notifyPackageFailure(r.getPackageListWithVersionCode(),
+                     PackageWatchdog.FAILURE_REASON_APP_CRASH);
+ 
+@@ -1270,6 +1302,46 @@ class AppErrors {
+         return appUserId;
+     }
+ 
++    private void maybeDisableVibeSystemUiOnCrashLoop(ProcessRecord r) {
++        final String packageName = r.info != null ? r.info.packageName : null;
++        if (!VibeSystemUiCrashGuard.isSystemUiProcess(packageName, r.processName)) {
++            return;
++        }
++        final boolean vibeUiEnabled =
++                SystemProperties.getBoolean(VibeSystemUiCrashGuard.VIBE_UI_GATE_PROPERTY, false);
++        if (!vibeUiEnabled) {
++            return;
++        }
++        final String killSwitchValue =
++                SystemProperties.get(VibeSystemUiCrashGuard.KILL_SWITCH_PROPERTY, "");
++        final VibeSystemUiCrashGuard.CrashResult result = mVibeSystemUiCrashGuard.onCrash(
++                vibeUiEnabled,
++                killSwitchValue,
++                packageName,
++                r.processName,
++                SystemClock.elapsedRealtime());
++        if (result.disableVibeSystemUi) {
++            Slog.e(TAG, "SystemUI crashed " + result.recentCrashCount + " times within "
++                    + (VibeSystemUiCrashGuard.CRASH_WINDOW_MS / 1000L)
++                    + "s while VibeOS SystemUI surfaces were enabled; setting "
++                    + VibeSystemUiCrashGuard.KILL_SWITCH_PROPERTY + "="
++                    + VibeSystemUiCrashGuard.KILL_SWITCH_DISABLED_VALUE
++                    + " to fall back to stock AOSP SystemUI surfaces before RescueParty escalates");
++            try {
++                SystemProperties.set(
++                        VibeSystemUiCrashGuard.KILL_SWITCH_PROPERTY,
++                        VibeSystemUiCrashGuard.KILL_SWITCH_DISABLED_VALUE);
++            } catch (RuntimeException e) {
++                Slog.e(TAG, "Failed to set " + VibeSystemUiCrashGuard.KILL_SWITCH_PROPERTY + "="
++                        + VibeSystemUiCrashGuard.KILL_SWITCH_DISABLED_VALUE, e);
++            }
++        } else if (result.recentCrashCount > 0) {
++            Slog.w(TAG, "VibeOS SystemUI crash " + result.recentCrashCount + "/"
++                    + VibeSystemUiCrashGuard.CRASH_THRESHOLD + " within "
++                    + (VibeSystemUiCrashGuard.CRASH_WINDOW_MS / 1000L) + "s");
++        }
++    }
++
+     /**
+      * Information about a process that is currently marked as bad.
+      */
+diff --git a/services/core/java/com/android/server/am/VibeSystemUiCrashGuard.java b/services/core/java/com/android/server/am/VibeSystemUiCrashGuard.java
+new file mode 100644
+index 000000000000..89c07061d626
+--- /dev/null
++++ b/services/core/java/com/android/server/am/VibeSystemUiCrashGuard.java
+@@ -0,0 +1,186 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.am;
++
++import java.util.ArrayDeque;
++import java.util.Deque;
++
++/**
++ * Pure decision logic for VibeOS's automatic VibeOS SystemUI crash-loop kill switch.
++ *
++ * <p>When {@link #VIBE_UI_GATE_PROPERTY} ({@code ro.vibeos.ui.vibe}) is true and
++ * {@link #KILL_SWITCH_PROPERTY} ({@code persist.vibeos.vibe.systemui}) is not {@code "0"},
++ * SystemUI renders VibeOS surfaces enabled by the static RRO {@code VibeOSSystemUIRes}.
++ * Because a static RRO cannot be disabled at runtime, a crash loop in a VibeOS surface would
++ * otherwise hit {@code PackageWatchdog}'s failure threshold (5 crashes in 60 s) and escalate
++ * through {@code RescueParty} toward a factory-reset prompt.
++ *
++ * <p>This guard tracks monotonic timestamps of {@link #SYSTEMUI_PACKAGE} crashes. If
++ * {@link #CRASH_THRESHOLD} crashes occur within {@link #CRASH_WINDOW_MS} while VibeOS SystemUI
++ * surfaces are active, it instructs {@code AppErrors} to set {@link #KILL_SWITCH_PROPERTY} to
++ * {@link #KILL_SWITCH_DISABLED_VALUE} ({@code "0"}) before {@code PackageWatchdog} triggers
++ * {@code RescueParty}, so the next SystemUI restart falls back cleanly to stock AOSP surfaces.
++ */
++public final class VibeSystemUiCrashGuard {
++    public static final String VIBE_UI_GATE_PROPERTY = "ro.vibeos.ui.vibe";
++    public static final String KILL_SWITCH_PROPERTY = "persist.vibeos.vibe.systemui";
++    // Legacy r36 kill-switch property migrated once at boot in system_server, then cleared.
++    public static final String LEGACY_KILL_SWITCH_PROPERTY = "persist.vibeos.rams.systemui";
++    public static final String KILL_SWITCH_DISABLED_VALUE = "0";
++    public static final String SYSTEMUI_PACKAGE = "com.android.systemui";
++
++    /** Number of crashes inside {@link #CRASH_WINDOW_MS} that trips the kill switch (< 5). */
++    public static final int CRASH_THRESHOLD = 3;
++
++    /** Sliding window duration in milliseconds (strictly wider than RescueParty's 60 s). */
++    public static final long CRASH_WINDOW_MS = 120_000L;
++
++    public static final class CrashResult {
++        /** Whether the caller must set {@link #KILL_SWITCH_PROPERTY} to {@code "0"}. */
++        public final boolean disableVibeSystemUi;
++
++        /** Number of SystemUI crashes in the current sliding window (0 if crash was ignored). */
++        public final int recentCrashCount;
++
++        public CrashResult(boolean disableVibeSystemUi, int recentCrashCount) {
++            this.disableVibeSystemUi = disableVibeSystemUi;
++            this.recentCrashCount = recentCrashCount;
++        }
++    }
++
++    private final int mCrashThreshold;
++    private final long mCrashWindowMs;
++    private final Deque<Long> mRecentCrashTimesMs = new ArrayDeque<>();
++
++    public VibeSystemUiCrashGuard() {
++        this(CRASH_THRESHOLD, CRASH_WINDOW_MS);
++    }
++
++    public VibeSystemUiCrashGuard(int crashThreshold, long crashWindowMs) {
++        if (crashThreshold <= 0) {
++            throw new IllegalArgumentException("crashThreshold must be > 0");
++        }
++        if (crashWindowMs <= 0) {
++            throw new IllegalArgumentException("crashWindowMs must be > 0");
++        }
++        mCrashThreshold = crashThreshold;
++        mCrashWindowMs = crashWindowMs;
++    }
++
++    /**
++     * Returns {@code true} iff VibeOS SystemUI surfaces are enabled on this device and have not
++     * already been disabled by {@link #KILL_SWITCH_PROPERTY}.
++     */
++    public static boolean isVibeSystemUiActive(
++            boolean vibeUiEnabled, String killSwitchPropertyValue) {
++        if (!vibeUiEnabled) {
++            return false;
++        }
++        if (killSwitchPropertyValue == null) {
++            return true;
++        }
++        return !KILL_SWITCH_DISABLED_VALUE.equals(killSwitchPropertyValue.trim());
++    }
++
++    /** Returns {@code true} iff the crashing process belongs to {@link #SYSTEMUI_PACKAGE}. */
++    public static boolean isSystemUiProcess(String packageName, String processName) {
++        if (SYSTEMUI_PACKAGE.equals(packageName)) {
++            return true;
++        }
++        if (processName == null) {
++            return false;
++        }
++        return SYSTEMUI_PACKAGE.equals(processName)
++                || processName.startsWith(SYSTEMUI_PACKAGE + ":");
++    }
++
++    /**
++     * Records a crash event and decides whether to trip the VibeOS SystemUI kill switch.
++     *
++     * <p>Thread-safe. Completely inert whenever the crashing process is not SystemUI, when
++     * {@code vibeUiEnabled} is {@code false}, or when the kill switch is already {@code "0"}.
++     */
++    public synchronized CrashResult onCrash(
++            boolean vibeUiEnabled,
++            String killSwitchPropertyValue,
++            String packageName,
++            String processName,
++            long elapsedRealtimeMs) {
++        if (!isSystemUiProcess(packageName, processName)) {
++            return new CrashResult(false, 0);
++        }
++        if (!isVibeSystemUiActive(vibeUiEnabled, killSwitchPropertyValue)) {
++            mRecentCrashTimesMs.clear();
++            return new CrashResult(false, 0);
++        }
++
++        while (!mRecentCrashTimesMs.isEmpty()
++                && (elapsedRealtimeMs - mRecentCrashTimesMs.peekFirst() > mCrashWindowMs
++                        || elapsedRealtimeMs < mRecentCrashTimesMs.peekFirst())) {
++            mRecentCrashTimesMs.removeFirst();
++        }
++
++        mRecentCrashTimesMs.addLast(elapsedRealtimeMs);
++        final int count = mRecentCrashTimesMs.size();
++        if (count >= mCrashThreshold) {
++            // Reset so manually re-enabling VibeOS later starts with a fresh crash budget.
++            mRecentCrashTimesMs.clear();
++            return new CrashResult(true, count);
++        }
++        return new CrashResult(false, count);
++    }
++
++    /** Pure-JVM decision for one-time boot migration of {@link #LEGACY_KILL_SWITCH_PROPERTY}. */
++    public static final class MigrationDecision {
++        public final boolean shouldWriteNew;
++        public final String newValue;
++        public final boolean shouldClearLegacy;
++
++        public MigrationDecision(
++                boolean shouldWriteNew, String newValue, boolean shouldClearLegacy) {
++            this.shouldWriteNew = shouldWriteNew;
++            this.newValue = newValue;
++            this.shouldClearLegacy = shouldClearLegacy;
++        }
++    }
++
++    /**
++     * Computes the one-time, idempotent migration from {@link #LEGACY_KILL_SWITCH_PROPERTY} to
++     * {@link #KILL_SWITCH_PROPERTY}. Copies the legacy value only when the new property is unset,
++     * preserves any value already in the new property, and clears the legacy property.
++     */
++    public static MigrationDecision computeLegacyKillSwitchMigration(
++            String legacyValue, String currentValue) {
++        final String trimmedLegacy = legacyValue == null ? "" : legacyValue.trim();
++        if (trimmedLegacy.isEmpty()) {
++            return new MigrationDecision(false, null, false);
++        }
++        final String trimmedCurrent = currentValue == null ? "" : currentValue.trim();
++        if (trimmedCurrent.isEmpty()) {
++            return new MigrationDecision(true, trimmedLegacy, true);
++        }
++        return new MigrationDecision(false, null, true);
++    }
++
++    public synchronized void reset() {
++        mRecentCrashTimesMs.clear();
++    }
++
++    public synchronized int getTrackedCrashCount() {
++        return mRecentCrashTimesMs.size();
++    }
++}
+-- 
+2.47.3
+

@@ -13,13 +13,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.time.DayOfWeek
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * Captures all 8 VibeOS v5 Clock mockup screens through production `RamsClockLib` composables at
+ * Captures all 8 VibeOS v5 Clock mockup screens through production `VibeClockLib` composables at
  * OnePlus 15R (`macan`) resolution (`1272 x 2800 px` @ `480 dpi` / DPR 3) for offline `pixelmatch`
  * verification against `design/mockups/Clock*.dc.html`, plus verifies the native non-mockup v5
  * screens and running timer ring state.
@@ -29,7 +29,7 @@ import java.time.ZonedDateTime
 class ClockScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private val laZone: ZoneId = ZoneId.of("America/Los_Angeles")
 
@@ -208,7 +208,7 @@ class ClockScreenshotTest {
 
     @Test
     fun captureAllClockV5MockupScreens() {
-        val filter = RamsScreenshotRule.requestedV5Screens()
+        val filter = VibeScreenshotRule.requestedV5Screens()
         val selected = if (filter == null) v5Screens else v5Screens.filter { it.first in filter }
         for ((name, content) in selected) {
             val bmp = screenshotRule.captureV5Screen(
@@ -225,7 +225,7 @@ class ClockScreenshotTest {
 
     @Test
     fun nativeNonMockupV5ScreensRenderAtMacanResolution() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
         val nativeScreens: List<Pair<String, @Composable () -> Unit>> = listOf(
             "ClockTimerRunning" to {
                 VibeTheme {

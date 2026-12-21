@@ -57,11 +57,11 @@ sealed interface MailRoute {
 }
 
 /**
- * Single-activity host for `RamsMail` (`org.vibeos.mail`).
+ * Single-activity host for `VibeMail` (`org.vibeos.mail`).
  *
  * Handles:
  *  - `MAIN` / `LAUNCHER` / `APP_EMAIL`
- *  - `org.vibeos.mail.ACTION_ACCOUNT_SETTINGS` (from `RamsSettings`)
+ *  - `org.vibeos.mail.ACTION_ACCOUNT_SETTINGS` (from `VibeSettings`)
  *  - `ACTION_SENDTO` / `ACTION_VIEW` for `mailto:` URIs
  *  - `ACTION_SEND` / `ACTION_SEND_MULTIPLE` for sharing attachments from `Photos`, `Files`, and `Browser`
  */
@@ -79,7 +79,7 @@ class MailActivity : ComponentActivity() {
         setContent {
             VibeTheme {
                 val latestIntent by incomingIntentState
-                RamsMailApp(
+                VibeMailApp(
                     repository = repository,
                     incomingIntent = latestIntent,
                     onConsumeIntent = { incomingIntentState.value = null },
@@ -152,7 +152,7 @@ class MailActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val TAG = "RamsMail"
+        private const val TAG = "VibeMail"
         const val ACTION_ACCOUNT_SETTINGS = "org.vibeos.mail.ACTION_ACCOUNT_SETTINGS"
         const val EXTRA_MESSAGE_ID = "org.vibeos.mail.EXTRA_MESSAGE_ID"
         private const val REQ_POST_NOTIFICATIONS = 6301
@@ -160,7 +160,7 @@ class MailActivity : ComponentActivity() {
 }
 
 @Composable
-internal fun RamsMailApp(
+internal fun VibeMailApp(
     repository: MailRepository,
     incomingIntent: Intent?,
     onConsumeIntent: () -> Unit,

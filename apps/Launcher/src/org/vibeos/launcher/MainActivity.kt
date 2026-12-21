@@ -50,7 +50,7 @@ import org.vibeos.launcher.workspace.WorkspaceRepository
  * Owns `ROLE_HOME` via `android:priority="10"`, hosts the free-placement workspace
  * ([WorkspaceRepository]), Android AppWidget host ([SystemWidgetManagerFacade]), on-device
  * universal search (apps, contacts, Settings), and coordinates directly with
- * [org.vibeos.launcher.quickstep.RamsTouchInteractionService] via [QuickStepController].
+ * [org.vibeos.launcher.quickstep.VibeTouchInteractionService] via [QuickStepController].
  */
 class MainActivity : ComponentActivity(), HomeHostCallbacks {
 
@@ -475,7 +475,7 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         } ?: allApps.firstOrNull { it.packageName == item.packageName }
         // Route directly to VibeOS Settings' native v5 App info page (single Settings task in Recents),
         // keeping the platform LauncherApps / APPLICATION_DETAILS_SETTINGS fallback for anything not
-        // handled by RamsSettings.
+        // handled by VibeSettings.
         val vibeAppInfo = Intent(
             "org.vibeos.settings.ACTION_APP_INFO",
             Uri.fromParts("package", item.packageName, null),
@@ -670,6 +670,6 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
     }
 
     companion object {
-        private const val TAG = "RamsLauncher"
+        private const val TAG = "VibeLauncher"
     }
 }

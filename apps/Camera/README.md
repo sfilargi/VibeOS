@@ -7,7 +7,7 @@ device-specific code.
 
 ## Architecture & References
 - **UI (`VibeOSCameraUiLib`, `ui/src/org/vibeos/camera/ui/`)**: VibeOS v5.1 Compose screens
-  (`CameraPhoto`, `CameraVideo`, `CameraSettings`) on `RamsDesignSystem` (zero Material /
+  (`CameraPhoto`, `CameraVideo`, `CameraSettings`) on `VibeDesignSystem` (zero Material /
   AppCompat dependencies).
 - **CameraX Engine (`src/org/vibeos/camera/CameraXController.kt`)**:
   - Viewfinder: `androidx.camera.compose.CameraXViewfinder` (`prebuilts/sdk/current/androidx/m2repository/androidx/camera/camera-compose/1.7.0-alpha03/`).

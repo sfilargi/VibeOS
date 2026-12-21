@@ -48,7 +48,7 @@ COPYLEFT_TEXT_RE = re.compile(
 
 # Soong meta_lic license_kinds matching GPL/LGPL (including OpenJDK's
 # GPL-2.0-with-classpath-exception per the 2026-12-15 owner decision) and
-# ShareAlike (CC-BY-SA, e.g. RamsKeyboard dictionaries).
+# ShareAlike (CC-BY-SA, e.g. VibeKeyboard dictionaries).
 COPYLEFT_KIND_RE = re.compile(r"GPL|LGPL|CC-BY-SA", re.IGNORECASE)
 
 # Patterns for parsing Soong htmlnotice APEX assets/NOTICE.html.gz files.

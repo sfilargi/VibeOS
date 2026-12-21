@@ -3,7 +3,7 @@
   Copyright (C) 2026 The VibeOS Project
   SPDX-License-Identifier: Apache-2.0
 
-  Privileged permission allowlist for RamsClock (/product/priv-app/RamsClock).
+  Privileged permission allowlist for VibeClock (/product/priv-app/VibeClock).
 -->
 <permissions>
     <privapp-permissions package="org.vibeos.clock">

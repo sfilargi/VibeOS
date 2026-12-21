@@ -21,7 +21,7 @@ import java.util.UUID
  *  - `content://org.vibeos.messages.mmsfile/pdu/<name>` -> `cacheDir/mms/<name>` (ephemeral MmsService PDUs)
  *  - `content://org.vibeos.messages.mmsfile/outbox/<name>` -> `filesDir/mms_outbox/<name>` (persisted offline outgoing MMS PDUs)
  *  - `content://org.vibeos.messages.mmsfile/attachment/<name>` -> `filesDir/mms_attachments/<name>`
- *    (for viewing received MMS images/files in RamsPhotos or RamsFiles with URI grant).
+ *    (for viewing received MMS images/files in VibePhotos or VibeFiles with URI grant).
  */
 class MmsFileProvider : ContentProvider() {
 

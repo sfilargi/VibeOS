@@ -1,10 +1,10 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsMail: standalone RamsOS IMAP4rev1 / SMTP-over-TLS mail client (org.vibeos.mail).
+// VibeMail: standalone VibeOS IMAP4rev1 / SMTP-over-TLS mail client (org.vibeos.mail).
 // Implements plain-text-first MIME rendering, remote-image blocking by default,
 // RFC 3834 / List-Unsubscribe / Precedence automated-header detection,
-// /storage/emulated/0/Mail attachment handoff into RamsFiles, and unified
+// /storage/emulated/0/Mail attachment handoff into VibeFiles, and unified
 // 1-step Delete (Put back) + 2-step permanent server Erase.
 
 package {
@@ -12,13 +12,13 @@ package {
 }
 
 android_library {
-    name: "RamsMailLib",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeMailLib",
+    defaults: ["VibeCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
         "androidx.core_core",
@@ -31,13 +31,13 @@ android_library {
 }
 
 android_app {
-    name: "RamsMail",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeMail",
+    defaults: ["VibeCompose-defaults"],
     manifest: "AndroidManifest.xml",
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsMailLib",
+        "VibeDesignSystem",
+        "VibeMailLib",
     ],
     sdk_version: "current",
     min_sdk_version: "35",

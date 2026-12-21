@@ -4,7 +4,7 @@ Date: Sun, 20 Dec 2026 01:02:00 -0800
 Subject: [PATCH] AvatarPicker: rewrite UI and setup wizard activity to VibeOS
  v5
 
-Link RamsDesignSystem into AvatarProviderLib and restyle AvatarPickerActivity
+Link VibeDesignSystem into AvatarProviderLib and restyle AvatarPickerActivity
 and AvatarPickerSetupWizardActivity to VibeOS v5: pure black backgrounds,
 cream #F4ECDB 1.5 dp circular outlines, Inter ExtraLight/Light typography,
 orange #F26B1F selection rings with cream check badges, pill Cancel/Done
@@ -34,14 +34,14 @@ Change-Id: I5a19969079ed9c9d0ea62a24de9815865e0c67e0
  create mode 100644 src/main/res-export/values/vibe_theme_colors.xml
 
 diff --git a/Android.bp b/Android.bp
-index a2339f2..e696195 100644
+index a2339f2..ef1cb99 100644
 --- a/Android.bp
 +++ b/Android.bp
 @@ -60,6 +60,7 @@ android_library {
          "androidx.constraintlayout_constraintlayout-core",
          "androidx.core_core-ktx",
          "androidx.lifecycle_lifecycle-runtime-ktx",
-+        "RamsDesignSystem",
++        "VibeDesignSystem",
          "setupcompat",
          "setupdesign",
      ],

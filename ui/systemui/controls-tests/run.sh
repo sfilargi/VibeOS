@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsControlsLogic (DeviceFacts, linear/HLG brightness
+# Pure-JVM host unit tests for VibeControlsLogic (DeviceFacts, linear/HLG brightness
 # brightness curve, stream volume scaling, Camera2 torch strength,
 # auto-brightness / silence / flight mode wording).
 set -euo pipefail
@@ -23,9 +23,9 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     -jvm-target 21 \
     -cp "$runtime_cp" \
     -d "$out/classes" \
-    "$here/../src/org/vibeos/rams/systemui/controls/RamsControlsLogic.kt" \
+    "$here/../src/org/vibeos/systemui/controls/VibeControlsLogic.kt" \
     $(find "$here/src" -name '*.kt' | sort)
 
 "$jdk/java" -cp "$out/classes:$runtime_cp" \
     org.junit.runner.JUnitCore \
-    org.vibeos.rams.systemui.controls.RamsControlsLogicTest
+    org.vibeos.systemui.controls.VibeControlsLogicTest

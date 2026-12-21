@@ -4,20 +4,20 @@ Date: Sat, 19 Dec 2026 13:42:48 -0800
 Subject: [PATCH] SystemUI: route notification long-press settings to VibeOS v5
  Settings
 
-Under RamsOS (RamsUiConfig.isEnabled), route the notification long-press
+Under VibeOS (VibeUiConfig.isEnabled), route the notification long-press
 panel settings entry points (NotificationInfo, NotificationConversationInfo,
 PartialConversationInfo, PromotedNotificationInfo, ChannelEditorDialogController
 More settings, BundledNotificationInfo, and BundleHeaderGutsContent via
 NotificationGutsManager and NotificationMenuRow) to org.vibeos.settings
 (ACTION_APP_NOTIFICATIONS with package/uid/channel/conversation extras,
 ACTION_CONVERSATIONS, and ACTION_NOTIFICATIONS) instead of AOSP Settings.
-When RamsOS is disabled, stock SystemUI intents remain unchanged.
+When VibeOS is disabled, stock SystemUI intents remain unchanged.
 
 References:
 - frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationGutsManager.java:253-299,460-464,550-727
 - frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationMenuRow.java:805-844
-- frameworks/base/packages/SystemUI/src/com/android/systemui/rams/RamsUiConfig.kt:25-39
-- frameworks/base/packages/SystemUI/src/com/android/systemui/rams/RamsNotificationsShadeHost.kt:336-346,401-403
+- frameworks/base/packages/SystemUI/src/com/android/systemui/vibe/VibeUiConfig.kt:25-39
+- frameworks/base/packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationsShadeHost.kt:336-346,401-403
 
 Change-Id: Iaf3cb03fbbf90338d669c1bee4ee69d128086149
 ---
@@ -26,14 +26,14 @@ Change-Id: Iaf3cb03fbbf90338d669c1bee4ee69d128086149
  2 files changed, 58 insertions(+), 12 deletions(-)
 
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationGutsManager.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationGutsManager.java
-index 059e293e8c5e..1c8e7502f436 100644
+index 059e293e8c5e..4c38fca6bb5b 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationGutsManager.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationGutsManager.java
 @@ -67,6 +67,7 @@ import com.android.systemui.plugins.ActivityStarter;
  import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin;
  import com.android.systemui.plugins.statusbar.StatusBarStateController;
  import com.android.systemui.power.domain.interactor.PowerInteractor;
-+import com.android.systemui.rams.RamsUiConfig;
++import com.android.systemui.vibe.VibeUiConfig;
  import com.android.systemui.scene.domain.interactor.WindowRootViewVisibilityInteractor;
  import com.android.systemui.settings.UserContextProvider;
  import com.android.systemui.shade.ShadeController;
@@ -67,7 +67,7 @@ index 059e293e8c5e..1c8e7502f436 100644
 -            args.putString(EXTRA_FRAGMENT_ARG_KEY, channel.getId());
 -            intent.putExtra(EXTRA_SHOW_FRAGMENT_ARGUMENTS, args);
 +        final Intent intent;
-+        if (RamsUiConfig.isEnabled(mContext)) {
++        if (VibeUiConfig.isEnabled(mContext)) {
 +            intent = new Intent(ACTION_VIBEOS_APP_NOTIFICATION_SETTINGS)
 +                    .setPackage(VIBEOS_SETTINGS_PACKAGE);
 +            intent.putExtra(Settings.EXTRA_APP_PACKAGE, packageName);
@@ -106,7 +106,7 @@ index 059e293e8c5e..1c8e7502f436 100644
  
      private void startConversationSettingsActivity(int uid, ExpandableNotificationRow row) {
 -        final Intent intent = new Intent(Settings.ACTION_CONVERSATION_SETTINGS);
-+        final Intent intent = RamsUiConfig.isEnabled(mContext)
++        final Intent intent = VibeUiConfig.isEnabled(mContext)
 +                ? new Intent(ACTION_VIBEOS_CONVERSATION_SETTINGS)
 +                        .setPackage(VIBEOS_SETTINGS_PACKAGE)
 +                : new Intent(Settings.ACTION_CONVERSATION_SETTINGS);
@@ -118,7 +118,7 @@ index 059e293e8c5e..1c8e7502f436 100644
      private void startBundleSettingsActivity(final int appUid,
              ExpandableNotificationRow row) {
 -        final Intent intent = new Intent(Settings.ACTION_NOTIFICATION_BUNDLES);
-+        final Intent intent = RamsUiConfig.isEnabled(mContext)
++        final Intent intent = VibeUiConfig.isEnabled(mContext)
 +                ? new Intent(ACTION_VIBEOS_NOTIFICATION_SETTINGS)
 +                        .setPackage(VIBEOS_SETTINGS_PACKAGE)
 +                : new Intent(Settings.ACTION_NOTIFICATION_BUNDLES);
@@ -126,14 +126,14 @@ index 059e293e8c5e..1c8e7502f436 100644
      }
  
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationMenuRow.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationMenuRow.java
-index e1c9c17ada95..9ac24db5b0de 100644
+index a0726c91acfc..c053ae30f6f6 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationMenuRow.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationMenuRow.java
 @@ -48,6 +48,7 @@ import com.android.app.animation.Interpolators;
  import com.android.internal.annotations.VisibleForTesting;
  import com.android.systemui.Flags;
  import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin;
-+import com.android.systemui.rams.RamsUiConfig;
++import com.android.systemui.vibe.VibeUiConfig;
  import com.android.systemui.res.R;
  import com.android.systemui.statusbar.AlphaOptimizedImageView;
  import com.android.systemui.statusbar.notification.NotificationActivityStarter;
@@ -152,7 +152,7 @@ index e1c9c17ada95..9ac24db5b0de 100644
      private void startBundleSettingsActivity(final int appUid,
              ExpandableNotificationRow row) {
 -        final Intent intent = new Intent(Settings.ACTION_NOTIFICATION_BUNDLES);
-+        final Intent intent = RamsUiConfig.isEnabled(mContext)
++        final Intent intent = VibeUiConfig.isEnabled(mContext)
 +                ? new Intent(ACTION_VIBEOS_NOTIFICATION_SETTINGS)
 +                        .setPackage(VIBEOS_SETTINGS_PACKAGE)
 +                : new Intent(Settings.ACTION_NOTIFICATION_BUNDLES);

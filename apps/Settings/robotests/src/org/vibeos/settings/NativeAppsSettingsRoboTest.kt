@@ -37,7 +37,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -53,7 +53,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 class NativeAppsSettingsRoboTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private class FakeAppsBridge : AppsPlatformBridge {
         var throwOnForceStop: Throwable? = null
@@ -610,7 +610,7 @@ class NativeAppsSettingsRoboTest {
 
     @Test
     fun migratedPublicAppsIntentsResolveToVibeSettingsInSingleTaskAffinity() {
-        // Locate RamsSettings AndroidManifest.xml from workspace or test runner directory.
+        // Locate VibeSettings AndroidManifest.xml from workspace or test runner directory.
         val candidates = listOf(
             File("vendor/vibeos/apps/Settings/AndroidManifest.xml"),
             File("../../../../vendor/vibeos/apps/Settings/AndroidManifest.xml"),
@@ -745,8 +745,8 @@ class NativeAppsSettingsRoboTest {
                     content()
                 }
             }
-            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             assertEquals(Color.BLACK, bmp.getPixel(12, 1400))
             bmp.recycle()
         }

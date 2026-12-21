@@ -40,9 +40,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.design.DrawerState
-import org.vibeos.rams.design.rememberDrawerState
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.design.DrawerState
+import org.vibeos.design.rememberDrawerState
+import org.vibeos.screenshot.VibeScreenshotRule
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
@@ -54,7 +54,7 @@ import androidx.compose.ui.test.assert
 class AllAppsDrawerTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     @Test
     fun drawerShowsAllAppsAndSearchTypedWithTheSystemKeyboardFiltersAndLaunchesTopMatch() {

@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for IntentResolver's RamsChooserSpec.
+# Pure-JVM host unit tests for IntentResolver's VibeChooserSpec.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -14,7 +14,7 @@ junit_cp="$top/prebuilts/metalava/junit/junit/4.13.2/junit-4.13.2.jar"
 junit_cp="$junit_cp:$top/prebuilts/metalava/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar"
 runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
 
-prod_src="$top/packages/modules/IntentResolver/java/src/com/android/intentresolver/RamsChooserSpec.kt"
+prod_src="$top/packages/modules/IntentResolver/java/src/com/android/intentresolver/VibeChooserSpec.kt"
 
 "$jdk/java" -Xmx512m \
     -cp "$kotlinc_lib/kotlin-compiler.jar" \
@@ -28,4 +28,4 @@ prod_src="$top/packages/modules/IntentResolver/java/src/com/android/intentresolv
 
 "$jdk/java" -cp "$out/classes:$runtime_cp" \
     org.junit.runner.JUnitCore \
-    com.android.intentresolver.RamsChooserSpecTest
+    com.android.intentresolver.VibeChooserSpecTest

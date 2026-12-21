@@ -39,7 +39,7 @@ final class Preinstaller {
     private static final String SUFFIX = ".preinstall";
     private static final String BASE_NAME = "base" + SUFFIX;
     private static final String PKG_FDROID = "org.fdroid.fdroid";
-    private static final String PKG_RAMS_APPSTORE = "org.vibeos.appstore";
+    private static final String PKG_VIBE_APPSTORE = "org.vibeos.appstore";
     private static final String PREFS = "state";
     private static final String KEY_DONE = "done";
 
@@ -91,8 +91,8 @@ final class Preinstaller {
             if (done.contains(pkg)) {
                 continue;
             }
-            if (PKG_FDROID.equals(pkg) && installed(pm, PKG_RAMS_APPSTORE)) {
-                Log.i(TAG, pkg + ": skipped on clean install because " + PKG_RAMS_APPSTORE + " is present");
+            if (PKG_FDROID.equals(pkg) && installed(pm, PKG_VIBE_APPSTORE)) {
+                Log.i(TAG, pkg + ": skipped on clean install because " + PKG_VIBE_APPSTORE + " is present");
                 markDone(context, pkg);
                 continue;
             }

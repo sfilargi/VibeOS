@@ -363,7 +363,7 @@ class MapPackManager(private val context: Context) {
                 connectTimeout = connectTimeoutMs
                 readTimeout = readTimeoutMs
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", "VibeOS-RamsMaps/1.0")
+                setRequestProperty("User-Agent", "VibeOS-VibeMaps/1.0")
             }
             val code = conn.responseCode
             if (code in 300..399) {

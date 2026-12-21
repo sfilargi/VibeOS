@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -25,7 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -33,7 +34,7 @@ import org.vibeos.rams.screenshot.RamsScreenshotRule
 class PlusKeyRoboTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     @Test
     fun captureAndVerifySettingsScreenStates() {
@@ -55,7 +56,7 @@ class PlusKeyRoboTest {
         }
         try {
             assertDimensionsAndV5BlackSurface(defaultBitmap)
-            assertNoRamsPaper(defaultBitmap)
+            assertNoLegacyPaper(defaultBitmap)
             assertTrue(
                 "Selected radio dot should render VibeOS v5 orange (#F26B1F)",
                 containsColor(defaultBitmap, 0xFFF26B1F.toInt(), tolerance = 16),
@@ -98,7 +99,7 @@ class PlusKeyRoboTest {
         }
         try {
             assertDimensionsAndV5BlackSurface(ringBitmap)
-            assertNoRamsPaper(ringBitmap)
+            assertNoLegacyPaper(ringBitmap)
             screenshotRule.composeRule.onNodeWithText("Sound & vibration").assertIsSelected()
             screenshotRule.composeRule
                 .onNodeWithText("Press and hold to switch to Ring, Vibrate, or Silent mode.")
@@ -120,7 +121,7 @@ class PlusKeyRoboTest {
         }
         try {
             assertDimensionsAndV5BlackSurface(cameraBitmap)
-            assertNoRamsPaper(cameraBitmap)
+            assertNoLegacyPaper(cameraBitmap)
             screenshotRule.composeRule.onNodeWithText("Camera").assertIsSelected()
             screenshotRule.composeRule
                 .onNodeWithText("Press and hold to open Camera.")
@@ -147,7 +148,7 @@ class PlusKeyRoboTest {
         }
         try {
             assertDimensionsAndV5BlackSurface(statusBitmap)
-            assertNoRamsPaper(statusBitmap)
+            assertNoLegacyPaper(statusBitmap)
             assertTrue(
                 "Status card should render v5 cream (#F4ECDB) outline and label",
                 containsColor(statusBitmap, 0xFFF4ECDB.toInt(), tolerance = 16, maxY = 420),
@@ -167,7 +168,7 @@ class PlusKeyRoboTest {
         }
         try {
             assertDimensionsAndV5BlackSurface(leftEdgeBitmap)
-            assertNoRamsPaper(leftEdgeBitmap)
+            assertNoLegacyPaper(leftEdgeBitmap)
             assertTrue(
                 "Left edge hint should draw v5 orange (#F26B1F) signal bar at left edge",
                 containsColor(
@@ -198,7 +199,7 @@ class PlusKeyRoboTest {
         }
         try {
             assertDimensionsAndV5BlackSurface(rightEdgeBitmap)
-            assertNoRamsPaper(rightEdgeBitmap)
+            assertNoLegacyPaper(rightEdgeBitmap)
             assertTrue(
                 "Right edge hint should draw v5 orange (#F26B1F) signal bar at right edge",
                 containsColor(
@@ -273,15 +274,15 @@ class PlusKeyRoboTest {
     }
 
     private fun assertDimensionsAndV5BlackSurface(bitmap: Bitmap) {
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)
+        assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
+        assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)
         val sample = bitmap.getPixel(bitmap.width / 2, (bitmap.height * 0.85f).toInt())
         assertEquals(0xFF000000.toInt(), sample)
     }
 
-    private fun assertNoRamsPaper(bitmap: Bitmap) {
+    private fun assertNoLegacyPaper(bitmap: Bitmap) {
         assertFalse(
-            "Surface must not contain legacy RamsOS Paper (#F2F2F0)",
+            "Surface must not contain legacy VibeOS Paper (#F2F2F0)",
             containsColor(bitmap, 0xFFF2F2F0.toInt(), tolerance = 4),
         )
     }
@@ -317,5 +318,33 @@ class PlusKeyRoboTest {
             }
         }
         return false
+    }
+
+    @Test
+    fun legacyActionKeySetting_migratesOncePreservesNewAndIsIdempotent() {
+        val resolver = ApplicationProvider.getApplicationContext<Context>().contentResolver
+
+        // Nothing present -> nothing created.
+        Settings.System.putString(resolver, ActionKeyController.LEGACY_STATE_SETTING, null)
+        Settings.System.putString(resolver, ActionKeyController.STATE_SETTING, null)
+        assertFalse(ActionKeyController.migrateLegacyStateSetting(resolver))
+        assertNull(Settings.System.getString(resolver, ActionKeyController.STATE_SETTING))
+
+        // Legacy present, new unset -> copied to new and legacy deleted.
+        Settings.System.putString(resolver, ActionKeyController.LEGACY_STATE_SETTING, "ring_mode")
+        assertTrue(ActionKeyController.migrateLegacyStateSetting(resolver))
+        assertEquals("ring_mode", Settings.System.getString(resolver, ActionKeyController.STATE_SETTING))
+        assertNull(Settings.System.getString(resolver, ActionKeyController.LEGACY_STATE_SETTING))
+
+        // Running twice is a pure no-op and preserves the migrated value.
+        assertFalse(ActionKeyController.migrateLegacyStateSetting(resolver))
+        assertEquals("ring_mode", Settings.System.getString(resolver, ActionKeyController.STATE_SETTING))
+
+        // If new is already set, keep new and delete legacy.
+        Settings.System.putString(resolver, ActionKeyController.STATE_SETTING, "camera")
+        Settings.System.putString(resolver, ActionKeyController.LEGACY_STATE_SETTING, "no_disturb")
+        assertFalse(ActionKeyController.migrateLegacyStateSetting(resolver))
+        assertEquals("camera", Settings.System.getString(resolver, ActionKeyController.STATE_SETTING))
+        assertNull(Settings.System.getString(resolver, ActionKeyController.LEGACY_STATE_SETTING))
     }
 }

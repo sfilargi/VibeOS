@@ -9,6 +9,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.provider.BaseColumns
+import org.vibeos.design.StorageMigrations
 
 /**
  * Direct-Boot-safe SQLite database storing the user's free-placement home screen items in a
@@ -19,7 +20,7 @@ class WorkspaceDatabase(
     context: Context,
     databaseName: String? = DATABASE_NAME,
 ) : SQLiteOpenHelper(
-    context.createDeviceProtectedStorageContext(),
+    prepareDeContext(context, databaseName),
     databaseName,
     null,
     DATABASE_VERSION,
@@ -334,8 +335,18 @@ class WorkspaceDatabase(
     }
 
     companion object {
-        const val DATABASE_NAME = "rams_launcher_workspace.db"
+        const val DATABASE_NAME = "vibe_launcher_workspace.db"
+        // Legacy r36 DB name migrated once to DATABASE_NAME before SQLiteOpenHelper opens it.
+        const val LEGACY_DATABASE_NAME = "rams_launcher_workspace.db"
         const val DATABASE_VERSION = 1
+
+        private fun prepareDeContext(context: Context, databaseName: String?): Context {
+            val deContext = context.createDeviceProtectedStorageContext()
+            if (databaseName == DATABASE_NAME) {
+                StorageMigrations.migrateSqliteDatabase(deContext, LEGACY_DATABASE_NAME, DATABASE_NAME)
+            }
+            return deContext
+        }
         const val TABLE_FAVORITES = "favorites"
         const val TABLE_META = "workspace_meta"
 

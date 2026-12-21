@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsKeyboard: standalone RamsOS system input method replacing LatinIME.
+// VibeKeyboard: standalone VibeOS system input method replacing LatinIME.
 // Direct-Boot aware (DE preferences, CE clipboard deferred until FBE unlock),
 // English (US) and Greek (EL) subtypes, fast offline suggestion dictionaries
 // with zero autocorrect and zero learning, Dec 14 warm-grey tray UI, and
@@ -12,7 +12,7 @@ package {
 }
 
 license {
-    name: "vibeos_rams_keyboard_dict_license",
+    name: "vibeos_keyboard_dict_license",
     visibility: [":__subpackages__"],
     license_kinds: [
         "SPDX-license-identifier-CC-BY-SA-4.0",
@@ -23,13 +23,13 @@ license {
 }
 
 android_library {
-    name: "RamsKeyboardLib",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeKeyboardLib",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     manifest: "lib-manifest.xml",
     asset_dirs: [],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "kotlinx_coroutines_android",
     ],
     sdk_version: "current",
@@ -37,19 +37,19 @@ android_library {
 }
 
 android_app {
-    name: "RamsKeyboard",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeKeyboard",
+    defaults: ["VibeCompose-defaults"],
     licenses: [
         "Android-Apache-2.0",
-        "vibeos_rams_keyboard_dict_license",
+        "vibeos_keyboard_dict_license",
     ],
     overrides: ["LatinIME"],
     manifest: "AndroidManifest.xml",
     resource_dirs: ["res"],
     asset_dirs: ["assets"],
     static_libs: [
-        "RamsKeyboardLib",
-        "RamsDesignSystem",
+        "VibeKeyboardLib",
+        "VibeDesignSystem",
         "kotlinx_coroutines_android",
     ],
     sdk_version: "current",

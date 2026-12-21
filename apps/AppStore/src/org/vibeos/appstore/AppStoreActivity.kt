@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
 
-/** Navigation routes inside RamsAppStore. */
+/** Navigation routes inside VibeAppStore. */
 sealed interface AppStoreRoute {
     data object Main : AppStoreRoute
     data object Search : AppStoreRoute
@@ -35,7 +35,7 @@ sealed interface AppStoreRoute {
 }
 
 /**
- * Main entry point for RamsAppStore (`org.vibeos.appstore`).
+ * Main entry point for VibeAppStore (`org.vibeos.appstore`).
  * Fetches the verified F-Droid Index v2 catalog on open, and drives all 12 VibeOS v5 App store screens.
  */
 class AppStoreActivity : ComponentActivity() {

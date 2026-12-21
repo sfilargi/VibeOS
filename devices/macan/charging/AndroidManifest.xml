@@ -22,7 +22,7 @@
         android:allowBackup="false"
         android:supportsRtl="true">
 
-        <!-- Settings > Hardware > "Charging & OTG" (discovered dynamically by RamsSettings). -->
+        <!-- Settings > Hardware > "Charging & OTG" (discovered dynamically by VibeSettings). -->
         <activity
             android:name=".ChargeSettingsActivity"
             android:label="@string/charge_settings"

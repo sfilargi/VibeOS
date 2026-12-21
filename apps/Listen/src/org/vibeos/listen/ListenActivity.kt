@@ -48,7 +48,7 @@ import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Navigation routes within RamsListen. */
+/** Navigation routes within VibeListen. */
 sealed class ListenRoute {
     data object Music : ListenRoute()
     data object Podcasts : ListenRoute()
@@ -64,7 +64,7 @@ sealed class ListenRoute {
 }
 
 /**
- * Main Activity for RamsListen (`org.vibeos.listen`).
+ * Main Activity for VibeListen (`org.vibeos.listen`).
  *
  * Enforces every VibeOS Listen rule:
  * - Zero autoplay when opening a track, episode, or external audio file.

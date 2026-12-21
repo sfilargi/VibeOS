@@ -117,7 +117,7 @@ private const val EpisodeNotesAlpha = 0.85f
  *
  * Shows the 4 filter chips (`Playlists`, `Albums`, `Artists`, `Songs`), a 2-column square artwork
  * grid (or flat track list in `Songs` view), a `Recently played` section, optional `More` rows
- * for unified `RamsListen` navigation (`Podcasts`, `Deleted`), and the floating `MiniPlayer` pill
+ * for unified `VibeListen` navigation (`Podcasts`, `Deleted`), and the floating `MiniPlayer` pill
  * when media is loaded.
  */
 @Composable
@@ -997,7 +997,7 @@ fun PodEpisodeContent(
 }
 
 /* -------------------------------------------------------------------------- */
-/* Native non-mockup RamsListen screens built with VibeOS v5 components.      */
+/* Native non-mockup VibeListen screens built with VibeOS v5 components.      */
 /* -------------------------------------------------------------------------- */
 
 /** Native screen: subscribe to a podcast by RSS/Atom feed address (no mockup). */

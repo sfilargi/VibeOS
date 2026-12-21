@@ -12,7 +12,7 @@ import kotlin.math.min
 
 /**
  * Pure-JVM zoom, pan, clamping, double-tap, and high-resolution region-crop math for
- * RamsPhotos detail viewer. Zero Android dependencies so every edge case is host-testable.
+ * VibePhotos detail viewer. Zero Android dependencies so every edge case is host-testable.
  */
 object PhotoZoomMath {
 

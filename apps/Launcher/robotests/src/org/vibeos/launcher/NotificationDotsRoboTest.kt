@@ -36,7 +36,7 @@ import org.vibeos.launcher.workspace.WorkspaceConstants
 import org.vibeos.launcher.workspace.WorkspaceGridEngine
 import org.vibeos.launcher.workspace.WorkspaceHomeScreen
 import org.vibeos.launcher.workspace.WorkspaceItem
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 
 /**
  * Robolectric tests and visual review captures for VibeOS v5 orange notification dots across
@@ -48,7 +48,7 @@ import org.vibeos.rams.screenshot.RamsScreenshotRule
 class NotificationDotsRoboTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private class FakeRegistrar : NotificationListenerRegistrar {
         var registerCount = 0
@@ -384,7 +384,7 @@ class NotificationDotsRoboTest {
         val folder = workspace.desktopItems(0).filterIsInstance<WorkspaceItem.Folder>().single()
         val dots = repo.state.value
 
-        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val outDir = VibeScreenshotRule.resolveV5CaptureDir()
         val accentRgb = 0xF26B1F
 
         val homeBmp = screenshotRule.captureV5Screen(name = "HomeWithNotificationDots", outputDir = outDir) {
@@ -401,8 +401,8 @@ class NotificationDotsRoboTest {
                 onOpenSearch = {},
             )
         }
-        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, homeBmp.width)
-        assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, homeBmp.height)
+        assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, homeBmp.width)
+        assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, homeBmp.height)
 
         // Verify orange AccentDot pixels (#F26B1F) rendered inside home, dock, and folder dot bounds.
         for (tag in listOf(
@@ -433,8 +433,8 @@ class NotificationDotsRoboTest {
                 onClose = {},
             )
         }
-        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, drawerBmp.width)
-        assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, drawerBmp.height)
+        assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, drawerBmp.width)
+        assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, drawerBmp.height)
 
         for (tag in listOf(
             "notification-dot-drawer-org.vibeos.calendar-0",

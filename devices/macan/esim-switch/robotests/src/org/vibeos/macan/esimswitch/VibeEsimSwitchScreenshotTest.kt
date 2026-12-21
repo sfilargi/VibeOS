@@ -19,7 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.io.File
 
 /**
@@ -33,7 +33,7 @@ import java.io.File
 class VibeEsimSwitchScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private fun esimActiveState(): EsimSwitchUiState = EsimSwitchUiState(
         switchSupported = true,
@@ -77,7 +77,7 @@ class VibeEsimSwitchScreenshotTest {
 
     @Test
     fun captureAllEsimSwitchScreens() {
-        val requested = RamsScreenshotRule.requestedV5Screens()
+        val requested = VibeScreenshotRule.requestedV5Screens()
         val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
             "EsimSwitchEsimActive" to {
                 VibeTheme { EsimSwitchScreen(state = esimActiveState()) }
@@ -103,9 +103,9 @@ class VibeEsimSwitchScreenshotTest {
         for ((name, content) in screens) {
             if (requested != null && name !in requested) continue
             val bitmap = screenshotRule.captureV5Screen(name = name, content = content)
-            assertEquals("Unexpected width for $name", RamsScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
-            assertEquals("Unexpected height for $name", RamsScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)
-            val png = File(RamsScreenshotRule.resolveV5CaptureDir(), "$name.png")
+            assertEquals("Unexpected width for $name", VibeScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
+            assertEquals("Unexpected height for $name", VibeScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)
+            val png = File(VibeScreenshotRule.resolveV5CaptureDir(), "$name.png")
             assertTrue("Missing screenshot for $name", png.isFile && png.length() > 0L)
             captured++
         }

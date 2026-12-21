@@ -364,4 +364,26 @@ class MapsRepositoryAndPrivacyTest {
             assertNull("Expected null for $bad", MapsActivity.parseGeoUriCoords(bad))
         }
     }
+
+    @Test
+    fun legacySavedPlacesDb_migratesOnceAndIsIdempotent() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        ctx.deleteDatabase(PlacesRepository.SAVED_DB_NAME)
+        val legacyFile = ctx.getDatabasePath(PlacesRepository.LEGACY_SAVED_DB_NAME)
+        legacyFile.parentFile?.mkdirs()
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(legacyFile, null).use { db ->
+            db.execSQL(
+                "CREATE TABLE saved_places (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, subtitle TEXT NOT NULL, category TEXT NOT NULL, lat_e7 INTEGER NOT NULL, lon_e7 INTEGER NOT NULL, UNIQUE(name, lat_e7, lon_e7))",
+            )
+            db.execSQL(
+                "INSERT INTO saved_places (name, subtitle, category, lat_e7, lon_e7) VALUES ('Studio', 'Berlin', 'office', 525200000, 134050000)",
+            )
+            db.version = 1
+        }
+        val repo = PlacesRepository(ctx)
+        assertEquals(listOf("Studio"), repo.listSavedPlaces().map { it.name })
+        assertFalse(legacyFile.exists())
+        assertTrue(ctx.getDatabasePath(PlacesRepository.SAVED_DB_NAME).exists())
+        assertEquals(listOf("Studio"), PlacesRepository(ctx).listSavedPlaces().map { it.name })
+    }
 }

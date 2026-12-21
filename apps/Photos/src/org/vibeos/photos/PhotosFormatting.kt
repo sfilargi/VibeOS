@@ -15,7 +15,7 @@ import kotlin.math.roundToLong
 
 /**
  * Pure-JVM formatting, day grouping, album derivation, video metadata formatting, and EXIF lens
- * mapping for RamsPhotos.
+ * mapping for VibePhotos.
  */
 object PhotosFormatting {
 

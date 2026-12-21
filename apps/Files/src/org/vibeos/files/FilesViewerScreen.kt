@@ -65,7 +65,7 @@ sealed class ViewerSource {
 }
 
 /**
- * Built-in v5 RamsFiles viewer for files that report `"Opens in Files"` (PDF via [PdfRenderer],
+ * Built-in v5 VibeFiles viewer for files that report `"Opens in Files"` (PDF via [PdfRenderer],
  * raster images via [ImageDecoder] with automatic EXIF orientation, and UTF-8 plain text).
  */
 @Composable

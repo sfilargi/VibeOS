@@ -77,7 +77,7 @@ Full reverse-engineering evidence:
          and modem status on failure).
       4. Closes `"eSE1"` and writes `Settings.System.esim_switch_status=1`.
   - **Settings UI (`EsimSwitchActivity.java`, `EsimSwitchComposeBridge.kt`, `ui/org/vibeos/macan/esimswitch/`)**:
-    - Built with Jetpack Compose on `RamsDesignSystem` (`VibeTheme`, `ListScreen`, `ScreenHeader`,
+    - Built with Jetpack Compose on `VibeDesignSystem` (`VibeTheme`, `ListScreen`, `ScreenHeader`,
       `VibeSwitch`, `IconBadge`, `AccentDot`, `PillButton`, `vibeOutline`, `cssBorderInset`,
       `blackHalo`; `@style/Theme.VibeOS`: black `#000000`, cream `#F4ECDB`, orange `#F26B1F`,
       Inter 4.1) with zero Material or AOSP SettingsLib UI dependencies.
@@ -89,7 +89,7 @@ Full reverse-engineering evidence:
       and replaces `res/drawable/ic_esim_switch.xml` with the v5 `VibeIcons.SimCard` monoline icon.
     - Injected into **Settings > Network & internet** (`com.android.settings.category.ia.wireless`,
       order `-14`, immediately below **SIMs**) as **"SIM & eSIM settings"**, and launched directly
-      from `RamsSettings` (`Network & internet` and `Hardware`).
+      from `VibeSettings` (`Network & internet` and `Hardware`).
     - Exposes stock's **"eSIM"** toggle, current **Slot 2 mode** indicator (with orange
       `AccentDot` when eSIM is active), and a **"Manage eSIM profiles"** shortcut to OpenEUICC
       (`EuiccManager.ACTION_MANAGE_EMBEDDED_SUBSCRIPTIONS`) when eSIM is active.

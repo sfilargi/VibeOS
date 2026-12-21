@@ -8,7 +8,7 @@ Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
 Add com.android.internal.R.bool.config_enableToasts (default true in base AOSP,
-overlaid to false in VibeOSRamsFrameworkRes) and check it in
+overlaid to false in VibeOSFrameworkRes) and check it in
 NotificationManagerService.checkCanEnqueueToast() — the single gate every
 app and system toast passes through.
 

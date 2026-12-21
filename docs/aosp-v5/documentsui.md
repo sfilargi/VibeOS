@@ -1,6 +1,6 @@
 # DocumentsUI — VibeOS v5
 
-AOSP `packages/apps/DocumentsUI` (`com.android.documentsui`) serves Storage Access Framework intents (`ACTION_OPEN_DOCUMENT`, `ACTION_CREATE_DOCUMENT`, `ACTION_OPEN_DOCUMENT_TREE`, `ACTION_GET_CONTENT`, `ACTION_OPEN_DOCUMENT` multi-select) while `VibeOSRamsDocumentsUIRes` keeps the standalone launcher icon and `ViewDownloadsActivity` disabled in favour of VibeOS Files (`RamsFiles`).
+AOSP `packages/apps/DocumentsUI` (`com.android.documentsui`) serves Storage Access Framework intents (`ACTION_OPEN_DOCUMENT`, `ACTION_CREATE_DOCUMENT`, `ACTION_OPEN_DOCUMENT_TREE`, `ACTION_GET_CONTENT`, `ACTION_OPEN_DOCUMENT` multi-select) while `VibeOSDocumentsUIRes` keeps the standalone launcher icon and `ViewDownloadsActivity` disabled in favour of VibeOS Files (`VibeFiles`).
 
 ## Screens covered
 1. **SAF document picker (`PickActivity` / `FilesActivity`)** — both Material 3 (`use_material3=true`, enabled on `vibeos_macan-cp4a`) and legacy fallback (`use_material3=false`):

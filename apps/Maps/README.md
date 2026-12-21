@@ -1,10 +1,10 @@
-# RamsMaps (`org.vibeos.maps`)
+# VibeMaps (`org.vibeos.maps`)
 
-Standalone VibeOS v5 offline street-plan, place search, and turn-by-turn routing app for VibeOS (module name `RamsMaps` kept unchanged per ownership rules).
+Standalone VibeOS v5 offline street-plan, place search, and turn-by-turn routing app for VibeOS (module name `VibeMaps` kept unchanged per ownership rules).
 
 ## What Changed in VibeOS v5
 
-Replaced the entire legacy RamsOS Paper/Ink UI (`org.vibeos.rams.design`, `Theme.RamsOS`) with the VibeOS v5 design system (`RamsDesignSystem`, `com.vibeos.ui.*`, `VibeTheme`, `Theme.VibeOS`, Inter 4.1, pure `#000000` OLED black, `#F4ECDB` cream, `#F26B1F` orange accent, zero Material dependencies):
+Replaced the entire legacy VibeOS Paper/Ink UI (`org.vibeos.design`, `Theme.VibeOS`) with the VibeOS v5 design system (`VibeDesignSystem`, `com.vibeos.ui.*`, `VibeTheme`, `Theme.VibeOS`, Inter 4.1, pure `#000000` OLED black, `#F4ECDB` cream, `#F26B1F` orange accent, zero Material dependencies):
 
 - **Edge-to-edge dark window:** `MapsActivity` enables dark edge-to-edge system bars (`SystemBarStyle.dark`) and `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES` under `@style/Theme.VibeOS` and `VibeTheme`.
 - **v5 dark vector & metric street-plan renderer (`MapCanvas.kt`):**
@@ -38,13 +38,13 @@ Replaced the entire legacy RamsOS Paper/Ink UI (`org.vibeos.rams.design`, `Theme
 
 ```bash
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-  ./vos build RamsMaps RamsMapsRoboTests
+  ./vos build VibeMaps VibeMapsRoboTests
 ```
 
 Module outputs:
-- `RamsMapsLib` (`android_library`, `sdk_version: "current"`, `min_sdk_version: "35"`, inherits `RamsCompose-defaults`)
-- `RamsMaps` (`android_app`, `/product/app/RamsMaps/RamsMaps.apk`, `certificate: "platform"`)
-- `RamsMapsRoboApp` & `RamsMapsRoboTests` (host-only test modules; do not add to `PRODUCT_PACKAGES`)
+- `VibeMapsLib` (`android_library`, `sdk_version: "current"`, `min_sdk_version: "35"`, inherits `VibeCompose-defaults`)
+- `VibeMaps` (`android_app`, `/product/app/VibeMaps/VibeMaps.apk`, `certificate: "platform"`)
+- `VibeMapsRoboApp` & `VibeMapsRoboTests` (host-only test modules; do not add to `PRODUCT_PACKAGES`)
 
 ## Offline Regional Pack Tooling (`./vos maps`)
 
@@ -64,7 +64,7 @@ Regional packs are built from OpenStreetMap `.osm.pbf` extracts (credited under 
   ```bash
   ./vos shell bash vendor/vibeos/apps/Maps/robotests/run.sh
   ```
-  Captures all 12 v5 screen PNGs at `1272 x 2800 px` into `out/host/linux-x86/rams-screenshots/maps/v5-captures/`.
+  Captures all 12 v5 screen PNGs at `1272 x 2800 px` into `out/host/linux-x86/vibe-screenshots/maps/v5-captures/`.
 
 ## On-Phone Hardware Checks (OnePlus 15R `macan`)
 

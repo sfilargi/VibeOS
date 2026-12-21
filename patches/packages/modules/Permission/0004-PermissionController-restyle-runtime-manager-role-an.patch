@@ -4,8 +4,8 @@ Date: Sun, 20 Dec 2026 01:52:11 -0800
 Subject: [PATCH] PermissionController: restyle runtime, manager, role, and
  privacy UI in VibeOS v5
 
-Upgrade PermissionController across all handheld screens from legacy RamsOS Paper and AOSP Material/Expressive to VibeOS v5 (#000000 black, #F4ECDB cream, #F26B1F orange, #B3F4ECDB muted, #59F4ECDB hairlines, 1.5 dp cream outlines, filled/outlined pill buttons, Inter ExtraLight/Light, zero ripples).
-- Runtime grant dialog (grant_permissions_rams.xml, GrantPermissionsViewHandlerImpl.kt): dark v5 card, 0.6 scrim, filled primary allow pill, outlined secondary/deny/location pills with orange active indicator, preserving SecureButton and all tap-jacking checks.
+Upgrade PermissionController across all handheld screens from legacy VibeOS Paper and AOSP Material/Expressive to VibeOS v5 (#000000 black, #F4ECDB cream, #F26B1F orange, #B3F4ECDB muted, #59F4ECDB hairlines, 1.5 dp cream outlines, filled/outlined pill buttons, Inter ExtraLight/Light, zero ripples).
+- Runtime grant dialog (grant_permissions_vibe.xml, GrantPermissionsViewHandlerImpl.kt): dark v5 card, 0.6 scrim, filled primary allow pill, outlined secondary/deny/location pills with orange active indicator, preserving SecureButton and all tap-jacking checks.
 - Settings/Default Apps/Privacy Dashboard/Unused Apps (themes.xml, styles.xml, SettingsActivity.java, PermissionsCollapsingToolbarBaseFragment.java, HandheldUnusedAppsWrapperFragment.kt, PermissionUsageGraphicPreference.java): honor Expressive and CollapsingToolbar config flags everywhere, replace Monet donut colors with v5 palette, restyle warning banner and extended FAB.
 - Role request, Enhanced Confirmation, Rationale, and v37 dialogs: unified VibeAlertDialogTheme with 1.5 dp cream borders, custom cream/orange radio and checkbox controls, and pill buttons.
 - Export visibility for PermissionController and PermissionController-lib to //vendor:__subpackages__ for host Robolectric screenshot tests.
@@ -14,23 +14,23 @@ References: vendor/vibeos/ui/design/src/com/vibeos/ui/theme/{Color,Type,Dimens}.
 Change-Id: I06ab07a0e98a83df99c20b073215f9f682dd77c9
 ---
  PermissionController/Android.bp               |   8 +
- .../rams_permission_button_primary_text.xml   |   9 ++
- .../res/color/rams_permission_button_text.xml |  17 +--
+ .../vibe_permission_button_primary_text.xml   |   9 ++
+ .../res/color/vibe_permission_button_text.xml |  17 +--
  .../res/drawable/list_divider.xml             |  22 +--
  .../res/drawable/list_divider_dark.xml        |  25 +---
  .../res/drawable/permission_history_dot.xml   |  20 +--
- .../drawable/rams_permission_button_bg.xml    |  30 ++--
- .../rams_permission_button_primary_bg.xml     |  27 ++++
- .../res/drawable/rams_permission_card_bg.xml  |  21 +--
- .../drawable/rams_permission_light_off.xml    |  19 +--
- .../res/drawable/rams_permission_light_on.xml |  30 ++--
  .../res/drawable/vibe_card_subtle_bg.xml      |  11 ++
  .../res/drawable/vibe_checkbox.xml            |  36 +++++
  .../res/drawable/vibe_dialog_bg.xml           |  16 ++
  .../res/drawable/vibe_divider.xml             |  10 ++
+ .../drawable/vibe_permission_button_bg.xml    |  30 ++--
+ .../vibe_permission_button_primary_bg.xml     |  27 ++++
+ .../res/drawable/vibe_permission_card_bg.xml  |  21 +--
+ .../drawable/vibe_permission_light_off.xml    |  19 +--
+ .../res/drawable/vibe_permission_light_on.xml |  30 ++--
  .../res/drawable/vibe_radio.xml               |  33 +++++
  .../res/drawable/vibe_row_bg.xml              |  15 ++
- .../res/layout/grant_permissions_rams.xml     | 138 ++++++++---------
+ .../res/layout/grant_permissions_vibe.xml     | 138 ++++++++---------
  .../res/values-night-v31/colors.xml           |   6 +-
  .../res/values-night-v34/themes.xml           |   8 +-
  .../res/values-night/colors.xml               |   2 +-
@@ -53,12 +53,12 @@ Change-Id: I06ab07a0e98a83df99c20b073215f9f682dd77c9
  ...missionsCollapsingToolbarBaseFragment.java |   4 +-
  .../v31/PermissionUsageGraphicPreference.java |  19 +--
  39 files changed, 679 insertions(+), 398 deletions(-)
- create mode 100644 PermissionController/res/color/rams_permission_button_primary_text.xml
- create mode 100644 PermissionController/res/drawable/rams_permission_button_primary_bg.xml
+ create mode 100644 PermissionController/res/color/vibe_permission_button_primary_text.xml
  create mode 100644 PermissionController/res/drawable/vibe_card_subtle_bg.xml
  create mode 100644 PermissionController/res/drawable/vibe_checkbox.xml
  create mode 100644 PermissionController/res/drawable/vibe_dialog_bg.xml
  create mode 100644 PermissionController/res/drawable/vibe_divider.xml
+ create mode 100644 PermissionController/res/drawable/vibe_permission_button_primary_bg.xml
  create mode 100644 PermissionController/res/drawable/vibe_radio.xml
  create mode 100644 PermissionController/res/drawable/vibe_row_bg.xml
  create mode 100644 PermissionController/res/values/vibe_theme_colors.xml
@@ -89,11 +89,11 @@ index b4361c88be..6681f5f450 100644
      defaults: ["mainline-module-lowest-min-sdk-version"],
      // Compiling against "module_current" would allow using non-APIs within the permission APEX
      // boundaries, which may be unsafe because PermissionController is also shipped as a standalone
-diff --git a/PermissionController/res/color/rams_permission_button_primary_text.xml b/PermissionController/res/color/rams_permission_button_primary_text.xml
+diff --git a/PermissionController/res/color/vibe_permission_button_primary_text.xml b/PermissionController/res/color/vibe_permission_button_primary_text.xml
 new file mode 100644
 index 0000000000..3f0b2d739e
 --- /dev/null
-+++ b/PermissionController/res/color/rams_permission_button_primary_text.xml
++++ b/PermissionController/res/color/vibe_permission_button_primary_text.xml
 @@ -0,0 +1,9 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!--
@@ -104,10 +104,10 @@ index 0000000000..3f0b2d739e
 +    <item android:state_enabled="false" android:color="#80000000" />
 +    <item android:color="#FF000000" />
 +</selector>
-diff --git a/PermissionController/res/color/rams_permission_button_text.xml b/PermissionController/res/color/rams_permission_button_text.xml
+diff --git a/PermissionController/res/color/vibe_permission_button_text.xml b/PermissionController/res/color/vibe_permission_button_text.xml
 index 6dcb22bd04..5548143e2d 100644
---- a/PermissionController/res/color/rams_permission_button_text.xml
-+++ b/PermissionController/res/color/rams_permission_button_text.xml
+--- a/PermissionController/res/color/vibe_permission_button_text.xml
++++ b/PermissionController/res/color/vibe_permission_button_text.xml
 @@ -1,20 +1,9 @@
  <?xml version="1.0" encoding="utf-8"?>
  <!--
@@ -230,205 +230,6 @@ index a424ef4c6b..d6400c4a84 100644
 -    <solid android:color="?android:colorControlNormal" />
 +    <solid android:color="#FFF26B1F" />
  </shape>
-diff --git a/PermissionController/res/drawable/rams_permission_button_bg.xml b/PermissionController/res/drawable/rams_permission_button_bg.xml
-index 549c5f773c..4970bc8bcb 100644
---- a/PermissionController/res/drawable/rams_permission_button_bg.xml
-+++ b/PermissionController/res/drawable/rams_permission_button_bg.xml
-@@ -1,32 +1,30 @@
- <?xml version="1.0" encoding="utf-8"?>
- <!--
-   Copyright (C) 2026 The VibeOS Project
--
--  Licensed under the Apache License, Version 2.0 (the "License");
--  you may not use this file except in compliance with the License.
--  You may obtain a copy of the License at
--
--       http://www.apache.org/licenses/LICENSE-2.0
--
--  Unless required by applicable law or agreed to in writing, software
--  distributed under the License is distributed on an "AS IS" BASIS,
--  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
--  See the License for the specific language governing permissions and
--  limitations under the License.
-+  SPDX-License-Identifier: Apache-2.0
- -->
- <selector xmlns:android="http://schemas.android.com/apk/res/android"
-     android:enterFadeDuration="0"
-     android:exitFadeDuration="0">
-+    <item android:state_enabled="false">
-+        <shape android:shape="rectangle">
-+            <solid android:color="#FF000000" />
-+            <stroke android:width="1.5dp" android:color="#59F4ECDB" />
-+            <corners android:radius="999dp" />
-+        </shape>
-+    </item>
-     <item android:state_pressed="true">
-         <shape android:shape="rectangle">
--            <solid android:color="#FF262626" />
--            <corners android:radius="24dp" />
-+            <solid android:color="#24F4ECDB" />
-+            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
-+            <corners android:radius="999dp" />
-         </shape>
-     </item>
-     <item>
-         <shape android:shape="rectangle">
--            <solid android:color="#FFDBDBD9" />
--            <corners android:radius="24dp" />
-+            <solid android:color="#FF000000" />
-+            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
-+            <corners android:radius="999dp" />
-         </shape>
-     </item>
- </selector>
-diff --git a/PermissionController/res/drawable/rams_permission_button_primary_bg.xml b/PermissionController/res/drawable/rams_permission_button_primary_bg.xml
-new file mode 100644
-index 0000000000..774fcc9ba7
---- /dev/null
-+++ b/PermissionController/res/drawable/rams_permission_button_primary_bg.xml
-@@ -0,0 +1,27 @@
-+<?xml version="1.0" encoding="utf-8"?>
-+<!--
-+  Copyright (C) 2026 The VibeOS Project
-+  SPDX-License-Identifier: Apache-2.0
-+-->
-+<selector xmlns:android="http://schemas.android.com/apk/res/android"
-+    android:enterFadeDuration="0"
-+    android:exitFadeDuration="0">
-+    <item android:state_enabled="false">
-+        <shape android:shape="rectangle">
-+            <solid android:color="#59F4ECDB" />
-+            <corners android:radius="999dp" />
-+        </shape>
-+    </item>
-+    <item android:state_pressed="true">
-+        <shape android:shape="rectangle">
-+            <solid android:color="#FFD8CEBC" />
-+            <corners android:radius="999dp" />
-+        </shape>
-+    </item>
-+    <item>
-+        <shape android:shape="rectangle">
-+            <solid android:color="#FFF4ECDB" />
-+            <corners android:radius="999dp" />
-+        </shape>
-+    </item>
-+</selector>
-diff --git a/PermissionController/res/drawable/rams_permission_card_bg.xml b/PermissionController/res/drawable/rams_permission_card_bg.xml
-index a45137b42a..042734dd2b 100644
---- a/PermissionController/res/drawable/rams_permission_card_bg.xml
-+++ b/PermissionController/res/drawable/rams_permission_card_bg.xml
-@@ -1,24 +1,13 @@
- <?xml version="1.0" encoding="utf-8"?>
- <!--
-   Copyright (C) 2026 The VibeOS Project
--
--  Licensed under the Apache License, Version 2.0 (the "License");
--  you may not use this file except in compliance with the License.
--  You may obtain a copy of the License at
--
--       http://www.apache.org/licenses/LICENSE-2.0
--
--  Unless required by applicable law or agreed to in writing, software
--  distributed under the License is distributed on an "AS IS" BASIS,
--  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
--  See the License for the specific language governing permissions and
--  limitations under the License.
-+  SPDX-License-Identifier: Apache-2.0
- -->
- <shape xmlns:android="http://schemas.android.com/apk/res/android"
-     android:shape="rectangle">
--    <solid android:color="#FFF2F2F0" />
--    <corners android:radius="10dp" />
-+    <solid android:color="#FF000000" />
-+    <corners android:radius="24dp" />
-     <stroke
--        android:width="1px"
--        android:color="#FF6B6B6B" />
-+        android:width="1.5dp"
-+        android:color="#FFF4ECDB" />
- </shape>
-diff --git a/PermissionController/res/drawable/rams_permission_light_off.xml b/PermissionController/res/drawable/rams_permission_light_off.xml
-index 068682cd37..1bc8b9991d 100644
---- a/PermissionController/res/drawable/rams_permission_light_off.xml
-+++ b/PermissionController/res/drawable/rams_permission_light_off.xml
-@@ -1,24 +1,13 @@
- <?xml version="1.0" encoding="utf-8"?>
- <!--
-   Copyright (C) 2026 The VibeOS Project
--
--  Licensed under the Apache License, Version 2.0 (the "License");
--  you may not use this file except in compliance with the License.
--  You may obtain a copy of the License at
--
--       http://www.apache.org/licenses/LICENSE-2.0
--
--  Unless required by applicable law or agreed to in writing, software
--  distributed under the License is distributed on an "AS IS" BASIS,
--  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
--  See the License for the specific language governing permissions and
--  limitations under the License.
-+  SPDX-License-Identifier: Apache-2.0
- -->
- <shape xmlns:android="http://schemas.android.com/apk/res/android"
-     android:shape="oval">
--    <size android:width="8dp" android:height="8dp" />
--    <solid android:color="@android:color/transparent" />
-+    <size android:width="18dp" android:height="18dp" />
-+    <solid android:color="#FF000000" />
-     <stroke
-         android:width="1.5dp"
--        android:color="#FF262626" />
-+        android:color="#FFF4ECDB" />
- </shape>
-diff --git a/PermissionController/res/drawable/rams_permission_light_on.xml b/PermissionController/res/drawable/rams_permission_light_on.xml
-index e29d383b86..0f04fd5d7b 100644
---- a/PermissionController/res/drawable/rams_permission_light_on.xml
-+++ b/PermissionController/res/drawable/rams_permission_light_on.xml
-@@ -1,34 +1,22 @@
- <?xml version="1.0" encoding="utf-8"?>
- <!--
-   Copyright (C) 2026 The VibeOS Project
--
--  Licensed under the Apache License, Version 2.0 (the "License");
--  you may not use this file except in compliance with the License.
--  You may obtain a copy of the License at
--
--       http://www.apache.org/licenses/LICENSE-2.0
--
--  Unless required by applicable law or agreed to in writing, software
--  distributed under the License is distributed on an "AS IS" BASIS,
--  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
--  See the License for the specific language governing permissions and
--  limitations under the License.
-+  SPDX-License-Identifier: Apache-2.0
- -->
- <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-     <item>
-         <shape android:shape="oval">
--            <size android:width="8dp" android:height="8dp" />
--            <solid android:color="#FF262626" />
-+            <size android:width="18dp" android:height="18dp" />
-+            <solid android:color="#FF000000" />
-+            <stroke
-+                android:width="1.5dp"
-+                android:color="#FFF4ECDB" />
-         </shape>
-     </item>
--    <item
--        android:left="1.5dp"
--        android:top="1.5dp"
--        android:right="1.5dp"
--        android:bottom="1.5dp">
-+    <item android:top="5dp" android:bottom="5dp" android:left="5dp" android:right="5dp">
-         <shape android:shape="oval">
--            <size android:width="5dp" android:height="5dp" />
--            <solid android:color="#FFF08A1D" />
-+            <size android:width="8dp" android:height="8dp" />
-+            <solid android:color="#FFF26B1F" />
-         </shape>
-     </item>
- </layer-list>
 diff --git a/PermissionController/res/drawable/vibe_card_subtle_bg.xml b/PermissionController/res/drawable/vibe_card_subtle_bg.xml
 new file mode 100644
 index 0000000000..9594a0e44c
@@ -526,6 +327,205 @@ index 0000000000..c244936756
 +    <size android:height="1dp" />
 +    <solid android:color="#59F4ECDB" />
 +</shape>
+diff --git a/PermissionController/res/drawable/vibe_permission_button_bg.xml b/PermissionController/res/drawable/vibe_permission_button_bg.xml
+index 549c5f773c..4970bc8bcb 100644
+--- a/PermissionController/res/drawable/vibe_permission_button_bg.xml
++++ b/PermissionController/res/drawable/vibe_permission_button_bg.xml
+@@ -1,32 +1,30 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+   Copyright (C) 2026 The VibeOS Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <selector xmlns:android="http://schemas.android.com/apk/res/android"
+     android:enterFadeDuration="0"
+     android:exitFadeDuration="0">
++    <item android:state_enabled="false">
++        <shape android:shape="rectangle">
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#59F4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
+     <item android:state_pressed="true">
+         <shape android:shape="rectangle">
+-            <solid android:color="#FF262626" />
+-            <corners android:radius="24dp" />
++            <solid android:color="#24F4ECDB" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
+         </shape>
+     </item>
+     <item>
+         <shape android:shape="rectangle">
+-            <solid android:color="#FFDBDBD9" />
+-            <corners android:radius="24dp" />
++            <solid android:color="#FF000000" />
++            <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
+         </shape>
+     </item>
+ </selector>
+diff --git a/PermissionController/res/drawable/vibe_permission_button_primary_bg.xml b/PermissionController/res/drawable/vibe_permission_button_primary_bg.xml
+new file mode 100644
+index 0000000000..774fcc9ba7
+--- /dev/null
++++ b/PermissionController/res/drawable/vibe_permission_button_primary_bg.xml
+@@ -0,0 +1,27 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:enterFadeDuration="0"
++    android:exitFadeDuration="0">
++    <item android:state_enabled="false">
++        <shape android:shape="rectangle">
++            <solid android:color="#59F4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item android:state_pressed="true">
++        <shape android:shape="rectangle">
++            <solid android:color="#FFD8CEBC" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++    <item>
++        <shape android:shape="rectangle">
++            <solid android:color="#FFF4ECDB" />
++            <corners android:radius="999dp" />
++        </shape>
++    </item>
++</selector>
+diff --git a/PermissionController/res/drawable/vibe_permission_card_bg.xml b/PermissionController/res/drawable/vibe_permission_card_bg.xml
+index a45137b42a..042734dd2b 100644
+--- a/PermissionController/res/drawable/vibe_permission_card_bg.xml
++++ b/PermissionController/res/drawable/vibe_permission_card_bg.xml
+@@ -1,24 +1,13 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+   Copyright (C) 2026 The VibeOS Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="rectangle">
+-    <solid android:color="#FFF2F2F0" />
+-    <corners android:radius="10dp" />
++    <solid android:color="#FF000000" />
++    <corners android:radius="24dp" />
+     <stroke
+-        android:width="1px"
+-        android:color="#FF6B6B6B" />
++        android:width="1.5dp"
++        android:color="#FFF4ECDB" />
+ </shape>
+diff --git a/PermissionController/res/drawable/vibe_permission_light_off.xml b/PermissionController/res/drawable/vibe_permission_light_off.xml
+index 068682cd37..1bc8b9991d 100644
+--- a/PermissionController/res/drawable/vibe_permission_light_off.xml
++++ b/PermissionController/res/drawable/vibe_permission_light_off.xml
+@@ -1,24 +1,13 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+   Copyright (C) 2026 The VibeOS Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="oval">
+-    <size android:width="8dp" android:height="8dp" />
+-    <solid android:color="@android:color/transparent" />
++    <size android:width="18dp" android:height="18dp" />
++    <solid android:color="#FF000000" />
+     <stroke
+         android:width="1.5dp"
+-        android:color="#FF262626" />
++        android:color="#FFF4ECDB" />
+ </shape>
+diff --git a/PermissionController/res/drawable/vibe_permission_light_on.xml b/PermissionController/res/drawable/vibe_permission_light_on.xml
+index e29d383b86..0f04fd5d7b 100644
+--- a/PermissionController/res/drawable/vibe_permission_light_on.xml
++++ b/PermissionController/res/drawable/vibe_permission_light_on.xml
+@@ -1,34 +1,22 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!--
+   Copyright (C) 2026 The VibeOS Project
+-
+-  Licensed under the Apache License, Version 2.0 (the "License");
+-  you may not use this file except in compliance with the License.
+-  You may obtain a copy of the License at
+-
+-       http://www.apache.org/licenses/LICENSE-2.0
+-
+-  Unless required by applicable law or agreed to in writing, software
+-  distributed under the License is distributed on an "AS IS" BASIS,
+-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-  See the License for the specific language governing permissions and
+-  limitations under the License.
++  SPDX-License-Identifier: Apache-2.0
+ -->
+ <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+     <item>
+         <shape android:shape="oval">
+-            <size android:width="8dp" android:height="8dp" />
+-            <solid android:color="#FF262626" />
++            <size android:width="18dp" android:height="18dp" />
++            <solid android:color="#FF000000" />
++            <stroke
++                android:width="1.5dp"
++                android:color="#FFF4ECDB" />
+         </shape>
+     </item>
+-    <item
+-        android:left="1.5dp"
+-        android:top="1.5dp"
+-        android:right="1.5dp"
+-        android:bottom="1.5dp">
++    <item android:top="5dp" android:bottom="5dp" android:left="5dp" android:right="5dp">
+         <shape android:shape="oval">
+-            <size android:width="5dp" android:height="5dp" />
+-            <solid android:color="#FFF08A1D" />
++            <size android:width="8dp" android:height="8dp" />
++            <solid android:color="#FFF26B1F" />
+         </shape>
+     </item>
+ </layer-list>
 diff --git a/PermissionController/res/drawable/vibe_radio.xml b/PermissionController/res/drawable/vibe_radio.xml
 new file mode 100644
 index 0000000000..a0fd23285a
@@ -586,10 +586,10 @@ index 0000000000..988ad4d9f8
 +        <color android:color="#00000000" />
 +    </item>
 +</selector>
-diff --git a/PermissionController/res/layout/grant_permissions_rams.xml b/PermissionController/res/layout/grant_permissions_rams.xml
-index aaa2d9343e..e171832e3a 100644
---- a/PermissionController/res/layout/grant_permissions_rams.xml
-+++ b/PermissionController/res/layout/grant_permissions_rams.xml
+diff --git a/PermissionController/res/layout/grant_permissions_vibe.xml b/PermissionController/res/layout/grant_permissions_vibe.xml
+index f52d748629..cd12bb6c72 100644
+--- a/PermissionController/res/layout/grant_permissions_vibe.xml
++++ b/PermissionController/res/layout/grant_permissions_vibe.xml
 @@ -1,18 +1,7 @@
  <?xml version="1.0" encoding="utf-8"?>
  <!--
@@ -621,7 +621,7 @@ index aaa2d9343e..e171832e3a 100644
          android:focusable="false"
          android:forceDarkAllowed="false">
  
--        <!-- RamsOS Paper card: 10dp corners, 1px QuietInk border, 0dp elevation.
+-        <!-- VibeOS Paper card: 10dp corners, 1px QuietInk border, 0dp elevation.
 -             Outer 12dp + inner 12dp = 24dp Grid.Margin on 424dp display -> 376dp inner width,
 -             giving two equal 183.5 x 48dp buttons with 9dp gap. -->
 +        <!-- VibeOS v5 dialog card: #000000 fill, 24dp corners, 1.5dp #F4ECDB outline, 0dp elevation. -->
@@ -629,7 +629,7 @@ index aaa2d9343e..e171832e3a 100644
              android:id="@+id/grant_dialog"
              android:layout_width="match_parent"
 @@ -44,15 +31,14 @@
-             android:background="@drawable/rams_permission_card_bg"
+             android:background="@drawable/vibe_permission_card_bg"
              android:elevation="0dp"
              android:orientation="vertical"
 -            android:paddingHorizontal="12dp"
@@ -685,7 +685,7 @@ index aaa2d9343e..e171832e3a 100644
                  android:layout_width="match_parent"
                  android:layout_height="wrap_content"
 -                android:layout_marginTop="14dp"
--                android:background="@drawable/rams_permission_card_bg"
+-                android:background="@drawable/vibe_permission_card_bg"
 +                android:layout_marginTop="16dp"
 +                android:background="@drawable/vibe_card_subtle_bg"
                  android:gravity="center_vertical"
@@ -709,7 +709,7 @@ index aaa2d9343e..e171832e3a 100644
                      android:textSize="14sp" />
              </LinearLayout>
  
--            <!-- Location precision choice (Precise / Approximate) using RamsOS Choice pills,
+-            <!-- Location precision choice (Precise / Approximate) using VibeOS Choice pills,
 +            <!-- Location precision choice (Precise / Approximate) using VibeOS v5 pills,
                   with zero Lottie cartoons. -->
              <LinearLayout
@@ -723,7 +723,7 @@ index aaa2d9343e..e171832e3a 100644
  
 @@ -135,7 +121,7 @@
                          android:drawablePadding="10dp"
-                         android:drawableStart="@drawable/rams_permission_choice_indicator"
+                         android:drawableStart="@drawable/vibe_permission_choice_indicator"
                          android:ellipsize="end"
 -                        android:fontFamily="sans-serif-medium"
 +                        android:fontFamily="sans-serif-light"
@@ -741,7 +741,7 @@ index aaa2d9343e..e171832e3a 100644
                      <RadioButton
 @@ -159,7 +145,7 @@
                          android:drawablePadding="10dp"
-                         android:drawableStart="@drawable/rams_permission_choice_indicator"
+                         android:drawableStart="@drawable/vibe_permission_choice_indicator"
                          android:ellipsize="end"
 -                        android:fontFamily="sans-serif-medium"
 +                        android:fontFamily="sans-serif-light"
@@ -749,7 +749,7 @@ index aaa2d9343e..e171832e3a 100644
                          android:maxLines="1"
                          android:minHeight="48dp"
 @@ -174,8 +160,8 @@
-                     android:id="@+id/rams_location_single_note"
+                     android:id="@+id/vibe_location_single_note"
                      android:layout_width="match_parent"
                      android:layout_height="wrap_content"
 -                    android:fontFamily="sans-serif"
@@ -760,7 +760,7 @@ index aaa2d9343e..e171832e3a 100644
                      android:visibility="gone" />
  
 @@ -200,7 +186,7 @@
-                 android:id="@+id/rams_secondary_allow_row"
+                 android:id="@+id/vibe_secondary_allow_row"
                  android:layout_width="match_parent"
                  android:layout_height="wrap_content"
 -                android:layout_marginTop="16dp"
@@ -769,7 +769,7 @@ index aaa2d9343e..e171832e3a 100644
                  android:visibility="gone">
  
 @@ -211,11 +197,11 @@
-                     android:background="@drawable/rams_permission_button_bg"
+                     android:background="@drawable/vibe_permission_button_bg"
                      android:elevation="0dp"
                      android:ellipsize="end"
 -                    android:fontFamily="sans-serif-medium"
@@ -780,10 +780,10 @@ index aaa2d9343e..e171832e3a 100644
 -                    android:paddingHorizontal="12dp"
 +                    android:paddingHorizontal="16dp"
                      android:stateListAnimator="@null"
-                     android:text="@string/rams_grant_dialog_button_one_time"
+                     android:text="@string/vibe_grant_dialog_button_one_time"
                      android:textAllCaps="false"
 @@ -230,11 +216,11 @@
-                     android:background="@drawable/rams_permission_button_bg"
+                     android:background="@drawable/vibe_permission_button_bg"
                      android:elevation="0dp"
                      android:ellipsize="end"
 -                    android:fontFamily="sans-serif-medium"
@@ -794,7 +794,7 @@ index aaa2d9343e..e171832e3a 100644
 -                    android:paddingHorizontal="12dp"
 +                    android:paddingHorizontal="16dp"
                      android:stateListAnimator="@null"
-                     android:text="@string/rams_grant_dialog_button_select_photos"
+                     android:text="@string/vibe_grant_dialog_button_select_photos"
                      android:textAllCaps="false"
 @@ -243,7 +229,7 @@
                      android:visibility="gone" />
@@ -803,10 +803,10 @@ index aaa2d9343e..e171832e3a 100644
 -            <!-- Primary equal two-button row: Refuse (left) and Allow / While using (right). -->
 +            <!-- Primary equal two-button row: Refuse (outlined cream pill) and Allow / While using (filled cream pill). -->
              <LinearLayout
-                 android:id="@+id/rams_primary_button_row"
+                 android:id="@+id/vibe_primary_button_row"
                  android:layout_width="match_parent"
 @@ -264,11 +250,11 @@
-                         android:background="@drawable/rams_permission_button_bg"
+                         android:background="@drawable/vibe_permission_button_bg"
                          android:elevation="0dp"
                          android:ellipsize="end"
 -                        android:fontFamily="sans-serif-medium"
@@ -817,10 +817,10 @@ index aaa2d9343e..e171832e3a 100644
 -                        android:paddingHorizontal="12dp"
 +                        android:paddingHorizontal="14dp"
                          android:stateListAnimator="@null"
-                         android:text="@string/rams_grant_dialog_button_refuse"
+                         android:text="@string/vibe_grant_dialog_button_refuse"
                          android:textAllCaps="false"
 @@ -283,11 +269,11 @@
-                         android:background="@drawable/rams_permission_button_bg"
+                         android:background="@drawable/vibe_permission_button_bg"
                          android:elevation="0dp"
                          android:ellipsize="end"
 -                        android:fontFamily="sans-serif-medium"
@@ -831,10 +831,10 @@ index aaa2d9343e..e171832e3a 100644
 -                        android:paddingHorizontal="12dp"
 +                        android:paddingHorizontal="14dp"
                          android:stateListAnimator="@null"
-                         android:text="@string/rams_grant_dialog_button_refuse"
+                         android:text="@string/vibe_grant_dialog_button_refuse"
                          android:textAllCaps="false"
 @@ -302,11 +288,11 @@
-                         android:background="@drawable/rams_permission_button_bg"
+                         android:background="@drawable/vibe_permission_button_bg"
                          android:elevation="0dp"
                          android:ellipsize="end"
 -                        android:fontFamily="sans-serif-medium"
@@ -845,10 +845,10 @@ index aaa2d9343e..e171832e3a 100644
 -                        android:paddingHorizontal="12dp"
 +                        android:paddingHorizontal="14dp"
                          android:stateListAnimator="@null"
-                         android:text="@string/rams_grant_dialog_button_keep_current"
+                         android:text="@string/vibe_grant_dialog_button_keep_current"
                          android:textAllCaps="false"
 @@ -321,11 +307,11 @@
-                         android:background="@drawable/rams_permission_button_bg"
+                         android:background="@drawable/vibe_permission_button_bg"
                          android:elevation="0dp"
                          android:ellipsize="end"
 -                        android:fontFamily="sans-serif-medium"
@@ -859,10 +859,10 @@ index aaa2d9343e..e171832e3a 100644
 -                        android:paddingHorizontal="12dp"
 +                        android:paddingHorizontal="14dp"
                          android:stateListAnimator="@null"
-                         android:text="@string/rams_grant_dialog_button_keep_current"
+                         android:text="@string/vibe_grant_dialog_button_keep_current"
                          android:textAllCaps="false"
 @@ -340,11 +326,11 @@
-                         android:background="@drawable/rams_permission_button_bg"
+                         android:background="@drawable/vibe_permission_button_bg"
                          android:elevation="0dp"
                          android:ellipsize="end"
 -                        android:fontFamily="sans-serif-medium"
@@ -873,10 +873,10 @@ index aaa2d9343e..e171832e3a 100644
 -                        android:paddingHorizontal="12dp"
 +                        android:paddingHorizontal="14dp"
                          android:stateListAnimator="@null"
-                         android:text="@string/rams_grant_dialog_button_keep_current"
+                         android:text="@string/vibe_grant_dialog_button_keep_current"
                          android:textAllCaps="false"
 @@ -359,11 +345,11 @@
-                         android:background="@drawable/rams_permission_button_bg"
+                         android:background="@drawable/vibe_permission_button_bg"
                          android:elevation="0dp"
                          android:ellipsize="end"
 -                        android:fontFamily="sans-serif-medium"
@@ -887,10 +887,10 @@ index aaa2d9343e..e171832e3a 100644
 -                        android:paddingHorizontal="12dp"
 +                        android:paddingHorizontal="14dp"
                          android:stateListAnimator="@null"
-                         android:text="@string/rams_grant_dialog_button_keep_current"
+                         android:text="@string/vibe_grant_dialog_button_keep_current"
                          android:textAllCaps="false"
 @@ -378,11 +364,11 @@
-                         android:background="@drawable/rams_permission_button_bg"
+                         android:background="@drawable/vibe_permission_button_bg"
                          android:elevation="0dp"
                          android:ellipsize="end"
 -                        android:fontFamily="sans-serif-medium"
@@ -901,7 +901,7 @@ index aaa2d9343e..e171832e3a 100644
 -                        android:paddingHorizontal="12dp"
 +                        android:paddingHorizontal="14dp"
                          android:stateListAnimator="@null"
-                         android:text="@string/rams_grant_dialog_button_refuse"
+                         android:text="@string/vibe_grant_dialog_button_refuse"
                          android:textAllCaps="false"
 @@ -392,7 +378,7 @@
                  </FrameLayout>
@@ -916,8 +916,8 @@ index aaa2d9343e..e171832e3a 100644
                          android:id="@+id/permission_allow_button"
                          android:layout_width="match_parent"
                          android:layout_height="48dp"
--                        android:background="@drawable/rams_permission_button_bg"
-+                        android:background="@drawable/rams_permission_button_primary_bg"
+-                        android:background="@drawable/vibe_permission_button_bg"
++                        android:background="@drawable/vibe_permission_button_primary_bg"
                          android:elevation="0dp"
                          android:ellipsize="end"
 -                        android:fontFamily="sans-serif-medium"
@@ -928,10 +928,10 @@ index aaa2d9343e..e171832e3a 100644
 -                        android:paddingHorizontal="12dp"
 +                        android:paddingHorizontal="14dp"
                          android:stateListAnimator="@null"
-                         android:text="@string/rams_grant_dialog_button_allow"
+                         android:text="@string/vibe_grant_dialog_button_allow"
                          android:textAllCaps="false"
--                        android:textColor="@color/rams_permission_button_text"
-+                        android:textColor="@color/rams_permission_button_primary_text"
+-                        android:textColor="@color/vibe_permission_button_text"
++                        android:textColor="@color/vibe_permission_button_primary_text"
                          android:textSize="16sp"
                          android:visibility="gone" />
  
@@ -939,8 +939,8 @@ index aaa2d9343e..e171832e3a 100644
                          android:id="@+id/permission_allow_foreground_only_button"
                          android:layout_width="match_parent"
                          android:layout_height="48dp"
--                        android:background="@drawable/rams_permission_button_bg"
-+                        android:background="@drawable/rams_permission_button_primary_bg"
+-                        android:background="@drawable/vibe_permission_button_bg"
++                        android:background="@drawable/vibe_permission_button_primary_bg"
                          android:elevation="0dp"
                          android:ellipsize="end"
 -                        android:fontFamily="sans-serif-medium"
@@ -951,10 +951,10 @@ index aaa2d9343e..e171832e3a 100644
 -                        android:paddingHorizontal="12dp"
 +                        android:paddingHorizontal="14dp"
                          android:stateListAnimator="@null"
-                         android:text="@string/rams_grant_dialog_button_while_using"
+                         android:text="@string/vibe_grant_dialog_button_while_using"
                          android:textAllCaps="false"
--                        android:textColor="@color/rams_permission_button_text"
-+                        android:textColor="@color/rams_permission_button_primary_text"
+-                        android:textColor="@color/vibe_permission_button_text"
++                        android:textColor="@color/vibe_permission_button_primary_text"
                          android:textSize="16sp"
                          android:visibility="gone" />
  
@@ -962,8 +962,8 @@ index aaa2d9343e..e171832e3a 100644
                          android:id="@+id/permission_allow_all_button"
                          android:layout_width="match_parent"
                          android:layout_height="48dp"
--                        android:background="@drawable/rams_permission_button_bg"
-+                        android:background="@drawable/rams_permission_button_primary_bg"
+-                        android:background="@drawable/vibe_permission_button_bg"
++                        android:background="@drawable/vibe_permission_button_primary_bg"
                          android:elevation="0dp"
                          android:ellipsize="end"
 -                        android:fontFamily="sans-serif-medium"
@@ -974,10 +974,10 @@ index aaa2d9343e..e171832e3a 100644
 -                        android:paddingHorizontal="12dp"
 +                        android:paddingHorizontal="14dp"
                          android:stateListAnimator="@null"
-                         android:text="@string/rams_grant_dialog_button_allow_all"
+                         android:text="@string/vibe_grant_dialog_button_allow_all"
                          android:textAllCaps="false"
--                        android:textColor="@color/rams_permission_button_text"
-+                        android:textColor="@color/rams_permission_button_primary_text"
+-                        android:textColor="@color/vibe_permission_button_text"
++                        android:textColor="@color/vibe_permission_button_primary_text"
                          android:textSize="16sp"
                          android:visibility="gone" />
                  </FrameLayout>
@@ -1344,7 +1344,7 @@ index 89dbba692f..7a5f7fd3d4 100644
      <!-- END EXPRESSIVE ENHANCED CONFIRMATION DIALOG -->
  
 diff --git a/PermissionController/res/values-v37/styles.xml b/PermissionController/res/values-v37/styles.xml
-index f69c98ad5c..d985d13e6c 100644
+index f69c98ad5c..7851e3de22 100644
 --- a/PermissionController/res/values-v37/styles.xml
 +++ b/PermissionController/res/values-v37/styles.xml
 @@ -22,8 +22,8 @@
@@ -1376,11 +1376,11 @@ index f69c98ad5c..d985d13e6c 100644
 +        <item name="android:layout_marginTop">4dp</item>
 +        <item name="android:layout_marginBottom">6dp</item>
 +        <item name="android:minHeight">48dp</item>
-+        <item name="android:background">@drawable/rams_permission_button_bg</item>
++        <item name="android:background">@drawable/vibe_permission_button_bg</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textAllCaps">false</item>
 +        <item name="android:textSize">16sp</item>
-+        <item name="android:textColor">@color/rams_permission_button_text</item>
++        <item name="android:textColor">@color/vibe_permission_button_text</item>
 +        <item name="android:elevation">0dp</item>
 +        <item name="android:stateListAnimator">@null</item>
      </style>
@@ -1388,8 +1388,8 @@ index f69c98ad5c..d985d13e6c 100644
      <style name="RequestAppInteractionAccessDialogAllowButton"
 -           parent="@style/RequestAppInteractionAccessDialogButton"/>
 +           parent="@style/RequestAppInteractionAccessDialogButton">
-+        <item name="android:background">@drawable/rams_permission_button_primary_bg</item>
-+        <item name="android:textColor">@color/rams_permission_button_primary_text</item>
++        <item name="android:background">@drawable/vibe_permission_button_primary_bg</item>
++        <item name="android:textColor">@color/vibe_permission_button_primary_text</item>
 +    </style>
  
      <style name="RequestAppInteractionAccessDialogOnlyThisTimeButton"
@@ -1424,11 +1424,11 @@ index f69c98ad5c..d985d13e6c 100644
 +        <item name="android:layout_marginTop">4dp</item>
 +        <item name="android:layout_marginBottom">6dp</item>
 +        <item name="android:minHeight">48dp</item>
-+        <item name="android:background">@drawable/rams_permission_button_primary_bg</item>
++        <item name="android:background">@drawable/vibe_permission_button_primary_bg</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textAllCaps">false</item>
 +        <item name="android:textSize">16sp</item>
-+        <item name="android:textColor">@color/rams_permission_button_primary_text</item>
++        <item name="android:textColor">@color/vibe_permission_button_primary_text</item>
 +        <item name="android:elevation">0dp</item>
 +        <item name="android:stateListAnimator">@null</item>
      </style>
@@ -1446,11 +1446,11 @@ index f69c98ad5c..d985d13e6c 100644
 +        <item name="android:layout_marginTop">6dp</item>
 +        <item name="android:layout_marginBottom">4dp</item>
 +        <item name="android:minHeight">48dp</item>
-+        <item name="android:background">@drawable/rams_permission_button_bg</item>
++        <item name="android:background">@drawable/vibe_permission_button_bg</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textAllCaps">false</item>
 +        <item name="android:textSize">16sp</item>
-+        <item name="android:textColor">@color/rams_permission_button_text</item>
++        <item name="android:textColor">@color/vibe_permission_button_text</item>
 +        <item name="android:elevation">0dp</item>
 +        <item name="android:stateListAnimator">@null</item>
      </style>
@@ -1486,8 +1486,8 @@ index f69c98ad5c..d985d13e6c 100644
      <style name="RequestLocationButtonPermissionsDialogAllowButton"
 -        parent="@style/RequestLocationButtonPermissionsDialogButton"/>
 +        parent="@style/RequestLocationButtonPermissionsDialogButton">
-+        <item name="android:background">@drawable/rams_permission_button_primary_bg</item>
-+        <item name="android:textColor">@color/rams_permission_button_primary_text</item>
++        <item name="android:background">@drawable/vibe_permission_button_primary_bg</item>
++        <item name="android:textColor">@color/vibe_permission_button_primary_text</item>
 +    </style>
  
      <style name="RequestLocationButtonPermissionsDialogDontAllowButton"
@@ -1513,11 +1513,11 @@ index f69c98ad5c..d985d13e6c 100644
 +        <item name="android:layout_marginBottom">6dp</item>
 +        <item name="android:paddingLeft">16dp</item>
 +        <item name="android:paddingRight">16dp</item>
-+        <item name="android:background">@drawable/rams_permission_button_bg</item>
++        <item name="android:background">@drawable/vibe_permission_button_bg</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textAllCaps">false</item>
 +        <item name="android:textSize">16sp</item>
-+        <item name="android:textColor">@color/rams_permission_button_text</item>
++        <item name="android:textColor">@color/vibe_permission_button_text</item>
 +        <item name="android:elevation">0dp</item>
 +        <item name="android:stateListAnimator">@null</item>
      </style>
@@ -1765,7 +1765,7 @@ index ee65715a4c..b102436003 100644
      <!-- END ENHANCED CONFIRMATION DIALOG -->
  </resources>
 diff --git a/PermissionController/res/values/themes.xml b/PermissionController/res/values/themes.xml
-index 20686727c2..b581b79c7d 100644
+index 20686727c2..4b3c693787 100644
 --- a/PermissionController/res/values/themes.xml
 +++ b/PermissionController/res/values/themes.xml
 @@ -21,8 +21,65 @@
@@ -1792,8 +1792,8 @@ index 20686727c2..b581b79c7d 100644
 +    </style>
 +
 +    <style name="VibeDialogButtonPrimary" parent="@android:style/Widget.DeviceDefault.Button">
-+        <item name="android:background">@drawable/rams_permission_button_primary_bg</item>
-+        <item name="android:textColor">@color/rams_permission_button_primary_text</item>
++        <item name="android:background">@drawable/vibe_permission_button_primary_bg</item>
++        <item name="android:textColor">@color/vibe_permission_button_primary_text</item>
 +        <item name="android:textAllCaps">false</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">16sp</item>
@@ -1805,8 +1805,8 @@ index 20686727c2..b581b79c7d 100644
 +    </style>
 +
 +    <style name="VibeDialogButtonSecondary" parent="@android:style/Widget.DeviceDefault.Button">
-+        <item name="android:background">@drawable/rams_permission_button_bg</item>
-+        <item name="android:textColor">@color/rams_permission_button_text</item>
++        <item name="android:background">@drawable/vibe_permission_button_bg</item>
++        <item name="android:textColor">@color/vibe_permission_button_text</item>
 +        <item name="android:textAllCaps">false</item>
 +        <item name="android:fontFamily">sans-serif-light</item>
 +        <item name="android:textSize">16sp</item>
@@ -2014,12 +2014,12 @@ index 682834d691..04a794e63b 100644
  
      /**
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt
-index aa59d0f8d2..925c5a730b 100644
+index 63a9a5d32a..da8ef451d0 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt
 @@ -351,7 +351,7 @@ class GrantPermissionsViewHandlerImpl(
      override fun updateWindowAttributes(outLayoutParams: LayoutParams) {
-         if (isRamsUiEnabled) {
+         if (isVibeUiEnabled) {
              outLayoutParams.width = LayoutParams.MATCH_PARENT
 -            outLayoutParams.dimAmount = 0.22f
 +            outLayoutParams.dimAmount = 0.6f

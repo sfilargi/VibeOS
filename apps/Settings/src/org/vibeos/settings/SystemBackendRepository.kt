@@ -2668,7 +2668,7 @@ class AndroidSystemPlatformBridge(private val context: Context) : SystemPlatform
 
     override fun setManualDateTime(epochMillis: Long): Boolean {
         val td = timeDetector ?: throw IllegalStateException("TimeDetector unavailable")
-        val suggestion = TimeDetector.createManualTimeSuggestion(epochMillis, "RamsSettings: Set time")
+        val suggestion = TimeDetector.createManualTimeSuggestion(epochMillis, "VibeSettings: Set time")
         return td.suggestManualTime(suggestion)
     }
 
@@ -2699,7 +2699,7 @@ class AndroidSystemPlatformBridge(private val context: Context) : SystemPlatform
 
     override fun setManualTimeZone(timeZoneId: String): Boolean {
         val tzd = timeZoneDetector ?: throw IllegalStateException("TimeZoneDetector unavailable")
-        val suggestion = TimeZoneDetector.createManualTimeZoneSuggestion(timeZoneId, "RamsSettings: Set time zone")
+        val suggestion = TimeZoneDetector.createManualTimeZoneSuggestion(timeZoneId, "VibeSettings: Set time zone")
         return tzd.suggestManualTimeZone(suggestion)
     }
 

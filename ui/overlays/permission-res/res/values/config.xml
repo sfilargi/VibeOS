@@ -4,8 +4,8 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <resources>
-    <!-- Enable the gated RamsOS Paper permission grant dialog in PermissionController. -->
-    <bool name="config_ramsPermissionUiEnabled">true</bool>
+    <!-- Enable the gated VibeOS Paper permission grant dialog in PermissionController. -->
+    <bool name="config_vibePermissionUiEnabled">true</bool>
 
     <!-- Disable Material3/Expressive chrome so PermissionController stays flat Paper. -->
     <bool name="config_useMaterial3PermissionGrantDialog">false</bool>

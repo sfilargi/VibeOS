@@ -104,7 +104,7 @@ import com.vibeos.ui.components.HaloSize
 
 /**
  * Copies a 6-digit verification code to the system clipboard with `ClipDescription.EXTRA_IS_SENSITIVE = true`,
- * so `RamsKeyboard` masks it and forgets it after one minute.
+ * so `VibeKeyboard` masks it and forgets it after one minute.
  */
 fun copySensitiveOtpToClipboard(context: Context, rawSixDigits: String): ClipData {
     val clip = ClipData.newPlainText("Sign-in code", rawSixDigits)
@@ -359,7 +359,7 @@ fun MsgConversationScreen(
                 onEnter = onSend,
             )
         } else {
-            // Production layout with real Android IME (RamsKeyboard) via imePadding()
+            // Production layout with real Android IME (VibeKeyboard) via imePadding()
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1335,7 +1335,7 @@ fun MsgSettingsScreen(
 // Native Non-Mockup Screens Styled in VibeOS v5 (Deleted, DeletedDetail, Erase)
 // =============================================================================================
 
-/** Soft-deleted conversations kept in RamsMessages' private store until Put back or Erase. */
+/** Soft-deleted conversations kept in VibeMessages' private store until Put back or Erase. */
 @Composable
 fun MsgDeletedScreen(
     conversations: List<ConversationRowModel>,

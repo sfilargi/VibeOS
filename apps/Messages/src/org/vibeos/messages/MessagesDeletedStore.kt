@@ -8,9 +8,10 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import org.vibeos.design.StorageMigrations
 
 /**
- * Private SQLite store for RamsMessages (`rams_messages_deleted.db`):
+ * Private SQLite store for VibeMessages (`vibe_messages_deleted.db`):
  *  1. Soft-deleted conversation archives (moved OUT of `TelephonyProvider` until Put back or Erase,
  *     with crash-safe state transitions and private attachment blob references).
  *  2. Honest per-message delivery state overrides ("Waiting for connection", "Sending",
@@ -22,7 +23,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class MessagesDeletedStore(
     context: Context,
     dbName: String = DB_NAME,
-) : SQLiteOpenHelper(context.applicationContext, dbName, null, DB_VERSION) {
+) : SQLiteOpenHelper(prepareContext(context, dbName), dbName, null, DB_VERSION) {
 
     data class ArchivedSmsRecord(
         val rowId: Long = 0L,
@@ -1120,8 +1121,18 @@ class MessagesDeletedStore(
     }
 
     companion object {
-        const val DB_NAME = "rams_messages_deleted.db"
+        const val DB_NAME = "vibe_messages_deleted.db"
+        // Legacy r36 DB name migrated once to DB_NAME before SQLiteOpenHelper opens it.
+        const val LEGACY_DB_NAME = "rams_messages_deleted.db"
         const val DB_VERSION = 2
+
+        private fun prepareContext(context: Context, dbName: String): Context {
+            val appCtx = context.applicationContext
+            if (dbName == DB_NAME) {
+                StorageMigrations.migrateSqliteDatabase(appCtx, LEGACY_DB_NAME, DB_NAME)
+            }
+            return appCtx
+        }
 
         private const val TABLE_DELETED = "deleted_threads"
         private const val TABLE_DELETED_SMS = "deleted_sms"

@@ -1,10 +1,10 @@
-# RamsCalculator (`vendor/vibeos/apps/Calculator/`)
+# VibeCalculator (`vendor/vibeos/apps/Calculator/`)
 
-Standalone VibeOS v5 Calculator app (`org.vibeos.calculator`) built on `RamsDesignSystem` (`com.vibeos.ui.*`, `Theme.VibeOS`, `VibeTheme`, Inter 4.1) with zero Material dependencies and zero permissions.
+Standalone VibeOS v5 Calculator app (`org.vibeos.calculator`) built on `VibeDesignSystem` (`com.vibeos.ui.*`, `Theme.VibeOS`, `VibeTheme`, Inter 4.1) with zero Material dependencies and zero permissions.
 
 ## What Changed in VibeOS v5
 
-- Replaced all legacy RamsOS Paper/Ink composables (`RamsScreen`, `Header`, `Footer`, `Key`, `Label`, `Rams.*`) and `@style/Theme.RamsOS` with the VibeOS v5 design system (`VibeTheme`, `VibeScreen`, `ScreenHeader`, `CircleButton`, `VibeText`, `vibeTextStyle`, `snapBorderWidth`, `@style/Theme.VibeOS`, and dark system bar styling).
+- Replaced all legacy VibeOS Paper/Ink composables (`VibeLegacyScreen`, `Header`, `Footer`, `Key`, `Label`, `Vibe.*`) and `@style/Theme.VibeOS` with the VibeOS v5 design system (`VibeTheme`, `VibeScreen`, `ScreenHeader`, `CircleButton`, `VibeText`, `vibeTextStyle`, `snapBorderWidth`, `@style/Theme.VibeOS`, and dark system bar styling).
 - Adopted the v5 `Calculator.dc.html` layout:
   - `ScreenHeader` (`104 dp`, `HeaderNav.home` closing the activity, `30 sp` ExtraLight `"Calculator"` title).
   - Display box (`top = 140 dp`, `height = 220 dp`, `24 dp` side margins): right-aligned `56 sp` ExtraLight tabular expression (`line-height: 1.1`) above a `24 sp` Light muted live preview (`= <result>`, `min-height: 30 dp`).
@@ -33,7 +33,7 @@ Standalone VibeOS v5 Calculator app (`org.vibeos.calculator`) built on `RamsDesi
 
 ```bash
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-  ./vos build RamsCalculator RamsCalculatorRoboTests
+  ./vos build VibeCalculator VibeCalculatorRoboTests
 ```
 
 ## How to Test

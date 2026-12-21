@@ -1,19 +1,19 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Runs the built RamsDesignControlsRoboTests suite on the host using Robolectric
+# Runs the built VibeDesignControlsRoboTests suite on the host using Robolectric
 # Native Graphics (SDK 36 / Baklava). Build first with:
 #   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} \
-#     ./vos build RamsDesignControlsRoboTests
+#     ./vos build VibeDesignControlsRoboTests
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../../../../.." && pwd)
-tc="$top/out/host/linux-x86/testcases/RamsDesignControlsRoboTests"
+tc="$top/out/host/linux-x86/testcases/VibeDesignControlsRoboTests"
 android_all=$(ls "$top/out/host/linux-x86/testcases/android-all"/android-all-16-robolectric-*.jar 2>/dev/null | head -n 1 || true)
 
-if [ ! -f "$tc/RamsDesignControlsRoboTests.jar" ] || [ -z "$android_all" ]; then
-  echo "RamsDesignControlsRoboTests is not built yet. Run:" >&2
-  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=\${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} ./vos build RamsDesignControlsRoboTests" >&2
+if [ ! -f "$tc/VibeDesignControlsRoboTests.jar" ] || [ -z "$android_all" ]; then
+  echo "VibeDesignControlsRoboTests is not built yet. Run:" >&2
+  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=\${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} ./vos build VibeDesignControlsRoboTests" >&2
   exit 1
 fi
 
@@ -23,7 +23,8 @@ jdk="$top/prebuilts/jdk/jdk25/linux-x86/bin/java"
 tests=("$@")
 if [ ${#tests[@]} -eq 0 ]; then
   tests=(
-    org.vibeos.rams.design.RamsDesignControlsTest
+    org.vibeos.design.VibeDesignControlsTest
+    org.vibeos.design.StorageMigrationsTest
     com.vibeos.ui.components.VibeDesignComponentsTest
     com.vibeos.ui.components.SwipeKnobHapticsTest
   )
@@ -52,6 +53,6 @@ exec "$jdk" \
   --add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED \
-  -cp "RamsDesignControlsRoboTests.jar:$android_all" \
+  -cp "VibeDesignControlsRoboTests.jar:$android_all" \
   org.junit.runner.JUnitCore \
   "${tests[@]}"

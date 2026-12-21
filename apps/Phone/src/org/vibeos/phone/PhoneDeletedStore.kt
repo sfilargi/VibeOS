@@ -8,18 +8,19 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import org.vibeos.design.StorageMigrations
 
 /**
- * Local SQLite store for soft-deleted call histories (`rams_phone_deleted.db`).
+ * Local SQLite store for soft-deleted call histories (`vibe_phone_deleted.db`).
  *
- * Follows RamsOS Delete & Erase rules (13-delete-and-erase.md):
+ * Follows VibeOS Delete & Erase rules (13-delete-and-erase.md):
  * - 1-step Delete moves a caller's calls here and removes them from CallLog.Calls.
  * - Entries stay here indefinitely (never auto-emptied).
  * - Put back restores every call back into CallLog.Calls.
  * - 2-step Erase clears this store permanently.
  */
 class PhoneDeletedStore(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
+    SQLiteOpenHelper(prepareContext(context), DB_NAME, null, DB_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -225,9 +226,17 @@ class PhoneDeletedStore(context: Context) :
     }
 
     companion object {
-        private const val DB_NAME = "rams_phone_deleted.db"
+        const val DB_NAME = "vibe_phone_deleted.db"
+        // Legacy r36 DB name migrated once to DB_NAME before SQLiteOpenHelper opens it.
+        const val LEGACY_DB_NAME = "rams_phone_deleted.db"
         private const val DB_VERSION = 1
         private const val TABLE_BATCHES = "deleted_batches"
         private const val TABLE_CALLS = "deleted_calls"
+
+        private fun prepareContext(context: Context): Context {
+            val appCtx = context.applicationContext
+            StorageMigrations.migrateSqliteDatabase(appCtx, LEGACY_DB_NAME, DB_NAME)
+            return appCtx
+        }
     }
 }

@@ -18,7 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlin.math.abs
@@ -36,7 +36,7 @@ import kotlin.math.abs
 class AppStoreScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private val zone = ZoneId.of("UTC")
 
@@ -255,13 +255,13 @@ class AppStoreScreenshotTest {
 
     @Test
     fun captureAllV5AppStoreScreensAtMacanResolution() {
-        val filter = RamsScreenshotRule.requestedV5Screens()
+        val filter = VibeScreenshotRule.requestedV5Screens()
         val selected = if (filter != null) {
             allScreens().filter { it.first in filter }
         } else {
             allScreens()
         }
-        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val outDir = VibeScreenshotRule.resolveV5CaptureDir()
         var captured = 0
 
         for ((name, content) in selected) {
@@ -284,10 +284,10 @@ class AppStoreScreenshotTest {
     }
 
     private fun assertV5Frame(name: String, bmp: Bitmap) {
-        assertEquals("$name width", RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-        assertEquals("$name height", RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+        assertEquals("$name width", VibeScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+        assertEquals("$name height", VibeScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
         assertEquals(
-            "$name top-left background must be pure OLED black (#000000), not RamsOS paper",
+            "$name top-left background must be pure OLED black (#000000), not VibeOS paper",
             Color.BLACK,
             bmp.getPixel(4, 4),
         )
@@ -310,7 +310,7 @@ class AppStoreScreenshotTest {
 
     @Test
     fun appStoreSearchPillStaysPinnedAndUndimmedOnScroll() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val manyInstalled = sampleInstalledApps() + (1..10).map { i ->
             InstalledAppRecord("org.example.extra$i", "Extra App $i", "1.$i", i.toLong(), 12_000_000L)

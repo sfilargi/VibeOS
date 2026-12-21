@@ -303,7 +303,7 @@ class SystemWidgetManagerFacade(
     }
 
     companion object {
-        private const val TAG = "RamsWidgetHost"
+        private const val TAG = "VibeWidgetHost"
 
         /** Matches AOSP Launcher3 `LauncherWidgetHolder.APPWIDGET_HOST_ID = 1024`. */
         const val APPWIDGET_HOST_ID = 1024

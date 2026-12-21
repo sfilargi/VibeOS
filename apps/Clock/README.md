@@ -1,11 +1,11 @@
-# RamsClock (`org.vibeos.clock`) — VibeOS v5
+# VibeClock (`org.vibeos.clock`) — VibeOS v5
 
 Standalone, Direct Boot aware VibeOS v5 Clock app (Alarms, World Clock, Timer, Stopwatch, Bedtime, and Settings) replacing AOSP `DeskClock` and `AlarmClock`.
 
-## What Changed (RamsOS → VibeOS v5)
+## What Changed (VibeOS → VibeOS v5)
 
-- **VibeOS v5 UI (`com.vibeos.ui.*` / `RamsDesignSystem`):**
-  - Replaced all legacy RamsOS Paper/Ink composables (`org.vibeos.rams.design.*`) with the VibeOS v5 Black (`#000000`) / Cream (`#F4ECDB`) / Orange (`#F26B1F`) / Inter 4.1 design system (`VibeTheme`, `Theme.VibeOS`, `SystemBarStyle.dark`), with zero Material dependencies and zero remaining legacy RamsOS UI imports.
+- **VibeOS v5 UI (`com.vibeos.ui.*` / `VibeDesignSystem`):**
+  - Replaced all legacy VibeOS Paper/Ink composables (`org.vibeos.design.*`) with the VibeOS v5 Black (`#000000`) / Cream (`#F4ECDB`) / Orange (`#F26B1F`) / Inter 4.1 design system (`VibeTheme`, `Theme.VibeOS`, `SystemBarStyle.dark`), with zero Material dependencies and zero remaining legacy VibeOS UI imports.
   - Ported all **8 VibeOS v5 Clock mockup screens** from `ui-v5/VibeOS-v5/design/mockups/Clock*.dc.html`:
     1. `ClockAlarm` (`ClockAlarmV5Screen.kt`): expandable top alarm card (inline day picker, repeat summary, ringtone, vibrate toggle, delete), collapsed `112 dp` alarm rows, floating `+` action button (`z-index: 4` over bottom tabs), and 5-tab `ClockTabs` bottom bar.
     2. `ClockWorld` (`ClockWorldV5Screen.kt`): live home time + date + city, persisted world clock city rows with live day/hour offsets, and floating Globe button.
@@ -36,7 +36,7 @@ Standalone, Direct Boot aware VibeOS v5 Clock app (Alarms, World Clock, Timer, S
    - `ClockBedtime`: `Bedtime mode`, `Sunrise alarm`, `Wind down reminder`, `Sleep sounds`, and `Recent sleep` persist user toggles/schedule in DE storage, but do not yet hook into system DND/grayscale, pre-alarm brightness ramping, wind-down notifications, ambient audio assets, or sleep tracking.
    - `ClockSettings`: `Style` (`Digital`, no Analog face yet), `Gradually increase volume` (`Off`), `Upcoming alarm notification` (toggle persisted, 2-hour pre-alarm notification not yet scheduled), and `Screen saver` (`DreamService` not yet implemented).
 4. **Application manifest theme alias:**
-   - `AndroidManifest.xml` retains `android:theme="@style/Theme.RamsOS"` on `<application>` (which aliases `@style/Theme.VibeOS` in `RamsDesignSystem`) because shared host test `vendor/vibeos/tools/vblobs/tests/test_rams_clock_host.py:126` asserts that exact attribute; `.ClockActivity` and `.ClockRingingActivity` explicitly specify `android:theme="@style/Theme.VibeOS"`.
+   - `AndroidManifest.xml` retains `android:theme="@style/Theme.VibeOS"` on `<application>` (which aliases `@style/Theme.VibeOS` in `VibeDesignSystem`) because shared host test `vendor/vibeos/tools/vblobs/tests/test_vibe_clock_host.py:126` asserts that exact attribute; `.ClockActivity` and `.ClockRingingActivity` explicitly specify `android:theme="@style/Theme.VibeOS"`.
 5. **App-local CSS fidelity helpers (`v5-design` follow-ups):**
    - `ClockV5Parts.kt` implements `ClockTabs` with `cssBorderInset() + 4.5.dp` padding and vertical floor-centering (`CssTabCenter`) plus `TimeWithPeriod` trailing CSS `letter-spacing` & `calt 0` (matching Blink's `HarfBuzzShaper` vs Minikin `Layout.cpp:107-171` / `FontFeatureUtils.cpp:47-52`).
    - `ClockBedtimeV5Screen.kt` uses vertical floor-centering (`CssFloorCenterVertically`) on its 5 `76 dp` rows following the fractional `16 * 1.45 = 23.2 px` (`69.6` device px) prose line.
@@ -46,7 +46,7 @@ Standalone, Direct Boot aware VibeOS v5 Clock app (Alarms, World Clock, Timer, S
 - **Build for `macan`:**
   ```bash
   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-    ./vos build RamsClock RamsClockRoboTests
+    ./vos build VibeClock VibeClockRoboTests
   ```
 - **Pure-JVM unit tests + host invariant checks (`./vos test`):**
   ```bash
@@ -73,11 +73,11 @@ No physical device (`adb`) access exists in the agent environment. After flashin
    ```bash
    adb shell dumpsys package org.vibeos.clock | grep -E "codePath|START_ACTIVITIES_FROM_BACKGROUND|SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM"
    ```
-   Expected: `codePath=/product/priv-app/RamsClock` and all three permissions `granted=true`.
+   Expected: `codePath=/product/priv-app/VibeClock` and all three permissions `granted=true`.
 3. **Alarms & inline editing:** Tap `+` to create an alarm via `ClockAlarmEditV5Screen`, verify inline day toggles, Ringtone picker (`Bell`/`Chime`/`Tone`/`Silent`), Vibrate toggle, and Delete work and persist across app restart and reboot.
 4. **Unlocked ringing, swipe groove, volume buttons, & Direct Boot (BFU):**
    - Set an alarm 2 minutes ahead, verify `ClockRingingActivity` launches over active unlocked apps and over the BFU lock screen after `adb reboot`, plays the selected bundled tone (with `USAGE_ALARM` audio focus), blocks Back dismissal, and responds to swipe left (`Snooze`), swipe right (`Stop`), and configured hardware volume button action (`Control volume` / `Snooze` / `Dismiss`).
-   - Verify unanswered alarm auto-silences per the `Silence after` setting (default 10 min) and releases `RamsClock:AlarmRinging` WakeLock (`adb shell dumpsys power | grep RamsClock`).
+   - Verify unanswered alarm auto-silences per the `Silence after` setting (default 10 min) and releases `VibeClock:AlarmRinging` WakeLock (`adb shell dumpsys power | grep VibeClock`).
 5. **World clock & Add city:** Open the `Clock` tab, tap the Globe FAB, search and toggle cities (e.g., New York, London, Athens, Tokyo), return to `ClockWorld`, and verify live clocks and day/hour offsets update accurately.
 6. **Timer ring, pause/resume, `+1:00`, & expiration:** Start a 10 s timer on the `Timer` tab, confirm the orange Canvas ring animates smoothly, test Pause/Resume and `+1:00`, background the app, and confirm `ClockForegroundService` keeps counting down and `AlarmRingingActivity` fires at `0:00` (with Snooze hidden for timer alerts).
 7. **Stopwatch & laps:** Start the `Stopwatch` tab, verify smooth hundredths-of-a-second updates, record multiple laps, pause, background/reopen, and reset.

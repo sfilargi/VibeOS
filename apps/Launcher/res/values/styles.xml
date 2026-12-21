@@ -8,9 +8,9 @@
       Launcher window theme for Home and fallback Recents over the system wallpaper.
       Mirrors AOSP Launcher3 BaseLauncherTheme / LauncherTheme
       (packages/apps/Launcher3/res/values/styles.xml:22-30, :94-98).
-      Defined locally in RamsLauncher so Theme.VibeOS stays opaque black for all other apps.
+      Defined locally in VibeLauncher so Theme.VibeOS stays opaque black for all other apps.
     -->
-    <style name="Theme.RamsLauncher.Home" parent="android:Theme.DeviceDefault.NoActionBar">
+    <style name="Theme.VibeLauncher.Home" parent="android:Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowShowWallpaper">true</item>
         <item name="android:windowIsTranslucent">false</item>

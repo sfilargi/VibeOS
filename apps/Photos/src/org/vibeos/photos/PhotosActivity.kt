@@ -31,7 +31,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Main activity for RamsPhotos (`org.vibeos.photos`, `ROLE_SYSTEM_GALLERY`).
+ * Main activity for VibePhotos (`org.vibeos.photos`, `ROLE_SYSTEM_GALLERY`).
  *
  * Handles:
  *  - `ACTION_MAIN` / `CATEGORY_LAUNCHER` / `CATEGORY_APP_GALLERY` -> `PhotosGrid`
@@ -167,7 +167,7 @@ class PhotosActivity : ComponentActivity() {
 }
 
 /**
- * Stateful root composable for RamsPhotos, decoupled from Activity so Robolectric UI flow
+ * Stateful root composable for VibePhotos, decoupled from Activity so Robolectric UI flow
  * tests can exercise every screen transition, MediaStore operation, and intent path directly.
  */
 @Composable

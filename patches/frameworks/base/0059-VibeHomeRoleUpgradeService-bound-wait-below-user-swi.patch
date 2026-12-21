@@ -1,0 +1,170 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:00:00 +0000
+Subject: [PATCH] VibeHomeRoleUpgradeService: bound wait below user-switch
+ timeout
+
+Secondary-user onUserSwitching and onUserUnlocking callbacks execute
+serially on UserController.mHandler, where DEFAULT_USER_SWITCH_TIMEOUT_MS
+is 3 seconds. Waiting 20 seconds synchronously for RoleControllerService
+can stall user switching past the watchdog if RoleControllerService hangs
+(Release 19 review C-55).
+
+Cap the synchronous wait at 2 seconds for secondary users (strictly below
+the 3-second user-switch timeout) and 5 seconds for USER_SYSTEM, and
+record the one-shot upgrade marker asynchronously from the RoleManager
+callback if promotion completes after the bounded wait. Strict no-op when
+ro.vibeos.ui.vibe is false.
+
+Change-Id: Ic3525fa795285f1dc8b9a4d1394eea07f2f8ec6e
+---
+ .../policy/role/VibeHomeRoleUpgrade.java      | 20 +++++++++
+ .../role/VibeHomeRoleUpgradeService.java      | 45 ++++++++++++++++---
+ 2 files changed, 58 insertions(+), 7 deletions(-)
+
+diff --git a/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgrade.java b/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgrade.java
+index ec0514b46a54..1afe53d412ba 100644
+--- a/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgrade.java
++++ b/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgrade.java
+@@ -40,6 +40,16 @@ public final class VibeHomeRoleUpgrade {
+     public static final String TARGET_HOME_PACKAGE = "org.vibeos.launcher";
+     public static final int USER_SYSTEM_ID = 0;
+ 
++    /** Maximum synchronous wait during SystemServer startup for USER_SYSTEM (user 0). */
++    public static final long SYSTEM_USER_TIMEOUT_MILLIS = 5_000L;
++
++    /**
++     * Maximum synchronous wait on {@code UserController.mHandler} for secondary users.
++     * Kept strictly below AOSP's 3,000 ms {@code DEFAULT_USER_SWITCH_TIMEOUT_MS} so a slow
++     * {@code RoleControllerService} never trips {@code USER_SWITCH_TIMEOUT_MSG}.
++     */
++    public static final long SECONDARY_USER_TIMEOUT_MILLIS = 2_000L;
++
+     public static final class Decision {
+         public final boolean promoteTarget;
+         public final boolean recordMarker;
+@@ -72,6 +82,16 @@ public final class VibeHomeRoleUpgrade {
+         return userId != USER_SYSTEM_ID;
+     }
+ 
++    /**
++     * Returns the maximum synchronous wait duration in milliseconds when promoting
++     * {@code ROLE_HOME} for {@code userId}.
++     */
++    public static long roleUpdateTimeoutMillis(int userId) {
++        return userId == USER_SYSTEM_ID
++                ? SYSTEM_USER_TIMEOUT_MILLIS
++                : SECONDARY_USER_TIMEOUT_MILLIS;
++    }
++
+     /**
+      * Evaluates what the one-time {@code ROLE_HOME} upgrade should do for a single user.
+      *
+diff --git a/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgradeService.java b/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgradeService.java
+index 4649fe0d7fb6..ffdcf0bac809 100644
+--- a/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgradeService.java
++++ b/services/core/java/com/android/server/policy/role/VibeHomeRoleUpgradeService.java
+@@ -38,6 +38,7 @@ import java.util.concurrent.CompletableFuture;
+ import java.util.concurrent.ExecutionException;
+ import java.util.concurrent.TimeUnit;
+ import java.util.concurrent.TimeoutException;
++import java.util.concurrent.atomic.AtomicBoolean;
+ 
+ /**
+  * Gated one-time per-user OTA upgrade service for VibeOS {@code ROLE_HOME}.
+@@ -55,7 +56,6 @@ import java.util.concurrent.TimeoutException;
+  */
+ public final class VibeHomeRoleUpgradeService extends SystemService {
+     private static final String TAG = "VibeHomeRoleUpgrade";
+-    private static final long ROLE_UPDATE_TIMEOUT_SECONDS = 20;
+ 
+     public VibeHomeRoleUpgradeService(@NonNull Context context) {
+         super(context);
+@@ -141,17 +141,34 @@ public final class VibeHomeRoleUpgradeService extends SystemService {
+                 currentHolders,
+                 targetInstalled);
+ 
++        final AtomicBoolean markerRecorded = new AtomicBoolean(false);
+         boolean promotionSucceeded = false;
+         if (decision.promoteTarget) {
+-            promotionSucceeded = promoteHomeRoleSync(roleManager, userHandle, userId);
++            promotionSucceeded = promoteHomeRoleWithBoundedWait(
++                    roleManager, resolver, userHandle, userId, markerRecorded);
+         }
+ 
+         if (VibeHomeRoleUpgrade.shouldRecordMarkerAfterExecution(decision, promotionSucceeded)) {
++            recordMarkerOnce(resolver, userId, markerRecorded);
++        }
++    }
++
++    private static void recordMarkerOnce(
++            @NonNull ContentResolver resolver,
++            @UserIdInt int userId,
++            @NonNull AtomicBoolean markerRecorded) {
++        if (!markerRecorded.compareAndSet(false, true)) {
++            return;
++        }
++        final long ident = Binder.clearCallingIdentity();
++        try {
+             Settings.Secure.putStringForUser(
+                     resolver,
+                     VibeHomeRoleUpgrade.MARKER_SETTING,
+                     VibeHomeRoleUpgrade.MARKER_DONE,
+                     userId);
++        } finally {
++            Binder.restoreCallingIdentity(ident);
+         }
+     }
+ 
+@@ -169,10 +186,13 @@ public final class VibeHomeRoleUpgradeService extends SystemService {
+         }
+     }
+ 
+-    private static boolean promoteHomeRoleSync(
++    private static boolean promoteHomeRoleWithBoundedWait(
+             @NonNull RoleManager roleManager,
++            @NonNull ContentResolver resolver,
+             @NonNull UserHandle userHandle,
+-            @UserIdInt int userId) {
++            @UserIdInt int userId,
++            @NonNull AtomicBoolean markerRecorded) {
++        final long timeoutMs = VibeHomeRoleUpgrade.roleUpdateTimeoutMillis(userId);
+         final CompletableFuture<Boolean> future = new CompletableFuture<>();
+         roleManager.addRoleHolderAsUser(
+                 RoleManager.ROLE_HOME,
+@@ -180,10 +200,16 @@ public final class VibeHomeRoleUpgradeService extends SystemService {
+                 RoleManager.MANAGE_HOLDERS_FLAG_DONT_KILL_APP,
+                 userHandle,
+                 Runnable::run,
+-                future::complete);
++                ok -> {
++                    final boolean succeeded = Boolean.TRUE.equals(ok);
++                    if (succeeded) {
++                        recordMarkerOnce(resolver, userId, markerRecorded);
++                    }
++                    future.complete(succeeded);
++                });
+         try {
+             final boolean ok = Boolean.TRUE.equals(
+-                    future.get(ROLE_UPDATE_TIMEOUT_SECONDS, TimeUnit.SECONDS));
++                    future.get(timeoutMs, TimeUnit.MILLISECONDS));
+             if (ok) {
+                 Slog.i(TAG, "VibeOS upgrade: promoted "
+                         + VibeHomeRoleUpgrade.TARGET_HOME_PACKAGE
+@@ -198,7 +224,12 @@ public final class VibeHomeRoleUpgradeService extends SystemService {
+             Thread.currentThread().interrupt();
+             Slog.w(TAG, "Interrupted while promoting ROLE_HOME for user " + userId, e);
+             return false;
+-        } catch (ExecutionException | TimeoutException e) {
++        } catch (TimeoutException e) {
++            Slog.w(TAG, "Timed out after " + timeoutMs
++                    + "ms waiting to promote ROLE_HOME for user " + userId
++                    + "; continuing asynchronously", e);
++            return false;
++        } catch (ExecutionException e) {
+             Slog.w(TAG, "Failed to promote ROLE_HOME for user " + userId, e);
+             return false;
+         }
+-- 
+2.47.3
+

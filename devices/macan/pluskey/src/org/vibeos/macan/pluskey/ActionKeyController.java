@@ -2,6 +2,7 @@
 package org.vibeos.macan.pluskey;
 
 import android.content.BroadcastReceiver;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -25,6 +26,8 @@ final class ActionKeyController {
     static final String ACTION_KEY = "org.vibeos.intent.action.ACTION_KEY";
     /** Settings.System: VibeOS-owned Plus key action key. Missing means nothing. */
     static final String STATE_SETTING = "vibeos_action_key_action";
+    /** Legacy stock/r36 Settings.System key migrated once to {@link #STATE_SETTING} and deleted. */
+    static final String LEGACY_STATE_SETTING = "oplus_action_button_switch_state";
     /** A deferred action is dropped if the device has not finished waking by then. */
     private static final long WAKE_WAIT_MS = 5000;
 
@@ -46,6 +49,7 @@ final class ActionKeyController {
     }
 
     void start() {
+        migrateLegacyStateSettingForUser(mContext.getContentResolver(), UserHandle.USER_CURRENT);
         mActions.start();
         String initialAction = currentAction();
         mPocket.start(PlusKeyLogic.shouldUsePocketGuard(initialAction));
@@ -62,6 +66,8 @@ final class ActionKeyController {
         mContext.registerReceiver(new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent intent) {
+                migrateLegacyStateSettingForUser(
+                        mContext.getContentResolver(), UserHandle.USER_CURRENT);
                 syncPocketGuard();
             }
         }, new IntentFilter(Intent.ACTION_USER_SWITCHED), Context.RECEIVER_NOT_EXPORTED);
@@ -80,6 +86,63 @@ final class ActionKeyController {
             }
         }, new IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED);
         Log.i(TAG, "start: action " + initialAction);
+    }
+
+    /**
+     * One-time, idempotent OTA migration of {@link #LEGACY_STATE_SETTING}
+     * ({@code oplus_action_button_switch_state}) to {@link #STATE_SETTING}
+     * ({@code vibeos_action_key_action}) for the calling user.
+     *
+     * <p>Follows AOSP's {@code SettingsProvider} key-rename pattern: copy the legacy value once
+     * when the new key is unset, preserve any value already in the new key, then delete the
+     * legacy key ({@code putString(..., null)} -> {@code deleteSettingLocked},
+     * {@code frameworks/base/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java:2218}).
+     *
+     * @return {@code true} if a legacy value was copied into {@link #STATE_SETTING}.
+     */
+    static boolean migrateLegacyStateSetting(ContentResolver resolver) {
+        final String legacy = Settings.System.getString(resolver, LEGACY_STATE_SETTING);
+        if (legacy == null) {
+            return false;
+        }
+        final String current = Settings.System.getString(resolver, STATE_SETTING);
+        boolean copied = false;
+        if (current == null) {
+            final String normalized = PlusKeyLogic.normalizeAction(legacy);
+            if (!Settings.System.putString(resolver, STATE_SETTING, normalized)) {
+                Log.e(TAG, "Failed to migrate " + LEGACY_STATE_SETTING + " to " + STATE_SETTING);
+                return false;
+            }
+            copied = true;
+            Log.i(TAG, "Migrated " + LEGACY_STATE_SETTING + " -> " + STATE_SETTING
+                    + " (" + normalized + ")");
+        }
+        Settings.System.putString(resolver, LEGACY_STATE_SETTING, null);
+        return copied;
+    }
+
+    /** Multi-user variant used by the persistent system-UID controller for {@code USER_CURRENT}. */
+    static boolean migrateLegacyStateSettingForUser(ContentResolver resolver, int userId) {
+        final String legacy = Settings.System.getStringForUser(
+                resolver, LEGACY_STATE_SETTING, userId);
+        if (legacy == null) {
+            return false;
+        }
+        final String current = Settings.System.getStringForUser(resolver, STATE_SETTING, userId);
+        boolean copied = false;
+        if (current == null) {
+            final String normalized = PlusKeyLogic.normalizeAction(legacy);
+            if (!Settings.System.putStringForUser(resolver, STATE_SETTING, normalized, userId)) {
+                Log.e(TAG, "Failed to migrate " + LEGACY_STATE_SETTING + " to " + STATE_SETTING
+                        + " for user " + userId);
+                return false;
+            }
+            copied = true;
+            Log.i(TAG, "Migrated " + LEGACY_STATE_SETTING + " -> " + STATE_SETTING
+                    + " (" + normalized + ") for user " + userId);
+        }
+        Settings.System.putStringForUser(resolver, LEGACY_STATE_SETTING, null, userId);
+        return copied;
     }
 
     private void syncPocketGuard() {

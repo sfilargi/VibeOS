@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsCalculator BigDecimal engine and display formatting.
+# Pure-JVM host unit tests for VibeCalculator BigDecimal engine and display formatting.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

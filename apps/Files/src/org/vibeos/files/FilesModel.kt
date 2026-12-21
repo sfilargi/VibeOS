@@ -14,11 +14,11 @@ import kotlin.math.roundToLong
 
 /**
  * Pure-Kotlin data models, sorting, validation, MIME/viewer classification, and British-English
- * formatting for RamsFiles. Holds zero Android or Compose imports so `./vos test` executes this
+ * formatting for VibeFiles. Holds zero Android or Compose imports so `./vos test` executes this
  * production logic directly on the host JVM.
  */
 
-/** Built-in viewer kinds that RamsFiles renders directly ("Opens in Files"). */
+/** Built-in viewer kinds that VibeFiles renders directly ("Opens in Files"). */
 enum class InternalViewerKind {
     Pdf,
     Image,
@@ -60,7 +60,7 @@ data class FileEntry(
         get() = FilesFormatting.displayNameOfFolder(parentRelativePath)
 }
 
-/** A soft-deleted file or folder stored in `.RamsDeleted/` until Put back or 2-step Erase. */
+/** A soft-deleted file or folder stored in `.VibeDeleted/` until Put back or 2-step Erase. */
 data class DeletedEntry(
     val id: String,
     val name: String,
@@ -148,7 +148,9 @@ data class HomeOverview(
 
 object FilesFormatting {
     const val ROOT_TITLE = "Files"
-    const val TRASH_DIR_NAME = ".RamsDeleted"
+    const val TRASH_DIR_NAME = ".VibeDeleted"
+    // Legacy r36 trash folder name migrated once to TRASH_DIR_NAME on first repository access.
+    const val LEGACY_TRASH_DIR_NAME = ".RamsDeleted"
 
     private val MONTHS = arrayOf(
         "Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -214,7 +216,7 @@ object FilesFormatting {
         "${formatNumber(count)} ${if (count == 1) singular else plural}"
 
     /**
-     * Formats a byte count into tabular RamsOS strings matching `mockup/apps/Files.kt`:
+     * Formats a byte count into tabular VibeOS strings matching `mockup/apps/Files.kt`:
      * `"4 KB"`, `"86 KB"`, `"1.1 MB"`, `"2.4 MB"`, `"24 MB"`, `"3.8 GB"`, `"11.4 GB"`, `"87 GB"`.
      */
     fun formatSize(bytes: Long): String {
@@ -676,7 +678,7 @@ object FilesFormatting {
         else -> "application/octet-stream"
     }
 
-    /** Returns the built-in viewer kind if RamsFiles renders this file internally, else null. */
+    /** Returns the built-in viewer kind if VibeFiles renders this file internally, else null. */
     fun detectInternalViewer(fileName: String, mimeType: String? = null): InternalViewerKind? {
         val ext = extensionOf(fileName)
         val mime = mimeType?.lowercase(Locale.ROOT)

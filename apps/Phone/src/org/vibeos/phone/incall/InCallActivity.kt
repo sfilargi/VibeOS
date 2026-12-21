@@ -25,7 +25,7 @@ import org.vibeos.phone.PhoneActivity
  *
  * Observes [CallStateRepository.instance] and finishes automatically when no call remains, or
  * immediately when Back closes an active call screen (leaving the call running in the
- * background via `RamsInCallService`'s ongoing `CallStyle` notification).
+ * background via `VibeInCallService`'s ongoing `CallStyle` notification).
  */
 class InCallActivity : ComponentActivity() {
     private val repository: CallStateRepository = CallStateRepository.instance

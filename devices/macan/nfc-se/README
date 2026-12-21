@@ -69,9 +69,9 @@ engineering specification and verified evidence.
     and handles stock's SIM1 removal fallback / restore behavior.
   - Settings page injected at **Settings -> Connected devices -> Connection
     preferences -> Secure element & card routing** (`IA_SETTINGS`
-    `com.android.settings.category.ia.device`) and also opened from `RamsSettings`
+    `com.android.settings.category.ia.device`) and also opened from `VibeSettings`
     -> **Hardware -> Secure element and NFC**. Built on Jetpack Compose and
-    `RamsDesignSystem` (`VibeOSMacanNfcSeUiLib`, `Theme.VibeOS`: black `#000000`,
+    `VibeDesignSystem` (`VibeOSMacanNfcSeUiLib`, `Theme.VibeOS`: black `#000000`,
     cream `#F4ECDB`, orange `#F26B1F`, Inter 4.1) following `SetConnected`,
     `SetAbout`, and `SettingsHardware` in `vendor/vibeos/apps/Settings`.
 - **HCE access-card region control**:
@@ -103,7 +103,7 @@ engineering specification and verified evidence.
   ./vos shell bash vendor/vibeos/devices/macan/nfc-se/robotests/run.sh
   ```
   Captures `1272 x 2800 px` @ `480 dpi` (`424 x 933 dp`) screenshots under
-  `out/host/linux-x86/rams-screenshots/nfc-se/v5-captures/`. No HTML mockup
+  `out/host/linux-x86/vibe-screenshots/nfc-se/v5-captures/`. No HTML mockup
   exists for `NfcSeSettingsActivity`; the screen follows `SetConnected` /
   `SetAbout` / `SettingsHardware` patterns from `vendor/vibeos/apps/Settings`.
 
@@ -218,12 +218,12 @@ engineering specification and verified evidence.
    adb shell cmd overlay list com.android.settings | grep nfcsettingsres
    # [x] org.vibeos.overlay.macan.nfcsettingsres
    ```
-   - Open `RamsSettings` -> **Hardware -> Secure element and NFC** (and
+   - Open `VibeSettings` -> **Hardware -> Secure element and NFC** (and
      AOSP **Settings -> Connected devices -> Connection preferences -> Secure
      element & card routing**) and confirm the page renders in VibeOS v5
      (pure black `#000000` background, `#F4ECDB` cream text/outlines,
      `#F26B1F` orange active dots/accent, Inter 4.1 typography, no DeviceDefault
-     or RamsOS paper flash).
+     or VibeOS paper flash).
    - Toggle NFC off and verify the orange-dot notice card appears and SE radio
      rows dim and ignore taps; toggle NFC on and switch between HCE, Embedded SE,
      and SIM 1.

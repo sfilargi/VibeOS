@@ -36,8 +36,15 @@ data class MessagesPreferencesState(
  */
 class MessagesPrefs(private val context: Context) {
 
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = run {
+        val appCtx = context.applicationContext
+        org.vibeos.design.StorageMigrations.migrateSharedPreferences(
+            appCtx,
+            LEGACY_PREFS_NAME,
+            PREFS_NAME,
+        )
+        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
 
     fun loadState(): MessagesPreferencesState {
         val archived = loadArchivedMap()
@@ -188,8 +195,10 @@ class MessagesPrefs(private val context: Context) {
     }
 
     companion object {
-        private const val TAG = "RamsMessagesPrefs"
-        private const val PREFS_NAME = "rams_messages_prefs"
+        private const val TAG = "VibeMessagesPrefs"
+        const val PREFS_NAME = "vibe_messages_prefs"
+        // Legacy r36 SharedPreferences name migrated once to PREFS_NAME on first read.
+        const val LEGACY_PREFS_NAME = "rams_messages_prefs"
         private const val KEY_ARCHIVED = "archived_threads"
         private const val KEY_PINNED = "pinned_threads"
         private const val KEY_MUTED = "muted_threads"

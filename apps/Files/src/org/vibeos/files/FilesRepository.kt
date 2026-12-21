@@ -13,12 +13,12 @@ import java.util.UUID
 /**
  * Real filesystem repository operating directly over [rootDir] (production: `/storage/emulated/0`,
  * host tests: temporary directory). Implements browsing, recursive search, New folder, Rename,
- * Move, Copy, `.RamsDeleted/` 1-step soft Delete with JSON origin metadata, Put back, and 2-step
+ * Move, Copy, `.VibeDeleted/` 1-step soft Delete with JSON origin metadata, Put back, and 2-step
  * permanent Erase.
  *
  * When [metaDir] is supplied (production: app-private `context.filesDir`), `index.json` and
  * `origins.json` are stored outside shared external storage so other apps cannot tamper with
- * trash or origin metadata; any legacy metadata in `.RamsDeleted/` is migrated once safely.
+ * trash or origin metadata; any legacy metadata in `.VibeDeleted/` is migrated once safely.
  *
  * Holds zero Android framework imports so `./vos test` exercises the exact real file & trash logic.
  */
@@ -28,6 +28,7 @@ class FilesRepository(
 ) {
     private val canonicalRoot: File by lazy { rootDir.canonicalFile }
     private val trashRoot: File get() = File(rootDir, FilesFormatting.TRASH_DIR_NAME)
+    private val legacyTrashRoot: File get() = File(rootDir, FilesFormatting.LEGACY_TRASH_DIR_NAME)
     private val trashItemsDir: File get() = File(trashRoot, "items")
     private val metadataRoot: File get() = metaDir ?: trashRoot
     private val trashIndexFile: File get() = File(metadataRoot, "index.json")
@@ -37,6 +38,60 @@ class FilesRepository(
 
     @Volatile
     private var legacyMigrated = false
+
+    @Volatile
+    private var legacyTrashDirMigrated = false
+
+    init {
+        migrateLegacyTrashDirIfNeeded()
+    }
+
+    /**
+     * One-time, idempotent migration of the legacy r36 `.RamsDeleted` trash folder to
+     * `.VibeDeleted`. Atomically renames when `.VibeDeleted` does not exist yet, or merges
+     * missing children and removes `.RamsDeleted` when both exist. No-op when absent.
+     */
+    internal fun migrateLegacyTrashDirIfNeeded(): Boolean {
+        if (legacyTrashDirMigrated) return false
+        synchronized(this) {
+            if (legacyTrashDirMigrated) return false
+            legacyTrashDirMigrated = true
+            val oldDir = legacyTrashRoot
+            if (!oldDir.isDirectory || isSymlink(oldDir)) return false
+            val newDir = trashRoot
+            if (!newDir.exists()) {
+                if (oldDir.renameTo(newDir)) return true
+            }
+            if (!newDir.exists() && !newDir.mkdirs()) return false
+            mergeLegacyDirContents(oldDir, newDir)
+            oldDir.deleteRecursively()
+            return true
+        }
+    }
+
+    private fun mergeLegacyDirContents(src: File, dst: File) {
+        for (child in src.listFiles().orEmpty()) {
+            if (isSymlink(child)) continue
+            val target = File(dst, child.name)
+            if (child.isDirectory) {
+                if (!target.exists()) {
+                    if (!child.renameTo(target)) {
+                        target.mkdirs()
+                        mergeLegacyDirContents(child, target)
+                    }
+                } else if (target.isDirectory) {
+                    mergeLegacyDirContents(child, target)
+                }
+            } else if (!target.exists()) {
+                if (!child.renameTo(target)) {
+                    runCatching {
+                        child.copyTo(target, overwrite = false)
+                        child.delete()
+                    }
+                }
+            }
+        }
+    }
 
     /** Resolves [relativePath] under [rootDir] and rejects any path escaping [rootDir]. */
     fun resolveSafe(relativePath: String): File {
@@ -271,7 +326,7 @@ class FilesRepository(
     }
 
     /**
-     * 1-step reversible Delete: moves each entry in [relativePaths] into `.RamsDeleted/items/<id>/`
+     * 1-step reversible Delete: moves each entry in [relativePaths] into `.VibeDeleted/items/<id>/`
      * and records its metadata incrementally so a mid-batch error never orphans moved files.
      * Never auto-emptied.
      */
@@ -340,7 +395,7 @@ class FilesRepository(
         return added
     }
 
-    /** Lists all valid items in `.RamsDeleted/`, newest-deleted first. */
+    /** Lists all valid items in `.VibeDeleted/`, newest-deleted first. */
     fun listDeleted(): List<DeletedEntry> =
         readDeletedIndex()
             .filter { entry ->
@@ -354,7 +409,7 @@ class FilesRepository(
         listDeleted().firstOrNull { it.id == id }
 
     /**
-     * Restores a deleted item from `.RamsDeleted/` back to its original folder (recreating missing
+     * Restores a deleted item from `.VibeDeleted/` back to its original folder (recreating missing
      * parent folders and disambiguating if a new item with the same name now exists).
      */
     fun putBack(deletedId: String): FileEntry? {
@@ -403,7 +458,7 @@ class FilesRepository(
     }
 
     /**
-     * 2-step permanent Erase: removes every file and folder in `.RamsDeleted/` for good and retains
+     * 2-step permanent Erase: removes every file and folder in `.VibeDeleted/` for good and retains
      * any entry whose deletion failed so files are never silently orphaned. Returns erased count.
      */
     fun eraseAllDeleted(): Int {
@@ -842,7 +897,7 @@ class FilesRepository(
             legacyMigrated = true
             if (!trashIndexFile.exists() && legacyIndexFile.isFile && !isSymlink(legacyIndexFile)) {
                 try {
-                    val parsed = RamsJson.parseDeletedList(legacyIndexFile.readText(Charsets.UTF_8))
+                    val parsed = VibeJson.parseDeletedList(legacyIndexFile.readText(Charsets.UTF_8))
                         .filter { resolveTrashSlotAndFile(it) != null }
                     writeDeletedIndex(parsed)
                     legacyIndexFile.delete()
@@ -851,7 +906,7 @@ class FilesRepository(
             }
             if (!originsFile.exists() && legacyOriginsFile.isFile && !isSymlink(legacyOriginsFile)) {
                 try {
-                    val parsed = RamsJson.parseStringMap(legacyOriginsFile.readText(Charsets.UTF_8))
+                    val parsed = VibeJson.parseStringMap(legacyOriginsFile.readText(Charsets.UTF_8))
                         .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
                         .mapValues { (_, v) -> v.take(512) }
                     writeOrigins(parsed)
@@ -866,7 +921,7 @@ class FilesRepository(
         migrateLegacyMetadataIfNeeded()
         if (!trashIndexFile.exists()) return emptyList()
         return try {
-            RamsJson.parseDeletedList(trashIndexFile.readText(Charsets.UTF_8))
+            VibeJson.parseDeletedList(trashIndexFile.readText(Charsets.UTF_8))
         } catch (_: Exception) {
             // Preserve the corrupt file for diagnostics and salvage slots still on disk.
             try {
@@ -912,7 +967,7 @@ class FilesRepository(
 
     private fun writeDeletedIndex(entries: List<DeletedEntry>) {
         ensureTrashDirs()
-        val encoded = RamsJson.encodeDeletedList(entries)
+        val encoded = VibeJson.encodeDeletedList(entries)
         val tmp = File(metadataRoot, "index.json.tmp")
         tmp.writeText(encoded, Charsets.UTF_8)
         if (!tmp.renameTo(trashIndexFile)) {
@@ -925,7 +980,7 @@ class FilesRepository(
         migrateLegacyMetadataIfNeeded()
         if (!originsFile.exists()) return emptyMap()
         return try {
-            RamsJson.parseStringMap(originsFile.readText(Charsets.UTF_8))
+            VibeJson.parseStringMap(originsFile.readText(Charsets.UTF_8))
         } catch (_: Exception) {
             emptyMap()
         }
@@ -933,7 +988,7 @@ class FilesRepository(
 
     private fun writeOrigins(origins: Map<String, String>) {
         ensureTrashDirs()
-        val encoded = RamsJson.encodeStringMap(origins)
+        val encoded = VibeJson.encodeStringMap(origins)
         val tmp = File(metadataRoot, "origins.json.tmp")
         tmp.writeText(encoded, Charsets.UTF_8)
         if (!tmp.renameTo(originsFile)) {
@@ -947,7 +1002,7 @@ class FilesRepository(
  * Minimal, dependency-free strict JSON encoder/decoder for `index.json` and `origins.json`
  * so [FilesRepository] runs identically on the host JVM and Android without `org.json` stubs.
  */
-internal object RamsJson {
+internal object VibeJson {
     private const val MAX_NESTING_DEPTH = 32
 
     fun escape(value: String): String = buildString(value.length + 2) {

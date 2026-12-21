@@ -4,7 +4,7 @@ AOSP `packages/apps/AvatarPicker` (`com.android.avatarpicker`) serves user profi
 
 ## Screens covered
 1. **Avatar picker full-screen activity (`AvatarPickerActivity`)**:
-   - Linked `RamsDesignSystem` (`VibeTheme`, `VibePalette`, `VibeAlpha`, `VibePressIndication`, `vibeOutline`, `VibeIcons`).
+   - Linked `VibeDesignSystem` (`VibeTheme`, `VibePalette`, `VibeAlpha`, `VibePressIndication`, `vibeOutline`, `VibeIcons`).
    - Replaced dynamic light/dark Material You theme in `AvatarPickerTheme` (`Theme.kt`, `Type.kt`) and `Theme.AvatarPicker` XML (`themes.xml`) with VibeOS v5 pure `#000000` canvas, `#F4ECDB` cream ink, `#F26B1F` orange accent, Inter 4.1 ExtraLight/Light typography, zero ripples (`LocalRippleConfiguration provides null`), and dark system bars (`isAppearanceLightStatusBars=false`, `isAppearanceLightNavigationBars=false`).
    - `InfoCard`: `48 dp` circular cream-outlined icon badge, ExtraLight `30 sp` title, muted cream description.
    - `DetailsList` / `Modifiers.kt` / `SelectorWrapper.kt`: circular `1.5 dp` cream-outlined avatar items; selected item shows a `2 dp` `#F26B1F` orange ring and a solid cream `VibeIcons.Check` badge.

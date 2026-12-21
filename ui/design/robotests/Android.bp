@@ -1,14 +1,14 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// Host Robolectric Compose semantics & touch-target tests for RamsDesignSystem controls.
+// Host Robolectric Compose semantics & touch-target tests for VibeDesignSystem controls.
 
 android_app {
-    name: "RamsDesignControlsRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeDesignControlsRoboApp",
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -21,11 +21,11 @@ android_app {
 }
 
 android_robolectric_test {
-    name: "RamsDesignControlsRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeDesignControlsRoboTests",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
         "androidx.test.core",
@@ -37,6 +37,6 @@ android_robolectric_test {
         "android.test.mock.stubs.system",
     ],
     java_resource_dirs: ["config"],
-    instrumentation_for: "RamsDesignControlsRoboApp",
+    instrumentation_for: "VibeDesignControlsRoboApp",
     strict_mode: false,
 }

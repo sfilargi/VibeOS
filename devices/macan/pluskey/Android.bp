@@ -21,14 +21,14 @@ android_library {
 // Reusable library linked by both the shipped VibeOSMacanPlusKey APK and host Robolectric tests.
 android_library {
     name: "VibeOSMacanPlusKeyLib",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: [
         "src/**/*.java",
         "src/**/*.kt",
     ],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "VibeOSMacanPlusKeyRes",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
@@ -40,11 +40,11 @@ android_library {
 
 android_app {
     name: "VibeOSMacanPlusKey",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     manifest: "AndroidManifest.xml",
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "VibeOSMacanPlusKeyLib",
     ],
     platform_apis: true,

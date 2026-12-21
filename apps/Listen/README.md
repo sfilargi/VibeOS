@@ -1,10 +1,10 @@
-# RamsListen (`org.vibeos.listen`)
+# VibeListen (`org.vibeos.listen`)
 
-VibeOS v5 music and podcast player (`org.vibeos.listen`, overriding AOSP `Music`), built on `RamsDesignSystem` (`com.vibeos.ui.*`: pure black `#000000`, warm cream `#F4ECDB`, orange `#F26B1F`, Inter 4.1 ExtraLight/Light, zero Material dependencies).
+VibeOS v5 music and podcast player (`org.vibeos.listen`, overriding AOSP `Music`), built on `VibeDesignSystem` (`com.vibeos.ui.*`: pure black `#000000`, warm cream `#F4ECDB`, orange `#F26B1F`, Inter 4.1 ExtraLight/Light, zero Material dependencies).
 
 ## What Changed (v5 UI Migration)
 
-Replaced the entire legacy RamsOS Paper/Ink UI layer (`org.vibeos.rams.design.*`) with the VibeOS v5 design system while keeping all real audio scanning, RSS/Atom fetching, foreground `MediaSession` playback, and soft-Delete / Erase storage logic intact:
+Replaced the entire legacy VibeOS Paper/Ink UI layer (`org.vibeos.design.*`) with the VibeOS v5 design system while keeping all real audio scanning, RSS/Atom fetching, foreground `MediaSession` playback, and soft-Delete / Erase storage logic intact:
 
 - **Shared v5 media pieces (`ListenV5Parts.kt`, `ListenCover.kt`):**
   - `ListenArtwork`: CSS-snapped `1.5 dp` quiet outline (`snapBorderWidth`, `4 px` at `3x`) with real downsampled cover decoding (folder `cover.jpg`/`folder.jpg`/`album.jpg` or embedded ID3/FLAC artwork via `MediaMetadataRetriever.embeddedPicture`) and v5 cream-tinted fallback tiles.
@@ -23,16 +23,16 @@ Replaced the entire legacy RamsOS Paper/Ink UI layer (`org.vibeos.rams.design.*`
 
 ## Deviations from the Mockups
 
-1. **Unified Music + Podcasts app:** The v5 mockups treat `MusicLibrary` and `PodHome` as separate top-level apps, while `RamsListen` currently hosts both under `org.vibeos.listen`. In the live app (`ListenActivity`), `MusicLibrary` appends a `More` section (`Podcasts`, `Deleted`) and `PodHome` appends a `Manage` section (`Add podcast`, `Music`, `Deleted`) below the list; `ListenActivity` also honors `EXTRA_SECTION = "podcasts"`.
+1. **Unified Music + Podcasts app:** The v5 mockups treat `MusicLibrary` and `PodHome` as separate top-level apps, while `VibeListen` currently hosts both under `org.vibeos.listen`. In the live app (`ListenActivity`), `MusicLibrary` appends a `More` section (`Podcasts`, `Deleted`) and `PodHome` appends a `Manage` section (`Add podcast`, `Music`, `Deleted`) below the list; `ListenActivity` also honors `EXTRA_SECTION = "podcasts"`.
 2. **Real data vs mockup sample data:** The live app defaults `MusicLibrary` to the `Albums` view (populated from `/storage/emulated/0/Music`), shows the real active audio output device from `AudioManager.getDevices(GET_DEVICES_OUTPUTS)` instead of `"Studio Buds"`, and shows truthful empty/notice states for features without backing storage yet (local Playlists, persisted Likes, Lyrics, playback speed/sleep timer, RSS `<description>` episode notes).
 3. **Responsive `424 dp` (`macan`) layout vs hardcoded `412 px` mockup offsets:** `MusicNowPlaying.dc.html:26` (`left: 66px`) and `PodEpisode.dc.html:26` (`left: 86px`) hardcode `412 px` horizontal art positions, and both scripts (`line 65`) hardcode `W = 340` slider widths. Production composables stay responsive (`Alignment.TopCenter` and `fillMaxWidth()` `ScaleSlider`) for `424 dp` `macan`.
-4. **Manifest theme alias:** `AndroidManifest.xml` keeps `android:theme="@style/Theme.RamsOS"` (which aliases `@style/Theme.VibeOS` in `RamsDesignSystem`) to preserve compatibility with `test_rams_listen_host.py`.
+4. **Manifest theme alias:** `AndroidManifest.xml` keeps `android:theme="@style/Theme.VibeOS"` (which aliases `@style/Theme.VibeOS` in `VibeDesignSystem`) to preserve compatibility with `test_vibe_listen_host.py`.
 
 ## Build & Verification
 
 ```bash
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
-  ./vos build RamsListen RamsListenRoboTests
+  ./vos build VibeListen VibeListenRoboTests
 ```
 
 - **Pure-JVM host tests (`RssFeedParser`, `ListenFormatting`):**
@@ -57,7 +57,7 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
 ## On-Phone Checks (OnePlus 15R / `macan`)
 
 No physical device (`adb`) is available in the agent environment. After flashing, verify on hardware:
-1. Launch `Listen`: confirm dark `#000000` / `#F4ECDB` / `#F26B1F` v5 look with Inter 4.1, zero light RamsOS flash, and real albums scanned from `/storage/emulated/0/Music` (with folder and embedded ID3/FLAC artwork).
+1. Launch `Listen`: confirm dark `#000000` / `#F4ECDB` / `#F26B1F` v5 look with Inter 4.1, zero light VibeOS flash, and real albums scanned from `/storage/emulated/0/Music` (with folder and embedded ID3/FLAC artwork).
 2. Open an album, toggle `Play on` via `More options`, tap a track (confirm zero autoplay), start playback, scrub the `ScaleSlider` position ruler, verify Bluetooth/wired/speaker output device name updates, and verify hardware volume keys + `Options` `Media volume` slider stay synced with `STREAM_MUSIC`.
 3. Verify `ACTION_AUDIO_BECOMING_NOISY` (unplug/disconnect headphones pauses) and foreground `MediaSession` notification controls.
 4. Open `Podcasts` via `More -> Podcasts`: add a real RSS/Atom feed via `Add podcast`, verify episodes fetch only when `Podcasts` opens, test `Download` into `/storage/emulated/0/Podcasts`, `-10 s` / `+30 s` skip, and saved resume position.

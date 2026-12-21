@@ -22,7 +22,7 @@ import org.vibeos.launcher.recents.RecentsOverlay
 import org.vibeos.launcher.recents.TaskProfileKind
 import org.vibeos.launcher.search.HomeSearchScreen
 import org.vibeos.launcher.widgets.WidgetPickerScreen
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import kotlin.math.abs
 import org.vibeos.launcher.search.LAUNCHER_SEARCH_PILL_TAG
 import androidx.compose.ui.test.onNodeWithTag
@@ -40,13 +40,13 @@ import androidx.compose.ui.test.onNodeWithTag
 class LauncherV5ScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     @Test
     fun captureNonMockupV5Surfaces() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
-        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val outDir = VibeScreenshotRule.resolveV5CaptureDir()
         val sampleApps = sampleDrawerApps()
 
         screenshotRule.composeRule.mainClock.autoAdvance = false
@@ -59,8 +59,8 @@ class LauncherV5ScreenshotTest {
                 onClose = {},
             )
         }
-        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, drawerBmp.width)
-        assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, drawerBmp.height)
+        assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, drawerBmp.width)
+        assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, drawerBmp.height)
         val searchBoundsBefore = screenshotRule.composeRule
             .onNodeWithTag(LAUNCHER_SEARCH_PILL_TAG)
             .fetchSemanticsNode().boundsInRoot
@@ -85,8 +85,8 @@ class LauncherV5ScreenshotTest {
                 onClose = {},
             )
         }
-        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, scrolledDrawerBmp.width)
-        assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, scrolledDrawerBmp.height)
+        assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, scrolledDrawerBmp.width)
+        assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, scrolledDrawerBmp.height)
         val searchBoundsAfter = screenshotRule.composeRule
             .onNodeWithTag(LAUNCHER_SEARCH_PILL_TAG)
             .fetchSemanticsNode().boundsInRoot
@@ -116,8 +116,8 @@ class LauncherV5ScreenshotTest {
                 transparentScrim = false,
             )
         }
-        assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, recentsBmp.width)
-        assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, recentsBmp.height)
+        assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, recentsBmp.width)
+        assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, recentsBmp.height)
         recentsBmp.recycle()
 
         // HomeSearchScreen and WidgetPickerScreen also pin their search pills at headerHeight (104 dp) undimmed.

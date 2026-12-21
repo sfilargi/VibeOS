@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host JUnit 4 tests for RamsSettings production logic
-# (SettingsLogic, RamsKeyboardSettingsContract, DeviceHardwareSettingsContract, SettingsLauncherMigrationPolicy)
+# Pure-JVM host JUnit 4 tests for VibeSettings production logic
+# (SettingsLogic, VibeKeyboardSettingsContract, DeviceHardwareSettingsContract, SettingsLauncherMigrationPolicy)
 # compiled directly from the production source with the tree's kotlinc + JDK 21.
 set -euo pipefail
 

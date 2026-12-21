@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <permissions>
     <!--
-      Privileged permissions required by RamsLauncher as the unified Home, QuickStep, and
+      Privileged permissions required by VibeLauncher as the unified Home, QuickStep, and
       Recents provider (config_recentsComponentName). Every permission listed here is declared
       in AndroidManifest.xml and enforced by WM Shell / ActivityTaskManager / LauncherApps.
     -->

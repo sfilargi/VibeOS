@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsFiles model, formatting, sorting, search,
-# filesystem operations, and .RamsDeleted soft-delete / Put back / Erase logic.
+# Pure-JVM host unit tests for VibeFiles model, formatting, sorting, search,
+# filesystem operations, and .VibeDeleted soft-delete / Put back / Erase logic.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

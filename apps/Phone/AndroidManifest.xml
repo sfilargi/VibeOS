@@ -95,7 +95,7 @@
 
         <!--
           Full-screen incoming and active call surface (showWhenLocked, turnScreenOn,
-          directBootAware). Launched by RamsInCallService and CallStyle fullScreenIntent.
+          directBootAware). Launched by VibeInCallService and CallStyle fullScreenIntent.
         -->
         <activity
             android:name=".incall.InCallActivity"
@@ -115,7 +115,7 @@
           (IN_CALL_SERVICE_UI=true, no CAR_MODE_UI, directBootAware for BFU / emergency calls).
         -->
         <service
-            android:name=".incall.RamsInCallService"
+            android:name=".incall.VibeInCallService"
             android:directBootAware="true"
             android:exported="true"
             android:foregroundServiceType="phoneCall"

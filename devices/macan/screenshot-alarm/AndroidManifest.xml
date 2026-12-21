@@ -22,7 +22,7 @@
         android:allowBackup="false"
         android:supportsRtl="true">
 
-        <!-- Settings > Hardware > "Power-off alarm" (discovered dynamically by RamsSettings). -->
+        <!-- Settings > Hardware > "Power-off alarm" (discovered dynamically by VibeSettings). -->
         <activity
             android:name=".PowerOffAlarmSettingsActivity"
             android:label="@string/power_off_alarm_title"

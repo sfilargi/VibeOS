@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Host Robolectric Compose and Native Graphics (RNG) screenshot tests for
-// RamsVolumeDialog and RamsPowerMenu (reference phone: 424 x 933 dp,
+// VibeVolumeDialog and VibePowerMenu (reference phone: 424 x 933 dp,
 // 1272 x 2800 px @ 480 dpi).
 
 package {
@@ -10,11 +10,11 @@ package {
 }
 
 android_app {
-    name: "RamsDialogsRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeDialogsRoboApp",
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -27,13 +27,13 @@ android_app {
 }
 
 android_robolectric_test {
-    name: "RamsDialogsRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeDialogsRoboTests",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsSystemUILib",
-        "RamsScreenshotRuleLib",
+        "VibeDesignSystem",
+        "VibeSystemUILib",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -46,6 +46,6 @@ android_robolectric_test {
         "android.test.mock.stubs.system",
     ],
     java_resource_dirs: ["config"],
-    instrumentation_for: "RamsDialogsRoboApp",
+    instrumentation_for: "VibeDialogsRoboApp",
     strict_mode: false,
 }

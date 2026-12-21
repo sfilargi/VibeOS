@@ -152,7 +152,7 @@ class PlatformPhoneNavBarWindowHost(
 
 /**
  * Owns the phone `TYPE_NAVIGATION_BAR` window lifecycle, provided insets, gesture handle,
- * and 3-button navigation layout for RamsLauncher on single-display phones.
+ * and 3-button navigation layout for VibeLauncher on single-display phones.
  *
  * Ports AOSP Launcher3 phone taskbar mode:
  *  - `TaskbarManagerImpl.java` (creation, recreation on nav-mode/config/flag changes, destruction)

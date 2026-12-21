@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsPhone model, day grouping, formatting, and number helpers.
+# Pure-JVM host unit tests for VibePhone model, day grouping, formatting, and number helpers.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

@@ -8,14 +8,15 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import org.vibeos.design.StorageMigrations
 
 /**
  * Lightweight local SQLite store recording the exact timestamp (`deleted_at_millis`) when a
- * MediaStore item was moved to Deleted, so RamsPhotos can group deleted items by deletion day
+ * MediaStore item was moved to Deleted, so VibePhotos can group deleted items by deletion day
  * and display "Deleted today at 20:14. Kept here for 30 days." accurately.
  */
 class PhotosDeletedMetaStore(context: Context) : SQLiteOpenHelper(
-    context.applicationContext,
+    prepareContext(context),
     DB_NAME,
     null,
     DB_VERSION,
@@ -88,10 +89,18 @@ class PhotosDeletedMetaStore(context: Context) : SQLiteOpenHelper(
     }
 
     companion object {
-        private const val DB_NAME = "rams_photos_deleted_meta.db"
+        const val DB_NAME = "vibe_photos_deleted_meta.db"
+        // Legacy r36 DB name migrated once to DB_NAME before SQLiteOpenHelper opens it.
+        const val LEGACY_DB_NAME = "rams_photos_deleted_meta.db"
         private const val DB_VERSION = 1
         private const val TABLE_DELETED = "deleted_meta"
         private const val COL_MEDIA_ID = "media_id"
         private const val COL_DELETED_AT = "deleted_at_millis"
+
+        private fun prepareContext(context: Context): Context {
+            val appCtx = context.applicationContext
+            StorageMigrations.migrateSqliteDatabase(appCtx, LEGACY_DB_NAME, DB_NAME)
+            return appCtx
+        }
     }
 }

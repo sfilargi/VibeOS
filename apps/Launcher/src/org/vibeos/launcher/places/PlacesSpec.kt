@@ -11,7 +11,7 @@ import org.vibeos.launcher.KnownTool
 import org.vibeos.launcher.LauncherCatalogSpec
 
 /**
- * Pure-Kotlin Four-Places specification shared between `RamsLauncher` runtime code
+ * Pure-Kotlin Four-Places specification shared between `VibeLauncher` runtime code
  * and fast pure-JVM host unit tests (`apps/Launcher/tests/run.sh`).
  *
  * Owner decisions implemented here:

@@ -140,7 +140,7 @@ class PlusKeyLayoutMatchingTests(unittest.TestCase):
         self.assertIn('>org.vibeos.macan.pluskey</string>', xml)
         self.assertIn('>vibeos_action_key_action</string>', xml)
 
-    def test_v5_ui_uses_vibe_theme_and_no_material_or_legacy_rams_colors(self):
+    def test_v5_ui_uses_vibe_theme_and_no_material_or_legacy_vibe_colors(self):
         with open(HINT_OVERLAY_JAVA, encoding="utf-8") as f:
             overlay_java = f.read()
         with open(HINT_OVERLAY_UI_KT, encoding="utf-8") as f:

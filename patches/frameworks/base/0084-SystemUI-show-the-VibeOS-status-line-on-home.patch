@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 05:10:31 -0800
+Subject: [PATCH] SystemUI: show the VibeOS status line on home
+
+The status line hid the time when VibeLauncher was in front because the old
+home face drew an 88 sp clock. The v5 home grid has no clock, so home shows
+the status line like every other screen (owner, release 30 plan). The home
+flag now only makes the line transparent over the wallpaper.
+
+Change-Id: Id98b04aa5df79b589e26a9e3f25cf487bed0be23
+---
+ .../SystemUI/src/com/android/systemui/vibe/VibeBouncerHost.kt    | 1 -
+ .../SystemUI/src/com/android/systemui/vibe/VibeStatusBarHost.kt  | 1 -
+ 2 files changed, 2 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeBouncerHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeBouncerHost.kt
+index 7e9ed641938e..cd56e2419eb1 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeBouncerHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeBouncerHost.kt
+@@ -419,7 +419,6 @@ constructor(
+             VibeStatusLineLogic.buildInputs(
+                 now = statusSys.now,
+                 isLockscreenVisible = false,
+-                isHomeFaceVisible = false,
+                 flightMode = statusSys.flightMode,
+                 online = statusSys.online,
+                 batteryPercent = statusSys.batteryPercent,
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeStatusBarHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeStatusBarHost.kt
+index 4e10d6c9b46e..79b62083562b 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeStatusBarHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeStatusBarHost.kt
+@@ -159,7 +159,6 @@ constructor(
+         LiveVibeStatusLine(
+             modifier = modifier,
+             isLockscreenVisible = isLockscreenVisible,
+-            isHomeFaceVisible = isHomeFaceVisible,
+             ongoingCall = ongoingCall,
+             backgroundColor = if (overWallpaper) Color.Transparent else Vibe.Paper,
+             textColor = surfaceColors.primaryText,
+-- 
+2.47.3
+

@@ -22,7 +22,7 @@ import org.vibeos.camera.ui.CameraUiMode
 import org.vibeos.camera.ui.CameraUiState
 import org.vibeos.camera.ui.CameraVolumeKeyAction
 import org.vibeos.camera.ui.MockupFinderScene
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -41,7 +41,7 @@ import java.time.ZonedDateTime
 class CameraScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private data class CameraScreenSpec(
         val name: String,
@@ -136,13 +136,13 @@ class CameraScreenshotTest {
 
     @Test
     fun captureAllV51CameraScreensAtReferenceResolution() {
-        val filter = RamsScreenshotRule.requestedV5Screens()
+        val filter = VibeScreenshotRule.requestedV5Screens()
         val selected = if (filter != null) {
             mockupScreens().filter { it.name in filter }
         } else {
             mockupScreens()
         }
-        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val outDir = VibeScreenshotRule.resolveV5CaptureDir()
         var captured = 0
 
         for (spec in selected) {
@@ -176,8 +176,8 @@ class CameraScreenshotTest {
     }
 
     private fun assertV5Frame(spec: CameraScreenSpec, bmp: Bitmap) {
-        assertEquals("${spec.name} width", RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
-        assertEquals("${spec.name} height", RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
+        assertEquals("${spec.name} width", VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+        assertEquals("${spec.name} height", VibeScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
         assertEquals(
             "${spec.name} top-left background must be pure OLED black (#000000)",
             AndroidColor.BLACK,

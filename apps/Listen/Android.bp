@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsListen: standalone RamsOS music and podcast app (org.vibeos.listen).
+// VibeListen: standalone VibeOS music and podcast app (org.vibeos.listen).
 // Overrides AOSP Music. Scans /storage/emulated/0/Music into alphabetical albums,
 // fetches user-added RSS/Atom podcasts only when Podcasts is opened (zero
 // background polling), plays via foreground MediaSession with zero autoplay,
@@ -12,13 +12,13 @@ package {
 }
 
 android_library {
-    name: "RamsListenLib",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeListenLib",
+    defaults: ["VibeCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
         "androidx.core_core",
@@ -31,13 +31,13 @@ android_library {
 }
 
 android_app {
-    name: "RamsListen",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeListen",
+    defaults: ["VibeCompose-defaults"],
     manifest: "AndroidManifest.xml",
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsListenLib",
+        "VibeDesignSystem",
+        "VibeListenLib",
     ],
     overrides: ["Music"],
     sdk_version: "current",

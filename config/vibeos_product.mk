@@ -3,10 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # VibeOS /product partition base for phone products shipping VibeOS apps
-# (ui/rams.mk). Mirrors build/make/target/product/aosp_product.mk and
+# (ui/vibe.mk). Mirrors build/make/target/product/aosp_product.mk and
 # build/make/target/product/handheld_product.mk while omitting Camera2,
-# Gallery2, and LatinIME (replaced by VibeOSCamera, RamsPhotos, and
-# RamsKeyboard) so Soong does not install their 6 orphan JNI .so symlinks
+# Gallery2, and LatinIME (replaced by VibeOSCamera, VibePhotos, and
+# VibeKeyboard) so Soong does not install their 6 orphan JNI .so symlinks
 # under /product/app/{Camera2,Gallery2,LatinIME}/lib/arm64/.
 #
 # AOSP reference:

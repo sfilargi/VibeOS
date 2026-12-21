@@ -2,7 +2,7 @@
 <!-- Copyright (C) 2026 The VibeOS Project
      SPDX-License-Identifier: Apache-2.0 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.vibeos.rams.systemui.controls.test">
+    package="org.vibeos.systemui.controls.test">
     <application android:theme="@style/Theme.VibeOS">
         <activity
             android:name="androidx.activity.ComponentActivity"

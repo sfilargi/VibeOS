@@ -117,7 +117,7 @@
         android:theme="@style/Theme.VibeOS">
 
         <!--
-          Primary Settings launcher entry and direct sub-page actions from RamsControls
+          Primary Settings launcher entry and direct sub-page actions from VibeControls
           (org.vibeos.settings.ACTION_INTERNET / ACTION_BLUETOOTH) and the home screen's
           Battery shortcut (ACTION_BATTERY) and the shade's Manage button (ACTION_NOTIFICATIONS).
           External android.settings.*

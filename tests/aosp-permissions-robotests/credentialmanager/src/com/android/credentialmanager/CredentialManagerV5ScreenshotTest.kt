@@ -47,18 +47,18 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w424dp-h933dp-xxhdpi")
 class CredentialManagerV5ScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private val outDir: File
         get() = File(
-            RamsScreenshotRule.resolveOutputDir(),
+            VibeScreenshotRule.resolveOutputDir(),
             "v36-aosp-permissions/credentialmanager"
         ).apply { mkdirs() }
 

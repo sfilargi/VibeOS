@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Host Robolectric SQLite FTS4, GPS privacy, pack import, and Native Graphics (RNG)
-// screenshot tests for RamsMaps (OnePlus 15R macan: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
+// screenshot tests for VibeMaps (OnePlus 15R macan: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
 android_app {
-    name: "RamsMapsRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeMapsRoboApp",
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsMapsLib",
+        "VibeDesignSystem",
+        "VibeMapsLib",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -27,13 +27,13 @@ android_app {
 }
 
 android_robolectric_test {
-    name: "RamsMapsRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeMapsRoboTests",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsMapsLib",
-        "RamsScreenshotRuleLib",
+        "VibeDesignSystem",
+        "VibeMapsLib",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -46,6 +46,6 @@ android_robolectric_test {
         "android.test.mock.stubs.system",
     ],
     java_resource_dirs: ["config"],
-    instrumentation_for: "RamsMapsRoboApp",
+    instrumentation_for: "VibeMapsRoboApp",
     strict_mode: false,
 }

@@ -1,19 +1,19 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Runs RamsKeyboardRoboTests on the host using Robolectric Native Graphics (SDK 36).
+# Runs VibeKeyboardRoboTests on the host using Robolectric Native Graphics (SDK 36).
 # Build first with:
 #   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug \
-#     ./vos build RamsKeyboardRoboTests
+#     ./vos build VibeKeyboardRoboTests
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../../../../.." && pwd)
-tc="$top/out/host/linux-x86/testcases/RamsKeyboardRoboTests"
+tc="$top/out/host/linux-x86/testcases/VibeKeyboardRoboTests"
 android_all=$(ls "$top/out/host/linux-x86/testcases/android-all"/android-all-16-robolectric-*.jar 2>/dev/null | head -n 1 || true)
 
-if [ ! -f "$tc/RamsKeyboardRoboTests.jar" ] || [ -z "$android_all" ]; then
-  echo "RamsKeyboardRoboTests is not built yet. Run:" >&2
-  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug ./vos build RamsKeyboardRoboTests" >&2
+if [ ! -f "$tc/VibeKeyboardRoboTests.jar" ] || [ -z "$android_all" ]; then
+  echo "VibeKeyboardRoboTests is not built yet. Run:" >&2
+  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug ./vos build VibeKeyboardRoboTests" >&2
   exit 1
 fi
 
@@ -24,8 +24,8 @@ if [ "$#" -gt 0 ]; then
   test_classes=("$@")
 else
   test_classes=(
-    org.vibeos.keyboard.RamsKeyboardScreenshotTest
-    org.vibeos.keyboard.RamsKeyboardHitboxTest
+    org.vibeos.keyboard.VibeKeyboardScreenshotTest
+    org.vibeos.keyboard.VibeKeyboardHitboxTest
   )
 fi
 
@@ -37,8 +37,8 @@ exec "$jdk" \
   -Drobolectric.offline=true \
   -Drobolectric.dependency.dir=../android-all \
   -Dnet.bytebuddy.experimental=true \
-  -Drams.screenshot.outputDir="$top/out/host/linux-x86/rams-screenshots/keyboard" \
-  ${RAMS_SCREENSHOT_JVM_OPTS:-} \
+  -Dvibe.screenshot.outputDir="$top/out/host/linux-x86/vibe-screenshots/keyboard" \
+  ${VIBE_SCREENSHOT_JVM_OPTS:-} \
   --enable-native-access=ALL-UNNAMED \
   --add-modules=jdk.compiler \
   --add-opens=java.base/jdk.internal.ref=ALL-UNNAMED \
@@ -56,6 +56,6 @@ exec "$jdk" \
   --add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED \
-  -cp "RamsKeyboardRoboTests.jar:$android_all" \
+  -cp "VibeKeyboardRoboTests.jar:$android_all" \
   org.junit.runner.JUnitCore \
   "${test_classes[@]}"

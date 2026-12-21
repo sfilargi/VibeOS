@@ -53,7 +53,7 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
- * Shared VibeOS v5 building blocks for RamsSettings screens, ported from
+ * Shared VibeOS v5 building blocks for VibeSettings screens, ported from
  * handover `SettingsAParts.kt` and `SettingsBParts.kt`.
  */
 

@@ -1,8 +1,8 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// VibeOSRamsTelecomRes: static product RRO for com.android.server.telecom.resources.
-// Pins Telecom's system InCallService and dialer activity classes to RamsPhone
+// VibeOSTelecomRes: static product RRO for com.android.server.telecom.resources.
+// Pins Telecom's system InCallService and dialer activity classes to VibePhone
 // so emergency calls, mid-call crash recovery, and launchSystemDialer() bind
 // directly to org.vibeos.phone.
 
@@ -11,7 +11,7 @@ package {
 }
 
 runtime_resource_overlay {
-    name: "VibeOSRamsTelecomRes",
+    name: "VibeOSTelecomRes",
     product_specific: true,
     certificate: "platform",
 }

@@ -298,7 +298,7 @@ interface EditPort {
 
 /**
  * Minimal facade over [android.view.inputmethod.InputConnection] so [ComposingController]
- * executes identically in production [RamsImeService] and in pure-JVM host tests.
+ * executes identically in production [VibeImeService] and in pure-JVM host tests.
  */
 interface InputPort {
     fun commitText(text: CharSequence, newCursorPosition: Int)

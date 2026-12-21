@@ -91,7 +91,7 @@ import kotlin.math.roundToInt
  * - `SetFingerprintSettingsScreen` (`FingerprintSettings`)
  * - `SetFingerprintEnrollScreen` (`FingerprintEnrollIntroduction` / `FindSensor` / `Enrolling` / `Finish`)
  *
- * Built strictly from existing VibeOS v5 components (`RamsDesignSystem` / `SettingsV5Parts`),
+ * Built strictly from existing VibeOS v5 components (`VibeDesignSystem` / `SettingsV5Parts`),
  * zero Material components, zero fake/embedded keyboards (uses system IME `BasicTextField`
  * with `imePadding()`).
  */

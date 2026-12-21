@@ -71,9 +71,9 @@ interface FallbackRecentsHostCallbacks {
 }
 
 /**
- * Process-wide QuickStep & Recents coordinator for RamsLauncher.
+ * Process-wide QuickStep & Recents coordinator for VibeLauncher.
  *
- * Bridges [RamsTouchInteractionService] (SystemUI `ILauncherProxy` + `InputMonitorCompat`),
+ * Bridges [VibeTouchInteractionService] (SystemUI `ILauncherProxy` + `InputMonitorCompat`),
  * WM Shell (`IRecentTasks` / `IRecentsAnimationRunner` / `IRecentsAnimationController`),
  * [MainActivity] (unified Home + Recents), and [RecentsActivity] (3rd-party launcher fallback).
  */
@@ -208,7 +208,7 @@ class QuickStepController private constructor(private val appContext: Context) {
         }
     }
 
-    /** Handles bottom-edge MotionEvents delivered by [RamsTouchInteractionService]'s InputMonitor. */
+    /** Handles bottom-edge MotionEvents delivered by [VibeTouchInteractionService]'s InputMonitor. */
     fun onInputEvent(event: MotionEvent) {
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
@@ -406,7 +406,7 @@ class QuickStepController private constructor(private val appContext: Context) {
     }
 
     fun dump(pw: PrintWriter) {
-        pw.println("RamsLauncher QuickStepController:")
+        pw.println("VibeLauncher QuickStepController:")
         pw.println("  package=${appContext.packageName}")
         pw.println("  defaultHome=${isOwnPackageDefaultHome()}")
         pw.println("  navBarMode=$navBarMode")
@@ -1206,7 +1206,7 @@ class QuickStepController private constructor(private val appContext: Context) {
     }
 
     companion object {
-        private const val TAG = "RamsQuickStep"
+        private const val TAG = "VibeQuickStep"
         private const val CLOSE_SYSTEM_WINDOWS_RECENTS = "recentapps"
         private const val MIN_BOTTOM_GESTURE_HEIGHT_DP = 32f
         private const val DEFAULT_DISPLAY_CORNER_RADIUS_DP = 24f

@@ -7,7 +7,7 @@ package org.vibeos.mail
 /**
  * Clean-room HTML email sanitizer and remote-image detector.
  *
- * RamsMail renders email plain-text-first with zero WebView execution and zero
+ * VibeMail renders email plain-text-first with zero WebView execution and zero
  * automatic network requests. When an email contains HTML, this engine:
  *  1. Detects external `http://` and `https://` image URLs (tracking pixels,
  *     remote `<img>` tags, CSS `url(...)`, `<input type="image">`) without ever

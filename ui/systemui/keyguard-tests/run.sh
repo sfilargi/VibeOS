@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsLockscreenLogic (Direct Boot / privacy gating,
+# Pure-JVM host unit tests for VibeLockscreenLogic (Direct Boot / privacy gating,
 # Ledger count sentences, UDFPS geometry & non-overlap math, swipe-up unlock).
 set -euo pipefail
 
@@ -22,10 +22,10 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     -jvm-target 21 \
     -cp "$runtime_cp" \
     -d "$out/classes" \
-    "$top/vendor/vibeos/ui/design/src/org/vibeos/rams/design/Spec.kt" \
-    "$here/../src/org/vibeos/rams/systemui/keyguard/RamsLockscreenLogic.kt" \
+    "$top/vendor/vibeos/ui/design/src/org/vibeos/design/Spec.kt" \
+    "$here/../src/org/vibeos/systemui/keyguard/VibeLockscreenLogic.kt" \
     $(find "$here/src" -name '*.kt' | sort)
 
 "$jdk/java" -cp "$out/classes:$runtime_cp" \
     org.junit.runner.JUnitCore \
-    org.vibeos.rams.systemui.keyguard.RamsLockscreenLogicTest
+    org.vibeos.systemui.keyguard.VibeLockscreenLogicTest

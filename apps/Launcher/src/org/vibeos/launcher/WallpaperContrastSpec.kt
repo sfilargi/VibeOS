@@ -4,13 +4,13 @@
  */
 package org.vibeos.launcher
 
-import org.vibeos.rams.design.RamsWallpaperContrastSpec
-import org.vibeos.rams.design.WallpaperTextPaletteSpec
+import org.vibeos.design.VibeWallpaperContrastSpec
+import org.vibeos.design.WallpaperTextPaletteSpec
 
 /**
  * Pure-JVM specification for wallpaper-hint text contrast and priority-ordered system bar
- * appearance on Home and Recents. Delegates shared palette tokens to [RamsWallpaperContrastSpec]
- * in `RamsDesignSystem` so Home, Recents, Lockscreen, and StatusLine stay identical.
+ * appearance on Home and Recents. Delegates shared palette tokens to [VibeWallpaperContrastSpec]
+ * in `VibeDesignSystem` so Home, Recents, Lockscreen, and StatusLine stay identical.
  *
  * References:
  *  - AOSP Launcher3: `Themes.java:45-60`, `SystemUiController.java:31-107`,
@@ -21,10 +21,10 @@ import org.vibeos.rams.design.WallpaperTextPaletteSpec
 object WallpaperContrastSpec {
 
     /** Mirrors `android.app.WallpaperColors.HINT_SUPPORTS_DARK_TEXT` (1 << 0). */
-    const val HINT_SUPPORTS_DARK_TEXT: Int = RamsWallpaperContrastSpec.HINT_SUPPORTS_DARK_TEXT
+    const val HINT_SUPPORTS_DARK_TEXT: Int = VibeWallpaperContrastSpec.HINT_SUPPORTS_DARK_TEXT
 
     /** Mirrors `android.app.WallpaperColors.HINT_SUPPORTS_DARK_THEME` (1 << 1). */
-    const val HINT_SUPPORTS_DARK_THEME: Int = RamsWallpaperContrastSpec.HINT_SUPPORTS_DARK_THEME
+    const val HINT_SUPPORTS_DARK_THEME: Int = VibeWallpaperContrastSpec.HINT_SUPPORTS_DARK_THEME
 
     /**
      * VibeOS v5 Recents overview scrim over wallpaper (30% pure black `#000000`, matching
@@ -33,22 +33,22 @@ object WallpaperContrastSpec {
     const val RECENTS_SCRIM_ARGB: Long = 0x4D000000L
 
     /** Shadow blur radius in dp for light text over dark wallpapers (`styles.xml:402`). */
-    const val TEXT_SHADOW_BLUR_DP: Float = RamsWallpaperContrastSpec.TEXT_SHADOW_BLUR_DP
+    const val TEXT_SHADOW_BLUR_DP: Float = VibeWallpaperContrastSpec.TEXT_SHADOW_BLUR_DP
 
     /** Shadow vertical offset in dp for light text over dark wallpapers (`styles.xml:406`). */
-    const val TEXT_SHADOW_OFFSET_Y_DP: Float = RamsWallpaperContrastSpec.TEXT_SHADOW_OFFSET_Y_DP
+    const val TEXT_SHADOW_OFFSET_Y_DP: Float = VibeWallpaperContrastSpec.TEXT_SHADOW_OFFSET_Y_DP
 
     /** Returns true when the wallpaper color hints allow dark text and dark system bar icons. */
     fun supportsDarkText(colorHints: Int): Boolean =
-        RamsWallpaperContrastSpec.supportsDarkText(colorHints)
+        VibeWallpaperContrastSpec.supportsDarkText(colorHints)
 
     /** Resolves exact ARGB foreground/divider/shadow tokens for Home and Recents over wallpaper. */
     fun paletteFor(supportsDarkText: Boolean): WallpaperTextPaletteSpec =
-        RamsWallpaperContrastSpec.paletteFor(supportsDarkText)
+        VibeWallpaperContrastSpec.paletteFor(supportsDarkText)
 
-    val LIGHT_TEXT_PALETTE: WallpaperTextPaletteSpec = RamsWallpaperContrastSpec.LIGHT_TEXT_PALETTE
+    val LIGHT_TEXT_PALETTE: WallpaperTextPaletteSpec = VibeWallpaperContrastSpec.LIGHT_TEXT_PALETTE
 
-    val DARK_TEXT_PALETTE: WallpaperTextPaletteSpec = RamsWallpaperContrastSpec.DARK_TEXT_PALETTE
+    val DARK_TEXT_PALETTE: WallpaperTextPaletteSpec = VibeWallpaperContrastSpec.DARK_TEXT_PALETTE
 }
 
 /** Resolved effective system bar icon light/dark appearance. */

@@ -81,12 +81,12 @@ data class VCardExportResult(
  * Streaming vCard import/export engine backed by AOSP's `com.android.vcard`
  * (`frameworks/opt/vcard`), extended with full iPhone / iCloud vCard 3.0 compatibility.
  *
- * All imported contacts are written into RamsPeople's local device account
+ * All imported contacts are written into VibePeople's local device account
  * (`ACCOUNT_NAME = null`, `ACCOUNT_TYPE = null`) in Binder-safe batched
  * `ContactsContract` transactions without silently merging duplicates.
  */
 object VCardEngine {
-    private const val TAG = "RamsPeopleVCard"
+    private const val TAG = "VibePeopleVCard"
 
     /** Stay safely below ContactsProvider's 500-op per-batch ceiling. */
     const val MAX_BATCH_OPS = 400
@@ -498,7 +498,7 @@ object VCardEngine {
             if (!entry.isIgnorable) {
                 entry.constructInsertOperations(resolver, targetOps)
             } else {
-                // Local/device account (null name/type) matching RamsPeople's AndroidPeopleRepository.
+                // Local/device account (null name/type) matching VibePeople's AndroidPeopleRepository.
                 targetOps.add(
                     ContentProviderOperation.newInsert(RawContacts.CONTENT_URI)
                         .withValue(RawContacts.ACCOUNT_NAME, null)

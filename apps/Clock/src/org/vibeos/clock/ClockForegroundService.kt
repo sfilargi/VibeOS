@@ -18,7 +18,7 @@ import java.time.ZoneId
 /**
  * Direct Boot aware foreground service that keeps the process alive while a Timer or Stopwatch
  * is actively running. Its ongoing foreground notification is suppressed from Ledger by
- * `RamsLedgerLib`.
+ * `VibeLedgerLib`.
  */
 class ClockForegroundService : Service() {
 
@@ -94,22 +94,29 @@ class ClockForegroundService : Service() {
     }
 
     private fun ensureChannel() {
-        val nm = getSystemService(NotificationManager::class.java) ?: return
-        val channel = NotificationChannel(
-            CHANNEL_ONGOING,
-            "Timer and stopwatch",
-            NotificationManager.IMPORTANCE_LOW,
-        ).apply {
-            setSound(null, null)
-            enableVibration(false)
-        }
-        nm.createNotificationChannel(channel)
+        ensureChannel(this)
     }
 
     companion object {
-        private const val CHANNEL_ONGOING = "rams_clock_ongoing"
+        const val CHANNEL_ONGOING = "vibe_clock_ongoing"
+        // Legacy r36 channel ID migrated once (preserving user choices) and deleted.
+        const val LEGACY_CHANNEL_ONGOING = "rams_clock_ongoing"
         private const val NOTIF_ID_ONGOING = 2002
         private const val REQ_OPEN = 2020
+
+        fun ensureChannel(context: Context) {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            org.vibeos.design.StorageMigrations.migrateNotificationChannel(
+                nm = nm,
+                oldId = LEGACY_CHANNEL_ONGOING,
+                newId = CHANNEL_ONGOING,
+                name = "Timer and stopwatch",
+                defaultImportance = NotificationManager.IMPORTANCE_LOW,
+            ) {
+                setSound(null, null)
+                enableVibration(false)
+            }
+        }
 
         fun sync(context: Context, storage: ClockStorage) {
             val active = storage.loadTimer() is TimerState.Running ||

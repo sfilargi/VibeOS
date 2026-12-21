@@ -7,7 +7,7 @@ package {
 
 android_app {
     name: "PrivateSpaceV5RoboApp",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
         "PrivateSpaceLibrary",
@@ -24,7 +24,7 @@ android_app {
 
 android_robolectric_test {
     name: "PrivateSpaceV5RoboTests",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
         "PrivateSpaceLibrary",

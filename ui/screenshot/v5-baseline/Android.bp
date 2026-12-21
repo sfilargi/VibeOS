@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Host/test-only VibeOS v5 104-screen handover baseline capture suite.
-// Never added to rams.mk or shipped in system images.
+// Never added to vibe.mk or shipped in system images.
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
@@ -10,11 +10,11 @@ package {
 
 android_library {
     name: "VibeV5BaselineCatalog",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     srcs: ["catalog/src/**/*.kt"],
     manifest: "catalog/AndroidManifest.xml",
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
     ],
     sdk_version: "current",
     min_sdk_version: "35",
@@ -22,10 +22,10 @@ android_library {
 
 android_app {
     name: "VibeV5BaselineStubApp",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "VibeV5BaselineCatalog",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
@@ -40,12 +40,12 @@ android_app {
 
 android_robolectric_test {
     name: "VibeV5BaselineRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "VibeV5BaselineCatalog",
-        "RamsScreenshotRuleLib",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",

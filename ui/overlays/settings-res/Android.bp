@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// VibeOSRamsSettingsRes: static product RRO for com.android.settings.
+// VibeOSSettingsRes: static product RRO for com.android.settings.
 // Styles AOSP Settings fallback deep-link, SPA (Compose), credential
 // (ChooseLockGeneric), and biometric (BiometricEnrollActivity) surfaces in the
 // VibeOS v5 dark palette across day and night modes with zero <style> overrides.
@@ -11,7 +11,7 @@ package {
 }
 
 runtime_resource_overlay {
-    name: "VibeOSRamsSettingsRes",
+    name: "VibeOSSettingsRes",
     product_specific: true,
     certificate: "platform",
 }
@@ -20,8 +20,8 @@ runtime_resource_overlay {
 // Overlays res/ directly on top of SpaLib's Material 3 resources to verify
 // SPA dark theme resolution and system-bar contrast in system light mode.
 android_app {
-    name: "VibeOSRamsSettingsResRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeOSSettingsResRoboApp",
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     resource_dirs: ["res"],
     static_libs: [
@@ -40,8 +40,8 @@ android_app {
 }
 
 android_robolectric_test {
-    name: "VibeOSRamsSettingsResRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeOSSettingsResRoboTests",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["robotests/src/**/*.kt"],
     static_libs: [
         "SpaLib",
@@ -59,6 +59,6 @@ android_robolectric_test {
         "android.test.mock.stubs.system",
     ],
     java_resource_dirs: ["robotests/config"],
-    instrumentation_for: "VibeOSRamsSettingsResRoboApp",
+    instrumentation_for: "VibeOSSettingsResRoboApp",
     strict_mode: false,
 }

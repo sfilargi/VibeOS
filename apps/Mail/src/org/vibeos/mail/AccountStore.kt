@@ -28,6 +28,13 @@ interface PasswordCipher {
 
     @Throws(IOException::class)
     fun decrypt(encoded: String, ivEncoded: String): String
+
+    /** Decrypts ciphertext wrapped under the legacy r36 KeyStore alias during OTA migration. */
+    @Throws(IOException::class)
+    fun decryptLegacy(encoded: String, ivEncoded: String): String = decrypt(encoded, ivEncoded)
+
+    /** Deletes the legacy r36 KeyStore alias once re-encryption has committed. */
+    fun deleteLegacyKey() = Unit
 }
 
 /**
@@ -37,7 +44,9 @@ interface PasswordCipher {
  */
 object AndroidKeyStorePasswordCipher : PasswordCipher {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-    private const val KEY_ALIAS = "rams_mail_account_key"
+    private const val KEY_ALIAS = "vibe_mail_account_key"
+    // Legacy r36 KeyStore alias read once during OTA re-encryption to KEY_ALIAS, then deleted.
+    private const val LEGACY_KEY_ALIAS = "rams_mail_account_key"
 
     @Throws(IOException::class)
     override fun encrypt(plain: String): Pair<String, String> = try {
@@ -53,8 +62,30 @@ object AndroidKeyStorePasswordCipher : PasswordCipher {
     }
 
     @Throws(IOException::class)
-    override fun decrypt(encoded: String, ivEncoded: String): String = try {
-        val key = getOrCreateKey()
+    override fun decrypt(encoded: String, ivEncoded: String): String =
+        decryptWithKey(getOrCreateKey(), encoded, ivEncoded)
+
+    @Throws(IOException::class)
+    override fun decryptLegacy(encoded: String, ivEncoded: String): String {
+        val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val legacyKey = ks.getKey(LEGACY_KEY_ALIAS, null) as? SecretKey
+            ?: throw IOException("Legacy mail account key not found.")
+        return decryptWithKey(legacyKey, encoded, ivEncoded)
+    }
+
+    override fun deleteLegacyKey() {
+        try {
+            val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            if (ks.containsAlias(LEGACY_KEY_ALIAS)) {
+                ks.deleteEntry(LEGACY_KEY_ALIAS)
+            }
+        } catch (_: Exception) {
+            // Best-effort cleanup of retired legacy key alias.
+        }
+    }
+
+    @Throws(IOException::class)
+    private fun decryptWithKey(key: SecretKey, encoded: String, ivEncoded: String): String = try {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         val iv = Base64.decode(ivEncoded, Base64.NO_WRAP)
         val ct = Base64.decode(encoded, Base64.NO_WRAP)
@@ -93,7 +124,71 @@ class AccountStore(
     private val cipher: PasswordCipher = AndroidKeyStorePasswordCipher,
 ) {
 
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext ?: context
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    init {
+        migrateLegacyAccountIfNeeded()
+    }
+
+    /**
+     * One-time, idempotent migration from legacy r36 SharedPreferences (`rams_mail_account`) and
+     * KeyStore alias (`rams_mail_account_key`) to `vibe_mail_account` / `vibe_mail_account_key`.
+     * Decrypts with the legacy key, re-encrypts with the new key, commits synchronously, and only
+     * then deletes the legacy preferences and legacy KeyStore entry.
+     */
+    private fun migrateLegacyAccountIfNeeded() {
+        val oldPrefs = appContext.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+        if (oldPrefs.all.isEmpty()) {
+            return
+        }
+        val alreadyMigrated = !prefs.getString(KEY_EMAIL, null).isNullOrBlank()
+        if (alreadyMigrated) {
+            oldPrefs.edit().clear().commit()
+            appContext.deleteSharedPreferences(LEGACY_PREFS_NAME)
+            cipher.deleteLegacyKey()
+            return
+        }
+        val oldEmail = oldPrefs.getString(KEY_EMAIL, null)?.trim().orEmpty()
+        val oldEnc = oldPrefs.getString(KEY_PASSWORD_ENC, null)
+        val oldIv = oldPrefs.getString(KEY_PASSWORD_IV, null)
+        if (oldEmail.isEmpty() || oldEnc.isNullOrEmpty() || oldIv.isNullOrEmpty()) {
+            oldPrefs.edit().clear().commit()
+            appContext.deleteSharedPreferences(LEGACY_PREFS_NAME)
+            cipher.deleteLegacyKey()
+            return
+        }
+        val (newEnc, newIv) = try {
+            val plain = cipher.decryptLegacy(oldEnc, oldIv)
+            cipher.encrypt(plain)
+        } catch (_: IOException) {
+            // Preserve legacy prefs and key if decryption/re-encryption fails.
+            return
+        }
+        val committed = prefs.edit().apply {
+            putString(KEY_EMAIL, oldEmail)
+            putString(KEY_DISPLAY_NAME, oldPrefs.getString(KEY_DISPLAY_NAME, "").orEmpty())
+            putString(KEY_USERNAME, oldPrefs.getString(KEY_USERNAME, "").orEmpty())
+            putString(KEY_PASSWORD_ENC, newEnc)
+            putString(KEY_PASSWORD_IV, newIv)
+            putString(KEY_IMAP_HOST, oldPrefs.getString(KEY_IMAP_HOST, "").orEmpty())
+            putInt(KEY_IMAP_PORT, oldPrefs.getInt(KEY_IMAP_PORT, 993))
+            putString(KEY_IMAP_TLS, TlsMode.fromStorage(oldPrefs.getString(KEY_IMAP_TLS, null)).name)
+            putString(KEY_SMTP_HOST, oldPrefs.getString(KEY_SMTP_HOST, "").orEmpty())
+            putInt(KEY_SMTP_PORT, oldPrefs.getInt(KEY_SMTP_PORT, 465))
+            putString(KEY_SMTP_TLS, TlsMode.fromStorage(oldPrefs.getString(KEY_SMTP_TLS, null)).name)
+            putString(KEY_INBOX_FOLDER, oldPrefs.getString(KEY_INBOX_FOLDER, "INBOX") ?: "INBOX")
+            putString(KEY_DRAFTS_FOLDER, oldPrefs.getString(KEY_DRAFTS_FOLDER, "Drafts") ?: "Drafts")
+            putString(KEY_SENT_FOLDER, oldPrefs.getString(KEY_SENT_FOLDER, "Sent") ?: "Sent")
+            putString(KEY_TRASH_FOLDER, oldPrefs.getString(KEY_TRASH_FOLDER, "Trash") ?: "Trash")
+            putString(KEY_ARCHIVE_FOLDER, oldPrefs.getString(KEY_ARCHIVE_FOLDER, "Archive") ?: "Archive")
+        }.commit()
+        if (committed) {
+            oldPrefs.edit().clear().commit()
+            appContext.deleteSharedPreferences(LEGACY_PREFS_NAME)
+            cipher.deleteLegacyKey()
+        }
+    }
 
     fun load(): MailAccount? {
         if (prefs.contains(LEGACY_KEY_PASSWORD_FALLBACK)) {
@@ -165,7 +260,9 @@ class AccountStore(
     }
 
     companion object {
-        const val PREFS_NAME = "rams_mail_account"
+        const val PREFS_NAME = "vibe_mail_account"
+        // Legacy r36 SharedPreferences name migrated once (with KeyStore re-encryption) to PREFS_NAME.
+        const val LEGACY_PREFS_NAME = "rams_mail_account"
         const val LEGACY_KEY_PASSWORD_FALLBACK = "password_fb"
 
         private const val KEY_EMAIL = "email"

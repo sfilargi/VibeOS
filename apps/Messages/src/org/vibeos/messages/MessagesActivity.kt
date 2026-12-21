@@ -42,7 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
 
-/** Navigation destinations within RamsMessages (VibeOS v5). */
+/** Navigation destinations within VibeMessages (VibeOS v5). */
 sealed interface MessagesRoute {
     data object List : MessagesRoute
     data class Conversation(val threadId: Long) : MessagesRoute
@@ -60,7 +60,7 @@ sealed interface MessagesRoute {
 }
 
 /**
- * Main RamsMessages activity hosting the VibeOS v5 messaging screens:
+ * Main VibeMessages activity hosting the VibeOS v5 messaging screens:
  * thread list, conversation transcript, attach sheet, details, new conversation,
  * search, archived, settings, notifications, spam/blocked, soft-deleted, and 2-step erase,
  * plus `ACTION_SEND` / `ACTION_SEND_MULTIPLE` sharing.
@@ -340,7 +340,7 @@ open class MessagesActivity : ComponentActivity() {
             }
         }
 
-        // 3. ACTION_SEND / ACTION_SEND_MULTIPLE from RamsPhotos, RamsFiles, or Browser
+        // 3. ACTION_SEND / ACTION_SEND_MULTIPLE from VibePhotos, VibeFiles, or Browser
         if (action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE) {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
             if (!sharedText.isNullOrEmpty()) {
@@ -1076,7 +1076,7 @@ open class MessagesActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val TAG = "RamsMessages"
+        private const val TAG = "VibeMessages"
         private const val OBSERVER_DEBOUNCE_MILLIS = 100L
         /** AOSP Messaging SnackBar.java:37 LONG_DURATION_IN_MS: Undo stays 5 s after a swipe. */
         private const val ARCHIVE_UNDO_MS = 5000L

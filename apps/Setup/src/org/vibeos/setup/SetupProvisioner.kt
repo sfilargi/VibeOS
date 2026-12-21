@@ -18,16 +18,16 @@ import android.view.inputmethod.InputMethodManager
 import com.android.internal.app.LocalePicker
 
 /**
- * Core provisioning, locale/IME, and intent-routing logic for RamsSetup.
+ * Core provisioning, locale/IME, and intent-routing logic for VibeSetup.
  *
  * Kept decoupled from Compose so host Robolectric tests exercise the exact production
  * provisioning completion, OTA already-provisioned guard, and keyboard configuration paths.
  */
 object SetupProvisioner {
 
-    private const val TAG = "RamsSetup"
+    private const val TAG = "VibeSetup"
 
-    const val RAMS_IME_ID = "org.vibeos.keyboard/.RamsImeService"
+    const val VIBE_IME_ID = "org.vibeos.keyboard/.VibeImeService"
     const val OPENEUICC_PACKAGE = "im.angry.openeuicc"
 
     private const val ACTION_MANAGE_ESIM =
@@ -65,7 +65,7 @@ object SetupProvisioner {
         )
     }
 
-    /** Builds the HOME intent that lands directly in RamsLauncher once Setup is disabled. */
+    /** Builds the HOME intent that lands directly in VibeLauncher once Setup is disabled. */
     fun buildHomeIntent(): Intent = Intent(Intent.ACTION_MAIN).apply {
         addCategory(Intent.CATEGORY_HOME)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -73,7 +73,7 @@ object SetupProvisioner {
 
     /**
      * Disables [SetupActivity] and [SetupOtaCleanupReceiver] when the device and user are already
-     * provisioned (e.g. after an OTA upgrade where HOME is already held by RamsLauncher so
+     * provisioned (e.g. after an OTA upgrade where HOME is already held by VibeLauncher so
      * [SetupActivity] never launches at boot).
      */
     fun disableIfAlreadyProvisioned(
@@ -86,13 +86,13 @@ object SetupProvisioner {
         }
         disableSetupComponent(context, activityClass)
         disableSetupComponent(context, receiverClass)
-        Log.i(TAG, "OTA/boot cleanup: disabled RamsSetup components for already-provisioned user")
+        Log.i(TAG, "OTA/boot cleanup: disabled VibeSetup components for already-provisioned user")
         return true
     }
 
     /**
      * Finalizes first-boot provisioning: writes DEVICE_PROVISIONED=1 and USER_SETUP_COMPLETE=1,
-     * disables SetupActivity without killing the process, and launches HOME (RamsLauncher).
+     * disables SetupActivity without killing the process, and launches HOME (VibeLauncher).
      */
     fun completeSetup(
         context: Context,
@@ -110,7 +110,7 @@ object SetupProvisioner {
     }
 
     /**
-     * Applies the chosen system locale and ensures RamsKeyboard is enabled as the default IME
+     * Applies the chosen system locale and ensures VibeKeyboard is enabled as the default IME
      * with its matching en_US / el_GR subtype selected when available.
      */
     fun applyLanguageAndKeyboard(context: Context, language: SetupLanguage): Result<Unit> {
@@ -119,7 +119,7 @@ object SetupProvisioner {
         }.onFailure { err ->
             Log.e(TAG, "Locale update failed for ${language.locale}", err)
         }
-        val imeResult = ensureRamsKeyboardDefault(context, language)
+        val imeResult = ensureVibeKeyboardDefault(context, language)
         return when {
             localeResult.isFailure -> localeResult
             imeResult.isFailure -> imeResult
@@ -128,17 +128,17 @@ object SetupProvisioner {
     }
 
     /**
-     * Ensures [RAMS_IME_ID] is present in `enabled_input_methods` and selected as
+     * Ensures [VIBE_IME_ID] is present in `enabled_input_methods` and selected as
      * `default_input_method`, selecting the matching subtype hash when [InputMethodManager]
      * exposes it.
      */
-    fun ensureRamsKeyboardDefault(context: Context, language: SetupLanguage): Result<Unit> = runCatching {
+    fun ensureVibeKeyboardDefault(context: Context, language: SetupLanguage): Result<Unit> = runCatching {
         val resolver = context.contentResolver
         val existing = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_INPUT_METHODS)
             .orEmpty()
         val entries = existing.split(':').filter { it.isNotBlank() }.toMutableList()
-        if (entries.none { it == RAMS_IME_ID || it.startsWith("$RAMS_IME_ID;") }) {
-            entries.add(0, RAMS_IME_ID)
+        if (entries.none { it == VIBE_IME_ID || it.startsWith("$VIBE_IME_ID;") }) {
+            entries.add(0, VIBE_IME_ID)
         }
         val enabledOk = Settings.Secure.putString(
             resolver,
@@ -148,7 +148,7 @@ object SetupProvisioner {
         val defaultOk = Settings.Secure.putString(
             resolver,
             Settings.Secure.DEFAULT_INPUT_METHOD,
-            RAMS_IME_ID,
+            VIBE_IME_ID,
         )
         if (!enabledOk || !defaultOk) {
             throw IllegalStateException(
@@ -157,9 +157,9 @@ object SetupProvisioner {
         }
 
         val imm = context.getSystemService(InputMethodManager::class.java) ?: return@runCatching
-        val ramsInfo = imm.inputMethodList.firstOrNull { it.id == RAMS_IME_ID } ?: return@runCatching
-        for (i in 0 until ramsInfo.subtypeCount) {
-            val subtype = ramsInfo.getSubtypeAt(i)
+        val vibeInfo = imm.inputMethodList.firstOrNull { it.id == VIBE_IME_ID } ?: return@runCatching
+        for (i in 0 until vibeInfo.subtypeCount) {
+            val subtype = vibeInfo.getSubtypeAt(i)
             if (subtype.locale.equals(language.imeSubtypeLocale, ignoreCase = true)) {
                 val subtypeOk = Settings.Secure.putInt(
                     resolver,
@@ -208,7 +208,7 @@ object SetupProvisioner {
 
 /**
  * Direct-Boot-aware boot receiver that disables [SetupActivity] (and itself) on already-provisioned
- * OTA devices where ROLE_HOME is held by RamsLauncher and SetupActivity never launches.
+ * OTA devices where ROLE_HOME is held by VibeLauncher and SetupActivity never launches.
  */
 class SetupOtaCleanupReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {

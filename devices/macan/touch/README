@@ -260,7 +260,7 @@ VibeOS v5 UI (ScreenOffGesturesActivity & TouchModesActivity)
 =============================================================
 
 All user-visible screens in VibeOSMacanTouch are built with Jetpack Compose on the
-shared VibeOS v5 design system (`RamsDesignSystem`, `com.vibeos.ui.*`, zero Material,
+shared VibeOS v5 design system (`VibeDesignSystem`, `com.vibeos.ui.*`, zero Material,
 zero `Theme.SubSettingsBase` / `CollapsingToolbarBaseActivity` / `androidx.preference`).
 `Theme.VibeOSTouch` inherits `Theme.VibeOS` (`#000000` black background, `#F4ECDB` cream
 content, `#F26B1F` orange live/active accent, Inter 4.1 ExtraLight/Light typography).

@@ -32,8 +32,8 @@ class PermissionControllerV5ScreenshotTest {
 
     private val outDir: File
         get() {
-            val base = System.getProperty("rams.screenshot.outputDir")
-                ?: "/src/out/host/linux-x86/rams-screenshots"
+            val base = System.getProperty("vibe.screenshot.outputDir")
+                ?: "/src/out/host/linux-x86/vibe-screenshots"
             return File(base, "v36-aosp-permissions/permissioncontroller").apply { mkdirs() }
         }
 
@@ -58,7 +58,7 @@ class PermissionControllerV5ScreenshotTest {
         val inflater = LayoutInflater.from(activity)
 
         // 1. Runtime location grant dialog (Precise / Approximate + One-time + Refuse / While using)
-        val locView = inflater.inflate(R.layout.grant_permissions_rams, null)
+        val locView = inflater.inflate(R.layout.grant_permissions_vibe, null)
         locView.findViewById<TextView>(R.id.permission_message).text =
             "Maps asks to reach Location."
         locView.findViewById<View>(R.id.permission_location_accuracy).visibility = View.VISIBLE
@@ -66,7 +66,7 @@ class PermissionControllerV5ScreenshotTest {
             View.VISIBLE
         locView.findViewById<RadioButton>(R.id.permission_location_accuracy_radio_fine).isChecked =
             true
-        locView.findViewById<View>(R.id.rams_secondary_allow_row).visibility = View.VISIBLE
+        locView.findViewById<View>(R.id.vibe_secondary_allow_row).visibility = View.VISIBLE
         locView.findViewById<View>(R.id.permission_allow_one_time_button).visibility = View.VISIBLE
         locView.findViewById<View>(R.id.permission_deny_button).visibility = View.VISIBLE
         locView.findViewById<View>(R.id.permission_allow_foreground_only_button).visibility =
@@ -74,7 +74,7 @@ class PermissionControllerV5ScreenshotTest {
         renderAndSave("01_grant_location_precision", locView)
 
         // 2. Runtime notification grant dialog (AOSP wording)
-        val notifView = inflater.inflate(R.layout.grant_permissions_rams, null)
+        val notifView = inflater.inflate(R.layout.grant_permissions_vibe, null)
         notifView.findViewById<TextView>(R.id.permission_message).text =
             "Allow Mail to send you notifications?"
         notifView.findViewById<View>(R.id.permission_deny_button).visibility = View.VISIBLE

@@ -6,7 +6,7 @@
 # (rrsync -wo -no-del into files/: it can add files, nothing else).
 #   1. every file but index.json, renamed into place only once complete
 #   2. each re-downloaded over HTTPS and checked against SHA256SUMS
-#   3. index.json (RamsMaps reads it to find packs), then SHA256SUMS, each checked
+#   3. index.json (VibeMaps reads it to find packs), then SHA256SUMS, each checked
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")")
 URL=https://apk.lan.stavros.fi/vibeos/maps

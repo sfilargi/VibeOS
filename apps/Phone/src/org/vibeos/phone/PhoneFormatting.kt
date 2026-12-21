@@ -12,7 +12,7 @@ import java.util.Locale
 
 /**
  * Pure-JVM formatting, grouping, number normalization, and British-English wording helpers for
- * RamsPhone. Zero Android dependencies so host unit tests exercise the exact production logic.
+ * VibePhone. Zero Android dependencies so host unit tests exercise the exact production logic.
  */
 object PhoneFormatting {
     private const val SEP = "  \u00B7  "
@@ -43,7 +43,7 @@ object PhoneFormatting {
         return raw.trim()
     }
 
-    /** Formats a duration in seconds into RamsOS plain words ("1 min", "12 min", "1 h 5 min"). */
+    /** Formats a duration in seconds into VibeOS plain words ("1 min", "12 min", "1 h 5 min"). */
     fun formatDuration(seconds: Long): String {
         if (seconds <= 0L) return ""
         if (seconds < 60L) return "$seconds s"

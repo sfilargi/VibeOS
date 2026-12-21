@@ -57,10 +57,10 @@ import org.vibeos.launcher.workspace.WorkspaceGridEngine
 import org.vibeos.launcher.workspace.WorkspaceHomeScreen
 import org.vibeos.launcher.workspace.WorkspaceItem
 import org.vibeos.launcher.workspace.WorkspaceState
-import org.vibeos.rams.design.DrawerState
+import org.vibeos.design.DrawerState
 
 /**
- * Root layer coordinator for VibeOS v5.1 `RamsLauncher`:
+ * Root layer coordinator for VibeOS v5.1 `VibeLauncher`:
  * - Base layer: free-placement multi-page [WorkspaceHomeScreen] with fixed bottom dock and
  *   floating bottom search bar.
  * - Upward sheet: v5 [AllAppsDrawer] opened by swiping up on Home or via `ACTION_ALL_APPS`,

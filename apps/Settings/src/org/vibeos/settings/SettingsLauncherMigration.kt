@@ -15,14 +15,14 @@ import android.util.Log
 
 /**
  * Executes the gated one-time per-user migration hiding AOSP `com.android.settings/.Settings`
- * (the `CATEGORY_LAUNCHER` activity-alias only) so `All apps` shows only RamsSettings while
+ * (the `CATEGORY_LAUNCHER` activity-alias only) so `All apps` shows only VibeSettings while
  * preserving `com.android.settings/.homepage.SettingsHomepageActivity`, `.FallbackHome`,
  * Gatekeeper credential enrollment, and all 160+ external `android.settings.*` deep links.
  *
- * Never overrides a user's later manual re-enable (`vibeos_rams_settings_launcher_v1=1`).
+ * Never overrides a user's later manual re-enable (`vibeos_vibe_settings_launcher_v1=1`).
  */
 object SettingsLauncherMigration {
-    private const val TAG = "RamsSettingsMigration"
+    private const val TAG = "VibeSettingsMigration"
 
     val AOSP_LAUNCHER_COMPONENT = ComponentName(
         SettingsLauncherMigrationPolicy.AOSP_SETTINGS_PACKAGE,
@@ -31,13 +31,14 @@ object SettingsLauncherMigration {
 
     fun runIfNeeded(
         context: Context,
-        ramsUiEnabled: Boolean = SystemProperties.getBoolean(
-            SettingsLauncherMigrationPolicy.PROP_RAMS_UI,
+        vibeUiEnabled: Boolean = SystemProperties.getBoolean(
+            SettingsLauncherMigrationPolicy.PROP_VIBE_UI,
             false,
         ),
     ): SettingsLauncherMigrationPolicy.Action {
         val cr = context.contentResolver
         val pm = context.packageManager
+        migrateLegacyMarkerIfNeeded(cr)
         val markerSet = Settings.Secure.getInt(
             cr,
             SettingsLauncherMigrationPolicy.SECURE_MARKER_KEY,
@@ -56,7 +57,7 @@ object SettingsLauncherMigration {
         }
 
         val action = SettingsLauncherMigrationPolicy.decide(
-            ramsUiEnabled = ramsUiEnabled,
+            vibeUiEnabled = vibeUiEnabled,
             markerAlreadySet = markerSet,
             aospSettingsInstalled = aospInstalled,
             currentComponentState = currentState,
@@ -95,6 +96,40 @@ object SettingsLauncherMigration {
             }
         }
         return action
+    }
+
+    /**
+     * One-time, idempotent migration of the legacy r36 Settings.Secure marker
+     * (`vibeos_rams_settings_launcher_v1`) to `vibeos_vibe_settings_launcher_v1`.
+     * Copies the marker when the new key is unset and deletes the legacy key.
+     */
+    fun migrateLegacyMarkerIfNeeded(cr: android.content.ContentResolver): Boolean {
+        val legacy = try {
+            Settings.Secure.getString(cr, SettingsLauncherMigrationPolicy.LEGACY_SECURE_MARKER_KEY)
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        val current = try {
+            Settings.Secure.getString(cr, SettingsLauncherMigrationPolicy.SECURE_MARKER_KEY)
+        } catch (_: Exception) {
+            null
+        }
+        var migrated = false
+        if (current == null && legacy.isNotBlank()) {
+            try {
+                Settings.Secure.putString(cr, SettingsLauncherMigrationPolicy.SECURE_MARKER_KEY, legacy)
+                migrated = true
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to copy legacy launcher migration marker", e)
+                return false
+            }
+        }
+        try {
+            Settings.Secure.putString(cr, SettingsLauncherMigrationPolicy.LEGACY_SECURE_MARKER_KEY, null)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to delete legacy launcher migration marker", e)
+        }
+        return migrated
     }
 
     private fun isAospSettingsInstalled(pm: PackageManager): Boolean = try {

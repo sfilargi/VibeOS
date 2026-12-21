@@ -30,7 +30,7 @@ import com.vibeos.ui.components.VibeTextLine
 import com.vibeos.ui.components.cssBorderInset
 import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.theme.VibeTheme
-import org.vibeos.rams.design.ComposeViewOwner
+import org.vibeos.design.ComposeViewOwner
 
 /**
  * Top status capsule for a Plus key short tap, styled in VibeOS v5: `#000000` pill with a
@@ -160,7 +160,7 @@ fun PlusKeyHintOverlayPreview(
 
 /**
  * View factory for [HintOverlay] non-Activity `WindowManager` overlays, using [ComposeViewOwner]
- * (same lifecycle pattern as `RamsVolumeDialogViewFactory`).
+ * (same lifecycle pattern as `VibeVolumeDialogViewFactory`).
  */
 object PlusKeyHintViewFactory {
 

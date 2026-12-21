@@ -1,17 +1,17 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// VibeOSRamsDocumentsUIRes: static product RRO for com.android.documentsui.
+// VibeOSDocumentsUIRes: static product RRO for com.android.documentsui.
 // Hides DocumentsUI's launcher entry (is_launcher_enabled = false) and ViewDownloadsActivity
 // via DocumentsUI's PreBootReceiver while preserving SAF picker contracts
-// (ACTION_OPEN_DOCUMENT, CREATE_DOCUMENT, OPEN_DOCUMENT_TREE) in flat RamsOS Paper styling.
+// (ACTION_OPEN_DOCUMENT, CREATE_DOCUMENT, OPEN_DOCUMENT_TREE) in flat VibeOS Paper styling.
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
 runtime_resource_overlay {
-    name: "VibeOSRamsDocumentsUIRes",
+    name: "VibeOSDocumentsUIRes",
     product_specific: true,
     certificate: "platform",
 }

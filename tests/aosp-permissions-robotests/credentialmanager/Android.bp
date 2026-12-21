@@ -7,7 +7,7 @@ package {
 
 android_app {
     name: "CredentialManagerV5RoboApp",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
         "CredentialManager-handheld",
@@ -24,12 +24,12 @@ android_app {
 
 android_robolectric_test {
     name: "CredentialManagerV5RoboTests",
-    defaults: ["RamsCompose-defaults"],
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
         "CredentialManager-handheld",
         "CredentialManagerShared",
-        "RamsScreenshotRuleLib",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.material3_material3",
         "androidx.compose.material_material-icons-core",

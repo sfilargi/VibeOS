@@ -10,7 +10,7 @@ import android.database.Cursor
 import java.io.File
 
 /**
- * Persistent repository for RamsListen's podcast feeds, episodes, per-album `Play on`
+ * Persistent repository for VibeListen's podcast feeds, episodes, per-album `Play on`
  * preferences, and unified soft-`Deleted` / `Put back` / 2-step `Erase` lifecycle.
  */
 class ListenRepository(

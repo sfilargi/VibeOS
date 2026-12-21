@@ -34,7 +34,7 @@ import java.util.TimeZone
  *
  * On an OTA upgrade where the device is already provisioned (DEVICE_PROVISIONED=1 and
  * USER_SETUP_COMPLETE=1), SetupActivity immediately disables itself and hands off to
- * HOME (RamsLauncher) without flashing any setup UI.
+ * HOME (VibeLauncher) without flashing any setup UI.
  */
 class SetupActivity : ComponentActivity() {
 
@@ -44,7 +44,7 @@ class SetupActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         if (SetupProvisioner.isAlreadyProvisioned(contentResolver)) {
-            Log.i(TAG, "Device already provisioned; disabling RamsSetup and starting HOME")
+            Log.i(TAG, "Device already provisioned; disabling VibeSetup and starting HOME")
             SetupProvisioner.disableSetupComponent(this, SetupActivity::class.java)
             SetupProvisioner.disableSetupComponent(this, SetupOtaCleanupReceiver::class.java)
             startActivity(SetupProvisioner.buildHomeIntent())
@@ -334,7 +334,7 @@ class SetupActivity : ComponentActivity() {
     private fun navigateNext() {
         val next = when (uiState.step) {
             SetupStep.LANGUAGE -> {
-                val imeResult = SetupProvisioner.ensureRamsKeyboardDefault(this, uiState.language)
+                val imeResult = SetupProvisioner.ensureVibeKeyboardDefault(this, uiState.language)
                 if (imeResult.isFailure) {
                     uiState = uiState.copy(errorMessage = "Could not configure keyboard settings.")
                     return
@@ -388,6 +388,6 @@ class SetupActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val TAG = "RamsSetup"
+        private const val TAG = "VibeSetup"
     }
 }

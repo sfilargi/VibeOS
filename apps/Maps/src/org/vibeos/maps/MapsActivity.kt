@@ -58,7 +58,7 @@ private sealed interface MapsRoute {
 }
 
 /**
- * Production RamsMaps Activity (`org.vibeos.maps`).
+ * Production VibeMaps Activity (`org.vibeos.maps`).
  *
  * Strictly enforces:
  *  - "Your position" OFF by default; `LocationManager.GPS_PROVIDER` bound ONLY while
@@ -149,7 +149,7 @@ class MapsActivity : ComponentActivity() {
 
         setContent {
             VibeTheme {
-                RamsMapsApp()
+                VibeMapsApp()
             }
         }
     }
@@ -307,7 +307,7 @@ class MapsActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun RamsMapsApp() {
+    private fun VibeMapsApp() {
         val scope = rememberCoroutineScope()
         var searchQuery by remember { mutableStateOf("") }
         var savedPlaces by remember { mutableStateOf<List<MapPlace>>(emptyList()) }

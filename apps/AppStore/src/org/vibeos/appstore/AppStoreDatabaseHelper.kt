@@ -8,9 +8,10 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import org.vibeos.design.StorageMigrations
 
 /**
- * Device-Protected SQLite store for RamsAppStore:
+ * Device-Protected SQLite store for VibeAppStore:
  *  - `reach_policies`: per-package persisted reach choices (including Internet eBPF firewall
  *    deny rules that must be re-applied on `LOCKED_BOOT_COMPLETED`).
  *  - `deleted_apps`: soft-deleted user apps kept disabled with their APK + user data until
@@ -23,7 +24,7 @@ class AppStoreDatabaseHelper(
     context: Context,
     dbName: String = DB_NAME,
 ) : SQLiteOpenHelper(
-    context.createDeviceProtectedStorageContext(),
+    prepareDeContext(context, dbName),
     dbName,
     null,
     DB_VERSION,
@@ -385,8 +386,18 @@ class AppStoreDatabaseHelper(
     }
 
     companion object {
-        internal const val DB_NAME = "rams_appstore.db"
+        const val DB_NAME = "vibe_appstore.db"
+        // Legacy r36 DB name migrated once to DB_NAME before SQLiteOpenHelper opens it.
+        const val LEGACY_DB_NAME = "rams_appstore.db"
         internal const val DB_VERSION = 2
+
+        private fun prepareDeContext(context: Context, dbName: String): Context {
+            val deContext = context.createDeviceProtectedStorageContext()
+            if (dbName == DB_NAME) {
+                StorageMigrations.migrateSqliteDatabase(deContext, LEGACY_DB_NAME, DB_NAME)
+            }
+            return deContext
+        }
         private const val KEY_AUTOMATIC_UPDATES = "automatic_updates"
         private const val KEY_LAST_CHECKED_MS = "last_checked_ms"
         internal const val KEY_LEGACY_INDEX_TIMESTAMP = "index_timestamp"

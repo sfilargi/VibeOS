@@ -21,15 +21,18 @@ import org.vibeos.phone.lib.R
  *   heads-up banners are disabled (`def_heads_up_enabled = 0`).
  * - Ongoing calls post via `startForeground(..., FOREGROUND_SERVICE_TYPE_PHONE_CALL)` with
  *   `Notification.CallStyle.forOngoingCall` and `setWhen(connectTimeMillis)`, which feeds
- *   SystemUI's `OngoingCallInteractor` to display green `"On a call  MM:SS"` in `RamsStatusLine`
+ *   SystemUI's `OngoingCallInteractor` to display green `"On a call  MM:SS"` in `VibeStatusLine`
  *   whenever `InCallActivity` is closed (`isAppVisible == false`), while `LedgerClassifier`
  *   suppresses `CallStyle` notifications from Ledger.
  */
 object CallNotificationHelper {
     const val CALL_NOTIFICATION_ID = 4701
     const val WAITING_CALL_NOTIFICATION_ID = 4702
-    const val CHANNEL_INCOMING_CALL = "rams_phone_incoming_call"
-    const val CHANNEL_ONGOING_CALL = "rams_phone_ongoing_call"
+    const val CHANNEL_INCOMING_CALL = "vibe_phone_incoming_call"
+    // Legacy r36 channel IDs migrated once (preserving user choices) and deleted.
+    const val LEGACY_CHANNEL_INCOMING_CALL = "rams_phone_incoming_call"
+    const val CHANNEL_ONGOING_CALL = "vibe_phone_ongoing_call"
+    const val LEGACY_CHANNEL_ONGOING_CALL = "rams_phone_ongoing_call"
 
     const val ACTION_ANSWER = "org.vibeos.phone.incall.ACTION_ANSWER"
     const val ACTION_DECLINE = "org.vibeos.phone.incall.ACTION_DECLINE"
@@ -49,11 +52,13 @@ object CallNotificationHelper {
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        val incoming = NotificationChannel(
-            CHANNEL_INCOMING_CALL,
-            "Incoming calls",
-            NotificationManager.IMPORTANCE_HIGH,
-        ).apply {
+        org.vibeos.design.StorageMigrations.migrateNotificationChannel(
+            nm = nm,
+            oldId = LEGACY_CHANNEL_INCOMING_CALL,
+            newId = CHANNEL_INCOMING_CALL,
+            name = "Incoming calls",
+            defaultImportance = NotificationManager.IMPORTANCE_HIGH,
+        ) {
             description = "Full-screen presentation for incoming calls"
             // Telecom Ringer owns ringtone and vibration; channel stays silent to avoid double alerts.
             setSound(null, null)
@@ -62,19 +67,19 @@ object CallNotificationHelper {
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             setBypassDnd(true)
         }
-        val ongoing = NotificationChannel(
-            CHANNEL_ONGOING_CALL,
-            "Ongoing calls",
-            NotificationManager.IMPORTANCE_LOW,
-        ).apply {
+        org.vibeos.design.StorageMigrations.migrateNotificationChannel(
+            nm = nm,
+            oldId = LEGACY_CHANNEL_ONGOING_CALL,
+            newId = CHANNEL_ONGOING_CALL,
+            name = "Ongoing calls",
+            defaultImportance = NotificationManager.IMPORTANCE_LOW,
+        ) {
             description = "Active call status line bridge"
             setSound(null, null)
             enableVibration(false)
             enableLights(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
-        nm.createNotificationChannel(incoming)
-        nm.createNotificationChannel(ongoing)
     }
 
     fun buildCallNotification(context: Context, state: ActiveCallUiState): Notification {

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  System configuration for VibeOS system packages.
+
+  AOSP 17 sets config_stopSystemPackagesByDefault = true, which leaves newly
+  preinstalled system packages in FLAG_STOPPED until first launch. As VibeOS
+  system apps land in Phases 2-6 (Launcher, Keyboard, Clock, Calendar, Phone,
+  Messages, People, Settings, AppStore), add an
+  <initial-package-state package="..." stopped="false" /> entry here so
+  implicit broadcasts, alarms, and role handlers work from first boot.
+-->
+<config>
+    <!-- Phase 2: Launcher (ROLE_HOME) and Keyboard (IME) -->
+    <initial-package-state package="org.vibeos.launcher" stopped="false" />
+    <initial-package-state package="org.vibeos.keyboard" stopped="false" />
+    <!-- Phase 5: Clock (Direct Boot alarms) -->
+    <initial-package-state package="org.vibeos.clock" stopped="false" />
+    <!-- Phase 5: Calendar (EVENT_REMINDER broadcasts) -->
+    <initial-package-state package="org.vibeos.calendar" stopped="false" />
+    <!-- Phase 4: Messages (ROLE_SMS SMS_DELIVER / WAP_PUSH_DELIVER broadcasts) -->
+    <initial-package-state package="org.vibeos.messages" stopped="false" />
+    <!-- Phase 4: Settings (PRE_BOOT_COMPLETED launcher migration receiver) -->
+    <initial-package-state package="org.vibeos.settings" stopped="false" />
+    <!-- Phase 4: Phone (ROLE_DIALER Direct Boot InCallService) and People (ROLE_SYSTEM_CONTACTS) -->
+    <initial-package-state package="org.vibeos.phone" stopped="false" />
+    <initial-package-state package="org.vibeos.people" stopped="false" />
+    <!-- Phase 6: AppStore (Direct Boot eBPF firewall & nightly updates) -->
+    <initial-package-state package="org.vibeos.appstore" stopped="false" />
+    <!-- Phase 4: Setup (directBootAware OTA cleanup receiver disables SetupActivity) -->
+    <initial-package-state package="org.vibeos.setup" stopped="false" />
+</config>

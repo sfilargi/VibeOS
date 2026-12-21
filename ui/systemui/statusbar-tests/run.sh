@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsStatusLineLogic (condition table, 1.3x font-scale
+# Pure-JVM host unit tests for VibeStatusLineLogic (condition table, 1.3x font-scale
 # truncation, Lockscreen suppression, call duration formatting, cutout split math).
 set -euo pipefail
 
@@ -22,10 +22,10 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     -jvm-target 21 \
     -cp "$runtime_cp" \
     -d "$out/classes" \
-    "$top/vendor/vibeos/ui/design/src/org/vibeos/rams/design/Spec.kt" \
-    "$here/../src/org/vibeos/rams/systemui/statusbar/RamsStatusLineLogic.kt" \
+    "$top/vendor/vibeos/ui/design/src/org/vibeos/design/Spec.kt" \
+    "$here/../src/org/vibeos/systemui/statusbar/VibeStatusLineLogic.kt" \
     $(find "$here/src" -name '*.kt' | sort)
 
 "$jdk/java" -cp "$out/classes:$runtime_cp" \
     org.junit.runner.JUnitCore \
-    org.vibeos.rams.systemui.statusbar.RamsStatusLineLogicTest
+    org.vibeos.systemui.statusbar.VibeStatusLineLogicTest

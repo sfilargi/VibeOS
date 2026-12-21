@@ -15,7 +15,7 @@ import org.json.JSONObject
 import java.time.DayOfWeek
 
 /**
- * Device-Protected (Direct Boot safe) storage for RamsClock alarms, timer, and stopwatch.
+ * Device-Protected (Direct Boot safe) storage for VibeClock alarms, timer, and stopwatch.
  *
  * Always operates on [Context.createDeviceProtectedStorageContext] so alarms can be read,
  * rescheduled, snoozed, and dismissed before Credential-Encrypted (CE) storage is unlocked (BFU).
@@ -29,8 +29,14 @@ class ClockStorage private constructor(
     constructor(context: Context) : this(context, observePrefs = false)
 
     private val deContext: Context = context.createDeviceProtectedStorageContext()
-    internal val prefs: SharedPreferences =
+    internal val prefs: SharedPreferences = run {
+        org.vibeos.design.StorageMigrations.migrateSharedPreferences(
+            deContext,
+            LEGACY_PREFS_NAME,
+            PREFS_NAME,
+        )
         deContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
 
     private val _alarms = MutableStateFlow(loadAlarms())
     val alarms: StateFlow<List<Alarm>> = _alarms.asStateFlow()
@@ -419,7 +425,9 @@ class ClockStorage private constructor(
     }
 
     companion object {
-        const val PREFS_NAME = "rams_clock_de"
+        const val PREFS_NAME = "vibe_clock_de"
+        // Legacy r36 DE SharedPreferences name migrated once to PREFS_NAME on first start.
+        const val LEGACY_PREFS_NAME = "rams_clock_de"
         private const val KEY_ALARMS = "alarms_json"
         private const val KEY_NEXT_ID = "next_alarm_id"
         private const val KEY_TIMER_MODE = "timer_mode"

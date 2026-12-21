@@ -16,7 +16,7 @@ import java.util.Locale
  * executes this exact production logic directly on the host JVM.
  */
 
-/** Canonical RamsOS tool identities mapped to [org.vibeos.rams.design.Glyph] in Android code. */
+/** Canonical VibeOS tool identities mapped to [org.vibeos.design.Glyph] in Android code. */
 enum class KnownTool {
     Phone,
     Messages,
@@ -84,7 +84,7 @@ object LauncherCatalogSpec {
     const val WORK_PROFILE_PAUSED_WORD = "Work · Paused"
 
     /**
-     * Authoritative package-to-glyph mapping covering both RamsOS `org.vibeos.*` apps
+     * Authoritative package-to-glyph mapping covering both VibeOS `org.vibeos.*` apps
      * (Phases 4–6) and the stock AOSP / VibeOS packages installed today (Phase 2).
      * Any package not present in this map renders as [KnownTool.Monogram] (never vendor icons).
      */
@@ -133,7 +133,7 @@ object LauncherCatalogSpec {
         // Settings
         "org.vibeos.settings" to KnownTool.Settings,
         "com.android.settings" to KnownTool.Settings,
-        // App store (RamsAppStore + preinstalled F-Droid)
+        // App store (VibeAppStore + preinstalled F-Droid)
         "org.vibeos.appstore" to KnownTool.AppStore,
         "org.fdroid.fdroid" to KnownTool.AppStore,
     )
@@ -148,7 +148,7 @@ object LauncherCatalogSpec {
     )
 
     /**
-     * Resolves a package name to its RamsOS [KnownTool], or [KnownTool.Monogram] for 3rd-party apps.
+     * Resolves a package name to its VibeOS [KnownTool], or [KnownTool.Monogram] for 3rd-party apps.
      * Any package listed in [cameraPackages] (resolved dynamically via
      * `MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA`) maps to [KnownTool.Camera].
      */

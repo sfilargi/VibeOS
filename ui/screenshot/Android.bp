@@ -8,7 +8,7 @@
 // Note: intentionally links platform-screenshot-diff-core (MSSIMMatcher, PixelPerfectMatcher,
 // ViewCapture, HardwareRenderingRule) directly instead of ScreenshotComposeUtilsLib, because
 // ScreenshotComposeUtilsLib pulls in androidx.compose.material3_material3 and SystemUI-res
-// and wraps content in Material3 PlatformTheme/Surface, which violates RamsOS's zero-Material
+// and wraps content in Material3 PlatformTheme/Surface, which violates VibeOS's zero-Material
 // Paper-surface contract.
 
 package {
@@ -17,21 +17,21 @@ package {
 
 // Pure-Kotlin test/screenshot display profiles (macan reference + grizzly placeholder).
 java_library {
-    name: "RamsDisplayProfile",
-    srcs: ["src/org/vibeos/rams/screenshot/DisplayProfile.kt"],
+    name: "VibeDisplayProfile",
+    srcs: ["src/org/vibeos/screenshot/DisplayProfile.kt"],
     sdk_version: "current",
 }
 
-// Test-only catalog of all 165 non-study RamsOS storybook mockups
+// Test-only catalog of all 165 non-study VibeOS storybook mockups
 // (9 core Screens + 6 Four-Places screens + 150 app screens across 16 apps).
 android_library {
-    name: "RamsStorybookCatalog",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeStorybookCatalog",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["catalog/src/**/*.kt"],
     manifest: "catalog/AndroidManifest.xml",
     static_libs: [
-        "RamsDesignSystem",
-        "RamsDisplayProfile",
+        "VibeDesignSystem",
+        "VibeDisplayProfile",
     ],
     sdk_version: "current",
     min_sdk_version: "35",
@@ -39,15 +39,15 @@ android_library {
 
 // Reusable JUnit screenshot test rule for all VibeOS Robolectric screenshot suites.
 android_library {
-    name: "RamsScreenshotRuleLib",
-    defaults: ["RamsCompose-defaults"],
-    srcs: ["src/org/vibeos/rams/screenshot/RamsScreenshotRule.kt"],
+    name: "VibeScreenshotRuleLib",
+    defaults: ["VibeCompose-defaults"],
+    srcs: ["src/org/vibeos/screenshot/VibeScreenshotRule.kt"],
     manifest: "rule-manifest.xml",
     platform_apis: true,
     static_libs: [
-        "RamsDesignSystem",
-        "RamsDisplayProfile",
-        "RamsStorybookCatalog",
+        "VibeDesignSystem",
+        "VibeDisplayProfile",
+        "VibeStorybookCatalog",
         "platform-screenshot-diff-core",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
@@ -59,12 +59,12 @@ android_library {
 }
 
 android_app {
-    name: "RamsScreenshotStubApp",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeScreenshotStubApp",
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsStorybookCatalog",
+        "VibeDesignSystem",
+        "VibeStorybookCatalog",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -77,17 +77,17 @@ android_app {
 }
 
 android_robolectric_test {
-    name: "RamsDesignSystemRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeDesignSystemRoboTests",
+    defaults: ["VibeCompose-defaults"],
     srcs: [
-        "src/org/vibeos/rams/screenshot/DisplayProfileScreenshotTest.kt",
-        "src/org/vibeos/rams/screenshot/StorybookGoldenTest.kt",
-        "src/org/vibeos/rams/screenshot/FullStorybookRenderTest.kt",
+        "src/org/vibeos/screenshot/DisplayProfileScreenshotTest.kt",
+        "src/org/vibeos/screenshot/StorybookGoldenTest.kt",
+        "src/org/vibeos/screenshot/FullStorybookRenderTest.kt",
     ],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsStorybookCatalog",
-        "RamsScreenshotRuleLib",
+        "VibeDesignSystem",
+        "VibeStorybookCatalog",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -100,6 +100,6 @@ android_robolectric_test {
         "android.test.mock.stubs.system",
     ],
     java_resource_dirs: ["config"],
-    instrumentation_for: "RamsScreenshotStubApp",
+    instrumentation_for: "VibeScreenshotStubApp",
     strict_mode: false,
 }

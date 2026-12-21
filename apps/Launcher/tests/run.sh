@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsLauncher catalog mapping, monogram fallback,
+# Pure-JVM host unit tests for VibeLauncher catalog mapping, monogram fallback,
 # work-profile suffix, primary-tools persistence codec, and HOME intent layer reset.
 set -euo pipefail
 
@@ -22,7 +22,7 @@ runtime_cp="$kotlinc_lib/kotlin-stdlib.jar:$junit_cp"
     -jvm-target 21 \
     -cp "$runtime_cp" \
     -d "$out/classes" \
-    "$top/vendor/vibeos/ui/design/src/org/vibeos/rams/design/Spec.kt" \
+    "$top/vendor/vibeos/ui/design/src/org/vibeos/design/Spec.kt" \
     "$here/../src/org/vibeos/launcher/LauncherCatalogSpec.kt" \
     "$here/../src/org/vibeos/launcher/WallpaperContrastSpec.kt" \
     "$here/../src/org/vibeos/launcher/workspace/WorkspaceSpec.kt" \

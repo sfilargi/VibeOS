@@ -20,7 +20,7 @@ import android.telephony.TelephonyManager
 import android.util.Log
 import java.util.Locale
 
-/** Data contract for RamsPhone call log, People lookup, and reversible soft-delete. */
+/** Data contract for VibePhone call log, People lookup, and reversible soft-delete. */
 interface CallLogRepository {
     suspend fun loadRecentCalls(): List<CallEntry>
     suspend fun loadInPeopleSubtitle(contactLookupUri: String?): String
@@ -367,7 +367,7 @@ class AndroidCallLogRepository(private val context: Context) : CallLogRepository
     }
 
     companion object {
-        private const val TAG = "RamsPhoneCallLog"
+        private const val TAG = "VibePhoneCallLog"
         private const val ACTION_DIAL_EMERGENCY = "com.android.phone.EmergencyDialer.DIAL"
         internal const val SQLITE_IN_CHUNK_SIZE = 500
 

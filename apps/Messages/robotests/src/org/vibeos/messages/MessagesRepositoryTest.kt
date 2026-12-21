@@ -24,6 +24,7 @@ import android.telephony.SmsManager
 import android.telephony.TelephonyManager
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,7 +48,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * End-to-end Robolectric repository tests covering Release 20 fixes:
- *  - Soft-delete moving threads OUT of TelephonyProvider into RamsMessages' private store,
+ *  - Soft-delete moving threads OUT of TelephonyProvider into VibeMessages' private store,
  *    lossless Put back (SMS fields + MMS fields + addresses + binary parts + thread grouping),
  *    crash recovery (pending delete, mid-restore, and Release 19 v1->v2 OTA upgrade migration).
  *  - B-10: Offline SMS (Telephony.Sms.Outbox) & MMS (Telephony.Mms.Outbox + pending_mms) queueing,
@@ -826,5 +827,49 @@ class MessagesRepositoryTest {
         }
 
         override fun getType(uri: Uri): String? = null
+    }
+
+    @Test
+    fun legacyMessagesPrefsDbAndChannel_migrateOnceAndIdempotently() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+
+        // 1. MessagesPrefs SharedPreferences migration.
+        ctx.getSharedPreferences(MessagesPrefs.PREFS_NAME, Context.MODE_PRIVATE).edit().clear().commit()
+        ctx.getSharedPreferences(MessagesPrefs.LEGACY_PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean("vibrate_enabled", false)
+            .commit()
+        val migratedPrefs = MessagesPrefs(ctx)
+        assertFalse(migratedPrefs.loadState().vibrateEnabled)
+        assertTrue(ctx.getSharedPreferences(MessagesPrefs.LEGACY_PREFS_NAME, Context.MODE_PRIVATE).all.isEmpty())
+        assertFalse(MessagesPrefs(ctx).loadState().vibrateEnabled)
+
+        // 2. MessagesDeletedStore SQLite DB migration.
+        ctx.deleteDatabase(MessagesDeletedStore.DB_NAME)
+        val legacyDb = ctx.getDatabasePath(MessagesDeletedStore.LEGACY_DB_NAME)
+        legacyDb.parentFile?.mkdirs()
+        MessagesDeletedStore(ctx, MessagesDeletedStore.LEGACY_DB_NAME).use { it.writableDatabase }
+        assertTrue(legacyDb.exists())
+        MessagesDeletedStore(ctx).use { it.readableDatabase }
+        assertFalse(legacyDb.exists())
+        assertTrue(ctx.getDatabasePath(MessagesDeletedStore.DB_NAME).exists())
+
+        // 3. MessagesNotifier channel migration.
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)!!
+        nm.deleteNotificationChannel(MessagesNotifier.CHANNEL_ID)
+        nm.createNotificationChannel(
+            android.app.NotificationChannel(
+                MessagesNotifier.LEGACY_CHANNEL_ID,
+                MessagesNotifier.CHANNEL_NAME,
+                android.app.NotificationManager.IMPORTANCE_HIGH,
+            ),
+        )
+        MessagesNotifier.ensureChannel(ctx)
+        assertNull(nm.getNotificationChannel(MessagesNotifier.LEGACY_CHANNEL_ID))
+        assertEquals(
+            android.app.NotificationManager.IMPORTANCE_HIGH,
+            nm.getNotificationChannel(MessagesNotifier.CHANNEL_ID)!!.importance,
+        )
+        MessagesNotifier.ensureChannel(ctx)
+        assertNull(nm.getNotificationChannel(MessagesNotifier.LEGACY_CHANNEL_ID))
     }
 }

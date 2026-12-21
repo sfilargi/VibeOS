@@ -19,7 +19,7 @@ import androidx.compose.runtime.setValue
  * Keyboard settings persisted in Device-Protected (DE) storage via
  * [Context.createDeviceProtectedStorageContext] so language selection works during
  * Direct Boot (before FBE CE unlock) on the Lockscreen Bouncer, and synced live with
- * `Settings.Secure` keys written by `RamsSettings` (`org.vibeos.settings`).
+ * `Settings.Secure` keys written by `VibeSettings` (`org.vibeos.settings`).
  */
 class KeyboardSettings private constructor(context: Context) {
 

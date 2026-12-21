@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <permissions>
     <!--
-      RamsPhotos holds ROLE_SYSTEM_GALLERY (config_systemGallery), which grants runtime media
+      VibePhotos holds ROLE_SYSTEM_GALLERY (config_systemGallery), which grants runtime media
       permissions (READ_MEDIA_IMAGES, READ_MEDIA_VIDEO, ACCESS_MEDIA_LOCATION) and MediaProvider
       write_media_images / write_media_video app-ops without needing extra privileged permissions.
     -->

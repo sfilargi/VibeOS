@@ -13,10 +13,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 
 /**
- * Robolectric Native Graphics (RNG) screenshot tests verifying all VibeOS v5 RamsMaps screens
+ * Robolectric Native Graphics (RNG) screenshot tests verifying all VibeOS v5 VibeMaps screens
  * at OnePlus 15R (`macan`) resolution (`424 x 933 dp`, `1272 x 2800 px @ 480 dpi`):
  *
  *  - `MapsMap` / `MapsPosition` (`MapsMapContent`)
@@ -33,7 +33,7 @@ import org.vibeos.rams.screenshot.RamsScreenshotRule
 class MapsScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private val streets = listOf(
         PlanStreet(PlanPoint(-1000f, 300f), PlanPoint(2000f, 300f), 24f),
@@ -121,9 +121,9 @@ class MapsScreenshotTest {
     )
 
     private fun assertValidV5Frame(name: String, bmp: Bitmap) {
-        assertEquals("$name width", RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-        assertEquals("$name height", RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
-        // Top-left page background must be pure v5 OLED black (#000000), never legacy RamsOS Paper.
+        assertEquals("$name width", VibeScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+        assertEquals("$name height", VibeScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+        // Top-left page background must be pure v5 OLED black (#000000), never legacy VibeOS Paper.
         assertEquals("$name top-left pixel must be pure black", Color.BLACK, bmp.getPixel(4, 4))
         // Verify non-blank v5 cream foreground content was rendered.
         var brightPixels = 0
@@ -140,7 +140,7 @@ class MapsScreenshotTest {
 
     @Test
     fun captureAllV5MapsScreensAtMacanResolution() {
-        val requested = RamsScreenshotRule.requestedV5Screens()
+        val requested = VibeScreenshotRule.requestedV5Screens()
         fun shouldCapture(name: String) = requested == null || name in requested
 
         if (shouldCapture("MapsMap")) {

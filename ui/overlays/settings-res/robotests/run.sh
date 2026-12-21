@@ -1,19 +1,19 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Runs VibeOSRamsSettingsResRoboTests on the host using Robolectric (SDK 36).
+# Runs VibeOSSettingsResRoboTests on the host using Robolectric (SDK 36).
 # Build first with:
 #   flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug \
-#     ./vos build VibeOSRamsSettingsResRoboTests
+#     ./vos build VibeOSSettingsResRoboTests
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../../../../../.." && pwd)
-tc="$top/out/host/linux-x86/testcases/VibeOSRamsSettingsResRoboTests"
+tc="$top/out/host/linux-x86/testcases/VibeOSSettingsResRoboTests"
 android_all=$(ls "$top/out/host/linux-x86/testcases/android-all"/android-all-16-robolectric-*.jar 2>/dev/null | head -n 1 || true)
 
-if [ ! -f "$tc/VibeOSRamsSettingsResRoboTests.jar" ] || [ -z "$android_all" ]; then
-  echo "VibeOSRamsSettingsResRoboTests is not built yet. Run:" >&2
-  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug ./vos build VibeOSRamsSettingsResRoboTests" >&2
+if [ ! -f "$tc/VibeOSSettingsResRoboTests.jar" ] || [ -z "$android_all" ]; then
+  echo "VibeOSSettingsResRoboTests is not built yet. Run:" >&2
+  echo "  flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug ./vos build VibeOSSettingsResRoboTests" >&2
   exit 1
 fi
 
@@ -23,7 +23,7 @@ jdk="$top/prebuilts/jdk/jdk25/linux-x86/bin/java"
 if [ "$#" -gt 0 ]; then
   classes=("$@")
 else
-  classes=("org.vibeos.overlay.rams.settingsres.SpaDarkThemeRoboTest")
+  classes=("org.vibeos.overlay.settingsres.SpaDarkThemeRoboTest")
 fi
 
 cd "$tc"
@@ -49,6 +49,6 @@ exec "$jdk" \
   --add-opens=java.desktop/java.awt.font=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED \
   --add-opens=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED \
-  -cp "VibeOSRamsSettingsResRoboTests.jar:$android_all" \
+  -cp "VibeOSSettingsResRoboTests.jar:$android_all" \
   org.junit.runner.JUnitCore \
   "${classes[@]}"

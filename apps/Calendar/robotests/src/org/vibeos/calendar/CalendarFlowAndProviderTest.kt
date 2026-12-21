@@ -28,6 +28,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -253,6 +254,21 @@ class CalendarFlowAndProviderTest {
         composeRule.onNodeWithText("Day").performClick()
         composeRule.onNodeWithText("Month").performClick()
         composeRule.onNodeWithText("Haircut").assertIsDisplayed()
+    }
+
+    @Test
+    fun legacyCalendarDeletedDb_migratesOnceAndIsIdempotent() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        ctx.deleteDatabase(CalendarDeletedStore.DB_NAME)
+        val legacyFile = ctx.getDatabasePath(CalendarDeletedStore.LEGACY_DB_NAME)
+        legacyFile.parentFile?.mkdirs()
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(legacyFile, null).use { db ->
+            db.execSQL("CREATE TABLE legacy_probe (x INTEGER)")
+        }
+        assertTrue(legacyFile.exists())
+        CalendarDeletedStore(ctx).use { it.readableDatabase }
+        assertFalse(legacyFile.exists())
+        assertTrue(ctx.getDatabasePath(CalendarDeletedStore.DB_NAME).exists())
     }
 }
 

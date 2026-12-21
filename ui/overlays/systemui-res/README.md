@@ -1,9 +1,9 @@
-# VibeOSRamsSystemUIRes
+# VibeOSSystemUIRes
 
 Static product Runtime Resource Overlay (RRO) targeting `com.android.systemui` at priority `980` (above device hardware overlays at `900`–`970`).
 
 ## What it does
-- Sets `config_vibeosRamsUiEnabled = true` and enables AOSP Dual Shade (`config_dualShadeEnabledByDefault = true`, `config_isFullWidthShade = true`, `config_disableDualShadeEducationalTooltips = true`, `config_invocationGestureSplitRatio = 0.5`).
+- Sets `config_vibeosVibeUiEnabled = true` and enables AOSP Dual Shade (`config_dualShadeEnabledByDefault = true`, `config_isFullWidthShade = true`, `config_disableDualShadeEducationalTooltips = true`, `config_invocationGestureSplitRatio = 0.5`).
 - Sets `config_headsUpCallsAndAlarmsOnly = true` so `PeekCallsAndAlarmsOnlySuppressor` restricts heads-up (`PEEK`) popups to calls, alarms, and full-screen intents while leaving `PULSE` and `BUBBLE` unchanged.
 - Sets VibeOS v5 notification card geometry (`notification_corner_radius = 24dp`, `notification_corner_radius_small = 24dp`, `notification_side_paddings_dual = 24dp`, `notification_side_paddings_single = 24dp`, `notification_divider_height = 12dp`, `notification_shadow_radius = 0dp`).
 - Sets `config_showClipboardConfirmation = false` so `ClipboardListener` (`ClipboardListener.java:127`) skips registering the stock bottom-left clipboard confirmation chip (`ClipboardOverlayController`) with zero framework patches.
@@ -16,11 +16,11 @@ Static product Runtime Resource Overlay (RRO) targeting `com.android.systemui` a
 
 ## How to build
 ```sh
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug ./vos build VibeOSRamsSystemUIRes
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug ./vos build VibeOSSystemUIRes
 ```
 
 ## How to use
-Included in product builds via `vendor/vibeos/ui/rams.mk`. Verify on a device with:
+Included in product builds via `vendor/vibeos/ui/vibe.mk`. Verify on a device with:
 ```sh
 adb shell cmd overlay list com.android.systemui
 ```

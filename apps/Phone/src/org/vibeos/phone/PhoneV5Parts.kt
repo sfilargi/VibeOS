@@ -89,7 +89,7 @@ import com.vibeos.ui.theme.vibeTextStyle
 import kotlin.math.ceil
 
 /**
- * Shared VibeOS v5 building blocks for RamsPhone, ported from handover
+ * Shared VibeOS v5 building blocks for VibePhone, ported from handover
  * `PhoneTabsParts.kt` and `PhoneFormParts.kt`, with exact CSS border-box / content-box
  * insets matching `Modifier.vibeOutline`'s CSS Values 4 `snapBorderWidth`.
  */

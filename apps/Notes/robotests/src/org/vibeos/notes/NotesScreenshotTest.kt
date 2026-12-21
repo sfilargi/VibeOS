@@ -12,7 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -21,7 +21,7 @@ import java.time.ZonedDateTime
 class NotesScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private val zone = ZoneId.of("UTC")
     // Dec 14, 2026 so Today / Yesterday / Dec 12 / Dec 10 match NotesList.dc.html.
@@ -60,8 +60,8 @@ class NotesScreenshotTest {
 
     @Test
     fun captureV5MockupScreens() {
-        val filter = RamsScreenshotRule.requestedV5Screens()
-        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val filter = VibeScreenshotRule.requestedV5Screens()
+        val outDir = VibeScreenshotRule.resolveV5CaptureDir()
 
         if (filter == null || "NotesList" in filter) {
             val notes = mockupNotes()
@@ -75,8 +75,8 @@ class NotesScreenshotTest {
                     )
                 }
             }
-            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             bmp.recycle()
         }
 
@@ -98,15 +98,15 @@ class NotesScreenshotTest {
                     )
                 }
             }
-            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             bmp.recycle()
         }
     }
 
     @Test
     fun captureNativeV5ScreensAtReferenceResolution() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val notes = mockupNotes()
         val deletedNotes = listOf(
@@ -171,8 +171,8 @@ class NotesScreenshotTest {
 
         for ((name, content) in captures) {
             val bmp = screenshotRule.captureScreen(name, content)
-            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             bmp.recycle()
         }
     }

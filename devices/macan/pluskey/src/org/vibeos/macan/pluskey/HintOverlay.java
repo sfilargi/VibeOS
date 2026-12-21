@@ -18,7 +18,7 @@ import android.view.animation.PathInterpolator;
 
 /**
  * The hint a short tap shows, rendered through the VibeOS v5 design system ({@code PlusKeyStatusCard}
- * and {@code PlusKeyEdgeHintCard} inside {@link org.vibeos.rams.design.ComposeViewOwner}):
+ * and {@code PlusKeyEdgeHintCard} inside {@link org.vibeos.design.ComposeViewOwner}):
  * black surface, CSS-snapped 1.5 dp cream outline, Inter 4.1 typography, and orange edge ready
  * signal; zero hard-coded colours, zero Material, zero drop shadows or neon glow.
  *

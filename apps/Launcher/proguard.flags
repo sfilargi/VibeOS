@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
-# R8 rules for RamsLauncher (required by transitive SystemUISharedLib / PlatformComposeCore).
+# R8 rules for VibeLauncher (required by transitive SystemUISharedLib / PlatformComposeCore).
 -dontobfuscate
 
 -keep class org.vibeos.launcher.** { *; }
--keep class org.vibeos.rams.** { *; }
+-keep class org.vibeos.** { *; }
 -keep class org.vibeos.keyboard.** { *; }
 
 # Keep AIDL stubs/proxies used across SystemUI and WM Shell IPC.

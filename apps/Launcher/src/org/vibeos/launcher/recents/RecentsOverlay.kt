@@ -69,7 +69,7 @@ import kotlinx.coroutines.launch
 import org.vibeos.launcher.LauncherCatalogSpec
 import org.vibeos.launcher.WallpaperContrastSpec
 import org.vibeos.launcher.toVibeIcon
-import org.vibeos.rams.design.Haptics
+import org.vibeos.design.Haptics
 
 /**
  * VibeOS v5 Recents overlay:

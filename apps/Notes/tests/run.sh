@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host unit tests for RamsNotes model, date/time grouping, British-English copy,
+# Pure-JVM host unit tests for VibeNotes model, date/time grouping, British-English copy,
 # and ACTION_SEND plain-text parsing.
 set -euo pipefail
 

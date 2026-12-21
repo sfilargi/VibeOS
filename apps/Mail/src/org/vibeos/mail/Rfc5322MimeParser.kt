@@ -732,7 +732,7 @@ object Rfc5322MessageBuilder {
             sb.append("\r\n")
             sb.append(encodedTextBody).append("\r\n")
         } else {
-            val boundary = "----=_RamsMail_${UUID.randomUUID().toString().replace("-", "")}"
+            val boundary = "----=_VibeMail_${UUID.randomUUID().toString().replace("-", "")}"
             sb.append("Content-Type: multipart/mixed; boundary=\"").append(boundary).append("\"\r\n")
             sb.append("\r\n")
 

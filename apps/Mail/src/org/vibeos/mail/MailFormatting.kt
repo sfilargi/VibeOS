@@ -130,7 +130,7 @@ object MailFormatting {
         return "$kind  ·  $size  ·  Opens in Files"
     }
 
-    /** Short uppercase file type label matching RamsOS Files & Mail mockups. */
+    /** Short uppercase file type label matching VibeOS Files & Mail mockups. */
     fun inferFileKind(fileName: String, mimeType: String): String {
         val ext = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
         return when {
@@ -146,7 +146,7 @@ object MailFormatting {
         }
     }
 
-    /** Human-readable tabular byte size matching RamsOS mockups ("86 KB", "2.4 MB"). */
+    /** Human-readable tabular byte size matching VibeOS mockups ("86 KB", "2.4 MB"). */
     fun formatByteSize(bytes: Long): String {
         val safe = bytes.coerceAtLeast(0L)
         return when {
@@ -305,7 +305,7 @@ object MailFormatting {
         return if (trimmed.startsWith("Fwd:", ignoreCase = true)) trimmed else "Fwd: $trimmed"
     }
 
-    /** Origin info passed to `RamsFiles` (`EXTRA_ORIGIN_INFO`) when opening an attachment. */
+    /** Origin info passed to `VibeFiles` (`EXTRA_ORIGIN_INFO`) when opening an attachment. */
     fun formatAttachmentOriginInfo(
         message: MailMessage,
         nowMillis: Long,

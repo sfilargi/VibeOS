@@ -92,7 +92,7 @@ if [ -n "$ROBO_SCRIPT" ]; then
     joined="$(IFS=,; echo "${SCREEN_NAMES[*]}")"
     jvm_opts="$jvm_opts -Dvibe.pixelmatch.screens=$joined"
   fi
-  "$ROOT/vos" shell env "RAMS_SCREENSHOT_JVM_OPTS=$jvm_opts" bash "$ROBO_SCRIPT" "$ROBO_TEST"
+  "$ROOT/vos" shell env "VIBE_SCREENSHOT_JVM_OPTS=$jvm_opts" bash "$ROBO_SCRIPT" "$ROBO_TEST"
 fi
 
 [ -n "$APP_DIR" ] || die "specify --app-dir <dir> or --robo <run.sh> --test <TestClass>"

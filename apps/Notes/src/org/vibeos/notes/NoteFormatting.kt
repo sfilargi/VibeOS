@@ -17,7 +17,7 @@ data class NoteSection(
 )
 
 /**
- * Pure-JVM date/time grouping and British-English copy formatting for RamsNotes.
+ * Pure-JVM date/time grouping and British-English copy formatting for VibeNotes.
  * Deterministic when supplied an explicit [nowMillis] and [zone].
  */
 object NoteFormatting {

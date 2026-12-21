@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// RamsCalendar: standalone RamsOS calendar app backed by system CalendarProvider.
+// VibeCalendar: standalone VibeOS calendar app backed by system CalendarProvider.
 // Overrides AOSP Calendar while keeping CalendarProvider intact for Launcher/Lockscreen Next
 // event queries and DAVx5 sync.
 
@@ -10,13 +10,13 @@ package {
 }
 
 android_library {
-    name: "RamsCalendarLib",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeCalendarLib",
+    defaults: ["VibeCompose-defaults"],
     manifest: "lib-manifest.xml",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
     static_libs: [
-        "RamsDesignSystem",
+        "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
         "androidx.core_core",
@@ -29,14 +29,14 @@ android_library {
 }
 
 android_app {
-    name: "RamsCalendar",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeCalendar",
+    defaults: ["VibeCompose-defaults"],
     manifest: "AndroidManifest.xml",
     overrides: ["Calendar"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsCalendarLib",
+        "VibeDesignSystem",
+        "VibeCalendarLib",
     ],
     sdk_version: "current",
     min_sdk_version: "35",

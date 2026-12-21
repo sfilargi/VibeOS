@@ -19,11 +19,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import kotlin.math.abs
 
 /**
- * Captures all 28 VibeOS v5 Settings mockup screens through the production `RamsSettingsLib`
+ * Captures all 28 VibeOS v5 Settings mockup screens through the production `VibeSettingsLib`
  * composables at reference phone resolution (`1272 x 2800 px` @ `480 dpi` / DPR 3)
  * for offline pixelmatch scoring against `design/mockups/<Name>.dc.html`.
  */
@@ -33,7 +33,7 @@ import kotlin.math.abs
 class VibeSettingsV5ScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private fun mockupFixtureState(): SettingsUiState = SettingsUiState(
         silenceOn = false,
@@ -443,13 +443,13 @@ class VibeSettingsV5ScreenshotTest {
             "SetAbout" to { SetAboutScreen(state = f.about) },
         )
 
-        val filter = RamsScreenshotRule.requestedV5Screens()
+        val filter = VibeScreenshotRule.requestedV5Screens()
         val selected = if (filter != null) {
             screens.filter { (name, _) -> name in filter }
         } else {
             screens
         }
-        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val outDir = VibeScreenshotRule.resolveV5CaptureDir()
         var captured = 0
         for ((name, content) in selected) {
             screenshotRule.composeRule.mainClock.autoAdvance = false
@@ -458,8 +458,8 @@ class VibeSettingsV5ScreenshotTest {
                     content()
                 }
             }
-            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             bmp.recycle()
             captured++
         }
@@ -468,7 +468,7 @@ class VibeSettingsV5ScreenshotTest {
 
     @Test
     fun setMainSearchPillStaysPinnedAndOpaqueOnScroll() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val f = mockupFixtureState()
         screenshotRule.composeRule.mainClock.autoAdvance = false
@@ -570,7 +570,7 @@ class VibeSettingsV5ScreenshotTest {
 
     @Test
     fun captureAllNotificationSubpagesV5() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val appDetail = AppNotificationDetailState(
             packageName = "org.vibeos.messages",
@@ -868,8 +868,8 @@ class VibeSettingsV5ScreenshotTest {
                     content()
                 }
             }
-            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             assertEquals(Color.BLACK, bmp.getPixel(12, 1400))
             bmp.recycle()
         }
@@ -877,7 +877,7 @@ class VibeSettingsV5ScreenshotTest {
 
     @Test
     fun captureAllDndSubpagesV5() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val policy = DndPolicyState(
             dndOn = true,
@@ -963,8 +963,8 @@ class VibeSettingsV5ScreenshotTest {
                     content()
                 }
             }
-            assertEquals(RamsScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.REFERENCE_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.REFERENCE_HEIGHT_PX, bmp.height)
             assertEquals(Color.BLACK, bmp.getPixel(12, 1400))
             bmp.recycle()
         }

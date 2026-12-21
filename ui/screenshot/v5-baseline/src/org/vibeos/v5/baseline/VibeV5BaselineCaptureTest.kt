@@ -13,8 +13,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.screenshot.DisplayProfile
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.DisplayProfile
+import org.vibeos.screenshot.VibeScreenshotRule
 
 /**
  * Captures every handover v5 screen (or the subset named in `-Dvibe.pixelmatch.screens=...`)
@@ -26,17 +26,17 @@ import org.vibeos.rams.screenshot.RamsScreenshotRule
 class VibeV5BaselineCaptureTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule(profile = DisplayProfile.REFERENCE_PHONE)
+    val screenshotRule = VibeScreenshotRule(profile = DisplayProfile.REFERENCE_PHONE)
 
     @Test
     fun captureAllHandoverScreens() {
-        val filter = RamsScreenshotRule.requestedV5Screens()
+        val filter = VibeScreenshotRule.requestedV5Screens()
         val routes = if (filter != null) {
             Route.entries.filter { it.name in filter }
         } else {
             Route.entries
         }
-        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val outDir = VibeScreenshotRule.resolveV5CaptureDir()
         var captured = 0
         for (route in routes) {
             // Pause auto-advance so infinite LaunchedEffect clock/timer loops settle cleanly.

@@ -1,0 +1,236 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 19:04:23 -0800
+Subject: [PATCH] SystemUI: the VibeOS lock screen shows human notifications as
+ small icons
+
+Owner, 2026-12-19: "I just want small icons in orange under the clock and
+weather" and "Show notifications only for mail apps. Message apps. And
+phone apps."
+
+VibeLockscreenHost passes the top-level notifications that are human to
+the lock screen as their apps AOD/status-bar icons, instead of counts:
+calls and messages as Do Not Disturb defines them (ZenModeFiltering.isCall:
+default phone app or CATEGORY_CALL; isMessage: NotificationMessagingUtil;
+the ranking conversation flag), plus CATEGORY_MISSED_CALL and
+CATEGORY_EMAIL. Ambient, dismissed and replied-to notifications are left
+out as AlwaysOnDisplayNotificationIconsInteractor does; a group shows when
+any child is human.
+
+LockscreenContent no longer places the notification stack on the VibeOS
+lock screen: no cards there; the shade still lists every notification.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: I76353f1132104807c1d9761efc9a8982ad982af9
+---
+ .../ui/composable/LockscreenContent.kt        |  14 +--
+ .../systemui/vibe/VibeLockscreenHost.kt       | 108 +++++++++---------
+ 2 files changed, 57 insertions(+), 65 deletions(-)
+
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
+index 403507afc076..d8153b64d842 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/LockscreenContent.kt
+@@ -195,18 +195,8 @@ class LockscreenContent(
+                             }
+                             .focusable()
+                 )
+-                if (host.shouldShowLockscreenNotificationStack()) {
+-                    // Place AOSP's real lock-screen notification stack strictly between the
+-                    // glance row (ends ~276 dp) and the macan ultrasonic UDFPS ring (top 648 dp)
+-                    // so notifications match stock OxygenOS without touching UDFPS or swipe knobs.
+-                    with(lockscreenElements) {
+-                        LockscreenElement(
+-                            LockscreenElementKeys.Notifications.Stack,
+-                            Modifier.fillMaxSize().padding(top = 292.dp, bottom = 300.dp),
+-                            LockscreenElementContext(nonAuthUI = Modifier.nonAuthUI(viewModel)),
+-                        )
+-                    }
+-                }
++                // No notification cards on the VibeOS lock screen: human notifications show as
++                // small icons in its glance (owner 2026-12-19). The shade still shows them all.
+             }
+         } else {
+             with(lockscreenElements) {
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
+index 73e0fbb798d4..d5eeed1f14c8 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
+@@ -8,6 +8,8 @@ package com.android.systemui.vibe
+ import android.app.StatusBarManager
+ import android.app.admin.DevicePolicyManager
+ import android.content.Context
++import android.telecom.TelecomManager
++import com.android.internal.util.NotificationMessagingUtil
+ import android.content.pm.PackageManager
+ import android.util.Log
+ import androidx.compose.runtime.Composable
+@@ -31,29 +33,31 @@ import com.android.systemui.flashlight.domain.interactor.FlashlightInteractor
+ import com.android.systemui.flashlight.shared.model.FlashlightModel
+ import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
+ import com.android.systemui.notifications.data.model.ActiveNotificationModel
+-import com.android.systemui.notifications.data.model.CallType
+-import com.android.systemui.notifications.data.model.NotifStyle
+ import com.android.systemui.scene.domain.interactor.SceneInteractor
+ import com.android.systemui.scene.shared.model.Overlays
+ import com.android.systemui.settings.UserTracker
+ import com.android.systemui.statusbar.NotificationLockscreenUserManager
++import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
+ import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
+ import dagger.Lazy
+ import java.util.concurrent.Executor
+ import javax.inject.Inject
+ import org.vibeos.systemui.keyguard.LiveVibeLockscreen
+ import org.vibeos.systemui.keyguard.VibeLockscreenBridgeState
+-import org.vibeos.systemui.keyguard.VibeLockscreenNotificationCounts
++import org.vibeos.systemui.keyguard.VibeLockNotificationFacts
++import org.vibeos.systemui.keyguard.VibeLockNotificationIcon
++import org.vibeos.systemui.keyguard.VibeLockscreenLogic
+ import org.vibeos.systemui.keyguard.UdfpsLockState
+ import org.vibeos.systemui.keyguard.UdfpsSensorPixels
+ 
+ /**
+  * Bridges SystemUI's keyguard, ultrasonic UDFPS, flashlight, secure-camera occlusion
+- * (`Scenes.Occluded`), and real `ActiveNotificationsInteractor` pipeline counts into
++ * (`Scenes.Occluded`), and the `ActiveNotificationsInteractor` pipeline into
+  * [LiveVibeLockscreen] when `R.bool.config_vibeosVibeUiEnabled` is true.
+  *
+- * Strictly Direct-Boot safe: delegates `Next` calendar gating to `VibeLockscreenController`
+- * and passes only integer notification counts (zero PII) into [LiveVibeLockscreen].
++ * Strictly Direct-Boot safe: delegates `Next` calendar gating to `VibeLockscreenController`.
++ * Notifications reach the lock screen as the apps' small icons only (no content), for human
++ * notifications only (owner 2026-12-19; [VibeLockscreenLogic.isHumanNotification]).
+  */
+ @SysUISingleton
+ class VibeLockscreenHost
+@@ -68,6 +72,9 @@ constructor(
+     private val devicePolicyManager: DevicePolicyManager,
+     private val lockscreenUserManager: NotificationLockscreenUserManager,
+     private val activeNotificationsInteractor: ActiveNotificationsInteractor,
++    private val notifCollection: CommonNotifCollection,
++    private val messagingUtil: NotificationMessagingUtil,
++    private val telecomManager: TelecomManager?,
+     private val userTracker: UserTracker,
+     @Main private val mainExecutor: Executor,
+     private val packageManager: PackageManager,
+@@ -187,12 +194,17 @@ constructor(
+                 }.getOrDefault(false)
+             }
+ 
+-        val activeNotifications by
++        // The keyguard pipeline has already dropped what may not show on this lock screen
++        // (KeyguardCoordinator: secret, user-disabled, hidden silent notifications).
++        val topLevelNotifications by
++            activeNotificationsInteractor.topLevelRepresentativeNotifications
++                .collectAsStateWithLifecycle(initialValue = emptyList())
++        val allNotifications by
+             activeNotificationsInteractor.allRepresentativeNotifications
+                 .collectAsStateWithLifecycle(initialValue = emptyMap())
+-        val notificationCounts =
+-            remember(activeNotifications) {
+-                computeNotificationCounts(activeNotifications.values)
++        val notificationIcons =
++            remember(topLevelNotifications, allNotifications) {
++                humanNotificationIcons(topLevelNotifications, allNotifications.values)
+             }
+ 
+         val isDozing by keyguardInteractor.isDozing.collectAsStateWithLifecycle()
+@@ -217,7 +229,7 @@ constructor(
+                 cameraAvailable = cameraAvailable,
+                 showLockscreenNotifications = showLockscreenNotifications,
+                 allowPrivateNotifications = allowPrivateNotifications,
+-                notificationCounts = notificationCounts,
++                notificationIcons = notificationIcons,
+                 supportsDarkText = supportsDarkText,
+                 isDozing = isDozing,
+                 isBouncerOpen = isBouncerOpen,
+@@ -244,53 +256,43 @@ constructor(
+     }
+ 
+     /**
+-     * Returns true when real lock-screen notification cards may occupy the safe vertical band
+-     * between the lock glance (`292 dp`) and the ultrasonic UDFPS sensor (`648 dp`).
+-     *
+-     * Hidden while dozing (AOD), when lock-screen notifications are disabled by user/DPM, or
+-     * when UDFPS is not armed (so cards never overlap the centre vertical unlock swipe groove).
++     * The apps' small icons for the human notifications, in shade order, the way AOSP's
++     * always-on display picks its icons (`AlwaysOnDisplayNotificationIconsInteractor`: no
++     * ambient, dismissed or replied-to notifications; one icon per top-level entry, the AOD
++     * icon). A group shows when its summary or any of its children is human.
+      */
+-    @Composable
+-    fun shouldShowLockscreenNotificationStack(): Boolean {
+-        val isDozing by keyguardInteractor.isDozing.collectAsStateWithLifecycle()
+-        val isListeningForUdfps by
+-            deviceEntryUdfpsInteractor.isListeningForUdfps.collectAsStateWithLifecycle(
+-                initialValue = false
++    private fun humanNotificationIcons(
++        topLevel: List<ActiveNotificationModel>,
++        all: Collection<ActiveNotificationModel>,
++    ): List<VibeLockNotificationIcon> {
++        val defaultDialer = telecomManager?.defaultDialerPackage
++        fun isHuman(model: ActiveNotificationModel): Boolean {
++            val entry = notifCollection.getEntry(model.key) ?: return false
++            val sbn = entry.sbn
++            return VibeLockscreenLogic.isHumanNotification(
++                VibeLockNotificationFacts(
++                    category = sbn.notification.category,
++                    isMessaging = messagingUtil.isMessaging(sbn),
++                    isConversation = entry.ranking.isConversation,
++                    isFromDefaultPhoneApp = sbn.packageName == defaultDialer,
++                )
+             )
+-        val isBouncerOpen = Overlays.Bouncer in sceneInteractor.get().currentOverlaysAsState
+-        val activeUserId = userTracker.userId
+-        val showNotifications =
+-            runCatching { lockscreenUserManager.userAllowsNotificationsInPublic(activeUserId) }
+-                .getOrDefault(false)
+-        return !isDozing && !isBouncerOpen && isListeningForUdfps && showNotifications
++        }
++        fun isShown(model: ActiveNotificationModel) =
++            !model.isAmbient && !model.isRowDismissed && !model.isLastMessageFromReply
++        val humanGroups =
++            all.filter { !it.isGroupSummary && isShown(it) && isHuman(it) }
++                .mapNotNull { it.groupKey }
++                .toSet()
++        return topLevel
++            .filter { isShown(it) && (isHuman(it) || it.groupKey in humanGroups) }
++            .mapNotNull { model ->
++                val icon = model.aodIcon ?: model.statusBarIcon ?: return@mapNotNull null
++                VibeLockNotificationIcon(key = model.key, appName = model.appName, icon = icon)
++            }
+     }
+ 
+     private companion object {
+         private const val TAG = "VibeLockscreenHost"
+-
+-        private fun computeNotificationCounts(
+-            notifications: Collection<ActiveNotificationModel>
+-        ): VibeLockscreenNotificationCounts {
+-            var missedCalls = 0
+-            var messages = 0
+-            var other = 0
+-            for (item in notifications) {
+-                if (item.isGroupSummary || item.isRowDismissed || item.isAmbient) continue
+-                if (item.isForegroundService || item.isOngoingEvent) continue
+-                when {
+-                    item.callType != CallType.None ||
+-                        item.packageName == "org.vibeos.phone" ||
+-                        item.packageName == "com.android.server.telecom" -> missedCalls++
+-                    item.style is NotifStyle.Messaging ||
+-                        item.packageName == "org.vibeos.messages" -> messages++
+-                    else -> other++
+-                }
+-            }
+-            return VibeLockscreenNotificationCounts(
+-                missedCalls = missedCalls,
+-                messages = messages,
+-                other = other,
+-            )
+-        }
+     }
+ }
+-- 
+2.47.3
+

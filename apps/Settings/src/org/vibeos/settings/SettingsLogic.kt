@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
  * and host JUnit tests. Zero Android framework or Compose imports.
  */
 object SettingsActions {
-    /** Direct jump actions matching P3.3 RamsControlsIntents. */
+    /** Direct jump actions matching P3.3 VibeControlsIntents. */
     const val ACTION_INTERNET = "org.vibeos.settings.ACTION_INTERNET"
     const val ACTION_BLUETOOTH = "org.vibeos.settings.ACTION_BLUETOOTH"
     const val ACTION_HARDWARE = "org.vibeos.settings.ACTION_HARDWARE"
@@ -122,25 +122,25 @@ sealed class SettingsActionResult {
 }
 
 /**
- * Shared Settings.Secure keys syncing RamsSettings -> RamsKeyboard across processes
- * (readable by RamsKeyboard without extra permissions and persisted per-user across
+ * Shared Settings.Secure keys syncing VibeSettings -> VibeKeyboard across processes
+ * (readable by VibeKeyboard without extra permissions and persisted per-user across
  * Direct Boot).
  */
-object RamsKeyboardSettingsContract {
+object VibeKeyboardSettingsContract {
     /** Comma-separated enabled language codes ("en,el", "en", "el"). Always non-empty. */
     const val SECURE_LANGUAGES = "vibeos_keyboard_languages"
 
     /** Int 1/0 (default 1): word suggestions strip above keys. */
     const val SECURE_WORD_SUGGESTIONS = "vibeos_keyboard_word_suggestions"
 
-    /** Int 1/0 (default 1): 1-hour clipboard history in RamsKeyboard. */
+    /** Int 1/0 (default 1): 1-hour clipboard history in VibeKeyboard. */
     const val SECURE_CLIPBOARD_HISTORY = "vibeos_keyboard_clipboard_history"
 
     const val LANG_EN = "en"
     const val LANG_EL = "el"
     const val DEFAULT_LANGUAGES = "en,el"
 
-    const val IME_COMPONENT = "org.vibeos.keyboard/.RamsImeService"
+    const val IME_COMPONENT = "org.vibeos.keyboard/.VibeImeService"
     const val IME_PACKAGE = "org.vibeos.keyboard"
 
     /** Parses enabled languages, always returning at least English if blank/invalid. */
@@ -314,9 +314,9 @@ object AospHapticsContract {
 }
 
 /**
- * Explicit AOSP `com.android.settings` targets reached from RamsSettings so external
+ * Explicit AOSP `com.android.settings` targets reached from VibeSettings so external
  * AOSP Settings pages (homepage, Passwords & passkeys) are always reachable without
- * looping back to RamsSettings.
+ * looping back to VibeSettings.
  */
 object AospSettingsTargets {
     const val PKG_AOSP_SETTINGS = "com.android.settings"
@@ -359,15 +359,17 @@ object AospSettingsTargets {
  * Pure-JVM decision logic for the gated one-time per-user migration hiding AOSP
  * `com.android.settings/.Settings` (the `CATEGORY_LAUNCHER` activity-alias only),
  * matching `r18-home-upgrade` (patch 0049):
- * - Gated on `ro.vibeos.ui.rams=true`
- * - Runs at most once per user (`Settings.Secure.vibeos_rams_settings_launcher_v1`)
+ * - Gated on `ro.vibeos.ui.vibe=true`
+ * - Runs at most once per user (`Settings.Secure.vibeos_vibe_settings_launcher_v1`)
  * - Disables `com.android.settings/.Settings` only when in `COMPONENT_ENABLED_STATE_DEFAULT`
  *   so a user's later manual re-enable is never overridden
  * - Never touches `SettingsHomepageActivity` (`android.settings.*` deep links) or `.FallbackHome`.
  */
 object SettingsLauncherMigrationPolicy {
-    const val PROP_RAMS_UI = "ro.vibeos.ui.rams"
-    const val SECURE_MARKER_KEY = "vibeos_rams_settings_launcher_v1"
+    const val PROP_VIBE_UI = "ro.vibeos.ui.vibe"
+    const val SECURE_MARKER_KEY = "vibeos_vibe_settings_launcher_v1"
+    // Legacy r36 Settings.Secure marker migrated once to SECURE_MARKER_KEY and deleted.
+    const val LEGACY_SECURE_MARKER_KEY = "vibeos_rams_settings_launcher_v1"
     const val AOSP_SETTINGS_PACKAGE = "com.android.settings"
     const val AOSP_SETTINGS_LAUNCHER_ALIAS = "com.android.settings.Settings"
 
@@ -386,12 +388,12 @@ object SettingsLauncherMigrationPolicy {
     }
 
     fun decide(
-        ramsUiEnabled: Boolean,
+        vibeUiEnabled: Boolean,
         markerAlreadySet: Boolean,
         aospSettingsInstalled: Boolean,
         currentComponentState: Int,
     ): Action {
-        if (!ramsUiEnabled || markerAlreadySet || !aospSettingsInstalled) {
+        if (!vibeUiEnabled || markerAlreadySet || !aospSettingsInstalled) {
             return Action.SKIP
         }
         return if (currentComponentState == STATE_DEFAULT) {
@@ -406,7 +408,7 @@ object SettingsLogic {
     const val PROP_BRIGHTNESS_LINEAR = "ro.vibeos.display.brightness_slider_linear"
     const val PROP_VIBEOS_VERSION = "ro.vibeos.version"
 
-    // Hybrid Log Gamma constants matching AOSP BrightnessUtils.java & P3.3 RamsControlsLogic.
+    // Hybrid Log Gamma constants matching AOSP BrightnessUtils.java & P3.3 VibeControlsLogic.
     private const val HLG_R = 0.5f
     private const val HLG_A = 0.17883277f
     private const val HLG_B = 0.28466892f

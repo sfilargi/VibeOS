@@ -79,7 +79,7 @@ object VCardTransferHub {
  */
 class VCardTransferService : Service() {
     private val executor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "RamsPeopleVCardWorker")
+        Thread(runnable, "VibePeopleVCardWorker")
     }
     private val activeJobs = ConcurrentHashMap<Int, AtomicBoolean>()
     private val runningCount = AtomicInteger(0)
@@ -479,7 +479,7 @@ class VCardTransferService : Service() {
     }
 
     companion object {
-        private const val TAG = "RamsPeopleVCardService"
+        private const val TAG = "VibePeopleVCardService"
         private const val ACTION_IMPORT = "org.vibeos.people.action.IMPORT_VCARD"
         private const val ACTION_EXPORT = "org.vibeos.people.action.EXPORT_VCARD"
         private const val ACTION_CANCEL = "org.vibeos.people.action.CANCEL_VCARD"

@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
-# Pure-JVM host tests for the RamsKeyboard engine (Dictionary, KeyboardLanguage,
+# Pure-JVM host tests for the VibeKeyboard engine (Dictionary, KeyboardLanguage,
 # KeyboardSettingsCore, ClipboardHistoryCore, InputPolicy, ComposingController)
 # compiled directly from the production sources with the tree's kotlinc + JDK 21.
 set -euo pipefail
@@ -38,7 +38,7 @@ runtime_cp="$out/classes:$kotlinc_lib/kotlin-stdlib.jar:$org_json:$junit:$hamcre
     $(find "$here/src" -name '*.kt' | sort)
 
 "$jdk/java" \
-    "-Drams.keyboard.dictDir=$app/assets/dict" \
+    "-Dvibe.keyboard.dictDir=$app/assets/dict" \
     -cp "$runtime_cp" \
     org.junit.runner.JUnitCore \
-    org.vibeos.keyboard.RamsKeyboardEngineTest
+    org.vibeos.keyboard.VibeKeyboardEngineTest

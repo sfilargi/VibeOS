@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Host Robolectric SQLite, Compose UI, and Native Graphics (RNG) screenshot tests
-// for RamsNotes (reference phone: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
+// for VibeNotes (reference phone: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
 android_app {
-    name: "RamsNotesRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeNotesRoboApp",
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsNotesLib",
+        "VibeDesignSystem",
+        "VibeNotesLib",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -27,13 +27,13 @@ android_app {
 }
 
 android_robolectric_test {
-    name: "RamsNotesRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeNotesRoboTests",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsNotesLib",
-        "RamsScreenshotRuleLib",
+        "VibeDesignSystem",
+        "VibeNotesLib",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -46,6 +46,6 @@ android_robolectric_test {
         "android.test.mock.stubs.system",
     ],
     java_resource_dirs: ["config"],
-    instrumentation_for: "RamsNotesRoboApp",
+    instrumentation_for: "VibeNotesRoboApp",
     strict_mode: false,
 }

@@ -4,8 +4,8 @@ Date: Sun, 20 Dec 2026 12:49:12 -0800
 Subject: [PATCH] gmscompat: KnownSystemPackages.setupWizard is
  org.vibeos.setup
 
-VibeOS ships RamsSetup (org.vibeos.setup, overriding AOSP Provision via
-vendor/vibeos/ui/rams.mk and apps/Setup/AndroidManifest.xml) rather than
+VibeOS ships VibeSetup (org.vibeos.setup, overriding AOSP Provision via
+vendor/vibeos/ui/vibe.mk and apps/Setup/AndroidManifest.xml) rather than
 app.grapheneos.setupwizard. Update KnownSystemPackages.setupWizard to
 match the shipped privileged system_ext package so any future caller of
 KnownSystemPackages.getById(SETUP_WIZARD) or GosPackageStatePermission
@@ -14,7 +14,7 @@ resolves a real system package on userdebug builds.
 References:
 - vendor/vibeos/apps/Setup/AndroidManifest.xml:7
 - vendor/vibeos/apps/Setup/Android.bp:39
-- vendor/vibeos/ui/rams.mk:65
+- vendor/vibeos/ui/vibe.mk:65
 - frameworks/base/services/core/java/com/android/server/pm/GosPackageStatePermission.java
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

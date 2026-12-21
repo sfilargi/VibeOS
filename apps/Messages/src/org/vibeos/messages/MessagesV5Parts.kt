@@ -93,7 +93,7 @@ import kotlin.math.sign
 import kotlinx.coroutines.delay
 
 /**
- * Shared VibeOS v5 building blocks for RamsMessages, ported from handover
+ * Shared VibeOS v5 building blocks for VibeMessages, ported from handover
  * `ui/screens/messages/MessagesParts.kt` and aligned to CSS border-box snapping
  * and Blink Inter 4.1 line-box metrics.
  */

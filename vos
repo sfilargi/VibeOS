@@ -17,7 +17,7 @@
 #   vos test                   run the vblobs unit tests
 #   vos apks fetch|index       prebuilt apps (prebuilts/apks.txt): stage verified / check vs F-Droid's index
 #   vos fonts fetch|verify     system Inter 4.1 fonts (prebuilts/fonts.txt): fetch verified / verify staged
-#   vos maps list|fetch|build|verify|publish [region]   offline OpenStreetMap packs for RamsMaps (ODbL)
+#   vos maps list|fetch|build|verify|publish [region]   offline OpenStreetMap packs for VibeMaps (ODbL)
 #   vos git <args>             git in the VibeOS repo checkout (uses the container HOME's .gitconfig)
 #   vos push [git push args]   push vendor/vibeos to GitHub (deploy key from OpenBao)
 #   vos keys init <dev>        generate the release key set into OpenBao (create-only)

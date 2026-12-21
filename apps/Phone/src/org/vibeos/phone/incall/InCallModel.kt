@@ -130,7 +130,7 @@ data class ActiveCallUiState(
 }
 
 /**
- * Pure-JVM formatting and policy helpers for RamsPhone's in-call experience.
+ * Pure-JVM formatting and policy helpers for VibePhone's in-call experience.
  * Zero Android dependencies so host unit tests exercise the exact production logic.
  */
 object InCallFormatting {

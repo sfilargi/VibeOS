@@ -1,8 +1,8 @@
-# RamsDesignSystem (`vendor/vibeos/ui/design`) — VibeOS v5 Design System
+# VibeDesignSystem (`vendor/vibeos/ui/design`) — VibeOS v5 Design System
 
-Shared Jetpack Compose design system library (`RamsDesignSystem`, module name retained for compatibility) and Soong Compose build defaults (`RamsCompose-defaults`) for **VibeOS v5** on AOSP 17. Runtime layout adapts dynamically to each device via AOSP `WindowInsets.statusBarsIgnoringVisibility`, `WindowInsets.displayCutout`, and `android.view.RoundedCorner` (zero device-specific constants in runtime code).
+Shared Jetpack Compose design system library (`VibeDesignSystem`, module name retained for compatibility) and Soong Compose build defaults (`VibeCompose-defaults`) for **VibeOS v5** on AOSP 17. Runtime layout adapts dynamically to each device via AOSP `WindowInsets.statusBarsIgnoringVisibility`, `WindowInsets.displayCutout`, and `android.view.RoundedCorner` (zero device-specific constants in runtime code).
 
-Following the 2026-12-17 owner decision, the **VibeOS v5** dark Black (`#000000`) / Cream (`#F4ECDB`) / Orange (`#F26B1F`) / Inter 4.1 design system replaces the former RamsOS Paper/Ink look everywhere.
+Following the 2026-12-17 owner decision, the **VibeOS v5** dark Black (`#000000`) / Cream (`#F4ECDB`) / Orange (`#F26B1F`) / Inter 4.1 design system replaces the former VibeOS Paper/Ink look everywhere.
 
 ## What changed
 
@@ -20,11 +20,11 @@ Ported directly from the v5 handover app (`ui-v5/VibeOS-v5/app/src/main/java/com
   - `res/font/inter_extralight.ttf` (weight 200) and `res/font/inter_light.ttf` (weight 300), Inter 4.1 static TTFs.
   - SIL Open Font License 1.1 shipped at `INTER-LICENSE.txt`, embedded as `res/raw/inter_license.txt`, and declared in `Android.bp` (`vibeos_design_inter_license` / `SPDX-license-identifier-OFL-1.1`).
 
-### 2. Legacy RamsOS APIs (`org.vibeos.rams.design`)
-- All legacy RamsOS look tokens and composables (`Rams`, `RamsScreen`, `Header`, `Footer`, `HairlineButton`, `ForwardButton`, `PageRow`, `SwitchRow`, `FactRow`, `Toggle`, `CalibratedSlider`, `Keypad`, `Glyph`, etc.) are `@Deprecated` and re-pointed to the VibeOS v5 Black/Cream/Orange palette and Inter 4.1 typography so no app can render the old RamsOS Paper/Ink look while app tracks migrate to `com.vibeos.ui.*`.
+### 2. Legacy VibeOS APIs (`org.vibeos.design`)
+- All legacy VibeOS look tokens and composables (`Vibe`, `VibeLegacyScreen`, `Header`, `Footer`, `HairlineButton`, `ForwardButton`, `PageRow`, `SwitchRow`, `FactRow`, `Toggle`, `CalibratedSlider`, `Keypad`, `Glyph`, etc.) are `@Deprecated` and re-pointed to the VibeOS v5 Black/Cream/Orange palette and Inter 4.1 typography so no app can render the old VibeOS Paper/Ink look while app tracks migrate to `com.vibeos.ui.*`.
 - Non-look infrastructure remains active and undeprecated: `ComposeViewOwner` (`ComposeViewHost.kt`), `rememberStatusBarHeightDp` / `rememberTopDisplayCutoutRect` / `rememberDisplayCornerRadiusDp` (`Screen.kt`), `KeyHitArea` / `KeyHitSpec`, `DrawerState` / `DrawerSpec`, `Haptics`, and `VibeSpec`. Device-specific reference dimensions live only in `ui/screenshot`'s `DisplayProfile`.
-- `res/values/colors.xml` contains only v5 colors (`vibe_*`); all `rams_*` XML colors were removed.
-- `res/values/themes.xml` defines `Theme.VibeOS` (inheriting `android:Theme.DeviceDefault.NoActionBar`, zero Material, dark black background, cream text, orange accent, dark system bars, `forceDarkAllowed=false`) and aliases `Theme.RamsOS` to `parent="Theme.VibeOS"`.
+- `res/values/colors.xml` contains only v5 colors (`vibe_*`); all `vibe_*` XML colors were removed.
+- `res/values/themes.xml` defines `Theme.VibeOS` (inheriting `android:Theme.DeviceDefault.NoActionBar`, zero Material, dark black background, cream text, orange accent, dark system bars, `forceDarkAllowed=false`) and aliases `Theme.VibeOS` to `parent="Theme.VibeOS"`.
 
 ### 3. System-wide overlays (`vendor/vibeos/ui/overlays/*`)
 All 7 RRO overlays (`framework-res` including pure `#000000` `default_wallpaper.png`, `systemui-res`, `settings-res`, `documentsui-res`, `intentresolver-res`, `permission-res`, `openeuicc-res`) now target the VibeOS v5 dark Black/Cream/Orange palette in both `values/` and `values-night/`.
@@ -36,7 +36,7 @@ All 7 RRO overlays (`framework-res` including pure `#000000` `default_wallpaper.
 
 ## Deviations from mockups and known deltas
 
-- **`Type.kt` resource import**: Changed `import com.vibeos.R` to `import org.vibeos.rams.design.R` because `RamsDesignSystem`'s manifest package is `org.vibeos.rams.design`.
+- **`Type.kt` resource import**: Changed `import com.vibeos.R` to `import org.vibeos.design.R` because `VibeDesignSystem`'s manifest package is `org.vibeos.design`.
 - **System-wide AOSP View font**: Inter 4.1 is bundled for all Compose screens via `Inter` (`Type.kt`). System `/product/etc/fonts_customization.xml` was not overridden globally because the v5 handover bundles only weights 200 and 300 (not 400/500/700 expected by AOSP View dialogs); tracked as `DECISION` in the v5-design report.
 - **Floating controls opaque + haloed defaults (v5.1 floating fix, 2026-12-18):**
   - Outlined `CircleButton`, `CircleIconButton`, `PillButton`, and `Chip` now paint an opaque `VibeTheme.colors.background` fill (while borderless variants remain transparent).
@@ -55,10 +55,10 @@ Build the design system, screenshot harness, and overlays:
 
 ```bash
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=${VIBEOS_LUNCH:-vibeos_<device>-cp4a-userdebug} \
-  ./vos build RamsDesignSystem RamsDesignControlsRoboTests RamsScreenshotRuleLib \
-  VibeOSRamsFrameworkRes VibeOSRamsSystemUIRes VibeOSRamsSettingsRes \
-  VibeOSRamsDocumentsUIRes VibeOSRamsIntentResolverRes \
-  VibeOSRamsPermissionRes VibeOSRamsOpenEuiccRes
+  ./vos build VibeDesignSystem VibeDesignControlsRoboTests VibeScreenshotRuleLib \
+  VibeOSFrameworkRes VibeOSSystemUIRes VibeOSSettingsRes \
+  VibeOSDocumentsUIRes VibeOSIntentResolverRes \
+  VibeOSPermissionRes VibeOSOpenEuiccRes
 ```
 
 Run all host unit tests:
@@ -98,9 +98,9 @@ In your app's `Android.bp`:
 
 ```bp
 android_app {
-    name: "RamsExample",
-    defaults: ["RamsCompose-defaults"],
-    static_libs: ["RamsDesignSystem"],
+    name: "VibeExample",
+    defaults: ["VibeCompose-defaults"],
+    static_libs: ["VibeDesignSystem"],
     ...
 }
 ```

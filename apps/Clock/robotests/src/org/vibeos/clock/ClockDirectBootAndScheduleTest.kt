@@ -548,7 +548,7 @@ class ClockDirectBootAndScheduleTest {
         val storage = ClockStorage(app)
         storage.upsertAlarm(Alarm(id = 0L, hour = 7, minute = 30, enabled = true))
 
-        // Even if canScheduleExactAlarms() reports false, RamsClock holds USE_EXACT_ALARM and
+        // Even if canScheduleExactAlarms() reports false, VibeClock holds USE_EXACT_ALARM and
         // must still call setAlarmClock / setExactAndAllowWhileIdle rather than branching to
         // inexact setAndAllowWhileIdle.
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
@@ -640,5 +640,57 @@ class ClockDirectBootAndScheduleTest {
         assertFalse(settings.upcomingAlarmNotification)
         assertEquals(AlarmSound.CHIME, settings.timerSound)
         assertFalse(settings.timerVibrate)
+    }
+
+    @Test
+    fun legacyClockPrefsAndChannels_migrateOnceAndIdempotently() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val deCtx = ctx.createDeviceProtectedStorageContext()
+
+        // 1. ClockStorage DE SharedPreferences migration.
+        deCtx.getSharedPreferences(ClockStorage.PREFS_NAME, Context.MODE_PRIVATE).edit().clear().commit()
+        deCtx.getSharedPreferences(ClockStorage.LEGACY_PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putInt("boot_count", 42)
+            .commit()
+        val migrated = ClockStorage(ctx)
+        assertEquals(42, migrated.loadBootCount())
+        assertTrue(deCtx.getSharedPreferences(ClockStorage.LEGACY_PREFS_NAME, Context.MODE_PRIVATE).all.isEmpty())
+        assertEquals(42, ClockStorage(ctx).loadBootCount())
+
+        // 2. Clock notification channels migration.
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)!!
+        nm.deleteNotificationChannel(AlarmRingingService.CHANNEL_RINGING)
+        nm.deleteNotificationChannel(ClockForegroundService.CHANNEL_ONGOING)
+        nm.createNotificationChannel(
+            android.app.NotificationChannel(
+                AlarmRingingService.LEGACY_CHANNEL_RINGING,
+                "Alarms",
+                android.app.NotificationManager.IMPORTANCE_DEFAULT,
+            ),
+        )
+        nm.createNotificationChannel(
+            android.app.NotificationChannel(
+                ClockForegroundService.LEGACY_CHANNEL_ONGOING,
+                "Timer and stopwatch",
+                android.app.NotificationManager.IMPORTANCE_MIN,
+            ),
+        )
+        AlarmRingingService.ensureChannel(ctx)
+        ClockForegroundService.ensureChannel(ctx)
+        assertNull(nm.getNotificationChannel(AlarmRingingService.LEGACY_CHANNEL_RINGING))
+        assertNull(nm.getNotificationChannel(ClockForegroundService.LEGACY_CHANNEL_ONGOING))
+        assertEquals(
+            android.app.NotificationManager.IMPORTANCE_DEFAULT,
+            nm.getNotificationChannel(AlarmRingingService.CHANNEL_RINGING)!!.importance,
+        )
+        assertEquals(
+            android.app.NotificationManager.IMPORTANCE_MIN,
+            nm.getNotificationChannel(ClockForegroundService.CHANNEL_ONGOING)!!.importance,
+        )
+        // Idempotent second call.
+        AlarmRingingService.ensureChannel(ctx)
+        ClockForegroundService.ensureChannel(ctx)
+        assertNull(nm.getNotificationChannel(AlarmRingingService.LEGACY_CHANNEL_RINGING))
+        assertNull(nm.getNotificationChannel(ClockForegroundService.LEGACY_CHANNEL_ONGOING))
     }
 }

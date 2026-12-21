@@ -1,9 +1,9 @@
 # VibeOSUpdater (`org.vibeos.updater`)
 
-Privileged system OTA updater for VibeOS, built with Jetpack Compose on the VibeOS v5 design system (`RamsDesignSystem`, `com.vibeos.ui.*`, `Theme.VibeOS`, Inter 4.1, zero Material).
+Privileged system OTA updater for VibeOS, built with Jetpack Compose on the VibeOS v5 design system (`VibeDesignSystem`, `com.vibeos.ui.*`, `Theme.VibeOS`, Inter 4.1, zero Material).
 
 ## What changed (v5 UI migration)
-- Replaced all legacy RamsOS (`org.vibeos.rams.design.*`, `Theme.RamsOS`) UI calls in `UpdaterActivity.kt`, `AndroidManifest.xml`, and `robotests/robo-manifest.xml` with the VibeOS v5 design system (`Theme.VibeOS`, `VibeTheme`, `ListScreen`, `ScreenHeader`, `SectionLabel`, `ListRow`, `IconBadge`, `RowValue`, `VibeText`, `BottomFloating`, `PillButton`, `vibeOutline`, `cssBorderInset`, `blackHalo`).
+- Replaced all legacy VibeOS (`org.vibeos.design.*`, `Theme.VibeOS`) UI calls in `UpdaterActivity.kt`, `AndroidManifest.xml`, and `robotests/robo-manifest.xml` with the VibeOS v5 design system (`Theme.VibeOS`, `VibeTheme`, `ListScreen`, `ScreenHeader`, `SectionLabel`, `ListRow`, `IconBadge`, `RowValue`, `VibeText`, `BottomFloating`, `PillButton`, `vibeOutline`, `cssBorderInset`, `blackHalo`).
 - Preserved all real OTA backend behaviour intact: `Engine.java` (`update_engine` Binder + readiness `CountDownLatch`), `CheckJobService.java` (daily `JobScheduler` check + backoff reschedule on transient `IOException`/timeout), `Releases.java`, `BootReceiver.java`, `PowerManager.reboot(null)`, `onSaveInstanceState`, and SELinux `vibeos_updater_app.te`.
 - No v5 HTML mockup exists for Updater; the screen follows the closest v5 Settings and Files mockups:
   - **Header**: `SetAbout` / `SetSystem` (`ScreenHeader` with 48 dp `HeaderNav.back` and 30 sp `titleLarge`).
@@ -23,7 +23,7 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug \
 ```
 
 ## Test
-- Host unit & Robolectric Native Graphics (`1272 x 2800` @ 480 dpi) screenshot suite (captures `UpdaterIdle`, `UpdaterUpToDate`, `UpdaterAvailable`, `UpdaterDownloading`, `UpdaterReady`, `UpdaterError` under `out/host/linux-x86/rams-screenshots/updater/v5-captures/`):
+- Host unit & Robolectric Native Graphics (`1272 x 2800` @ 480 dpi) screenshot suite (captures `UpdaterIdle`, `UpdaterUpToDate`, `UpdaterAvailable`, `UpdaterDownloading`, `UpdaterReady`, `UpdaterError` under `out/host/linux-x86/vibe-screenshots/updater/v5-captures/`):
   ```sh
   ./vos shell bash vendor/vibeos/apps/Updater/robotests/run.sh
   ```

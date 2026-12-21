@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Host Robolectric Direct Boot, AlarmManager, API-intent, and Native Graphics (RNG)
-// screenshot tests for RamsClock (OnePlus 15R macan: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
+// screenshot tests for VibeClock (OnePlus 15R macan: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
 android_app {
-    name: "RamsClockRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeClockRoboApp",
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsClockLib",
+        "VibeDesignSystem",
+        "VibeClockLib",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -27,13 +27,13 @@ android_app {
 }
 
 android_robolectric_test {
-    name: "RamsClockRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeClockRoboTests",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsClockLib",
-        "RamsScreenshotRuleLib",
+        "VibeDesignSystem",
+        "VibeClockLib",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -46,6 +46,6 @@ android_robolectric_test {
         "android.test.mock.stubs.system",
     ],
     java_resource_dirs: ["config"],
-    instrumentation_for: "RamsClockRoboApp",
+    instrumentation_for: "VibeClockRoboApp",
     strict_mode: false,
 }

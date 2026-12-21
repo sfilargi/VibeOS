@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Host Robolectric Android, Compose, and Native Graphics (RNG) screenshot tests
-// for RamsLauncher (reference phone: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
+// for VibeLauncher (reference phone: 424 x 933 dp, 1272 x 2800 px @ 480 dpi).
 
 package {
     default_applicable_licenses: ["Android-Apache-2.0"],
@@ -11,12 +11,12 @@ package {
 // Stub APK pinned to sdk_version "current" / min_sdk_version "35" so Robolectric
 // SDK 36 (Baklava) loads Theme.VibeOS and MainActivity cleanly.
 android_app {
-    name: "RamsLauncherRoboApp",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeLauncherRoboApp",
+    defaults: ["VibeCompose-defaults"],
     srcs: [],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsLauncherRes",
+        "VibeDesignSystem",
+        "VibeLauncherRes",
         "androidx.activity_activity",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -29,13 +29,13 @@ android_app {
 }
 
 android_robolectric_test {
-    name: "RamsLauncherRoboTests",
-    defaults: ["RamsCompose-defaults"],
+    name: "VibeLauncherRoboTests",
+    defaults: ["VibeCompose-defaults"],
     srcs: ["src/**/*.kt"],
     static_libs: [
-        "RamsDesignSystem",
-        "RamsLauncherLib",
-        "RamsScreenshotRuleLib",
+        "VibeDesignSystem",
+        "VibeLauncherLib",
+        "VibeScreenshotRuleLib",
         "platform-screenshot-diff-core",
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
@@ -48,6 +48,6 @@ android_robolectric_test {
         "android.test.mock.stubs.system",
     ],
     java_resource_dirs: ["config"],
-    instrumentation_for: "RamsLauncherRoboApp",
+    instrumentation_for: "VibeLauncherRoboApp",
     strict_mode: false,
 }

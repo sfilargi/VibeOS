@@ -1,21 +1,21 @@
-# VibeOSRamsOpenEuiccRes
+# VibeOSOpenEuiccRes
 
-Static product Runtime Resource Overlay (`org.vibeos.overlay.rams.openeuiccres`, priority `980`) targeting `im.angry.openeuicc` (`packages/apps/OpenEUICC`).
+Static product Runtime Resource Overlay (`org.vibeos.overlay.openeuiccres`, priority `980`) targeting `im.angry.openeuicc` (`packages/apps/OpenEUICC`).
 
 ## What it does
-- Maps all Material 3 light, dark, dynamic-light, and dynamic-dark color tokens (`m3_sys_color_*`) in `OpenEUICC` to the RamsOS Paper/Ink palette (`#F2F2F0` Paper, `#262626` Ink, `#6B6B6B` QuietInk, `#D2D2D0` Hairline, `#DBDBD9` LightTone, `#C5C5C3` DarkTone, `#B43619` Red, `#A33015` RedWordOnTone).
+- Maps all Material 3 light, dark, dynamic-light, and dynamic-dark color tokens (`m3_sys_color_*`) in `OpenEUICC` to the VibeOS Paper/Ink palette (`#F2F2F0` Paper, `#262626` Ink, `#6B6B6B` QuietInk, `#D2D2D0` Hairline, `#DBDBD9` LightTone, `#C5C5C3` DarkTone, `#B43619` Red, `#A33015` RedWordOnTone).
 - Uses **zero `<style>` overlays** (avoiding AOSP RRO full-style replacement regressions).
 - Maps dark tokens identically to light Paper/Ink tokens so `cmd uimode night yes` never darkens OpenEUICC surfaces.
 - Targets `OpenEUICC`'s declared `<overlayable name="OpenEUICC">` (`android:targetName="OpenEUICC"`, current platform SDK) with all 160 Material 3 color tokens and `config_force_light_mode` explicitly declared in `packages/apps/OpenEUICC`'s `overlayable.xml`.
 
 ## Build
 ```sh
-flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug ./vos build VibeOSRamsOpenEuiccRes
+flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_<device>-cp4a-userdebug ./vos build VibeOSOpenEuiccRes
 ```
 
 ## Wiring & Verification
-- Add `VibeOSRamsOpenEuiccRes` to `PRODUCT_PACKAGES` in `vendor/vibeos/ui/rams.mk` during Phase 4 product wiring.
-- On device: `adb shell cmd overlay list im.angry.openeuicc` shows `[x] org.vibeos.overlay.rams.openeuiccres`.
+- Add `VibeOSOpenEuiccRes` to `PRODUCT_PACKAGES` in `vendor/vibeos/ui/vibe.mk` during Phase 4 product wiring.
+- On device: `adb shell cmd overlay list im.angry.openeuicc` shows `[x] org.vibeos.overlay.openeuiccres`.
 
 ## Not done yet
 - On-device visual verification of OpenEUICC main, download wizard, and LUI dialogs in both day and night UI modes.

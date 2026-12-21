@@ -60,7 +60,7 @@ import com.vibeos.ui.theme.vibeTextStyle
 import java.time.ZoneId
 
 /**
- * VibeOS v5 screens for RamsFiles:
+ * VibeOS v5 screens for VibeFiles:
  * - Mockup-backed screens: [FilesHomeScreen] (`FilesHome.dc.html`), [FilesBrowseScreen] (`FilesBrowse.dc.html`).
  * - Native non-mockup screens built on the same `VibeTheme` and `com.vibeos.ui.*` components:
  *   [FilesSearchScreen], [FilesFileDetailScreen], [FilesFolderActionsScreen], [FilesRenameScreen],

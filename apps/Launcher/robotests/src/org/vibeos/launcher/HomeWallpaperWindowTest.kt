@@ -40,8 +40,8 @@ import org.vibeos.launcher.navbar.HandleLumaSampler
 import org.vibeos.launcher.navbar.NavBarStockConstants
 import org.vibeos.launcher.recents.RecentsActivity
 import org.vibeos.launcher.recents.RecentsOverlay
-import org.vibeos.rams.design.R as DesignR
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.design.R as DesignR
+import org.vibeos.screenshot.VibeScreenshotRule
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -65,7 +65,7 @@ class HomeWallpaperWindowTest {
             insetsController.systemBarsBehavior,
         )
 
-        // FLAG_SHOW_WALLPAPER set from Theme.RamsLauncher.Home (windowShowWallpaper=true).
+        // FLAG_SHOW_WALLPAPER set from Theme.VibeLauncher.Home (windowShowWallpaper=true).
         assertTrue(
             "MainActivity window must have FLAG_SHOW_WALLPAPER",
             (window.attributes.flags and WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER) != 0,
@@ -230,7 +230,7 @@ class HomeWallpaperWindowTest {
 class HomeWallpaperRenderingTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     @Test
     fun homeScreenIsTransparentOverSystemWallpaperAndDrawsV5CreamIcons() {

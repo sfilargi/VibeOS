@@ -20,7 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -28,7 +28,7 @@ import org.vibeos.rams.screenshot.RamsScreenshotRule
 class UpdaterScreenScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private val baseState = UpdaterUiState(
         currentBuild = "VibeOS 19 · build 2026121501 · slot _a",
@@ -248,8 +248,8 @@ class UpdaterScreenScreenshotTest {
     }
 
     private fun assertDimensionsAndV5Surface(bitmap: Bitmap) {
-        assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
-        assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)
+        assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, bitmap.width)
+        assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, bitmap.height)
         // Mid-page open VibeOS v5 background region must be exact #000000.
         val sample = bitmap.getPixel(bitmap.width / 2, (bitmap.height * 0.72f).toInt())
         assertEquals(0xFF000000.toInt(), sample)

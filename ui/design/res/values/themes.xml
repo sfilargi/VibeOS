@@ -17,5 +17,5 @@
         <item name="android:forceDarkAllowed">false</item>
     </style>
 
-    <!-- Legacy name re-pointed to Theme.VibeOS so no app can render the RamsOS paper surface. -->
+    <!-- Legacy name re-pointed to Theme.VibeOS so no app can render the VibeOS paper surface. -->
 </resources>

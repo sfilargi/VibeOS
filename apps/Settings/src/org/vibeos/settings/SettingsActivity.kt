@@ -51,7 +51,7 @@ import com.vibeos.ui.theme.VibeTheme
  * controls (`org.vibeos.settings.ACTION_INTERNET`, `ACTION_BLUETOOTH`, `ACTION_HARDWARE`,
  * `ACTION_BATTERY`, `ACTION_NOTIFICATIONS`, `ACTION_DND*`).
  * External `android.settings.*` intents and `.FallbackHome` remain handled by AOSP
- * `com.android.settings` (styled in VibeOS v5 dark by `VibeOSRamsSettingsRes`).
+ * `com.android.settings` (styled in VibeOS v5 dark by `VibeOSSettingsRes`).
  */
 class SettingsActivity : ComponentActivity() {
 
@@ -3338,7 +3338,7 @@ class SettingsActivity : ComponentActivity() {
                             onToggleEnglish = {
                                 runAction {
                                     repo.setKeyboardLanguageEnabled(
-                                        RamsKeyboardSettingsContract.LANG_EN,
+                                        VibeKeyboardSettingsContract.LANG_EN,
                                         !uiState.keyboard.englishOn,
                                     )
                                 }
@@ -3346,7 +3346,7 @@ class SettingsActivity : ComponentActivity() {
                             onToggleGreek = {
                                 runAction {
                                     repo.setKeyboardLanguageEnabled(
-                                        RamsKeyboardSettingsContract.LANG_EL,
+                                        VibeKeyboardSettingsContract.LANG_EL,
                                         !uiState.keyboard.greekOn,
                                     )
                                 }

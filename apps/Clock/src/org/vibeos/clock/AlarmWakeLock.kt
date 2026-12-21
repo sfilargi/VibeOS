@@ -17,7 +17,7 @@ object AlarmWakeLock {
     const val HANDOFF_TIMEOUT_MILLIS: Long = 60_000L
     const val RINGING_TIMEOUT_MILLIS: Long = AlarmRingingService.AUTO_SILENCE_MILLIS + 60_000L
 
-    private const val TAG = "RamsClock:AlarmRinging"
+    private const val TAG = "VibeClock:AlarmRinging"
 
     private var wakeLock: PowerManager.WakeLock? = null
 

@@ -19,7 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.vibeos.rams.screenshot.RamsScreenshotRule
+import org.vibeos.screenshot.VibeScreenshotRule
 import java.io.File
 import java.nio.file.Files
 import java.time.ZoneId
@@ -28,7 +28,7 @@ import kotlin.math.abs
 
 /**
  * Robolectric Native Graphics (`1272 x 2800 px` @ `480 dpi` / DPR 3) VibeOS v5 screenshot tests
- * capturing both Files mockups (`FilesHome`, `FilesBrowse`) through production `RamsFilesLib`
+ * capturing both Files mockups (`FilesHome`, `FilesBrowse`) through production `VibeFilesLib`
  * composables for offline pixelmatch scoring, plus render verification for all native non-mockup
  * v5 screens.
  */
@@ -37,7 +37,7 @@ import kotlin.math.abs
 class FilesScreenshotTest {
 
     @get:Rule
-    val screenshotRule = RamsScreenshotRule()
+    val screenshotRule = VibeScreenshotRule()
 
     private val zone = ZoneId.of("UTC")
     // Thursday 17 December 2026, 09:41 UTC -> Dec 17 = "Today", Dec 14 = "Mon", Dec 10 = "Dec 10".
@@ -121,19 +121,19 @@ class FilesScreenshotTest {
 
     @Test
     fun captureV5MockupScreens() {
-        val filter = RamsScreenshotRule.requestedV5Screens()
+        val filter = VibeScreenshotRule.requestedV5Screens()
         val selected = if (filter != null) {
             mockupScreens.filter { it.first in filter }
         } else {
             mockupScreens
         }
-        val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+        val outDir = VibeScreenshotRule.resolveV5CaptureDir()
         var captured = 0
         for ((name, content) in selected) {
             screenshotRule.composeRule.mainClock.autoAdvance = false
             val bmp = screenshotRule.captureV5Screen(name = name, outputDir = outDir, content = content)
-            assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-            assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+            assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+            assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
             bmp.recycle()
             captured++
         }
@@ -142,7 +142,7 @@ class FilesScreenshotTest {
 
     @Test
     fun nativeNonMockupScreensRenderAtMacanResolution() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val tempDir = Files.createTempDirectory("v5-files-viewer-").toFile()
         val sampleTextFile = File(tempDir, "recipe.txt").apply { writeText("Sourdough starter notes") }
@@ -374,12 +374,12 @@ class FilesScreenshotTest {
         )
 
         try {
-            val outDir = RamsScreenshotRule.resolveV5CaptureDir()
+            val outDir = VibeScreenshotRule.resolveV5CaptureDir()
             for ((name, content) in nativeScreens) {
                 screenshotRule.composeRule.mainClock.autoAdvance = false
                 val bmp = screenshotRule.captureV5Screen(name = name, outputDir = outDir, content = content)
-                assertEquals(RamsScreenshotRule.MACAN_WIDTH_PX, bmp.width)
-                assertEquals(RamsScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
+                assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, bmp.width)
+                assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, bmp.height)
                 bmp.recycle()
             }
         } finally {
@@ -389,7 +389,7 @@ class FilesScreenshotTest {
 
     @Test
     fun filesSearchBarStaysPinnedAndUndimmedOnScroll() {
-        if (RamsScreenshotRule.requestedV5Screens() != null) return
+        if (VibeScreenshotRule.requestedV5Screens() != null) return
 
         val manyResults = (1..16).map { i ->
             FileEntry("Downloads/Document_$i.pdf", "Document_$i.pdf", false, 240_000L, nowMs, "Downloads")

@@ -44,7 +44,7 @@ class NotesUiFlowTest {
 
     private val zone = ZoneId.of("UTC")
     private var nowMillis = ZonedDateTime.of(2026, 12, 13, 21, 4, 0, 0, zone).toInstant().toEpochMilli()
-    private val dbName = "test_rams_notes_ui.db"
+    private val dbName = "test_vibe_notes_ui.db"
     private lateinit var repo: NotesRepository
 
     @Before
