@@ -296,6 +296,50 @@
     <color name="system_surface_effect_2_light">#FF000000</color>
     <color name="system_surface_effect_3_light">#FF000000</color>
     <color name="system_surface_effect_4_light">#FF000000</color>
+    <!-- Remaining AOSP 17 system_* light roles (owner decision 5A; day/night parity preserved
+         because 4A light-paper split is blocked by MODE_NIGHT_NO consumers) -->
+    <color name="system_inverse_surface_light">#FFF4ECDB</color>
+    <color name="system_inverse_on_surface_light">#FF000000</color>
+    <color name="system_inverse_primary_light">#FFA24613</color>
+    <color name="system_scrim_light">#FF000000</color>
+    <color name="system_text_primary_inverse_light">#FF000000</color>
+    <color name="system_text_secondary_and_tertiary_inverse_light">#FF4A4741</color>
+    <color name="system_text_hint_inverse_light">#FF615E58</color>
+    <color name="system_text_primary_inverse_disable_only_light">#FF615E58</color>
+    <color name="system_text_secondary_and_tertiary_inverse_disabled_light">#FF7A756D</color>
+    <color name="system_palette_key_color_primary_light">#FFB34F17</color>
+    <color name="system_palette_key_color_secondary_light">#FF7F7869</color>
+    <color name="system_palette_key_color_tertiary_light">#FFB34F17</color>
+    <color name="system_palette_key_color_neutral_light">#FF7A756D</color>
+    <color name="system_palette_key_color_neutral_variant_light">#FF7C776C</color>
+    <color name="system_palette_key_color_error_light">#FFC23D20</color>
+    <color name="system_primary_dim_light">#FFEEE4CF</color>
+    <color name="system_secondary_dim_light">#FFD8CEBA</color>
+    <color name="system_tertiary_dim_light">#FFDB621F</color>
+    <color name="system_error_dim_light">#FFE25033</color>
+    <color name="system_brand_a_light">#FFF4ECDB</color>
+    <color name="system_brand_b_light">#FFFBF6EC</color>
+    <color name="system_brand_c_light">#FFB0A99D</color>
+    <color name="system_brand_d_light">#FFF26B1F</color>
+    <color name="system_clock_hour_light">#FFF4ECDB</color>
+    <color name="system_clock_minute_light">#FFD8CEBA</color>
+    <color name="system_clock_second_light">#FFF26B1F</color>
+    <color name="system_shade_active_light">#FFF4ECDB</color>
+    <color name="system_on_shade_active_light">#FF000000</color>
+    <color name="system_on_shade_active_variant_light">#FF4A4741</color>
+    <color name="system_shade_inactive_light">#FF22211F</color>
+    <color name="system_on_shade_inactive_light">#FFF4ECDB</color>
+    <color name="system_on_shade_inactive_variant_light">#B3F4ECDB</color>
+    <color name="system_shade_disabled_light">#FF000000</color>
+    <color name="system_theme_app_light">#FF22211F</color>
+    <color name="system_on_theme_app_light">#FFF4ECDB</color>
+    <color name="system_theme_app_ring_light">#FFF26B1F</color>
+    <color name="system_theme_notif_light">#FFF26B1F</color>
+    <color name="system_overview_background_light">#FF000000</color>
+    <color name="system_under_surface_light">#FF000000</color>
+    <color name="system_weather_temp_light">#FFF4ECDB</color>
+    <color name="system_widget_background_light">#FF22211F</color>
+    <color name="system_gen_widget_light">#FFDB621F</color>
 
     <!-- AOSP 17 semantic system_* dark tokens (identical day/night parity) -->
     <color name="system_background_dark">#FF000000</color>
@@ -352,6 +396,65 @@
     <color name="system_surface_effect_2_dark">#FF000000</color>
     <color name="system_surface_effect_3_dark">#FF000000</color>
     <color name="system_surface_effect_4_dark">#FF000000</color>
+    <!-- Remaining AOSP 17 system_* dark roles (owner decision 5A) -->
+    <color name="system_inverse_surface_dark">#FFF4ECDB</color>
+    <color name="system_inverse_on_surface_dark">#FF000000</color>
+    <color name="system_inverse_primary_dark">#FFA24613</color>
+    <color name="system_scrim_dark">#FF000000</color>
+    <color name="system_text_primary_inverse_dark">#FF000000</color>
+    <color name="system_text_secondary_and_tertiary_inverse_dark">#FF4A4741</color>
+    <color name="system_text_hint_inverse_dark">#FF615E58</color>
+    <color name="system_text_primary_inverse_disable_only_dark">#FF615E58</color>
+    <color name="system_text_secondary_and_tertiary_inverse_disabled_dark">#FF7A756D</color>
+    <color name="system_palette_key_color_primary_dark">#FFB34F17</color>
+    <color name="system_palette_key_color_secondary_dark">#FF7F7869</color>
+    <color name="system_palette_key_color_tertiary_dark">#FFB34F17</color>
+    <color name="system_palette_key_color_neutral_dark">#FF7A756D</color>
+    <color name="system_palette_key_color_neutral_variant_dark">#FF7C776C</color>
+    <color name="system_palette_key_color_error_dark">#FFC23D20</color>
+    <color name="system_primary_dim_dark">#FFEEE4CF</color>
+    <color name="system_secondary_dim_dark">#FFD8CEBA</color>
+    <color name="system_tertiary_dim_dark">#FFDB621F</color>
+    <color name="system_error_dim_dark">#FFE25033</color>
+    <color name="system_brand_a_dark">#FFF4ECDB</color>
+    <color name="system_brand_b_dark">#FFFBF6EC</color>
+    <color name="system_brand_c_dark">#FFB0A99D</color>
+    <color name="system_brand_d_dark">#FFF26B1F</color>
+    <color name="system_clock_hour_dark">#FFF4ECDB</color>
+    <color name="system_clock_minute_dark">#FFD8CEBA</color>
+    <color name="system_clock_second_dark">#FFF26B1F</color>
+    <color name="system_shade_active_dark">#FFF4ECDB</color>
+    <color name="system_on_shade_active_dark">#FF000000</color>
+    <color name="system_on_shade_active_variant_dark">#FF4A4741</color>
+    <color name="system_shade_inactive_dark">#FF22211F</color>
+    <color name="system_on_shade_inactive_dark">#FFF4ECDB</color>
+    <color name="system_on_shade_inactive_variant_dark">#B3F4ECDB</color>
+    <color name="system_shade_disabled_dark">#FF000000</color>
+    <color name="system_theme_app_dark">#FF22211F</color>
+    <color name="system_on_theme_app_dark">#FFF4ECDB</color>
+    <color name="system_theme_app_ring_dark">#FFF26B1F</color>
+    <color name="system_theme_notif_dark">#FFF26B1F</color>
+    <color name="system_overview_background_dark">#FF000000</color>
+    <color name="system_under_surface_dark">#FF000000</color>
+    <color name="system_weather_temp_dark">#FFF4ECDB</color>
+    <color name="system_widget_background_dark">#FF22211F</color>
+    <color name="system_gen_widget_dark">#FFDB621F</color>
+
+    <!-- Unsuffixed AOSP 17 system_*_fixed* tokens (mirrored in values-night/colors.xml)
+         and system_notification_accent_color (Notification.COLOR_DEFAULT = 0) -->
+    <color name="system_primary_fixed">#FFF4ECDB</color>
+    <color name="system_primary_fixed_dim">#FFF4ECDB</color>
+    <color name="system_on_primary_fixed">#FF000000</color>
+    <color name="system_on_primary_fixed_variant">#FF000000</color>
+    <color name="system_secondary_fixed">#FFF4ECDB</color>
+    <color name="system_secondary_fixed_dim">#FFF4ECDB</color>
+    <color name="system_on_secondary_fixed">#FF000000</color>
+    <color name="system_on_secondary_fixed_variant">#FF000000</color>
+    <color name="system_tertiary_fixed">#FFF4ECDB</color>
+    <color name="system_tertiary_fixed_dim">#FFF4ECDB</color>
+    <color name="system_on_tertiary_fixed">#FF000000</color>
+    <color name="system_on_tertiary_fixed_variant">#FF000000</color>
+    <color name="system_notification_accent_color">#00000000</color>
 
     <!-- Framework surfaces shared between values/ and values-night/ -->
     <color name="notification_primary_text_color_current">#FFF4ECDB</color>

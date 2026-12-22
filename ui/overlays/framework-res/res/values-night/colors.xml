@@ -35,4 +35,18 @@
 
     <color name="security_privacy_notification_tint_normal">#FFF4ECDB</color>
     <color name="personal_apps_suspension_notification_color">#FFF4ECDB</color>
+
+    <!-- Unsuffixed AOSP 17 system_*_fixed* parity (AOSP defines these in values-night/colors.xml) -->
+    <color name="system_primary_fixed">#FFF4ECDB</color>
+    <color name="system_primary_fixed_dim">#FFF4ECDB</color>
+    <color name="system_on_primary_fixed">#FF000000</color>
+    <color name="system_on_primary_fixed_variant">#FF000000</color>
+    <color name="system_secondary_fixed">#FFF4ECDB</color>
+    <color name="system_secondary_fixed_dim">#FFF4ECDB</color>
+    <color name="system_on_secondary_fixed">#FF000000</color>
+    <color name="system_on_secondary_fixed_variant">#FF000000</color>
+    <color name="system_tertiary_fixed">#FFF4ECDB</color>
+    <color name="system_tertiary_fixed_dim">#FFF4ECDB</color>
+    <color name="system_on_tertiary_fixed">#FF000000</color>
+    <color name="system_on_tertiary_fixed_variant">#FF000000</color>
 </resources>
