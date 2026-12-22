@@ -433,7 +433,7 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         allApps: List<InstalledApp>,
         sourceBounds: Rect?,
     ) {
-        val options = buildClipRevealOptions(sourceBounds)
+        val options = buildLaunchOptions(sourceBounds)
         if (!item.intentAction.isNullOrBlank()) {
             val direct = Intent(item.intentAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
@@ -488,13 +488,13 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         }
         if (packageManager.resolveActivity(vibeAppInfo, 0) != null) {
             try {
-                startActivity(vibeAppInfo)
+                startActivity(vibeAppInfo, buildLaunchOptions(null))
                 return
             } catch (e: RuntimeException) {
                 Log.w(TAG, "Failed to open VibeOS App info for ${item.packageName}", e)
             }
         }
-        if (matched != null && repository.openAppInfo(matched)) {
+        if (matched != null && repository.openAppInfo(matched, activityOptions = buildLaunchOptions(null))) {
             return
         }
         val fallback = Intent(
@@ -502,7 +502,7 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
             Uri.fromParts("package", item.packageName, null),
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
-            startActivity(fallback)
+            startActivity(fallback, buildLaunchOptions(null))
         } catch (e: RuntimeException) {
             Log.w(TAG, "Failed to open App info for ${item.packageName}", e)
         }
@@ -550,7 +550,7 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
             .putExtra(Intent.EXTRA_USER, matched.userHandle)
             .setFlags(UninstallSpec.DELETE_INTENT_FLAGS)
         try {
-            startActivity(intent)
+            startActivity(intent, buildLaunchOptions(null))
         } catch (e: RuntimeException) {
             Log.e(TAG, "Failed to start uninstall for ${item.packageName}", e)
         }
@@ -561,7 +561,7 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
         val intent = Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Choose wallpaper")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
-            startActivity(intent)
+            startActivity(intent, buildLaunchOptions(null))
         } catch (e: RuntimeException) {
             Log.w(TAG, "Failed to open wallpaper picker", e)
         }
@@ -573,7 +573,7 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
             val dialIntent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
-                startActivity(dialIntent)
+                startActivity(dialIntent, buildLaunchOptions(null))
                 return
             } catch (e: RuntimeException) {
                 Log.w(TAG, "Failed to start ACTION_DIAL for ${contact.name}", e)
@@ -588,7 +588,7 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
             val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
-                startActivity(smsIntent)
+                startActivity(smsIntent, buildLaunchOptions(null))
                 return
             } catch (e: RuntimeException) {
                 Log.w(TAG, "Failed to start ACTION_SENDTO for ${contact.name}", e)
@@ -603,7 +603,7 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
             val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
-                startActivity(viewIntent)
+                startActivity(viewIntent, buildLaunchOptions(null))
                 return
             } catch (e: RuntimeException) {
                 Log.w(TAG, "Failed to open contact ${contact.name}", e)
@@ -621,32 +621,45 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
             }
         }
         try {
-            startActivity(intent)
+            startActivity(intent, buildLaunchOptions(null))
         } catch (e: ActivityNotFoundException) {
             Log.w(TAG, "Settings action ${page.intentAction} unavailable; opening Settings root", e)
             runCatching {
-                startActivity(Intent(AndroidSettings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                startActivity(
+                    Intent(AndroidSettings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    buildLaunchOptions(null),
+                )
             }
         } catch (e: SecurityException) {
             Log.w(TAG, "Settings action ${page.intentAction} denied; opening Settings root", e)
             runCatching {
-                startActivity(Intent(AndroidSettings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                startActivity(
+                    Intent(AndroidSettings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    buildLaunchOptions(null),
+                )
             }
         }
     }
 
-    private fun buildClipRevealOptions(sourceBounds: Rect?): Bundle? = sourceBounds?.let { bounds ->
+    /**
+     * Options for an activity started from Home: the tapped tile's clip-reveal animation when there
+     * is one, always with the Home splash style ([HomeLaunchOptions]).
+     */
+    private fun buildLaunchOptions(sourceBounds: Rect?): Bundle =
+        HomeLaunchOptions.create(sourceBounds?.let(::clipRevealFrom)).toBundle()
+
+    private fun clipRevealFrom(bounds: Rect): ActivityOptions? {
         val decor = window.decorView
         val origin = IntArray(2)
         decor.getLocationOnScreen(origin)
-        try {
+        return try {
             ActivityOptions.makeClipRevealAnimation(
                 decor,
                 bounds.left - origin[0],
                 bounds.top - origin[1],
                 bounds.width().coerceAtLeast(1),
                 bounds.height().coerceAtLeast(1),
-            ).toBundle()
+            )
         } catch (e: RuntimeException) {
             Log.w(TAG, "makeClipRevealAnimation failed", e)
             null
@@ -654,7 +667,7 @@ class MainActivity : ComponentActivity(), HomeHostCallbacks {
     }
 
     private fun launchFromTile(app: InstalledApp, sourceBounds: Rect?) {
-        val optionsBundle = buildClipRevealOptions(sourceBounds)
+        val optionsBundle = buildLaunchOptions(sourceBounds)
         if (!repository.launch(app, sourceBounds, optionsBundle)) {
             Log.w(TAG, "Launch failed for ${app.componentName.flattenToShortString()}; refreshing catalog")
             repository.refresh()

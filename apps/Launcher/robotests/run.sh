@@ -38,6 +38,7 @@ else
     "org.vibeos.launcher.RecentsOverlayTest"
     "org.vibeos.launcher.PhoneNavBarRoboTest"
     "org.vibeos.launcher.LauncherV5ScreenshotTest"
+    "org.vibeos.launcher.HomeLaunchOptionsTest"
   )
 fi
 
