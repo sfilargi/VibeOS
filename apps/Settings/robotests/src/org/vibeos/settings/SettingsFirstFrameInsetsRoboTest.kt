@@ -178,9 +178,10 @@ class SettingsFirstFrameInsetsRoboTest {
                 backBounds.top / densityPx,
                 0.5f,
             )
+            // SettingsLevel adds 16 dp internal top padding (SettingsV5Parts.kt:238) below listTop.
             assertEquals(
-                "ListScreen content must start at listTop (120 dp) + 25 dp = 145 dp on frame 1",
-                120f + extraDp,
+                "ListScreen Brightness label must sit at listTop (120 dp) + 25 dp + 16 dp = 161 dp on frame 1",
+                120f + extraDp + 16f,
                 brightnessBounds.top / densityPx,
                 0.5f,
             )
@@ -252,9 +253,10 @@ class SettingsFirstFrameInsetsRoboTest {
                 backBounds.top / densityPx,
                 0.5f,
             )
+            // SettingsLevel adds 16 dp internal top padding (SettingsV5Parts.kt:238) below listTop.
             assertEquals(
-                "ListScreen content must start at 120 + 14 = 134 dp on frame 1",
-                120f + extraDp,
+                "ListScreen Brightness label must sit at 120 + 14 + 16 = 150 dp on frame 1",
+                120f + extraDp + 16f,
                 brightnessBounds.top / densityPx,
                 0.5f,
             )

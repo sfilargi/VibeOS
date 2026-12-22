@@ -103,7 +103,7 @@ private data class VibeInsetsPaddingValues(
         base.calculateLeftPadding(layoutDirection)
 
     override fun calculateTopPadding(): Dp =
-        base.calculateTopPadding() + with(density) { extraTop.getTop(density).toDp() }
+        base.calculateTopPadding() + with(density) { extraTop.getTop(this).toDp() }
 
     override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
         base.calculateRightPadding(layoutDirection)

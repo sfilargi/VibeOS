@@ -797,7 +797,7 @@ class VibeDesignComponentsTest {
                         }
                     },
                 ) {
-                    ListRow(title = "First app")
+                    ListRow(title = "First app", onClick = {})
                 }
             }
         }
