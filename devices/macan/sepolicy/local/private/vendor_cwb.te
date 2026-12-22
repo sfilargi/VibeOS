@@ -1,0 +1,28 @@
+# Hand-written. Lets AOSP init load the stock CWB display id.
+#
+# Stock /odm/build.prop sets ro.vendor.oplus.display.cwb.display_id=0, labelled
+# vendor_cwb_prop by the stock vendor_property_contexts. CwbService (in the QTI
+# composer, /vendor/lib64/libcwb_qcom_aidl.so 0xf0fc-0xf128) reads it at start
+# with the default "-1", and getRGBValue() then answers every capture with "No
+# valid display ID specified": the macan sensors plugin gets no screen colour, so
+# the under-display light sensor keeps a stale lux and an uncompensated colour
+# temperature.
+#
+# AOSP init loads /odm props as vendor_init (system/core/init/property_service.cpp
+# LoadProperties, kVendorContext) and drops any it may not set. The stock policy
+# has no such rule either (odm precompiled_sepolicy, checked with sepolicy-analyze);
+# stock gets the value through OnePlus's modified init (liboplusextproperty), which
+# VibeOS does not ship. Device policy grants vendor_init the property type instead,
+# as AOSP does for its own device from system_ext policy
+# (device/google/cuttlefish/shared/sepolicy/system_ext/private/vendor_init.te:
+# set_prop(vendor_init, vendor_minigbm_prop)).
+#
+# Checked before shipping: selinux_policy builds (neverallows pass), and secilc -m
+# merging the built plat/system_ext/product cils with the stock vendor policy, as
+# init does at boot, succeeds and allows vendor_init set and the composer's read.
+#
+# The type and its attributes are the stock vendor policy's (vendor_sepolicy.cil:
+# property_type, vendor_property_type, vendor_public_property_type); init compiles
+# with secilc -m, so the repeated declaration merges with the vendor one.
+type vendor_cwb_prop, property_type, vendor_property_type, vendor_public_property_type;
+set_prop(vendor_init, vendor_cwb_prop)
