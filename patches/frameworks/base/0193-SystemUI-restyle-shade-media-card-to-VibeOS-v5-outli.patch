@@ -1,0 +1,643 @@
+From 13290774b2b5f3748ed256b8b220a0eee92378f6 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 18:37:14 -0800
+Subject: [PATCH] SystemUI: restyle shade media card to VibeOS v5 outlined
+ palette
+
+Under VibeUiConfig, restyle AOSP 17 SceneContainer Compose Media (remedia
+Media.kt) and legacy ColorSchemeTransition to match PanelExpanded.dc.html:
+- pure black 24 dp card with 1.5 dp cream (#F4ECDB) outline (no full-bleed
+  album art wash, no Monet album color extraction, no ripple/noise shaders);
+- 40 dp outlined cream app icon circle, 16 sp / 13 sp Inter Light metadata
+  (1.00 / 0.75 alpha), 44 dp filled cream play/pause circle with black icon,
+  40 dp outlined cream prev/next transport circles, outlined output chip, and
+  flat cream/line scrubber with a 2x12 dp orange (#F26B1F) playhead stem.
+
+Change-Id: Iadf7cf15fc5838232d119ff9d82b046946d6bfd7
+---
+ .../ui/animation/ColorSchemeTransition.kt     |  45 ++-
+ .../media/remedia/ui/compose/Media.kt         | 318 ++++++++++++++----
+ 2 files changed, 282 insertions(+), 81 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/media/controls/ui/animation/ColorSchemeTransition.kt b/packages/SystemUI/src/com/android/systemui/media/controls/ui/animation/ColorSchemeTransition.kt
+index 3233fe522770..65c9ea0eeaf4 100644
+--- a/packages/SystemUI/src/com/android/systemui/media/controls/ui/animation/ColorSchemeTransition.kt
++++ b/packages/SystemUI/src/com/android/systemui/media/controls/ui/animation/ColorSchemeTransition.kt
+@@ -130,11 +130,33 @@ internal constructor(
+             com.android.systemui.res.R.dimen.qs_media_button_stroke_width
+         )
+ 
++    private val isVibeUi = com.android.systemui.vibe.VibeUiConfig.isEnabled(context)
++
+     // Defaults may be briefly visible before loading a new player's colors
+-    private val backgroundDefault = context.getColor(R.color.system_on_surface_light)
+-    private val primaryDefault = context.getColor(R.color.system_primary_dark)
+-    private val onPrimaryDefault = context.getColor(R.color.system_on_primary_dark)
+-    private val outlineDefault = context.getColor(R.color.system_outline_dark)
++    private val backgroundDefault =
++        if (isVibeUi) {
++            org.vibeos.systemui.notifications.VibeNotificationsStyle.CARD_BACKGROUND_ARGB
++        } else {
++            context.getColor(R.color.system_on_surface_light)
++        }
++    private val primaryDefault =
++        if (isVibeUi) {
++            org.vibeos.systemui.notifications.VibeNotificationsStyle.CARD_OUTLINE_ARGB
++        } else {
++            context.getColor(R.color.system_primary_dark)
++        }
++    private val onPrimaryDefault =
++        if (isVibeUi) {
++            org.vibeos.systemui.notifications.VibeNotificationsStyle.CARD_BACKGROUND_ARGB
++        } else {
++            context.getColor(R.color.system_on_primary_dark)
++        }
++    private val outlineDefault =
++        if (isVibeUi) {
++            org.vibeos.systemui.notifications.VibeNotificationsStyle.CARD_OUTLINE_ARGB
++        } else {
++            context.getColor(R.color.system_outline_dark)
++        }
+ 
+     private val backgroundColor: AnimatingColorTransition by lazy {
+         animatingColorTransitionFactory(backgroundDefault, ::backgroundFromScheme) { color ->
+@@ -202,18 +224,21 @@ internal constructor(
+     }
+ 
+     fun updateColorScheme(colorScheme: ColorScheme?): Boolean {
++        val effectiveScheme = if (isVibeUi) null else colorScheme
+         var anyChanged = false
+         getColorTransitions().forEach {
+-            val isChanged = it.updateColorScheme(colorScheme)
++            val isChanged = it.updateColorScheme(effectiveScheme)
+             anyChanged = isChanged || anyChanged
+         }
+-        getSurfaceEffectColor().let {
+-            multiRippleController.updateColor(it)
+-            turbulenceNoiseController.updateNoiseColor(it)
+-            loadingEffect?.updateColor(it)
++        if (!isVibeUi) {
++            getSurfaceEffectColor().let {
++                multiRippleController.updateColor(it)
++                turbulenceNoiseController.updateNoiseColor(it)
++                loadingEffect?.updateColor(it)
++            }
+         }
+         mediaViewHolder.gutsViewHolder.setTextColor(getGutsTextColor())
+-        colorScheme?.let { mediaViewHolder.gutsViewHolder.setColors(it) }
++        effectiveScheme?.let { mediaViewHolder.gutsViewHolder.setColors(it) }
+         return anyChanged
+     }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/media/remedia/ui/compose/Media.kt b/packages/SystemUI/src/com/android/systemui/media/remedia/ui/compose/Media.kt
+index d3530ebfa623..7d2eb56a5b25 100644
+--- a/packages/SystemUI/src/com/android/systemui/media/remedia/ui/compose/Media.kt
++++ b/packages/SystemUI/src/com/android/systemui/media/remedia/ui/compose/Media.kt
+@@ -149,6 +149,7 @@ import androidx.compose.ui.semantics.isTraversalGroup
+ import androidx.compose.ui.semantics.onClick
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.semantics.stateDescription
++import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.Constraints
+@@ -585,7 +586,16 @@ private fun Card(
+             transitions = Media.Transitions,
+         )
+ 
+-    val colorScheme = rememberAnimatedColorScheme(viewModel.colorScheme)
++    val isVibeUi = com.android.systemui.vibe.VibeUiConfig.isEnabled(LocalContext.current)
++    val effectiveCornerShape =
++        if (isVibeUi) {
++            RoundedCornerShape(
++                org.vibeos.systemui.notifications.VibeNotificationsStyle.CARD_CORNER_RADIUS_DP.dp
++            )
++        } else {
++            cornerShape
++        }
++    val colorScheme = rememberAnimatedColorScheme(viewModel.colorScheme, isVibeUi)
+ 
+     // Each time the presentation style changes, animate to the corresponding scene.
+     LaunchedEffect(cardStyle) {
+@@ -596,9 +606,9 @@ private fun Card(
+     var cardCoordinates: LayoutCoordinates? by remember { mutableStateOf(null) }
+     val cardCoordinatesProvider = remember { { cardCoordinates } }
+ 
+-    val rippleEffect: (Offset) -> Unit = remember {
++    val rippleEffect: (Offset) -> Unit = remember(isVibeUi) {
+         { offset ->
+-            if (Flags.mediaComposeSurfaceEffects()) {
++            if (!isVibeUi && Flags.mediaComposeSurfaceEffects()) {
+                 val config =
+                     RippleAnimationConfig(
+                         rippleShape = RippleShader.RippleShape.CIRCLE,
+@@ -630,7 +640,7 @@ private fun Card(
+     Box(
+         modifier
+             .semantics { isTraversalGroup = true }
+-            .thenIf(Flags.mediaComposeSurfaceEffects()) {
++            .thenIf(!isVibeUi && Flags.mediaComposeSurfaceEffects()) {
+                 Modifier.onGloballyPositioned { cardCoordinates = it }
+                     .multiRippleEffect(activeRipples)
+             }
+@@ -639,8 +649,12 @@ private fun Card(
+             CardBackground(
+                 image = viewModel.background,
+                 colorScheme = colorScheme,
++                isVibeUi = isVibeUi,
++                cornerShape = effectiveCornerShape,
+                 modifier =
+-                    Modifier.matchParentSize().sysuiResTag(MediaRes.BACKGROUND).clip(cornerShape),
++                    Modifier.matchParentSize()
++                        .sysuiResTag(MediaRes.BACKGROUND)
++                        .clip(effectiveCornerShape),
+             )
+         }
+ 
+@@ -758,7 +772,21 @@ private fun Card(
+ }
+ 
+ @Composable
+-private fun rememberAnimatedColorScheme(colorScheme: MediaColorScheme?): AnimatedColorScheme {
++private fun rememberAnimatedColorScheme(
++    colorScheme: MediaColorScheme?,
++    isVibeUi: Boolean = false,
++): AnimatedColorScheme {
++    if (isVibeUi) {
++        val cream = Color(org.vibeos.systemui.notifications.VibeNotificationsStyle.CARD_OUTLINE_ARGB)
++        val black = Color(org.vibeos.systemui.notifications.VibeNotificationsStyle.CARD_BACKGROUND_ARGB)
++        return remember {
++            object : AnimatedColorScheme {
++                override val primary: Color = cream
++                override val onPrimary: Color = black
++                override val background: Color = black
++            }
++        }
++    }
+     val primaryColor = colorScheme?.primary ?: MaterialTheme.colorScheme.primaryFixed
+     val onPrimaryColor = colorScheme?.onPrimary ?: MaterialTheme.colorScheme.onPrimaryFixed
+     val backgroundColor = colorScheme?.background ?: MaterialTheme.colorScheme.onSurface
+@@ -911,6 +939,15 @@ private fun ContentScope.CardForegroundContent(
+     cornerShape: RoundedCornerShape,
+ ) {
+     val viewModel = mediaViewModel.cards[cardIndex]
++    val isVibeUi = com.android.systemui.vibe.VibeUiConfig.isEnabled(LocalContext.current)
++    val contentTint =
++        if (isVibeUi) {
++            Color(org.vibeos.systemui.notifications.VibeNotificationsStyle.CARD_OUTLINE_ARGB)
++        } else {
++            Color.White
++        }
++    val lineTint =
++        Color(org.vibeos.systemui.notifications.VibeNotificationsStyle.CARD_DIVIDER_ARGB)
+     Column(
+         modifier =
+             modifier
+@@ -918,11 +955,15 @@ private fun ContentScope.CardForegroundContent(
+                 .combinedClickable(
+                     interactionSource = remember { MutableInteractionSource() },
+                     indication =
+-                        ripple(
+-                            color = Color.Black,
+-                            focusRingShape = cornerShape,
+-                            enableFocusIndication = enableFocusIndication,
+-                        ),
++                        if (isVibeUi) {
++                            null
++                        } else {
++                            ripple(
++                                color = Color.Black,
++                                focusRingShape = cornerShape,
++                                enableFocusIndication = enableFocusIndication,
++                            )
++                        },
+                     onClick = { viewModel.onClick(expandable) },
+                     onLongClick = viewModel.onLongClick,
+                 )
+@@ -991,7 +1032,13 @@ private fun ContentScope.CardForegroundContent(
+                     DeviceChip(
+                         viewModel = viewModel.outputSwitcherChip,
+                         style =
+-                            if (viewModel.outputSwitcherChip.text.isNullOrBlank()) {
++                            if (isVibeUi) {
++                                DeviceChipStyle(
++                                    fillColor = colorScheme.background,
++                                    contentColor = contentTint,
++                                    borderColor = lineTint,
++                                )
++                            } else if (viewModel.outputSwitcherChip.text.isNullOrBlank()) {
+                                 DeviceChipStyle(
+                                     fillColor = Color.Transparent,
+                                     contentColor = colorScheme.primary,
+@@ -1041,7 +1088,7 @@ private fun ContentScope.CardForegroundContent(
+                     title = viewModel.title,
+                     subtitle = viewModel.subtitle,
+                     isExplicit = viewModel.isExplicit,
+-                    color = Color.White,
++                    color = contentTint,
+                     modifier = Modifier.weight(1f).padding(end = 8.dp).animateContentSize(),
+                 )
+ 
+@@ -1097,7 +1144,7 @@ private fun ContentScope.CardForegroundContent(
+                     title = viewModel.title,
+                     subtitle = viewModel.subtitle,
+                     isExplicit = viewModel.isExplicit,
+-                    color = Color.White,
++                    color = contentTint,
+                     modifier = Modifier.weight(1f).padding(end = 8.dp).animateContentSize(),
+                 )
+ 
+@@ -1220,8 +1267,25 @@ private fun ContentScope.CompactCardForeground(
+ private fun CardBackground(
+     image: Icon?,
+     colorScheme: AnimatedColorScheme,
++    isVibeUi: Boolean = false,
++    cornerShape: RoundedCornerShape = RoundedCornerShape(Media.DEFAULT_CORNER_RADIUS),
+     modifier: Modifier = Modifier,
+ ) {
++    if (isVibeUi) {
++        val cream = Color(org.vibeos.systemui.notifications.VibeNotificationsStyle.CARD_OUTLINE_ARGB)
++        val black = Color(org.vibeos.systemui.notifications.VibeNotificationsStyle.CARD_BACKGROUND_ARGB)
++        Box(
++            modifier
++                .background(black, cornerShape)
++                .border(
++                    width = org.vibeos.systemui.notifications.VibeNotificationsStyle
++                        .CARD_OUTLINE_WIDTH_DP.dp,
++                    color = cream,
++                    shape = cornerShape,
++                )
++        )
++        return
++    }
+     Crossfade(targetState = image, modifier = modifier) { imageOrNull ->
+         val backgroundImage =
+             remember(imageOrNull) { imageOrNull?.let { (it as Icon.Loaded).asImageBitmap() } }
+@@ -1298,13 +1362,30 @@ private fun ContentScope.Navigation(
+                     )
+                 }
+ 
++                val isVibeUi = com.android.systemui.vibe.VibeUiConfig.isEnabled(LocalContext.current)
+                 val interactionSource = remember { MutableInteractionSource() }
+                 val colors =
+-                    colors(
+-                        activeTrackColor = Color.White,
+-                        inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+-                        thumbColor = Color.White,
+-                    )
++                    if (isVibeUi) {
++                        colors(
++                            activeTrackColor = Color(
++                                org.vibeos.systemui.notifications.VibeNotificationsStyle
++                                    .CARD_OUTLINE_ARGB
++                            ),
++                            inactiveTrackColor = Color(
++                                org.vibeos.systemui.notifications.VibeNotificationsStyle
++                                    .CARD_DIVIDER_ARGB
++                            ),
++                            thumbColor = Color(
++                                org.vibeos.systemui.notifications.VibeNotificationsStyle.ACCENT_ARGB
++                            ),
++                        )
++                    } else {
++                        colors(
++                            activeTrackColor = Color.White,
++                            inactiveTrackColor = Color.White.copy(alpha = 0.3f),
++                            thumbColor = Color.White,
++                        )
++                    }
+                 if (isSeekBarVisible) {
+                     // To allow the seek bar slider to fade in and out, it's tagged as an element.
+                     Element(key = Media.Elements.SeekBarSlider, modifier = Modifier.weight(1f)) {
+@@ -1358,7 +1439,7 @@ private fun ContentScope.Navigation(
+                             track = { sliderState ->
+                                 SeekBarTrack(
+                                     sliderState = sliderState,
+-                                    isSquiggly = viewModel.isSquiggly,
++                                    isSquiggly = !isVibeUi && viewModel.isSquiggly,
+                                     colors = colors,
+                                     isThumbEnabled = isEnabled,
+                                     modifier = Modifier.fillMaxWidth(),
+@@ -1492,16 +1573,22 @@ private fun SeekBarThumb(
+         }
+     }
+ 
++    val isVibeUi = com.android.systemui.vibe.VibeUiConfig.isEnabled(LocalContext.current)
+     Spacer(
+         modifier
+-            .size(width = 4.dp, height = 16.dp)
++            .size(width = if (isVibeUi) 2.dp else 4.dp, height = if (isVibeUi) 12.dp else 16.dp)
+             .hoverable(interactionSource = interactionSource)
+             .background(color = colors.thumbColor, shape = RoundedCornerShape(16.dp))
+-            .indication(
+-                interactionSource = interactionSource,
+-                indication =
+-                    ripple(focusRingShape = RoundedCornerShape(20.dp), enableFocusIndication = true),
+-            )
++            .thenIf(!isVibeUi) {
++                Modifier.indication(
++                    interactionSource = interactionSource,
++                    indication =
++                        ripple(
++                            focusRingShape = RoundedCornerShape(20.dp),
++                            enableFocusIndication = true,
++                        ),
++                )
++            }
+     )
+ }
+ 
+@@ -1761,25 +1848,55 @@ private fun ContentScope.AppIcon(
+     modifier: Modifier = Modifier,
+     padding: Dp = 0.dp,
+ ) {
++    val isVibeUi = com.android.systemui.vibe.VibeUiConfig.isEnabled(LocalContext.current)
+     Element(key = Media.Elements.AppIcon, modifier = modifier) {
+-        Icon(
+-            icon = viewModel.appIconModel.appIcon.rememberUnique(),
+-            tint =
+-                if (viewModel.appIconModel.type == AppIconType.COLORIZED) tintColor
+-                else Color.Unspecified,
+-            modifier =
+-                Modifier.align(Alignment.TopStart)
+-                    .padding(top = padding, start = padding)
+-                    .size(24.dp)
+-                    .thenIf(viewModel.appIconModel.type == AppIconType.GRAYSCALE) {
+-                        Modifier.graphicsLayer {
+-                            this.colorFilter =
+-                                ColorMatrixColorFilter(
+-                                    ColorMatrix().also { it.setToSaturation(0f) }
+-                                )
+-                        }
+-                    },
+-        )
++        if (isVibeUi) {
++            Box(
++                contentAlignment = Alignment.Center,
++                modifier =
++                    Modifier.align(Alignment.TopStart)
++                        .padding(top = padding, start = padding)
++                        .size(40.dp)
++                        .clip(CircleShape)
++                        .background(
++                            Color(
++                                org.vibeos.systemui.notifications.VibeNotificationsStyle
++                                    .CARD_BACKGROUND_ARGB
++                            )
++                        )
++                        .border(
++                            width = org.vibeos.systemui.notifications.VibeNotificationsStyle
++                                .CARD_OUTLINE_WIDTH_DP.dp,
++                            color = tintColor,
++                            shape = CircleShape,
++                        ),
++            ) {
++                Icon(
++                    icon = viewModel.appIconModel.appIcon.rememberUnique(),
++                    tint = tintColor,
++                    modifier = Modifier.size(18.dp),
++                )
++            }
++        } else {
++            Icon(
++                icon = viewModel.appIconModel.appIcon.rememberUnique(),
++                tint =
++                    if (viewModel.appIconModel.type == AppIconType.COLORIZED) tintColor
++                    else Color.Unspecified,
++                modifier =
++                    Modifier.align(Alignment.TopStart)
++                        .padding(top = padding, start = padding)
++                        .size(24.dp)
++                        .thenIf(viewModel.appIconModel.type == AppIconType.GRAYSCALE) {
++                            Modifier.graphicsLayer {
++                                this.colorFilter =
++                                    ColorMatrixColorFilter(
++                                        ColorMatrix().also { it.setToSaturation(0f) }
++                                    )
++                            }
++                        },
++            )
++        }
+     }
+ }
+ 
+@@ -1793,6 +1910,7 @@ private fun ContentScope.Metadata(
+     color: Color,
+     modifier: Modifier = Modifier,
+ ) {
++    val isVibeUi = com.android.systemui.vibe.VibeUiConfig.isEnabled(LocalContext.current)
+     val hasSubtitle = !subtitle.isNullOrBlank()
+     // This element can be animated when switching between scenes inside a media card.
+     Element(key = Media.Elements.Metadata, modifier = modifier) {
+@@ -1803,7 +1921,15 @@ private fun ContentScope.Metadata(
+                 Text(
+                     text = title,
+                     modifier = Modifier.sysuiResTag(MediaRes.TITLE),
+-                    style = MaterialTheme.typography.titleMediumEmphasized,
++                    style =
++                        if (isVibeUi) {
++                            MaterialTheme.typography.titleMedium.copy(
++                                fontSize = 16.sp,
++                                fontWeight = FontWeight.Light,
++                            )
++                        } else {
++                            MaterialTheme.typography.titleMediumEmphasized
++                        },
+                     color = color,
+                     maxLines = 1,
+                     overflow = TextOverflow.Ellipsis,
+@@ -1822,7 +1948,7 @@ private fun ContentScope.Metadata(
+                                     Modifier.sysuiResTag(MediaRes.EXPLICIT_INDICATOR)
+                                         .padding(end = 8.dp)
+                                         .size(13.dp),
+-                                tint = color,
++                                tint = if (isVibeUi) color.copy(alpha = 0.75f) else color,
+                             )
+                         }
+ 
+@@ -1831,8 +1957,16 @@ private fun ContentScope.Metadata(
+                                 Text(
+                                     text = it,
+                                     modifier = Modifier.sysuiResTag(MediaRes.ARTIST),
+-                                    style = MaterialTheme.typography.bodyMedium,
+-                                    color = color,
++                                    style =
++                                        if (isVibeUi) {
++                                            MaterialTheme.typography.bodyMedium.copy(
++                                                fontSize = 13.sp,
++                                                fontWeight = FontWeight.Light,
++                                            )
++                                        } else {
++                                            MaterialTheme.typography.bodyMedium
++                                        },
++                                    color = if (isVibeUi) color.copy(alpha = 0.75f) else color,
+                                     maxLines = 1,
+                                     overflow = TextOverflow.Ellipsis,
+                                 )
+@@ -1957,14 +2091,20 @@ private fun ContentScope.PlayPauseAction(
+ ) {
+     if (viewModel == null) return
+ 
++    val isVibeUi = com.android.systemui.vibe.VibeUiConfig.isEnabled(LocalContext.current)
+     val rippleEffect = LocalCardRippleEffect.current
+     val cardCoordinates = LocalCardCoordinates.current
+     var buttonCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
+ 
+-    val buttonSize = DpSize(width = 72.dp, height = 48.dp)
++    val buttonSize = if (isVibeUi) DpSize(width = 44.dp, height = 44.dp) else DpSize(width = 72.dp, height = 48.dp)
+     val cornerRadius: Dp by
+         animateDpAsState(
+-            targetValue = buttonCornerRadius(viewModel.state != MediaSessionState.Paused),
++            targetValue =
++                if (isVibeUi) {
++                    22.dp
++                } else {
++                    buttonCornerRadius(viewModel.state != MediaSessionState.Paused)
++                },
+             label = "PlayPauseAction.cornerRadius",
+         )
+ 
+@@ -1977,25 +2117,28 @@ private fun ContentScope.PlayPauseAction(
+             onClick = {
+                 viewModel.onClick?.let {
+                     it()
+-                    playButtonSurfaceEffect(
+-                        buttonCoordinates.value,
+-                        cardCoordinates(),
+-                        rippleEffect,
+-                    )
+-                    scope.launch {
+-                        scaleAnimatable.animateTo(
+-                            targetValue = 1.125f,
+-                            animationSpec = tween(durationMillis = 250),
+-                        )
+-                        scaleAnimatable.animateTo(
+-                            targetValue = 1.0f,
+-                            animationSpec = tween(durationMillis = 250),
++                    if (!isVibeUi) {
++                        playButtonSurfaceEffect(
++                            buttonCoordinates.value,
++                            cardCoordinates(),
++                            rippleEffect,
+                         )
++                        scope.launch {
++                            scaleAnimatable.animateTo(
++                                targetValue = 1.125f,
++                                animationSpec = tween(durationMillis = 250),
++                            )
++                            scaleAnimatable.animateTo(
++                                targetValue = 1.0f,
++                                animationSpec = tween(durationMillis = 250),
++                            )
++                        }
+                     }
+                 }
+             },
+             enabled = viewModel.onClick != null,
+             colors = ButtonDefaults.buttonColors(containerColor = buttonColor),
++            contentPadding = if (isVibeUi) PaddingValues(0.dp) else ButtonDefaults.ContentPadding,
+             shape = RoundedCornerShape(cornerRadius),
+             modifier =
+                 Modifier.size(buttonSize)
+@@ -2003,7 +2146,7 @@ private fun ContentScope.PlayPauseAction(
+                         scaleX = scaleAnimatable.value
+                         scaleY = scaleAnimatable.value
+                     }
+-                    .thenIf(Flags.mediaComposeSurfaceEffects()) {
++                    .thenIf(!isVibeUi && Flags.mediaComposeSurfaceEffects()) {
+                         Modifier.onGloballyPositioned { buttonCoordinates.value = it }
+                     },
+         ) {
+@@ -2028,7 +2171,9 @@ private fun ContentScope.PlayPauseAction(
+                             painter = painter,
+                             contentDescription = viewModel.icon?.contentDescription?.load(),
+                             tint = iconColor,
+-                            modifier = Modifier.size(24.dp).sysuiResTag(MediaRes.PLAY_PAUSE_BTN),
++                            modifier =
++                                Modifier.size(if (isVibeUi) 20.dp else 24.dp)
++                                    .sysuiResTag(MediaRes.PLAY_PAUSE_BTN),
+                         )
+                     }
+                 }
+@@ -2076,7 +2221,34 @@ private fun SecondaryActionContent(
+     resId: String,
+     modifier: Modifier = Modifier,
+ ) {
+-    val sharedModifier = modifier.size(48.dp).padding(13.dp)
++    val isVibeUi = com.android.systemui.vibe.VibeUiConfig.isEnabled(LocalContext.current)
++    val effectiveIconColor =
++        if (isVibeUi) {
++            Color(org.vibeos.systemui.notifications.VibeNotificationsStyle.CARD_OUTLINE_ARGB)
++        } else {
++            iconColor
++        }
++    val sharedModifier =
++        if (isVibeUi) {
++            modifier
++                .size(40.dp)
++                .clip(CircleShape)
++                .background(
++                    Color(
++                        org.vibeos.systemui.notifications.VibeNotificationsStyle
++                            .CARD_BACKGROUND_ARGB
++                    )
++                )
++                .border(
++                    width = org.vibeos.systemui.notifications.VibeNotificationsStyle
++                        .CARD_OUTLINE_WIDTH_DP.dp,
++                    color = effectiveIconColor,
++                    shape = CircleShape,
++                )
++                .padding(10.dp)
++        } else {
++            modifier.size(48.dp).padding(13.dp)
++        }
+     val rippleEffect = LocalCardRippleEffect.current
+     val cardCoordinates = LocalCardCoordinates.current
+     var buttonCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
+@@ -2085,7 +2257,9 @@ private fun SecondaryActionContent(
+         if (viewModel is MediaSecondaryActionViewModel.Action) {
+             viewModel.onClick?.let {
+                 it()
+-                playButtonSurfaceEffect(buttonCoordinates.value, cardCoordinates(), rippleEffect)
++                if (!isVibeUi) {
++                    playButtonSurfaceEffect(buttonCoordinates.value, cardCoordinates(), rippleEffect)
++                }
+             }
+         }
+     }
+@@ -2100,12 +2274,13 @@ private fun SecondaryActionContent(
+                         modifier =
+                             sharedModifier
+                                 .sysuiResTag(resId)
+-                                .thenIf(Flags.mediaComposeSurfaceEffects()) {
++                                .thenIf(!isVibeUi && Flags.mediaComposeSurfaceEffects()) {
+                                     Modifier.onGloballyPositioned { buttonCoordinates.value = it }
+                                 }
+                                 .thenIf(!enabled) { Modifier.alpha(DISABLED_ALPHA) },
+                         enabled = enabled,
+-                        colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
++                        colors =
++                            IconButtonDefaults.iconButtonColors(contentColor = effectiveIconColor),
+                         iconResource = actionIcon.resId,
+                         contentDescription = viewModel.icon.contentDescription?.load(),
+                     )
+@@ -2116,12 +2291,13 @@ private fun SecondaryActionContent(
+                         modifier =
+                             sharedModifier
+                                 .sysuiResTag(resId)
+-                                .thenIf(Flags.mediaComposeSurfaceEffects()) {
++                                .thenIf(!isVibeUi && Flags.mediaComposeSurfaceEffects()) {
+                                     Modifier.onGloballyPositioned { buttonCoordinates.value = it }
+                                 }
+                                 .thenIf(!enabled) { Modifier.alpha(DISABLED_ALPHA) },
+                         enabled = enabled,
+-                        colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
++                        colors =
++                            IconButtonDefaults.iconButtonColors(contentColor = effectiveIconColor),
+                         iconDrawable = actionIcon.drawable,
+                         contentDescription = viewModel.icon.contentDescription?.load(),
+                     )
+-- 
+2.47.3
+

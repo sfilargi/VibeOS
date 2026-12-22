@@ -573,18 +573,35 @@ private fun VibeShadeMediaCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CircleIconButton(
-                icon = if (media.playing) VibeIcons.Pause else VibeIcons.Play,
-                contentDescription = if (media.playing) "Pause" else "Play",
-                onClick = onTogglePlay,
+                icon = VibeIcons.SkipBack,
+                contentDescription = "Previous track",
+                onClick = {},
                 size = 40.dp,
-                iconSize = 18.dp,
+                iconSize = 16.dp,
             )
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(VibeTheme.colors.content)
+                    .vibeClickable(
+                        onClick = onTogglePlay,
+                        label = if (media.playing) "Pause" else "Play",
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                VibeIcon(
+                    if (media.playing) VibeIcons.Pause else VibeIcons.Play,
+                    size = 18.dp,
+                    tint = VibeTheme.colors.onContent,
+                )
+            }
             CircleIconButton(
                 icon = VibeIcons.SkipForward,
                 contentDescription = "Next track",
                 onClick = {},
                 size = 40.dp,
-                iconSize = 18.dp,
+                iconSize = 16.dp,
             )
         }
     }
