@@ -159,10 +159,10 @@ class VibeFrameworkOverlayTest(unittest.TestCase):
         self.assertEqual(day[("color", "accent_device_default")], "#FFF26B1F")
         self.assertEqual(day[("color", "foreground_device_default_light")], "#FFF4ECDB")
         self.assertEqual(day[("color", "foreground_device_default_dark")], "#FFF4ECDB")
-        self.assertEqual(day[("color", "system_on_surface_light")], "#FFF4ECDB")
-        self.assertEqual(day[("color", "system_on_surface_variant_light")], "#B3F4ECDB")
+        self.assertEqual(day[("color", "system_on_surface_dark")], "#FFF4ECDB")
+        self.assertEqual(day[("color", "system_on_surface_variant_dark")], "#B3F4ECDB")
         self.assertEqual(day[("color", "error_color_device_default_light")], "#FFF26B1F")
-        self.assertEqual(day[("color", "system_on_error_container_light")], "#FFF26B1F")
+        self.assertEqual(day[("color", "system_on_error_container_dark")], "#FFF26B1F")
         self.assertEqual(day[("color", "list_divider_color_light")], "#59F4ECDB")
 
         # Dialog & button corner radii and casing.
@@ -171,7 +171,7 @@ class VibeFrameworkOverlayTest(unittest.TestCase):
         self.assertEqual(day[("dimen", "config_buttonCornerRadius")], "24dp")
         self.assertEqual(day[("bool", "config_buttonTextAllCaps")], "false")
 
-    def test_night_mode_parity(self) -> None:
+    def test_night_mode_parity_and_4a_light_split(self) -> None:
         day = _collect_resources(FRAMEWORK_RRO / "res", ("values",))
         night = _collect_resources(FRAMEWORK_RRO / "res", ("values-night",))
 
@@ -185,16 +185,84 @@ class VibeFrameworkOverlayTest(unittest.TestCase):
                     f"Night mode color mismatch for {key[1]}: day={day[key]} night={night_val}",
                 )
 
-        # Every system_*_dark token must match its system_*_light counterpart.
+        # 4A (spec section 3.2): Material 3 light named roles use the Warm Cream Paper light
+        # palette so third-party light apps get v5 light colours and M3 dark Snackbars
+        # (inverseSurface = system_surface_light) are Warm Cream Paper instead of #000 on #000.
+        expected_4a_light: dict[str, str] = {
+            "system_background_light": "#FFFBF9F5",
+            "system_on_background_light": "#FF1C1B19",
+            "system_surface_light": "#FFFBF9F5",
+            "system_surface_bright_light": "#FFFBF9F5",
+            "system_surface_dim_light": "#FFDDDAD2",
+            "system_surface_container_light": "#FFF0EEE7",
+            "system_surface_container_low_light": "#FFF6F3EE",
+            "system_surface_container_lowest_light": "#FFFFFDF9",
+            "system_surface_container_high_light": "#FFEBE8E0",
+            "system_surface_container_highest_light": "#FFF4ECDB",
+            "system_surface_variant_light": "#FFF4ECDB",
+            "system_surface_tint_light": "#FFA24613",
+            "system_on_surface_light": "#FF1C1B19",
+            "system_on_surface_variant_light": "#FF4A4741",
+            "system_primary_light": "#FFA24613",
+            "system_on_primary_light": "#FFFFFDFB",
+            "system_primary_container_light": "#FFFFD6C2",
+            "system_on_primary_container_light": "#FF180A00",
+            "system_secondary_light": "#FF645E51",
+            "system_on_secondary_light": "#FFFFFDF9",
+            "system_secondary_container_light": "#FFF4ECDB",
+            "system_on_secondary_container_light": "#FF161411",
+            "system_tertiary_light": "#FFA24613",
+            "system_on_tertiary_light": "#FFFFFDFB",
+            "system_tertiary_container_light": "#FFFFD6C2",
+            "system_on_tertiary_container_light": "#FF180A00",
+            "system_outline_light": "#FF7C776C",
+            "system_outline_variant_light": "#FFC7C0B2",
+            "system_control_activated_light": "#FFA24613",
+            "system_control_highlight_light": "#FF1C1B19",
+            "system_control_normal_light": "#FF4A4741",
+            "system_error_light": "#FFB43619",
+            "system_on_error_light": "#FFFFFDFC",
+            "system_error_container_light": "#FFFFD5C9",
+            "system_on_error_container_light": "#FF1A0602",
+            "system_inverse_surface_light": "#FF2E2C29",
+            "system_inverse_on_surface_light": "#FFF7F1E4",
+            "system_inverse_primary_light": "#FFF26B1F",
+            "system_text_primary_inverse_light": "#FFF7F1E4",
+            "system_text_secondary_and_tertiary_inverse_light": "#FFCFC8BA",
+            "system_text_hint_inverse_light": "#FFB0A99D",
+            "system_text_primary_inverse_disable_only_light": "#FFB0A99D",
+            "system_text_secondary_and_tertiary_inverse_disabled_light": "#FF948E84",
+            "system_primary_dim_light": "#FF4C1F05",
+            "system_secondary_dim_light": "#FF3A3630",
+            "system_tertiary_dim_light": "#FF4C1F05",
+            "system_error_dim_light": "#FF52180A",
+        }
+
+        for light_name, expected_val in expected_4a_light.items():
+            self.assertEqual(
+                day[("color", light_name)],
+                expected_val,
+                f"4A light token {light_name} mismatch",
+            )
+
+        # Every non-4A system_*_dark token (tonal ramps, fixed roles, palette keys,
+        # scrim/shadow, SystemUI custom roles) must still match its *_light counterpart.
         for (res_type, name), val in day.items():
             if res_type == "color" and name.startswith("system_") and name.endswith("_dark"):
                 light_name = name[: -len("_dark")] + "_light"
                 self.assertIn(("color", light_name), day)
-                self.assertEqual(
-                    val,
-                    day[("color", light_name)],
-                    f"Dark token {name} ({val}) differs from {light_name} ({day[('color', light_name)]})",
-                )
+                if light_name in expected_4a_light:
+                    self.assertNotEqual(
+                        val,
+                        day[("color", light_name)],
+                        f"Expected 4A light/dark split for {light_name} vs {name}",
+                    )
+                else:
+                    self.assertEqual(
+                        val,
+                        day[("color", light_name)],
+                        f"Mode-invariant token {name} ({val}) differs from {light_name} ({day[('color', light_name)]})",
+                    )
 
         # Dark named roles stay locked to v5 (1A: system_primary_dark stays cream;
         # inverseSurface/inverseOnSurface/inversePrimary fix dark snackbars).

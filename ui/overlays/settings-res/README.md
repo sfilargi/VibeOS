@@ -4,7 +4,7 @@ Static product Runtime Resource Overlay (`com.android.settings`, priority `980`)
 
 ## What is themed and how
 
-VibeOS runs the platform in light mode (`MODE_NIGHT_NO`) so third-party apps keep standard light themes, while every AOSP Settings surface reached from VibeOS (`org.vibeos.settings` handoffs and external `android.settings.*` deep links) renders in the VibeOS v5 dark palette:
+VibeOS keeps the platform in light mode (`MODE_NIGHT_NO`, `config_defaultNightMode = 1`) so third-party apps keep their light themes (using the v5 Warm Cream Paper light palette in `VibeOSFrameworkRes` `system_*_light`), while every VibeOS-drawn system surface — including every AOSP Settings surface reached from VibeOS (`org.vibeos.settings` handoffs and external `android.settings.*` deep links) — explicitly resolves the VibeOS v5 dark palette:
 
 | Token | Hex | Role |
 |---|---|---|
@@ -21,8 +21,8 @@ All overrides are pure scalar `<color>` resources (448 total, **zero `<style>` o
 1. **Classic `PreferenceFragment` pages (`res/values/colors.xml`, `res/values-night/colors.xml`)**
    - Overrides `settingslib_materialColor*`, `settingslib_colorSurface*`, `settingslib_dialog_*`, `settingslib_spinner_*`, `settingslib_list_divider_color`, switch tokens, Safety Center (`sc_materialColor*`), and homepage icon tints.
    - Overrides `materialColor*` (67 Material semantic aliases from `frameworks/libs/systemui/dynamiccolors`, used by `Theme.Settings`, `Theme.Settings.Expressive`, `themes_suw.xml`, and cards) so they no longer resolve through `ThemeManagerService`'s light-lavender `android:dynamic_<userId>` fabricated framework overlay.
-2. **SPA Compose pages (`res/values-v34/colors.xml`, `res/values-night-v34/colors.xml`)**
-   - Overrides all 80 `m3_sys_color_dynamic_light_*`, `m3_sys_color_dynamic_dark_*`, and `m3_sys_color_dynamic_*_fixed*` resources from `com.google.android.material` (`material-1.14.0` `values-v34`).
+2. **SPA Compose & API 34+ `SettingsTheme` pages (`res/values-v34/colors.xml`, `res/values-night-v34/colors.xml`)**
+   - Overrides all 80 `m3_sys_color_dynamic_light_*`, `m3_sys_color_dynamic_dark_*`, and `m3_sys_color_dynamic_*_fixed*` resources from `com.google.android.material` (`material-1.14.0` `values-v34`), plus all `settingslib_materialColor*`, `settingslib_text_color_*`, and `settingslib_track_off_color` tokens from `SettingsLib/SettingsTheme` (`values-v34`) so `AssetManager2` config precedence (`values-v34` over `values`) never falls back to `system_*_light` Warm Cream Paper in `MODE_NIGHT_NO`.
    - Paired with `frameworks/base` patch (`SettingsLib/Spa`: `MaterialColors.kt`, `BrowseActivity.kt`, `LottieColorUtils.kt`), which resolves `SettingsTheme`'s Material 3 `ColorScheme` on API 34+ through the host package's `m3_sys_color_dynamic_*` resources (defaulting to `@android:color/system_*` on stock AOSP) instead of directly reading `android.R.color.system_*`, and derives dark edge-to-edge system-bar contrast and Lottie color mapping from the resolved `surfaceContainer` luminance.
 3. **Biometric & credential SetupDesign/Glif flows (`res/values/colors.xml`, `res/values-night/colors.xml`)**
    - Overrides `sud_color_*`, `sud_system_*`, `sud_glif_*`, `biometric_enroll_*`, `fingerprint_enrollment_*`, `sfps_enrollment_*`, and `udfps_*` for `BiometricEnrollActivity` (`GlifTheme.Light`), `ChooseLockGeneric`, and expressive dialogs.

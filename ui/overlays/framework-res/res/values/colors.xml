@@ -241,42 +241,47 @@
     <color name="system_error_900_dark">#FF1A0602</color>
     <color name="system_error_1000_dark">#FF000000</color>
 
-    <!-- AOSP 17 semantic system_* light tokens (mapped to v5 dark palette) -->
-    <color name="system_background_light">#FF000000</color>
-    <color name="system_on_background_light">#FFF4ECDB</color>
-    <color name="system_surface_light">#FF000000</color>
-    <color name="system_surface_bright_light">#FF000000</color>
-    <color name="system_surface_dim_light">#FF000000</color>
-    <color name="system_surface_container_light">#FF000000</color>
-    <color name="system_surface_container_low_light">#FF000000</color>
-    <color name="system_surface_container_lowest_light">#FF000000</color>
-    <color name="system_surface_container_high_light">#FF22211F</color>
-    <color name="system_surface_container_highest_light">#FF22211F</color>
-    <color name="system_surface_variant_light">#FF22211F</color>
-    <color name="system_surface_tint_light">#FFF4ECDB</color>
-    <color name="system_on_surface_light">#FFF4ECDB</color>
-    <color name="system_on_surface_variant_light">#B3F4ECDB</color>
-    <color name="system_primary_light">#FFF4ECDB</color>
-    <color name="system_on_primary_light">#FF000000</color>
-    <color name="system_primary_container_light">#FF22211F</color>
-    <color name="system_on_primary_container_light">#FFF4ECDB</color>
-    <color name="system_secondary_light">#FFF4ECDB</color>
-    <color name="system_on_secondary_light">#FF000000</color>
-    <color name="system_secondary_container_light">#FF22211F</color>
-    <color name="system_on_secondary_container_light">#FFF4ECDB</color>
-    <color name="system_tertiary_light">#FFF26B1F</color>
-    <color name="system_on_tertiary_light">#FF000000</color>
-    <color name="system_tertiary_container_light">#FF22211F</color>
-    <color name="system_on_tertiary_container_light">#FFF4ECDB</color>
-    <color name="system_outline_light">#B3F4ECDB</color>
-    <color name="system_outline_variant_light">#59F4ECDB</color>
-    <color name="system_control_activated_light">#FFF26B1F</color>
-    <color name="system_control_highlight_light">#FFF4ECDB</color>
-    <color name="system_control_normal_light">#B3F4ECDB</color>
-    <color name="system_error_light">#FFF26B1F</color>
-    <color name="system_on_error_light">#FF000000</color>
-    <color name="system_error_container_light">#FF22211F</color>
-    <color name="system_on_error_container_light">#FFF26B1F</color>
+    <!--
+        AOSP 17 semantic system_* light tokens (owner decision 4A, spec section 3.2):
+        Warm Cream Paper light palette for third-party light-mode apps and M3 dark-mode
+        Snackbars (which read system_surface_light / system_on_surface_light / system_primary_light).
+        Every VibeOS-drawn system surface binds explicitly to system_*_dark or night context.
+    -->
+    <color name="system_background_light">#FFFBF9F5</color>
+    <color name="system_on_background_light">#FF1C1B19</color>
+    <color name="system_surface_light">#FFFBF9F5</color>
+    <color name="system_surface_bright_light">#FFFBF9F5</color>
+    <color name="system_surface_dim_light">#FFDDDAD2</color>
+    <color name="system_surface_container_light">#FFF0EEE7</color>
+    <color name="system_surface_container_low_light">#FFF6F3EE</color>
+    <color name="system_surface_container_lowest_light">#FFFFFDF9</color>
+    <color name="system_surface_container_high_light">#FFEBE8E0</color>
+    <color name="system_surface_container_highest_light">#FFF4ECDB</color>
+    <color name="system_surface_variant_light">#FFF4ECDB</color>
+    <color name="system_surface_tint_light">#FFA24613</color>
+    <color name="system_on_surface_light">#FF1C1B19</color>
+    <color name="system_on_surface_variant_light">#FF4A4741</color>
+    <color name="system_primary_light">#FFA24613</color>
+    <color name="system_on_primary_light">#FFFFFDFB</color>
+    <color name="system_primary_container_light">#FFFFD6C2</color>
+    <color name="system_on_primary_container_light">#FF180A00</color>
+    <color name="system_secondary_light">#FF645E51</color>
+    <color name="system_on_secondary_light">#FFFFFDF9</color>
+    <color name="system_secondary_container_light">#FFF4ECDB</color>
+    <color name="system_on_secondary_container_light">#FF161411</color>
+    <color name="system_tertiary_light">#FFA24613</color>
+    <color name="system_on_tertiary_light">#FFFFFDFB</color>
+    <color name="system_tertiary_container_light">#FFFFD6C2</color>
+    <color name="system_on_tertiary_container_light">#FF180A00</color>
+    <color name="system_outline_light">#FF7C776C</color>
+    <color name="system_outline_variant_light">#FFC7C0B2</color>
+    <color name="system_control_activated_light">#FFA24613</color>
+    <color name="system_control_highlight_light">#FF1C1B19</color>
+    <color name="system_control_normal_light">#FF4A4741</color>
+    <color name="system_error_light">#FFB43619</color>
+    <color name="system_on_error_light">#FFFFFDFC</color>
+    <color name="system_error_container_light">#FFFFD5C9</color>
+    <color name="system_on_error_container_light">#FF1A0602</color>
     <color name="system_shadow_light">#00000000</color>
     <color name="system_primary_fixed_light">#FFF4ECDB</color>
     <color name="system_primary_fixed_dim_light">#FFF4ECDB</color>
@@ -296,27 +301,26 @@
     <color name="system_surface_effect_2_light">#FF000000</color>
     <color name="system_surface_effect_3_light">#FF000000</color>
     <color name="system_surface_effect_4_light">#FF000000</color>
-    <!-- Remaining AOSP 17 system_* light roles (owner decision 5A; day/night parity preserved
-         because 4A light-paper split is blocked by MODE_NIGHT_NO consumers) -->
-    <color name="system_inverse_surface_light">#FFF4ECDB</color>
-    <color name="system_inverse_on_surface_light">#FF000000</color>
-    <color name="system_inverse_primary_light">#FFA24613</color>
+    <!-- Remaining AOSP 17 system_* light roles (owner decisions 4A & 5A) -->
+    <color name="system_inverse_surface_light">#FF2E2C29</color>
+    <color name="system_inverse_on_surface_light">#FFF7F1E4</color>
+    <color name="system_inverse_primary_light">#FFF26B1F</color>
     <color name="system_scrim_light">#FF000000</color>
-    <color name="system_text_primary_inverse_light">#FF000000</color>
-    <color name="system_text_secondary_and_tertiary_inverse_light">#FF4A4741</color>
-    <color name="system_text_hint_inverse_light">#FF615E58</color>
-    <color name="system_text_primary_inverse_disable_only_light">#FF615E58</color>
-    <color name="system_text_secondary_and_tertiary_inverse_disabled_light">#FF7A756D</color>
+    <color name="system_text_primary_inverse_light">#FFF7F1E4</color>
+    <color name="system_text_secondary_and_tertiary_inverse_light">#FFCFC8BA</color>
+    <color name="system_text_hint_inverse_light">#FFB0A99D</color>
+    <color name="system_text_primary_inverse_disable_only_light">#FFB0A99D</color>
+    <color name="system_text_secondary_and_tertiary_inverse_disabled_light">#FF948E84</color>
     <color name="system_palette_key_color_primary_light">#FFB34F17</color>
     <color name="system_palette_key_color_secondary_light">#FF7F7869</color>
     <color name="system_palette_key_color_tertiary_light">#FFB34F17</color>
     <color name="system_palette_key_color_neutral_light">#FF7A756D</color>
     <color name="system_palette_key_color_neutral_variant_light">#FF7C776C</color>
     <color name="system_palette_key_color_error_light">#FFC23D20</color>
-    <color name="system_primary_dim_light">#FFEEE4CF</color>
-    <color name="system_secondary_dim_light">#FFD8CEBA</color>
-    <color name="system_tertiary_dim_light">#FFDB621F</color>
-    <color name="system_error_dim_light">#FFE25033</color>
+    <color name="system_primary_dim_light">#FF4C1F05</color>
+    <color name="system_secondary_dim_light">#FF3A3630</color>
+    <color name="system_tertiary_dim_light">#FF4C1F05</color>
+    <color name="system_error_dim_light">#FF52180A</color>
     <color name="system_brand_a_light">#FFF4ECDB</color>
     <color name="system_brand_b_light">#FFFBF6EC</color>
     <color name="system_brand_c_light">#FFB0A99D</color>
