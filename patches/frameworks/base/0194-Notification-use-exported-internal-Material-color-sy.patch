@@ -1,0 +1,70 @@
+From a1ac816c6f1435beab8eda95d7fc4388732ed6c5 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 19:07:39 -0800
+Subject: [PATCH] Notification: use exported internal Material color symbols
+ for v5 chronometer and progress
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Use com.android.internal.R.color.materialColorTertiary (#F26B1F) and
+R.color.materialColorOnSurface (#F4ECDB) — already exported in symbols.xml and
+used by Notification.Colors.resolvePalette() — instead of unexported
+accent_device_default / notification_primary_text_color_current.
+
+Change-Id: I65160103fcef9830ef8d2a08617fd8abec41ac5c
+---
+ core/java/android/app/Notification.java                    | 4 ++--
+ .../android/internal/widget/NotificationProgressBar.java   | 7 +++----
+ 2 files changed, 5 insertions(+), 6 deletions(-)
+
+diff --git a/core/java/android/app/Notification.java b/core/java/android/app/Notification.java
+index 171e60be0b42..9be6974a2d23 100644
+--- a/core/java/android/app/Notification.java
++++ b/core/java/android/app/Notification.java
+@@ -6818,7 +6818,7 @@ public class Notification implements Parcelable
+ 
+         private @ColorInt int getChronometerTextColor(StandardTemplateParams p) {
+             if (mVibeNotificationStyle) {
+-                return mContext.getColor(R.color.accent_device_default);
++                return mContext.getColor(R.color.materialColorTertiary);
+             }
+             return getTextColor(p);
+         }
+@@ -6888,7 +6888,7 @@ public class Notification implements Parcelable
+                     boolean activeOngoing = ind || mN.isFgsOrUij()
+                             || (mN.flags & FLAG_ONGOING_EVENT) != 0;
+                     progressColor = activeOngoing
+-                            ? mContext.getColor(R.color.accent_device_default)
++                            ? mContext.getColor(R.color.materialColorTertiary)
+                             : getTextColor(p);
+                 } else {
+                     progressColor = getPrimaryAccentColor(p);
+diff --git a/core/java/com/android/internal/widget/NotificationProgressBar.java b/core/java/com/android/internal/widget/NotificationProgressBar.java
+index b3d4d74374d3..22ae2156d510 100644
+--- a/core/java/com/android/internal/widget/NotificationProgressBar.java
++++ b/core/java/com/android/internal/widget/NotificationProgressBar.java
+@@ -203,7 +203,7 @@ public final class NotificationProgressBar extends ProgressBar implements
+                 R.bool.config_vibeNotificationStyle);
+         if (isIndeterminate) {
+             final int indeterminateColor = vibeStyle
+-                    ? getContext().getColor(R.color.accent_device_default)
++                    ? getContext().getColor(R.color.materialColorTertiary)
+                     : mProgressModel.getIndeterminateColor();
+             setIndeterminateTintList(ColorStateList.valueOf(indeterminateColor));
+         } else {
+@@ -217,9 +217,8 @@ public final class NotificationProgressBar extends ProgressBar implements
+             List<ProgressStyle.Segment> segments = mProgressModel.getSegments();
+             List<ProgressStyle.Point> points = mProgressModel.getPoints();
+             if (vibeStyle) {
+-                final int cream = getContext().getColor(
+-                        R.color.notification_primary_text_color_current);
+-                final int accent = getContext().getColor(R.color.accent_device_default);
++                final int cream = getContext().getColor(R.color.materialColorOnSurface);
++                final int accent = getContext().getColor(R.color.materialColorTertiary);
+                 final int line = getContext().getColor(
+                         R.color.notification_progress_background_color);
+                 final List<ProgressStyle.Segment> vibeSegments = new ArrayList<>(segments.size());
+-- 
+2.47.3
+

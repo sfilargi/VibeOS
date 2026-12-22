@@ -23,7 +23,7 @@
         <item name="android:background">@null</item>
     </style>
 
-    <style name="TextAppearance.NotificationSmartReply">
+    <style name="TextAppearance.NotificationSmartReply" parent="">
         <item name="android:textSize">14sp</item>
         <item name="android:textColor">@color/smart_reply_button_text</item>
         <item name="android:fontFamily">inter-light</item>

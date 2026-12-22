@@ -147,8 +147,12 @@ class VibeNotificationsShadeRoboTest {
             assertEquals("Manage pill interior must be opaque black", AndroidColor.BLACK, managePixel)
             assertEquals("Clear all pill interior must be opaque cream", 0xFFF4ECDB.toInt(), clearPixel)
 
-            // Verify card outline snapping matches CSS Values 4 (4 px at 480 dpi / DPR 3).
+            // Verify card outline snapping matches CSS Values 4 (4 px at 480 dpi / DPR 3)
+            // and header/stack top padding reflects DECISION-3=A (NSSL owns section headers).
             assertEquals(4, VibeNotificationsStyle.snappedOutlinePx(density = 3f))
+            assertEquals(124f, VibeNotificationsStyle.FLOATING_HEADER_HEIGHT_DP)
+            assertEquals(136f, VibeNotificationsStyle.STACK_TOP_PADDING_DP)
+            screenshotRule.composeRule.onNodeWithText("Notifications").assertIsDisplayed()
 
             // Verify actions fire cleanly.
             screenshotRule.composeRule.onNodeWithTag(VibeNotificationsShadeTags.MANAGE_BUTTON).performClick()
