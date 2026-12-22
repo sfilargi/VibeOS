@@ -1,0 +1,85 @@
+From fc8b25fcd0ac767c27fc5ff3ef5310313e19e333 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 18:33:26 -0800
+Subject: [PATCH] NotificationProgressBar: map ProgressStyle segments and
+ points to v5 palette
+
+When com.android.internal.R.bool.config_vibeNotificationStyle is true, clamp
+app-supplied ProgressStyle segment, point, and indeterminate colors to the
+VibeOS v5 palette: cream (#F4ECDB) for completed segments and passed points,
+orange (#F26B1F) for the active segment and indeterminate indicator, and 35%
+cream line (#59F4ECDB) for remaining segments and upcoming points.
+
+Change-Id: I74e7b714c96664a6600a4b0660932fdea7744fa8
+---
+ .../widget/NotificationProgressBar.java       | 46 +++++++++++++++++--
+ 1 file changed, 43 insertions(+), 3 deletions(-)
+
+diff --git a/core/java/com/android/internal/widget/NotificationProgressBar.java b/core/java/com/android/internal/widget/NotificationProgressBar.java
+index 8bfbf4c53f3d..b3d4d74374d3 100644
+--- a/core/java/com/android/internal/widget/NotificationProgressBar.java
++++ b/core/java/com/android/internal/widget/NotificationProgressBar.java
+@@ -199,8 +199,12 @@ public final class NotificationProgressBar extends ProgressBar implements
+         final boolean isIndeterminate = mProgressModel.isIndeterminate();
+         setIndeterminate(isIndeterminate);
+ 
++        final boolean vibeStyle = getContext().getResources().getBoolean(
++                R.bool.config_vibeNotificationStyle);
+         if (isIndeterminate) {
+-            final int indeterminateColor = mProgressModel.getIndeterminateColor();
++            final int indeterminateColor = vibeStyle
++                    ? getContext().getColor(R.color.accent_device_default)
++                    : mProgressModel.getIndeterminateColor();
+             setIndeterminateTintList(ColorStateList.valueOf(indeterminateColor));
+         } else {
+             // TODO: b/372908709 - maybe don't rerun the entire calculation every time the
+@@ -210,8 +214,44 @@ public final class NotificationProgressBar extends ProgressBar implements
+             final int progress = mProgressModel.getProgress();
+             final int progressMax = mProgressModel.getProgressMax();
+ 
+-            mParts = processModelAndConvertToViewParts(mProgressModel.getSegments(),
+-                    mProgressModel.getPoints(),
++            List<ProgressStyle.Segment> segments = mProgressModel.getSegments();
++            List<ProgressStyle.Point> points = mProgressModel.getPoints();
++            if (vibeStyle) {
++                final int cream = getContext().getColor(
++                        R.color.notification_primary_text_color_current);
++                final int accent = getContext().getColor(R.color.accent_device_default);
++                final int line = getContext().getColor(
++                        R.color.notification_progress_background_color);
++                final List<ProgressStyle.Segment> vibeSegments = new ArrayList<>(segments.size());
++                int cursor = 0;
++                for (ProgressStyle.Segment seg : segments) {
++                    int segEnd = cursor + seg.getLength();
++                    int color;
++                    if (segEnd <= progress) {
++                        color = cream;
++                    } else if (cursor < progress) {
++                        color = accent;
++                    } else {
++                        color = line;
++                    }
++                    vibeSegments.add(new ProgressStyle.Segment(seg.getLength())
++                            .setId(seg.getId())
++                            .setColor(color));
++                    cursor = segEnd;
++                }
++                final List<ProgressStyle.Point> vibePoints = new ArrayList<>(points.size());
++                for (ProgressStyle.Point pt : points) {
++                    int color = pt.getPosition() <= progress ? cream : line;
++                    vibePoints.add(new ProgressStyle.Point(pt.getPosition())
++                            .setId(pt.getId())
++                            .setColor(color));
++                }
++                segments = vibeSegments;
++                points = vibePoints;
++            }
++
++            mParts = processModelAndConvertToViewParts(segments,
++                    points,
+                     progress,
+                     progressMax);
+ 
+-- 
+2.47.3
+
