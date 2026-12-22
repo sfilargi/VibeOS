@@ -62,6 +62,185 @@
     <color name="edge_effect_device_default_light">#FFF4ECDB</color>
     <color name="edge_effect_device_default_dark">#FFF4ECDB</color>
 
+    <!--
+        AOSP 17 system tonal palettes (156 concrete entries: 6 ramps x 13 shades x light/dark).
+        Public unsuffixed @android:color/system_{accent1..3,neutral1..2,error}_{0..1000} aliases
+        resolve to these via framework-res's build-generated colors_dynamic.xml.
+        Values come from the approved VibeOS v5 palette spec (v41-v5-palette-2026-12-21.md):
+          - neutral1/neutral2: Black (#000000) to Cream (#F4ECDB), anchored at neutral2_600=#625F57
+          - accent1: v5 Orange (#F26B1F at 200/T80, burnt #A24613 at 600/T40)
+          - accent2: v5 Warm Cream / Stone (#F4ECDB at 100/T90)
+          - accent3: v5 Orange (identical to accent1, owner decision 2A)
+          - error: Warm Braun Vermilion (#F55D3E at 200/T80, #B43619 at 600/T40, owner decision 3A)
+    -->
+    <!-- system_neutral1_* (light & dark) -->
+    <color name="system_neutral1_0_light">#FFFFFDF9</color>
+    <color name="system_neutral1_10_light">#FFFBF6EC</color>
+    <color name="system_neutral1_50_light">#FFF7F1E4</color>
+    <color name="system_neutral1_100_light">#FFF4ECDB</color>
+    <color name="system_neutral1_200_light">#FFCFC8BA</color>
+    <color name="system_neutral1_300_light">#FFB0A99D</color>
+    <color name="system_neutral1_400_light">#FF948E84</color>
+    <color name="system_neutral1_500_light">#FF7A756D</color>
+    <color name="system_neutral1_600_light">#FF615E58</color>
+    <color name="system_neutral1_700_light">#FF494742</color>
+    <color name="system_neutral1_800_light">#FF2E2C29</color>
+    <color name="system_neutral1_900_light">#FF1C1B19</color>
+    <color name="system_neutral1_1000_light">#FF000000</color>
+    <color name="system_neutral1_0_dark">#FFFFFDF9</color>
+    <color name="system_neutral1_10_dark">#FFFBF6EC</color>
+    <color name="system_neutral1_50_dark">#FFF7F1E4</color>
+    <color name="system_neutral1_100_dark">#FFF4ECDB</color>
+    <color name="system_neutral1_200_dark">#FFCFC8BA</color>
+    <color name="system_neutral1_300_dark">#FFB0A99D</color>
+    <color name="system_neutral1_400_dark">#FF948E84</color>
+    <color name="system_neutral1_500_dark">#FF7A756D</color>
+    <color name="system_neutral1_600_dark">#FF615E58</color>
+    <color name="system_neutral1_700_dark">#FF494742</color>
+    <color name="system_neutral1_800_dark">#FF2E2C29</color>
+    <color name="system_neutral1_900_dark">#FF1C1B19</color>
+    <color name="system_neutral1_1000_dark">#FF000000</color>
+
+    <!-- system_neutral2_* (light & dark) -->
+    <color name="system_neutral2_0_light">#FFFFFDF9</color>
+    <color name="system_neutral2_10_light">#FFFBF6EC</color>
+    <color name="system_neutral2_50_light">#FFF7F1E4</color>
+    <color name="system_neutral2_100_light">#FFF4ECDB</color>
+    <color name="system_neutral2_200_light">#FFC7C0B2</color>
+    <color name="system_neutral2_300_light">#FFAEA799</color>
+    <color name="system_neutral2_400_light">#FF969083</color>
+    <color name="system_neutral2_500_light">#FF7C776C</color>
+    <color name="system_neutral2_600_light">#FF625F57</color>
+    <color name="system_neutral2_700_light">#FF4A4741</color>
+    <color name="system_neutral2_800_light">#FF2E2C29</color>
+    <color name="system_neutral2_900_light">#FF1C1B18</color>
+    <color name="system_neutral2_1000_light">#FF000000</color>
+    <color name="system_neutral2_0_dark">#FFFFFDF9</color>
+    <color name="system_neutral2_10_dark">#FFFBF6EC</color>
+    <color name="system_neutral2_50_dark">#FFF7F1E4</color>
+    <color name="system_neutral2_100_dark">#FFF4ECDB</color>
+    <color name="system_neutral2_200_dark">#FFC7C0B2</color>
+    <color name="system_neutral2_300_dark">#FFAEA799</color>
+    <color name="system_neutral2_400_dark">#FF969083</color>
+    <color name="system_neutral2_500_dark">#FF7C776C</color>
+    <color name="system_neutral2_600_dark">#FF625F57</color>
+    <color name="system_neutral2_700_dark">#FF4A4741</color>
+    <color name="system_neutral2_800_dark">#FF2E2C29</color>
+    <color name="system_neutral2_900_dark">#FF1C1B18</color>
+    <color name="system_neutral2_1000_dark">#FF000000</color>
+
+    <!-- system_accent1_* (v5 Orange ramp, light & dark) -->
+    <color name="system_accent1_0_light">#FFFFFDFB</color>
+    <color name="system_accent1_10_light">#FFFFF6F0</color>
+    <color name="system_accent1_50_light">#FFFFEAE0</color>
+    <color name="system_accent1_100_light">#FFFFD6C2</color>
+    <color name="system_accent1_200_light">#FFF26B1F</color>
+    <color name="system_accent1_300_light">#FFDB621F</color>
+    <color name="system_accent1_400_light">#FFC5571A</color>
+    <color name="system_accent1_500_light">#FFB34F17</color>
+    <color name="system_accent1_600_light">#FFA24613</color>
+    <color name="system_accent1_700_light">#FF4C1F05</color>
+    <color name="system_accent1_800_light">#FF241000</color>
+    <color name="system_accent1_900_light">#FF180A00</color>
+    <color name="system_accent1_1000_light">#FF000000</color>
+    <color name="system_accent1_0_dark">#FFFFFDFB</color>
+    <color name="system_accent1_10_dark">#FFFFF6F0</color>
+    <color name="system_accent1_50_dark">#FFFFEAE0</color>
+    <color name="system_accent1_100_dark">#FFFFD6C2</color>
+    <color name="system_accent1_200_dark">#FFF26B1F</color>
+    <color name="system_accent1_300_dark">#FFDB621F</color>
+    <color name="system_accent1_400_dark">#FFC5571A</color>
+    <color name="system_accent1_500_dark">#FFB34F17</color>
+    <color name="system_accent1_600_dark">#FFA24613</color>
+    <color name="system_accent1_700_dark">#FF4C1F05</color>
+    <color name="system_accent1_800_dark">#FF241000</color>
+    <color name="system_accent1_900_dark">#FF180A00</color>
+    <color name="system_accent1_1000_dark">#FF000000</color>
+
+    <!-- system_accent2_* (v5 Warm Cream / Stone ramp, light & dark) -->
+    <color name="system_accent2_0_light">#FFFFFDF9</color>
+    <color name="system_accent2_10_light">#FFFBF6EC</color>
+    <color name="system_accent2_50_light">#FFF7EFE0</color>
+    <color name="system_accent2_100_light">#FFF4ECDB</color>
+    <color name="system_accent2_200_light">#FFD8CEBA</color>
+    <color name="system_accent2_300_light">#FFB8AF9B</color>
+    <color name="system_accent2_400_light">#FF9B9281</color>
+    <color name="system_accent2_500_light">#FF7F7869</color>
+    <color name="system_accent2_600_light">#FF645E51</color>
+    <color name="system_accent2_700_light">#FF3A3630</color>
+    <color name="system_accent2_800_light">#FF1D1B17</color>
+    <color name="system_accent2_900_light">#FF161411</color>
+    <color name="system_accent2_1000_light">#FF000000</color>
+    <color name="system_accent2_0_dark">#FFFFFDF9</color>
+    <color name="system_accent2_10_dark">#FFFBF6EC</color>
+    <color name="system_accent2_50_dark">#FFF7EFE0</color>
+    <color name="system_accent2_100_dark">#FFF4ECDB</color>
+    <color name="system_accent2_200_dark">#FFD8CEBA</color>
+    <color name="system_accent2_300_dark">#FFB8AF9B</color>
+    <color name="system_accent2_400_dark">#FF9B9281</color>
+    <color name="system_accent2_500_dark">#FF7F7869</color>
+    <color name="system_accent2_600_dark">#FF645E51</color>
+    <color name="system_accent2_700_dark">#FF3A3630</color>
+    <color name="system_accent2_800_dark">#FF1D1B17</color>
+    <color name="system_accent2_900_dark">#FF161411</color>
+    <color name="system_accent2_1000_dark">#FF000000</color>
+
+    <!-- system_accent3_* (v5 Orange ramp, identical to accent1 per owner decision 2A) -->
+    <color name="system_accent3_0_light">#FFFFFDFB</color>
+    <color name="system_accent3_10_light">#FFFFF6F0</color>
+    <color name="system_accent3_50_light">#FFFFEAE0</color>
+    <color name="system_accent3_100_light">#FFFFD6C2</color>
+    <color name="system_accent3_200_light">#FFF26B1F</color>
+    <color name="system_accent3_300_light">#FFDB621F</color>
+    <color name="system_accent3_400_light">#FFC5571A</color>
+    <color name="system_accent3_500_light">#FFB34F17</color>
+    <color name="system_accent3_600_light">#FFA24613</color>
+    <color name="system_accent3_700_light">#FF4C1F05</color>
+    <color name="system_accent3_800_light">#FF241000</color>
+    <color name="system_accent3_900_light">#FF180A00</color>
+    <color name="system_accent3_1000_light">#FF000000</color>
+    <color name="system_accent3_0_dark">#FFFFFDFB</color>
+    <color name="system_accent3_10_dark">#FFFFF6F0</color>
+    <color name="system_accent3_50_dark">#FFFFEAE0</color>
+    <color name="system_accent3_100_dark">#FFFFD6C2</color>
+    <color name="system_accent3_200_dark">#FFF26B1F</color>
+    <color name="system_accent3_300_dark">#FFDB621F</color>
+    <color name="system_accent3_400_dark">#FFC5571A</color>
+    <color name="system_accent3_500_dark">#FFB34F17</color>
+    <color name="system_accent3_600_dark">#FFA24613</color>
+    <color name="system_accent3_700_dark">#FF4C1F05</color>
+    <color name="system_accent3_800_dark">#FF241000</color>
+    <color name="system_accent3_900_dark">#FF180A00</color>
+    <color name="system_accent3_1000_dark">#FF000000</color>
+
+    <!-- system_error_* (Warm Braun Vermilion ramp per owner decision 3A) -->
+    <color name="system_error_0_light">#FFFFFDFC</color>
+    <color name="system_error_10_light">#FFFFF6F4</color>
+    <color name="system_error_50_light">#FFFFE9E3</color>
+    <color name="system_error_100_light">#FFFFD5C9</color>
+    <color name="system_error_200_light">#FFF55D3E</color>
+    <color name="system_error_300_light">#FFE25033</color>
+    <color name="system_error_400_light">#FFD14428</color>
+    <color name="system_error_500_light">#FFC23D20</color>
+    <color name="system_error_600_light">#FFB43619</color>
+    <color name="system_error_700_light">#FF52180A</color>
+    <color name="system_error_800_light">#FF260B04</color>
+    <color name="system_error_900_light">#FF1A0602</color>
+    <color name="system_error_1000_light">#FF000000</color>
+    <color name="system_error_0_dark">#FFFFFDFC</color>
+    <color name="system_error_10_dark">#FFFFF6F4</color>
+    <color name="system_error_50_dark">#FFFFE9E3</color>
+    <color name="system_error_100_dark">#FFFFD5C9</color>
+    <color name="system_error_200_dark">#FFF55D3E</color>
+    <color name="system_error_300_dark">#FFE25033</color>
+    <color name="system_error_400_dark">#FFD14428</color>
+    <color name="system_error_500_dark">#FFC23D20</color>
+    <color name="system_error_600_dark">#FFB43619</color>
+    <color name="system_error_700_dark">#FF52180A</color>
+    <color name="system_error_800_dark">#FF260B04</color>
+    <color name="system_error_900_dark">#FF1A0602</color>
+    <color name="system_error_1000_dark">#FF000000</color>
+
     <!-- AOSP 17 semantic system_* light tokens (mapped to v5 dark palette) -->
     <color name="system_background_light">#FF000000</color>
     <color name="system_on_background_light">#FFF4ECDB</color>
