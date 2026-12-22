@@ -34,16 +34,14 @@ endif
 # NFC FIDO2 security-key Credential Manager provider (stavfido2/README.md).
 $(call inherit-product, vendor/vibeos/stavfido2/stavfido2.mk)
 
-# GrapheneOS Sandboxed Google Play compatibility layer (third_party/grapheneos/README.md).
-$(call inherit-product, vendor/vibeos/third_party/grapheneos/gmscompat.mk)
+# Google apps the way LineageOS users get them (MindTheGapps), see gapps/gapps.txt.
+$(call inherit-product, vendor/vibeos/gapps/gapps.mk)
 
 # Prebuilt user-app preinstaller infrastructure (apps/Preinstall) and shared user-app
-# preinstalls (Sandboxed Google Play + StavMail) installed as ordinary unprivileged user
-# apps at first boot on every VibeOS device.
+# preinstalls (StavMail) installed as ordinary unprivileged user apps at first boot on
+# every VibeOS device.
 PRODUCT_PACKAGES += \
     VibeOSPreinstall \
-    preinstall_GmsCore \
-    preinstall_PlayStore \
     preinstall_StavMail
 
 # BeaconDB network location provider (apps/NetworkLocation) and bounded AOSP

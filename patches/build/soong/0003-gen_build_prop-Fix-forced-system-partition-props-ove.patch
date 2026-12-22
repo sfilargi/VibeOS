@@ -1,0 +1,48 @@
+From eea283df999bb515c27b47069fd7443d4f23b4e2 Mon Sep 17 00:00:00 2001
+From: Alexander Winkowski <dereference23@outlook.com>
+Date: Tue, 22 Dec 2026 11:05:41 -0800
+Subject: [PATCH] gen_build_prop: Fix forced system partition props override
+
+Change-Id: I9df1058283ab5a49898ce2ab012ceb6075b58cf6
+(cherry picked from LineageOS/android_build_soong commit 52b8d58d02, branch lineage-24.2;
+ context adjusted to AOSP 17 by VibeOS)
+
+Change-Id: I8b492a1be71a6abe5a44f5112b128b270a494344
+---
+ scripts/gen_build_prop.py | 13 ++++++-------
+ 1 file changed, 6 insertions(+), 7 deletions(-)
+
+diff --git a/scripts/gen_build_prop.py b/scripts/gen_build_prop.py
+index f39027f..2f3a89b 100644
+--- a/scripts/gen_build_prop.py
++++ b/scripts/gen_build_prop.py
+@@ -88,13 +88,6 @@ def parse_args():
+   args.config = json.load(args.product_config)
+   config = args.config
+ 
+-  if args.partition == "system":
+-    config['ProductBrand'] = config['SystemBrand']
+-    config['DeviceName'] = config['SystemDevice']
+-    config['ProductManufacturer'] = config['SystemManufacturer']
+-    config['ProductModel'] = config['SystemModel']
+-    config['DeviceProduct'] = config['SystemName']
+-
+   config["BuildFlavor"] = get_build_flavor(config)
+   config["BuildKeys"] = get_build_keys(config)
+   config["BuildVariant"] = get_build_variant(config)
+@@ -130,6 +123,12 @@ def parse_args():
+     config["BuildThumbprint"] = args.build_thumbprint_file.read().strip()
+ 
+   override_config(config)
++  if args.partition == "system":
++    config['ProductBrand'] = config['SystemBrand']
++    config['DeviceName'] = config['SystemDevice']
++    config['ProductManufacturer'] = config['SystemManufacturer']
++    config['ProductModel'] = config['SystemModel']
++    config['DeviceProduct'] = config['SystemName']
+ 
+   append_additional_system_props(args)
+   append_additional_vendor_props(args)
+-- 
+2.47.3
+

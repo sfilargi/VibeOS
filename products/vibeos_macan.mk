@@ -27,6 +27,20 @@ $(call inherit-product, vendor/vibeos/config/common.mk)
 
 PRODUCT_NAME := vibeos_macan
 PRODUCT_DEVICE := macan
-PRODUCT_BRAND := VibeOS
+PRODUCT_BRAND := OnePlus
 PRODUCT_MANUFACTURER := OnePlus
 PRODUCT_MODEL := CPH2771
+
+# Stock identity in the build props, the way LineageOS does it for OnePlus phones
+# (LineageOS/android_device_oneplus_waffle lineage-23.0 lineage_waffle.mk:24-30, applied by
+# patches/build/soong/0001 and patches/build/make/0001). Google Play matches the device to
+# its certified profile by these. Fingerprint: stock ro.build.fingerprint (devices/macan/
+# device.json "stock.fingerprint"); description: the stock system build (ossi, incremental
+# 1793803937232, stock system_ext/etc/build.prop), as LineageOS uses the qssi one.
+PRODUCT_BUILD_PROP_OVERRIDES += \
+    BuildDesc="ossi-user 17 CP2A.260605.016 1793803937232 release-keys" \
+    BuildFingerprint=OnePlus/CPH2771/OP612DL1:17/CP2A.260605.016/B.R4T3.219256d_53b128_505b2f:user/release-keys \
+    DeviceName=OP612DL1 \
+    DeviceProduct=CPH2771 \
+    SystemDevice=OP612DL1 \
+    SystemName=CPH2771

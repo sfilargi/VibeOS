@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+
+     The framework settings MindTheGapps sets for Play services and the Play Store
+     (gitlab.com/MindTheGapps/vendor_gapps cinnamonbun, overlay/GmsOverlay/res/values/
+     config.xml). Its entries for apps VibeOS does not ship (Google app, Wellbeing,
+     Android Auto, TalkBack, Google TTS, CloudDPC, contextual search) are left out, and so
+     are its credential provider defaults: VibeOS's are Bitwarden's and StavKey's
+     (bitwarden/, stavfido2/). -->
+<resources>
+    <!-- AOSP's two entries, then Play Store and Play services. -->
+    <string-array name="config_forceQueryablePackages" translatable="false">
+        <item>com.android.settings</item>
+        <item>com.android.providers.settings</item>
+        <item>com.android.vending</item>
+        <item>com.google.android.gms</item>
+    </string-array>
+    <string name="config_appsAuthorizedForSharedAccounts" translatable="false">;com.android.vending;com.android.settings;</string>
+    <string name="config_persistentDataPackageName" translatable="false">com.google.android.gms</string>
+    <string name="config_defaultDndAccessPackages" translatable="false">com.google.android.gms</string>
+    <string name="config_systemGameService" translatable="false">com.google.android.gms</string>
+    <string name="config_defaultNearbyFastPairSettingsDevicesComponent" translatable="false">com.google.android.gms/com.google.android.gms.nearby.discovery.devices.SavedDevicesSettingsActivity</string>
+</resources>

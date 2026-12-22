@@ -7,7 +7,7 @@ package org.vibeos.settings
 /**
  * Pure-JVM logic, option tables, formatters, validation rules, and public intent routing for
  * Developer options, Wireless debugging, Emergency SOS, Reset options, USB preferences,
- * Device name, Build number 7-tap unlock, and Sandboxed Google Play (`v37-settings-all`).
+ * Device name and Build number 7-tap unlock (`v37-settings-all`).
  * Zero Android framework or Compose imports.
  *
  * AOSP 17 references:
@@ -27,7 +27,6 @@ object DeveloperSettingsLogic {
     const val ACTION_EMERGENCY_SOS = "org.vibeos.settings.ACTION_EMERGENCY_SOS"
     const val ACTION_RESET_OPTIONS = "org.vibeos.settings.ACTION_RESET_OPTIONS"
     const val ACTION_USB_PREFERENCES = "org.vibeos.settings.ACTION_USB_PREFERENCES"
-    const val ACTION_SANDBOXED_GOOGLE_PLAY = "org.vibeos.settings.ACTION_SANDBOXED_GOOGLE_PLAY"
 
     /** AOSP public intent actions migrated to VibeOS Settings in v37. */
     const val PUBLIC_ACTION_SETTINGS = "android.settings.SETTINGS"
@@ -272,18 +271,6 @@ object DeveloperSettingsLogic {
     fun emergencySosSummary(gestureEnabled: Boolean, activeNumber: String): String =
         if (gestureEnabled) "Press power button 5 times · Call $activeNumber" else "Off"
 
-    fun sandboxedPlaySummary(
-        available: Boolean,
-        gmsCoreEnabled: Boolean,
-        batteryUnrestricted: Boolean,
-        locationEnabled: Boolean,
-    ): String = when {
-        !available -> "Not installed"
-        !gmsCoreEnabled -> "Play services disabled"
-        !batteryUnrestricted || !locationEnabled -> "Needs attention"
-        else -> "Play services and Play Store"
-    }
-
     enum class ResolvedMoreDestination {
         Main,
         DeveloperOptions,
@@ -291,7 +278,6 @@ object DeveloperSettingsLogic {
         EmergencySos,
         ResetOptions,
         UsbPreferences,
-        SandboxedGooglePlay,
         About,
     }
 
@@ -314,7 +300,6 @@ object DeveloperSettingsLogic {
         PUBLIC_ACTION_FACTORY_RESET,
         -> ResolvedMoreDestination.ResetOptions
         ACTION_USB_PREFERENCES -> ResolvedMoreDestination.UsbPreferences
-        ACTION_SANDBOXED_GOOGLE_PLAY -> ResolvedMoreDestination.SandboxedGooglePlay
         PUBLIC_ACTION_DEVICE_INFO_SETTINGS,
         PUBLIC_ACTION_DEVICE_NAME,
         -> ResolvedMoreDestination.About

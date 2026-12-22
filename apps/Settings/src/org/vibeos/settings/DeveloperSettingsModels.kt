@@ -11,7 +11,6 @@ package org.vibeos.settings
  * - Emergency SOS (`EmergencyGestureSettings` / `EmergencyDashboardFragment`)
  * - Reset options (`ResetDashboardFragment`)
  * - USB preferences (`UsbDetailsFragment`)
- * - Sandboxed Google Play (`GmsCompatAppController` + GrapheneOS `GmsCompat`)
  */
 
 data class DeveloperOptionsUiState(
@@ -132,17 +131,4 @@ data class UsbPreferencesUiState(
     val midiSupported: Boolean = true,
     val tetheringSupported: Boolean = true,
     val fileTransferDisallowed: Boolean = false,
-)
-
-data class SandboxedGooglePlayUiState(
-    val available: Boolean = false,
-    val gmsCoreInstalled: Boolean = false,
-    val gmsCoreVersion: String = "",
-    val gmsCoreEnabled: Boolean = false,
-    val gmsCoreBatteryUnrestricted: Boolean = true,
-    val playStoreInstalled: Boolean = false,
-    val playStoreVersion: String = "",
-    val playStoreEnabled: Boolean = false,
-    val locationGloballyEnabled: Boolean = true,
-    val hasGmsCompatUi: Boolean = false,
 )

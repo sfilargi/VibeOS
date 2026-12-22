@@ -1,0 +1,29 @@
+From de94c9d74d4a191413ae3e65d8d9c432200ba0db Mon Sep 17 00:00:00 2001
+From: Michael Bestas <mkbestas@gmail.com>
+Date: Thu, 17 Oct 2024 06:10:07 +0300
+Subject: [PATCH] gen_build_prop: Set ro.build.fingerprint
+
+Change-Id: I0e40b6f8154f8bc9a7b8450ecb4af4c44ab3d46d
+(cherry picked from LineageOS/android_build_soong commit a73ba9166c, branch lineage-24.2)
+
+Change-Id: I407ac2882fcb8f312a08e2e7d3323cbfec36d5ba
+---
+ scripts/gen_build_prop.py | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/scripts/gen_build_prop.py b/scripts/gen_build_prop.py
+index 7592bfb..f39027f 100644
+--- a/scripts/gen_build_prop.py
++++ b/scripts/gen_build_prop.py
+@@ -205,6 +205,8 @@ def generate_build_info(args):
+   config = args.config
+   build_flags = config["BuildFlags"]
+ 
++  print(f"ro.build.fingerprint?={config['BuildFingerprint']}")
++
+   print(f"ro.build.id?={config['BuildId']}")
+   print(f"ro.build.uuid?={config['BuildUUID']}")
+ 
+-- 
+2.47.3
+

@@ -10,14 +10,12 @@
                              - F-Droid's index-v1.jar (f-droid.org repo key)
                              - StavStore's index-v1.jar (the owner's F-Droid
                                repository, its own repo key)
-                             - GrapheneOS's metadata.1.0.sjson (Signify Ed25519 key)
 
 The apps keep their publishers' signatures: they are installed as user apps at
-first boot by apps/Preinstall from /product/etc/preinstall, so F-Droid / Google
-Play / StavStore can update them and the user can uninstall them.
+first boot by apps/Preinstall from /product/etc/preinstall, so F-Droid / StavStore
+can update them and the user can uninstall them.
 """
 
-import base64
 import hashlib
 import json
 import os
@@ -42,15 +40,10 @@ REPO_KEY = "43238d512c1e5eb2d6569f4a3afbf5523418b82e0a3ed1552770abb9a9c9ccab"
 STAVSTORE_REPO = "https://apk.lan.stavros.fi/fdroid/repo/"
 STAVSTORE_REPO_KEY = "2f9c44a8723ffc0af49fadc2cd111746bdb9571a0fde05db0720d92af47225b4"
 FDROID_REPOS = {"fdroid": (REPO, REPO_KEY), "stavstore": (STAVSTORE_REPO, STAVSTORE_REPO_KEY)}
-# GrapheneOS app repository (Apps/app/build.gradle.kts REPO_BASE_URL & REPO_PUBLIC_KEY).
-GRAPHENEOS_REPO = "https://apps.grapheneos.org"
-GRAPHENEOS_META = GRAPHENEOS_REPO + "/metadata.1.0.sjson"
-GRAPHENEOS_PUBKEY = "RWQtZwEu1br1lMh911L3yPOs97cQb9LOks/ALBbqGl21ul695ocWR/ir"
-ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
 JAVA = os.path.join(SRC, "prebuilts", "jdk", "jdk21", "linux-x86", "bin", "java")
 APKSIGNER = os.path.join(SRC, "out", "host", "linux-x86", "framework", "apksigner.jar")
 ABIS = {"arm64": "arm64-v8a", "x86_64": "x86_64"}
-SOURCES = {"fdroid", "grapheneos", "stavstore"}
+SOURCES = {"fdroid", "stavstore"}
 
 
 def parse(text: str) -> list[dict]:
@@ -90,41 +83,6 @@ def signers(path: str, *extra: str) -> list[str]:
                    and not l.startswith("Source Stamp Signer:")})
 
 
-def verify_signify_ed25519(raw: bytes, pubkey_b64: str = GRAPHENEOS_PUBKEY) -> bytes:
-    """Verify a GrapheneOS Signify-signed metadata blob (line 1 = JSON, line 2 = base64
-    Signify Ed25519 signature) using openssl and return the verified payload bytes."""
-    raw_pub = base64.b64decode(pubkey_b64)
-    if len(raw_pub) != 42 or raw_pub[:2] != b"Ed":
-        raise ValueError("invalid Signify Ed25519 public key")
-    key_id, ed_pub = raw_pub[2:10], raw_pub[10:42]
-    nl = raw.find(b"\n")
-    if nl < 0:
-        raise ValueError("missing signature line in metadata")
-    msg, sig_b64 = raw[:nl], raw[nl + 1:].strip()
-    raw_sig = base64.b64decode(sig_b64)
-    if len(raw_sig) != 74 or raw_sig[:2] != b"Ed" or raw_sig[2:10] != key_id:
-        raise ValueError("signature format or key id mismatch")
-    ed_sig = raw_sig[10:74]
-    with tempfile.TemporaryDirectory() as tmp:
-        pub_p = os.path.join(tmp, "pub.der")
-        msg_p = os.path.join(tmp, "msg")
-        sig_p = os.path.join(tmp, "sig")
-        with open(pub_p, "wb") as f:
-            f.write(ED25519_SPKI_PREFIX + ed_pub)
-        with open(msg_p, "wb") as f:
-            f.write(msg)
-        with open(sig_p, "wb") as f:
-            f.write(ed_sig)
-        r = subprocess.run(
-            ["openssl", "pkeyutl", "-verify", "-pubin", "-keyform", "DER",
-             "-inkey", pub_p, "-rawin", "-in", msg_p, "-sigfile", sig_p],
-            capture_output=True, text=True,
-        )
-        if r.returncode != 0:
-            raise ValueError(f"Ed25519 signature verification failed: {r.stderr.strip()}")
-    return msg
-
-
 def _sha256(path: str) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -142,14 +100,10 @@ def _download(url: str, dest: str) -> None:
 
 
 def _download_url(e: dict) -> str:
-    if e["source"] == "grapheneos":
-        return f"{GRAPHENEOS_REPO}/packages/{e['package']}/{e['versionCode']}/{e['file']}"
     return FDROID_REPOS[e["source"]][0] + e["file"]
 
 
 def _cache_path(e: dict) -> str:
-    if e["source"] == "grapheneos":
-        return os.path.join(CACHE, "grapheneos", e["package"], str(e["versionCode"]), e["file"])
     if e["source"] == "stavstore":
         return os.path.join(CACHE, "stavstore", e["file"])
     return os.path.join(CACHE, e["file"])
@@ -329,66 +283,11 @@ def _check_fdroid_index(entries: list[dict], source: str = "fdroid") -> bool:
     return ok
 
 
-def _check_grapheneos_index(entries: list[dict]) -> bool:
-    if not entries:
-        return True
-    with urllib.request.urlopen(GRAPHENEOS_META, timeout=60) as r:
-        raw = r.read()
-    try:
-        payload = verify_signify_ed25519(raw, GRAPHENEOS_PUBKEY)
-    except ValueError as e:
-        print(f"apks: metadata.1.0.sjson verification failed: {e}")
-        return False
-    meta = json.loads(payload)
-    ok = True
-    for mod, grp in group_entries(entries):
-        pkg = grp[0]["package"]
-        vc = str(grp[0]["versionCode"])
-        pinfo = meta.get("packages", {}).get(pkg)
-        if not pinfo:
-            print(f"apks: {mod}: {pkg} missing from GrapheneOS metadata")
-            ok = False
-            continue
-        allowed_sigs = set(pinfo.get("signatures", []))
-        v = pinfo.get("variants", {}).get(vc)
-        if not v:
-            print(f"apks: {mod}: {pkg} {vc} missing from GrapheneOS metadata")
-            ok = False
-            continue
-        apk_hashes = dict(zip(v.get("apks", []), v.get("apkHashes", [])))
-        v_abis = set(v.get("abis", []))
-        all_match = True
-        for e in grp:
-            same = (
-                apk_hashes.get(e["file"]) == e["sha256"]
-                and e["signer"] in allowed_sigs
-                and (e["abi"] is None or ABIS[e["abi"]] in v_abis)
-            )
-            if not same:
-                print(f"apks: {mod}: {e['file']} DIFFERS from GrapheneOS metadata")
-                all_match = False
-        if all_match:
-            print(f"apks: {mod}: {len(grp)} splits ({pkg} {vc}) match signed GrapheneOS metadata")
-        ok &= all_match
-        abi_needed = ABIS[grp[0]["abi"]] if grp[0]["abi"] else None
-        newer = sorted(
-            (int(qvc), q.get("versionName", qvc))
-            for qvc, q in pinfo.get("variants", {}).items()
-            if int(qvc) > grp[0]["versionCode"]
-            and q.get("channel") == "stable"
-            and (abi_needed is None or abi_needed in q.get("abis", []))
-        )
-        for qvc, qvn in newer:
-            print(f"apks: {mod}: newer in GrapheneOS metadata: {qvn} ({qvc})")
-    return ok
-
-
 def index() -> bool:
     with open(LOCK) as f:
         entries = parse(f.read())
     ok = _check_fdroid_index([e for e in entries if e["source"] == "fdroid"])
     ok &= _check_fdroid_index([e for e in entries if e["source"] == "stavstore"], "stavstore")
-    ok &= _check_grapheneos_index([e for e in entries if e["source"] == "grapheneos"])
     return ok
 
 

@@ -169,7 +169,6 @@ data class SystemOverviewSlice(
 data class SearchVisibilitySlice(
     val showHardware: Boolean,
     val developerOptionsEnabled: Boolean,
-    val sandboxedGooglePlaySummary: String?,
 )
 
 /**
@@ -1097,11 +1096,9 @@ open class SettingsRepository(
 
     open fun readSearchVisibility(): SearchVisibilitySlice {
         val entries = queryDeviceSettingsEntries()
-        val gplay = developerBackend.readSandboxedGooglePlayState()
         return SearchVisibilitySlice(
             showHardware = entries.isNotEmpty(),
             developerOptionsEnabled = developerBackend.isDeveloperOptionsEnabled(),
-            sandboxedGooglePlaySummary = if (gplay.available) "Available" else null,
         )
     }
 
@@ -2976,7 +2973,6 @@ open class SettingsRepository(
 
     private fun readAppsStateInternal(entries: List<AppEntry>, screenTimeValue: String): AppsState {
         val unusedCount = appsBackend.loadUnusedAppsCount()
-        val gplayState = developerBackend.readSandboxedGooglePlayState()
         return AppsState(
             recentApps = entries.take(4),
             totalInstalledCount = entries.size,
@@ -2984,16 +2980,6 @@ open class SettingsRepository(
             screenTimeSummary = "$screenTimeValue today",
             unusedAppsSummary = AppsSettingsLogic.formatUnusedAppsSummary(unusedCount),
             specialAccessSummary = "Manage special app access",
-            sandboxedGooglePlaySummary = if (gplayState.available) {
-                DeveloperSettingsLogic.sandboxedPlaySummary(
-                    available = gplayState.available,
-                    gmsCoreEnabled = gplayState.gmsCoreEnabled,
-                    batteryUnrestricted = gplayState.gmsCoreBatteryUnrestricted,
-                    locationEnabled = gplayState.locationGloballyEnabled,
-                )
-            } else {
-                null
-            },
         )
     }
 

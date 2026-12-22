@@ -1,0 +1,40 @@
+# Google apps (Play services, Google Services Framework, Play Store), the way
+# LineageOS users get them: MindTheGapps, which the LineageOS wiki points to
+# (gitlab.com/MindTheGapps/vendor_gapps, branch cinnamonbun = Android 17). We
+# take its minimal core (common-vendor.mk + arm64-vendor.mk with
+# TARGET_IS_GROUPER, without the keyboard library and the optional apps) and,
+# like MindTheGapps, read the files out of a Pixel factory image: our verified
+# Pixel 11 Pro (grizzly) stock CP4A.261205.008.B2 (vblobs gapps, tools/vblobs/
+# gapps.py). Both phones ship the same set. Google's signatures are kept
+# (certificate=PRESIGNED) and every file stays byte-identical (gapps-check).
+#
+# Format: tools/vblobs/ports.py. Where the Pixel image names a file differently
+# from MindTheGapps' list, the MindTheGapps name is noted.
+# <image>:<path>  <sha256 of the stock file>  <kind> [key=value ...]
+
+# Play services: Google's GMS system APEX (PrebuiltGmsCoreVic inside, with its own
+# privapp allowlist and preinstalled-packages sysconfig).
+# MindTheGapps arm64/Android.bp prebuilt_apex com.google.android.gmssystem.prodvic.
+product:/apex/com.google.android.gmssystem.prodvic.apex  1631f22820dce289d0bd52a0ca4c3744fca9c657429b5a015f19ae2f3174e7b5  apex  name=com.google.android.gmssystem.prodvic apps=PrebuiltGmsCoreVic
+# Lets the Play Store update that APEX (MindTheGapps allowed_apex_com.google.android.gmssystem.xml).
+product:/etc/sysconfig/allowed_apex_com.google.android.gmssystem.xml  26ca2906e0e2700dae18eae2ec2277bf651528d3385f16b7e8f223a25dc395ed  etc  name=gapps_allowed_apex_gmssystem
+# fs-verity certificate GMS checks its own files with (MindTheGapps gms_fsverity_cert.der).
+product:/etc/security/fsverity/gms_fsverity_cert.der  1a78f5d70b87441c7d13384179e377f4f3105be25814eef05cd95d1b736775b9  etc  name=gapps_gms_fsverity_cert
+
+# Google Services Framework and the Play Store, privileged and Google-signed.
+system_ext:/priv-app/GoogleServicesFramework/GoogleServicesFramework.apk  0e0ee740116b0c974152eb71924c303b9d734c769af8b99efe47d250bb6c1073  app  certificate=PRESIGNED
+product:/priv-app/Phonesky/Phonesky.apk  cdbb848cd0b1e4d9be1aa607449b0bb6955f879a5f859197ca986132a1a78a81  app  certificate=PRESIGNED
+
+# Privileged permission allowlists (ro.control_privapp_permissions=enforce):
+# Play Store in the product file, GSF in the system_ext one.
+# MindTheGapps privapp-permissions-google-product.xml / -system_ext.xml.
+product:/etc/permissions/privapp-permissions-google-p.xml  8d8ad4de073a3ca938d8a5d4a7e17347f1f4bfffe8e5b26b70436c7a0dc79c47  etc  name=gapps_privapp_permissions_product
+system_ext:/etc/permissions/privapp-permissions-google-se.xml  d906f0135b8c0b4bbf1b0d453cf3781a7214615a35a464edcebbfad4407a485c  etc  name=gapps_privapp_permissions_system_ext
+
+# System config: power-save and background allowances for GMS and the Play Store
+# (google.xml), the Google build features (google_build.xml; MindTheGapps carries
+# the same features in sysconfig-mtg.xml) and the hidden-API allowlist
+# (MindTheGapps google-hiddenapi-package-allowlist.xml).
+product:/etc/sysconfig/google.xml  d1ed0a16b9edacabe6deefb477c3fac77c21624bfe7676da4ef1770fc3e89ae1  etc  name=gapps_sysconfig_google
+product:/etc/sysconfig/google_build.xml  724875dc95f7fb7eb950714f9a474a9a304e081626d9364647e02409e4bdae9c  etc  name=gapps_sysconfig_google_build
+product:/etc/sysconfig/google-hiddenapi-package-whitelist.xml  a8a650bbb6fb2239829a6e2b20f5094c5409fc87182e1fc6982234da539a4a35  etc  name=gapps_sysconfig_hiddenapi

@@ -112,16 +112,13 @@ class VibeSettingsHostTests(unittest.TestCase):
         self.assertTrue(priv_perms.issubset(manifest_perms))
 
         fw_manifest = TOP / "frameworks" / "base" / "core" / "res" / "AndroidManifest.xml"
-        gmscompat_manifest = REPO / "third_party" / "grapheneos" / "GmsCompat" / "AndroidManifest.xml"
         if fw_manifest.is_file():
             levels = {}
-            for manifest_path in (fw_manifest, gmscompat_manifest):
-                if manifest_path.is_file():
-                    m_root = ET.parse(manifest_path).getroot()
-                    for el in m_root.findall("permission"):
-                        levels[el.attrib.get(f"{ANDROID_NS}name")] = el.attrib.get(
-                            f"{ANDROID_NS}protectionLevel", ""
-                        )
+            m_root = ET.parse(fw_manifest).getroot()
+            for el in m_root.findall("permission"):
+                levels[el.attrib.get(f"{ANDROID_NS}name")] = el.attrib.get(
+                    f"{ANDROID_NS}protectionLevel", ""
+                )
             for perm in priv_perms:
                 self.assertIn(
                     "privileged",

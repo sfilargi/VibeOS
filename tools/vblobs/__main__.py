@@ -13,6 +13,7 @@ list <device> firmware|dynamic|static|dropped|stock-dynamic|stock-static;
 sepolicy <device> (system_ext compat mapping for the stock vendor policy, see sepolicy.py);
 ports <device> (stock system-side files VibeOS carries, see ports.py);
 ports-check <device> <target-files dir|zip> (they are still the stock files);
+gapps <device>, gapps-check <device> <target-files dir|zip> (Google apps, see gapps.py);
 vendor-apps <device> (platform permissions the stock vendor apps keep);
 overlays <device> (stock device configuration as source overlays, see overlays.py);
 policy-check <device> (compile our policy with the stock vendor policy as init will, see policycheck.py).
@@ -26,6 +27,7 @@ import sys
 
 from . import (
     dump,
+    gapps,
     generate,
     images,
     inventory,
@@ -61,6 +63,8 @@ CORE_STEPS = {
     "overlays": overlays.overlays,
     "ports": ports.ports,
     "ports-check": ports.ports_check,
+    "gapps": gapps.gapps,
+    "gapps-check": gapps.gapps_check,
     "vendor-apps": vendorapps.vendor_apps,
 }
 STEPS = {**CORE_STEPS, **vendors.all_steps()}

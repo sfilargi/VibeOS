@@ -32,8 +32,8 @@ import javax.xml.parsers.DocumentBuilderFactory
 /**
  * Robolectric behavior, error-visibility, manifest intent-alias, and RNG screenshot tests
  * for all native VibeOS v5 pages added in `v37-settings-all` (Developer options, Wireless
- * debugging, Emergency SOS, Reset options, USB preferences, Sandboxed Google Play) plus
- * removal of the legacy "More settings" row.
+ * debugging, Emergency SOS, Reset options, USB preferences) plus removal
+ * of the legacy "More settings" row.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -102,22 +102,9 @@ class NativeMoreSettingsRoboTest {
             tetheringSupported = true,
             fileTransferDisallowed = false,
         )
-        var gplayState = SandboxedGooglePlayUiState(
-            available = true,
-            gmsCoreInstalled = true,
-            gmsCoreVersion = "26.40.32",
-            gmsCoreEnabled = true,
-            gmsCoreBatteryUnrestricted = false,
-            playStoreInstalled = true,
-            playStoreVersion = "53.5.48",
-            playStoreEnabled = true,
-            locationGloballyEnabled = true,
-            hasGmsCompatUi = true,
-        )
         var revokedKeys = false
         var resetMobileCalled = false
         var resetBtWifiCalled = false
-        var launchedGmsCompat = false
         var renamedDeviceTo: String? = null
 
         private fun checkErr() {
@@ -307,16 +294,6 @@ class NativeMoreSettingsRoboTest {
         override fun setDeviceName(name: String) {
             checkErr(); renamedDeviceTo = name
         }
-        override fun readSandboxedGooglePlayState(): SandboxedGooglePlayUiState = gplayState
-        override fun launchGmsCompatSettings(): Boolean {
-            checkErr(); launchedGmsCompat = true; return true
-        }
-        override fun launchGoogleSettings(): Boolean {
-            checkErr(); return true
-        }
-        override fun launchGoogleLocationAccuracy(): Boolean {
-            checkErr(); return true
-        }
     }
 
     @Test
@@ -364,9 +341,6 @@ class NativeMoreSettingsRoboTest {
         assertTrue(repo.setDeviceName("Vibe Phone").isOk)
         assertEquals("Vibe Phone", bridge.renamedDeviceTo)
 
-        assertTrue(repo.launchGmsCompatSettings().isOk)
-        assertTrue(bridge.launchedGmsCompat)
-
         // Inject SecurityException -> failure must be visible and real state untouched.
         bridge.throwOnOp = SecurityException("missing permission")
         val failRes = repo.setStayAwake(false)
@@ -412,21 +386,17 @@ class NativeMoreSettingsRoboTest {
     }
 
     @Test
-    fun searchScreenExposesDeveloperOptionsEmergencySosResetUsbAndSandboxedPlay() {
+    fun searchScreenExposesDeveloperOptionsEmergencySosResetAndUsb() {
         var picked: SettingsRoute? = null
         screenshotRule.composeRule.setContent {
             VibeTheme {
                 SettingsSearchScreen(
                     showHardware = true,
                     showDeveloperOptions = true,
-                    showSandboxedGooglePlay = true,
                     onOpenRoute = { picked = it },
                 )
             }
         }
-        screenshotRule.composeRule.onNodeWithText("Sandboxed Google Play")
-            .performScrollTo()
-            .assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithText("Emergency SOS")
             .performScrollTo()
             .assertIsDisplayed()
@@ -518,7 +488,6 @@ class NativeMoreSettingsRoboTest {
             "NativeMoreEmergencySos" to { SetEmergencySosScreen(state = bridge.sosState) },
             "NativeMoreResetOptions" to { SetResetOptionsScreen(state = bridge.resetState) },
             "NativeMoreUsbPreferences" to { SetUsbPreferencesScreen(state = bridge.usbState) },
-            "NativeMoreSandboxedGooglePlay" to { SetSandboxedGooglePlayScreen(state = bridge.gplayState) },
         )
         for ((name, content) in screens) {
             val bmp = screenshotRule.captureScreen(name) {

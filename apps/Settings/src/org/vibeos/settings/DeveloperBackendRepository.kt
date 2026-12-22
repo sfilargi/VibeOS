@@ -5,7 +5,6 @@
 package org.vibeos.settings
 
 import android.app.ActivityManager
-import android.app.compat.gms.GmsCompat
 import android.bluetooth.BluetoothManager
 import android.content.ContentResolver
 import android.content.Context
@@ -15,7 +14,6 @@ import android.debug.IAdbManager
 import android.hardware.display.DisplayManager
 import android.hardware.usb.UsbManager
 import android.hardware.usb.UsbPortStatus
-import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.NetworkPolicyManager
@@ -30,7 +28,6 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
 import android.os.Parcel
-import android.os.PowerManager
 import android.os.ServiceManager
 import android.os.StrictMode
 import android.os.SystemProperties
@@ -47,15 +44,12 @@ import android.view.Display
 import android.view.IWindowManager
 import android.view.ThreadedRenderer
 import android.view.WindowManagerGlobal
-import com.android.internal.gmscompat.GmsCompatApp
-import com.android.internal.gmscompat.GmsInfo
 import java.net.Inet4Address
 import kotlin.math.min
 
 /**
  * Narrow, test-injectable backend bridge for Developer options, Wireless debugging,
- * Emergency SOS, Reset options, USB preferences, Device name, and Sandboxed Google Play
- * (`v37-settings-all`).
+ * Emergency SOS, Reset options, USB preferences and Device name (`v37-settings-all`).
  */
 interface DeveloperBackendBridge {
     fun isDeveloperOptionsEnabled(): Boolean
@@ -137,12 +131,6 @@ interface DeveloperBackendBridge {
 
     // Device name (`DeviceNamePreferenceController`)
     fun setDeviceName(name: String)
-
-    // Sandboxed Google Play (`GmsCompatAppController` + `GmsCompat`)
-    fun readSandboxedGooglePlayState(): SandboxedGooglePlayUiState
-    fun launchGmsCompatSettings(): Boolean
-    fun launchGoogleSettings(): Boolean
-    fun launchGoogleLocationAccuracy(): Boolean
 }
 
 /**
@@ -952,63 +940,6 @@ class AndroidDeveloperBackendBridge(
         }
     }
 
-    // --- Sandboxed Google Play (`GmsCompatAppController.java` + `GmsCompat/MainFragment.kt`) ---
-
-    override fun readSandboxedGooglePlayState(): SandboxedGooglePlayUiState {
-        val userId = UserHandle.myUserId()
-        val enabled = runCatching {
-            GmsCompat.isEnabledFor(GmsInfo.PACKAGE_GMS_CORE, userId)
-        }.getOrDefault(false)
-        val pm = context.packageManager
-        val gmsInfo = runCatching { pm.getPackageInfo(GmsInfo.PACKAGE_GMS_CORE, 0) }.getOrNull()
-        val playInfo = runCatching { pm.getPackageInfo(PKG_PLAY_STORE, 0) }.getOrNull()
-        val pmSvc = context.getSystemService(PowerManager::class.java)
-        val batteryUnrestricted = runCatching {
-            pmSvc?.isIgnoringBatteryOptimizations(GmsInfo.PACKAGE_GMS_CORE) == true
-        }.getOrDefault(true)
-        val locationOn = runCatching {
-            context.getSystemService(LocationManager::class.java)?.isLocationEnabled != false
-        }.getOrDefault(true)
-        val gmsCompatIntent = Intent(ACTION_GMSCOMPAT_SETTINGS_LINK).setPackage(GmsCompatApp.PKG_NAME)
-        val hasUi = pm.resolveActivity(gmsCompatIntent, 0) != null
-        return SandboxedGooglePlayUiState(
-            available = enabled || gmsInfo != null,
-            gmsCoreInstalled = gmsInfo != null,
-            gmsCoreVersion = gmsInfo?.versionName.orEmpty(),
-            gmsCoreEnabled = gmsInfo?.applicationInfo?.enabled == true,
-            gmsCoreBatteryUnrestricted = batteryUnrestricted,
-            playStoreInstalled = playInfo != null,
-            playStoreVersion = playInfo?.versionName.orEmpty(),
-            playStoreEnabled = playInfo?.applicationInfo?.enabled == true,
-            locationGloballyEnabled = locationOn,
-            hasGmsCompatUi = hasUi,
-        )
-    }
-
-    override fun launchGmsCompatSettings(): Boolean {
-        val intent = Intent(ACTION_GMSCOMPAT_SETTINGS_LINK)
-            .setPackage(GmsCompatApp.PKG_NAME)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-        return true
-    }
-
-    override fun launchGoogleSettings(): Boolean {
-        val intent = Intent("com.android.settings.action.EXTRA_SETTINGS")
-            .setPackage(GmsInfo.PACKAGE_GMS_CORE)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-        return true
-    }
-
-    override fun launchGoogleLocationAccuracy(): Boolean {
-        val intent = Intent("com.google.android.gms.location.settings.LOCATION_ACCURACY")
-            .setPackage(GmsInfo.PACKAGE_GMS_CORE)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-        return true
-    }
-
     // --- Internal helpers ---
 
     private fun maxSupportedRefreshRate(): Float {
@@ -1145,8 +1076,6 @@ class AndroidDeveloperBackendBridge(
         private const val KEY_EMERGENCY_GESTURE_CALL_NUMBER = "emergency_gesture_call_number"
 
         private val RESTORE_APN_URI: Uri = Uri.parse("content://telephony/carriers/restore")
-        private const val PKG_PLAY_STORE = "com.android.vending"
-        private const val ACTION_GMSCOMPAT_SETTINGS_LINK = "app.grapheneos.gmscompat.SETTINGS_LINK"
     }
 }
 
@@ -1192,9 +1121,6 @@ class DeveloperBackendRepository(
 
     fun readUsbPreferencesState(): UsbPreferencesUiState =
         runCatching { bridge.readUsbPreferencesState() }.getOrDefault(UsbPreferencesUiState())
-
-    fun readSandboxedGooglePlayState(): SandboxedGooglePlayUiState =
-        runCatching { bridge.readSandboxedGooglePlayState() }.getOrDefault(SandboxedGooglePlayUiState())
 
     fun setDeveloperOptionsEnabled(enabled: Boolean): SettingsActionResult =
         runOp("Couldn’t change developer options", "setDeveloperOptionsEnabled($enabled)") {
@@ -1476,27 +1402,6 @@ class DeveloperBackendRepository(
             bridge.setDeviceName(name)
         }
     }
-
-    fun launchGmsCompatSettings(): SettingsActionResult =
-        runOp("Couldn’t open Sandboxed Google Play configuration", "launchGmsCompatSettings()") {
-            if (!bridge.launchGmsCompatSettings()) {
-                throw IllegalStateException("GmsCompat UI unavailable")
-            }
-        }
-
-    fun launchGoogleSettings(): SettingsActionResult =
-        runOp("Couldn’t open Google Settings", "launchGoogleSettings()") {
-            if (!bridge.launchGoogleSettings()) {
-                throw IllegalStateException("Google Play services unavailable")
-            }
-        }
-
-    fun launchGoogleLocationAccuracy(): SettingsActionResult =
-        runOp("Couldn’t open Google Location Accuracy", "launchGoogleLocationAccuracy()") {
-            if (!bridge.launchGoogleLocationAccuracy()) {
-                throw IllegalStateException("Google Play services unavailable")
-            }
-        }
 
     companion object {
         private const val TAG = "DeveloperBackendRepo"

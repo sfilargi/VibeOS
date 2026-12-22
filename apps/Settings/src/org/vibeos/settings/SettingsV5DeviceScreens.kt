@@ -72,7 +72,6 @@ fun SetAppsScreen(
     onOpenUnusedApps: () -> Unit = {},
     onOpenBatteryUsage: () -> Unit = {},
     onOpenSpecialAccess: () -> Unit = {},
-    onOpenSandboxedGooglePlay: () -> Unit = {},
 ) {
     ListScreen(
         header = {
@@ -114,16 +113,6 @@ fun SetAppsScreen(
         SettingsEntryRow(
             SettingsEntry(VibeIcons.Key, "Special app access", state.specialAccessSummary, onClick = onOpenSpecialAccess),
         )
-        if (state.sandboxedGooglePlaySummary != null) {
-            SettingsEntryRow(
-                SettingsEntry(
-                    VibeIcons.Shield,
-                    "Sandboxed Google Play",
-                    state.sandboxedGooglePlaySummary,
-                    onClick = onOpenSandboxedGooglePlay,
-                ),
-            )
-        }
     }
 }
 

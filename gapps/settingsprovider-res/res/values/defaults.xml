@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+
+     Google backup as the default backup transport, as MindTheGapps sets it
+     (overlay/GmsSettingsProviderOverlay/res/values/defaults.xml). -->
+<resources>
+    <string name="def_backup_transport" translatable="false">com.google.android.gms/.backup.BackupTransportService</string>
+</resources>

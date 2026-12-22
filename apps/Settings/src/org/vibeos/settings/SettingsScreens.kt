@@ -892,7 +892,6 @@ fun SettingsHardwareScreen(
 fun SettingsSearchScreen(
     showHardware: Boolean,
     showDeveloperOptions: Boolean = false,
-    showSandboxedGooglePlay: Boolean = false,
     onBack: () -> Unit = {},
     onOpenRoute: (SettingsRoute) -> Unit = {},
     scrollState: ScrollState = rememberScrollState(),
@@ -911,7 +910,7 @@ fun SettingsSearchScreen(
             hasFocused = true
         }
     }
-    val allTargets = remember(showHardware, showDeveloperOptions, showSandboxedGooglePlay) {
+    val allTargets = remember(showHardware, showDeveloperOptions) {
         buildList {
             add(Triple("Network and internet", "Wi-Fi, mobile, airplane mode, DNS", SettingsRoute.Network))
             add(Triple("Internet", "Wi-Fi networks, mobile data", SettingsRoute.Internet))
@@ -931,9 +930,6 @@ fun SettingsSearchScreen(
             add(Triple("All apps", "View, filter, and manage installed apps", SettingsRoute.AllApps))
             add(Triple("Unused apps", "Hibernated apps with permissions removed", SettingsRoute.UnusedApps))
             add(Triple("Special app access", "Overlay, unknown apps, usage, all files", SettingsRoute.SpecialAccess))
-            if (showSandboxedGooglePlay) {
-                add(Triple("Sandboxed Google Play", "Play services, Play Store, GmsCompat", SettingsRoute.SandboxedGooglePlay))
-            }
             add(Triple("Notifications", "App notifications, Do Not Disturb", SettingsRoute.Notifications))
             add(Triple("App notifications", "Per-app notification switches", SettingsRoute.AppNotifications))
             add(Triple("Notification history", "Recent and snoozed notifications", SettingsRoute.NotificationHistory))

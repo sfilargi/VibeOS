@@ -28,6 +28,16 @@ $(call inherit-product, vendor/vibeos/config/common.mk)
 
 PRODUCT_NAME := vibeos_grizzly
 PRODUCT_DEVICE := grizzly
-PRODUCT_BRAND := VibeOS
+PRODUCT_BRAND := google
 PRODUCT_MANUFACTURER := Google
 PRODUCT_MODEL := Pixel 11 Pro
+
+# Stock identity in the build props, the way LineageOS does it for Pixels
+# (LineageOS/android_device_google_caimito lineage-23.0 lineage_caiman.mk:28-31, applied by
+# patches/build/soong/0001 and patches/build/make/0001). Google Play matches the device to
+# its certified profile by these. Values: stock product/etc/build.prop of
+# CP4A.261205.008.B2 (ro.build.description, ro.product.build.fingerprint).
+PRODUCT_BUILD_PROP_OVERRIDES += \
+    BuildDesc="grizzly-user 17 CP4A.261205.008.B2 16937301 release-keys" \
+    BuildFingerprint=google/grizzly/grizzly:17/CP4A.261205.008.B2/16937301:user/release-keys \
+    DeviceProduct=grizzly

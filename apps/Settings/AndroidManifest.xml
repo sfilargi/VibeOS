@@ -392,10 +392,6 @@
                 <action android:name="org.vibeos.settings.ACTION_USB_PREFERENCES" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="org.vibeos.settings.ACTION_SANDBOXED_GOOGLE_PLAY" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
         </activity>
 
         <!--

@@ -228,7 +228,6 @@ sealed interface SettingsRoute {
     data object EmergencySos : SettingsRoute
     data object ResetOptions : SettingsRoute
     data object UsbPreferences : SettingsRoute
-    data object SandboxedGooglePlay : SettingsRoute
     data object Hardware : SettingsRoute
     data object Erase : SettingsRoute
     data object Licences : SettingsRoute
@@ -452,7 +451,6 @@ data class AppsState(
     val screenTimeSummary: String = "0 min today",
     val unusedAppsSummary: String = "Manage unused apps",
     val specialAccessSummary: String = "Manage special app access",
-    val sandboxedGooglePlaySummary: String? = null,
 )
 
 data class NotificationsState(

@@ -53,7 +53,6 @@ import com.vibeos.ui.theme.VibeTheme
  * - `SetEmergencySosScreen` (`EmergencyGestureSettings`)
  * - `SetResetOptionsScreen` (`ResetDashboardFragment`)
  * - `SetUsbPreferencesScreen` (`UsbDetailsFragment`)
- * - `SetSandboxedGooglePlayScreen` (`GmsCompatAppController` + GrapheneOS `GmsCompat`)
  *
  * Built strictly from existing `VibeDesignSystem` components (`com.vibeos.ui.*`),
  * zero Material components, real system-IME inputs with `imePadding()`.
@@ -1385,104 +1384,5 @@ fun SetUsbPreferencesScreen(
         if (!state.connected) {
             SettingsFootnote("Connect a USB cable to change USB preferences.")
         }
-    }
-}
-
-// ==================== 6. Sandboxed Google Play (`GmsCompatAppController` + `GmsCompat`) ====================
-
-@Composable
-fun SetSandboxedGooglePlayScreen(
-    state: SandboxedGooglePlayUiState,
-    onBack: () -> Unit = {},
-    onOpenPlayServicesAppInfo: () -> Unit = {},
-    onOpenPlayStoreAppInfo: () -> Unit = {},
-    onOpenGoogleSettings: () -> Unit = {},
-    onOpenGoogleLocationAccuracy: () -> Unit = {},
-    onOpenGmsCompatSettings: () -> Unit = {},
-    onOpenLocationSettings: () -> Unit = {},
-    onOpenPlayServicesBattery: () -> Unit = {},
-) {
-    ListScreen(
-        header = {
-            ScreenHeader(
-                title = "Sandboxed Google Play",
-                nav = HeaderNav.back(onBack),
-                titleStyle = VibeTheme.type.titleMedium,
-            )
-        },
-    ) {
-        SectionLabel("Components", top = 8.dp)
-        if (state.gmsCoreInstalled) {
-            ListRow(
-                title = "Google Play services",
-                subtitle = buildString {
-                    append(if (state.gmsCoreEnabled) "Enabled" else "Disabled")
-                    if (state.gmsCoreVersion.isNotBlank()) append(" · ${state.gmsCoreVersion}")
-                },
-                leading = { IconBadge(VibeIcons.Grid) },
-                onClick = onOpenPlayServicesAppInfo,
-            )
-        }
-        if (state.playStoreInstalled) {
-            ListRow(
-                title = "Google Play Store",
-                subtitle = buildString {
-                    append(if (state.playStoreEnabled) "Enabled" else "Disabled")
-                    if (state.playStoreVersion.isNotBlank()) append(" · ${state.playStoreVersion}")
-                },
-                leading = { IconBadge(VibeIcons.Download) },
-                onClick = onOpenPlayStoreAppInfo,
-            )
-        }
-
-        SectionLabel("Configuration")
-        if (state.hasGmsCompatUi) {
-            ListRow(
-                title = "GmsCompat settings",
-                subtitle = "Location rerouting, special permissions, and Android Auto",
-                leading = { IconBadge(VibeIcons.Sliders) },
-                onClick = onOpenGmsCompatSettings,
-            )
-        }
-        if (state.gmsCoreInstalled && state.gmsCoreEnabled) {
-            ListRow(
-                title = "Google Settings",
-                subtitle = "Google account and Play services preferences",
-                leading = { IconBadge(VibeIcons.Gear) },
-                onClick = onOpenGoogleSettings,
-            )
-            ListRow(
-                title = "Google Location Accuracy",
-                subtitle = "Google network location opt-in",
-                leading = { IconBadge(VibeIcons.MapPin) },
-                onClick = onOpenGoogleLocationAccuracy,
-            )
-        }
-
-        val hasIssues = !state.locationGloballyEnabled ||
-            (state.gmsCoreInstalled && !state.gmsCoreBatteryUnrestricted)
-        if (hasIssues) {
-            SectionLabel("Potential issues")
-            if (!state.locationGloballyEnabled) {
-                ListRow(
-                    title = "Location access is off",
-                    subtitle = "Tap to open Location settings",
-                    leading = { IconBadge(VibeIcons.MapPin) },
-                    onClick = onOpenLocationSettings,
-                )
-            }
-            if (state.gmsCoreInstalled && !state.gmsCoreBatteryUnrestricted) {
-                ListRow(
-                    title = "Push notifications may be delayed",
-                    subtitle = "Set Play services battery usage to Unrestricted",
-                    leading = { IconBadge(VibeIcons.BatteryHalf) },
-                    onClick = onOpenPlayServicesBattery,
-                )
-            }
-        }
-
-        SettingsFootnote(
-            "Google Play services and Play Store run as standard unprivileged apps inside the app sandbox with no special OS privileges.",
-        )
     }
 }

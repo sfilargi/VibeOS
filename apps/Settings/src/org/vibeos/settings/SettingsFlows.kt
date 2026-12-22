@@ -395,7 +395,6 @@ object SettingsLoadingPolicy {
         SettingsRoute.WirelessDebugging,
         SettingsRoute.ResetOptions,
         SettingsRoute.UsbPreferences,
-        SettingsRoute.SandboxedGooglePlay,
         -> SettingsDomain.DEVELOPER_DETAIL
         SettingsRoute.Languages -> SettingsDomain.LANGUAGES
         SettingsRoute.SystemLanguages,

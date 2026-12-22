@@ -23,7 +23,7 @@ import java.util.Set;
  * Installs each package in /product/etc/preinstall once, as a user app. A package
  * counts as done once installed (by us or anyone else); a done package that the
  * user uninstalls is never installed again, and newer versions are the app store's
- * job (F-Droid / Google Play).
+ * job (F-Droid / StavStore).
  *
  * Supported layouts in /product/etc/preinstall:
  *   - Single-APK app: <Name>.preinstall

@@ -144,10 +144,6 @@ class DeveloperSettingsLogicTest {
             DeveloperSettingsLogic.ResolvedMoreDestination.ResetOptions,
             DeveloperSettingsLogic.resolveDestinationForAction("com.android.settings.action.FACTORY_RESET"),
         )
-        assertEquals(
-            DeveloperSettingsLogic.ResolvedMoreDestination.SandboxedGooglePlay,
-            DeveloperSettingsLogic.resolveDestinationForAction(DeveloperSettingsLogic.ACTION_SANDBOXED_GOOGLE_PLAY),
-        )
         assertNull(DeveloperSettingsLogic.resolveDestinationForAction("android.settings.UNKNOWN"))
     }
 }

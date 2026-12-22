@@ -306,6 +306,7 @@ cmd_release() {
       # What the build is made from, for the checks run later by `release sign`
       # (the tree may move on meanwhile).
       [ ! -f "$VDIR/devices/$dev/ports.txt" ] || cp "$VDIR/devices/$dev/ports.txt" "$rel/$n/ports.txt"
+      cp "$VDIR/gapps/gapps.txt" "$rel/$n/gapps.txt"
       git -C "$VDIR" rev-parse HEAD > "$rel/$n/source-rev.txt"
       LUNCH="vibeos_$dev-cp4a-userdebug"
       DOCKER_EXTRA+=(-e "BUILD_NUMBER=$n")
@@ -320,8 +321,8 @@ cmd_release() {
       # afresh from the verified stock dump so they match this tree's listings
       # (release 2026121400 was first built without newly listed ports).
       local step
-      for step in ports carrierconfig; do
-        [ -f "$VDIR/devices/$dev/$step.txt" ] || continue
+      for step in ports carrierconfig gapps; do
+        [ "$step" = gapps ] || [ -f "$VDIR/devices/$dev/$step.txt" ] || continue
         run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
           "$step" "$dev" || die "vos blobs $step $dev failed"
       done
@@ -351,6 +352,9 @@ cmd_release() {
         run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
           ports-check "$dev" "/src/${tf#"$ROOT"/}" - "/releases/$dev/$n/ports.txt" || die "ports-check failed for $dev $n"
       fi
+      # Google apps (gapps/gapps.txt) went in unchanged.
+      run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
+        gapps-check "$dev" "/src/${tf#"$ROOT"/}" - "/releases/$dev/$n/gapps.txt" || die "gapps-check failed for $dev $n"
       cp "$tf" "$rel/$n/unsigned-target_files.zip"
       echo "vos: built $dev $n -> $rel/$n (next: vos release sign $dev $n)" ;;
     sign)

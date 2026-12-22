@@ -96,6 +96,10 @@ if [ -f "/src/vendor/vibeos/devices/$dev/ports.txt" ]; then
   python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
     ports-check "$dev" "$dir/tf" if-present $listing
 fi
+echo "== Google apps unchanged (byte-identical, Google-signed)"
+listing=; [ -f "$dir/gapps.txt" ] && listing="$dir/gapps.txt"
+python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from vblobs.__main__ import main; sys.exit(main(sys.argv[1:]))' \
+  gapps-check "$dev" "$dir/tf" if-present $listing
 echo "== VINTF compatibility check (HAL + kernel + sepolicy)"
 check_target_files_vintf -p "$H" "$dir/tf"
 (cd tf && zip -q -0 -r -X ../target_files.zip .)

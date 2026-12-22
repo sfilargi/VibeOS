@@ -1182,7 +1182,6 @@ class SettingsActivity : ComponentActivity() {
                             onOpenUnusedApps = { navigateTo(SettingsRoute.UnusedApps) },
                             onOpenBatteryUsage = { navigateTo(SettingsRoute.BatteryUsage) },
                             onOpenSpecialAccess = { navigateTo(SettingsRoute.SpecialAccess) },
-                            onOpenSandboxedGooglePlay = { navigateTo(SettingsRoute.SandboxedGooglePlay) },
                         )
                         SettingsRoute.AllApps -> {
                             val selectedUser = if (allAppsUserId >= 0) allAppsUserId else repo.appsBackend.myUserId()
@@ -4177,55 +4176,6 @@ class SettingsActivity : ComponentActivity() {
                                 },
                             )
                         }
-                        SettingsRoute.SandboxedGooglePlay -> {
-                            val gplayState = rememberAsyncState(
-                                devRevision,
-                                initialValue = SandboxedGooglePlayUiState(),
-                                errorLabel = "Couldn’t load Sandboxed Google Play",
-                            ) {
-                                repo.developerBackend.readSandboxedGooglePlayState()
-                            }
-                            SetSandboxedGooglePlayScreen(
-                                state = gplayState,
-                                onBack = { navigateBack() },
-                                onOpenPlayServicesAppInfo = {
-                                    navigateTo(
-                                        SettingsRoute.AppInfo(
-                                            "com.google.android.gms",
-                                            repo.appsBackend.myUserId(),
-                                        ),
-                                    )
-                                },
-                                onOpenPlayStoreAppInfo = {
-                                    navigateTo(
-                                        SettingsRoute.AppInfo(
-                                            "com.android.vending",
-                                            repo.appsBackend.myUserId(),
-                                        ),
-                                    )
-                                },
-                                onOpenGoogleSettings = {
-                                    runDevAction(refresh = false) { repo.developerBackend.launchGoogleSettings() }
-                                },
-                                onOpenGoogleLocationAccuracy = {
-                                    runDevAction(refresh = false) {
-                                        repo.developerBackend.launchGoogleLocationAccuracy()
-                                    }
-                                },
-                                onOpenGmsCompatSettings = {
-                                    runDevAction(refresh = false) { repo.developerBackend.launchGmsCompatSettings() }
-                                },
-                                onOpenLocationSettings = { navigateTo(SettingsRoute.Location) },
-                                onOpenPlayServicesBattery = {
-                                    navigateTo(
-                                        SettingsRoute.AppBattery(
-                                            "com.google.android.gms",
-                                            repo.appsBackend.myUserId(),
-                                        ),
-                                    )
-                                },
-                            )
-                        }
                         SettingsRoute.Erase -> SettingsEraseScreen(
                             onBack = { navigateBack() },
                             onConfirmErase = { requestErasePhone() },
@@ -4244,7 +4194,6 @@ class SettingsActivity : ComponentActivity() {
                         SettingsRoute.Search -> SettingsSearchScreen(
                             showHardware = uiState.showHardwareRow,
                             showDeveloperOptions = uiState.system.developerOptionsEnabled,
-                            showSandboxedGooglePlay = uiState.apps.sandboxedGooglePlaySummary != null,
                             onBack = { navigateBack() },
                             onOpenRoute = { target ->
                                 navigateBack()
@@ -5239,7 +5188,6 @@ class SettingsActivity : ComponentActivity() {
                                     DeveloperSettingsLogic.ResolvedMoreDestination.EmergencySos -> SettingsRoute.EmergencySos
                                     DeveloperSettingsLogic.ResolvedMoreDestination.ResetOptions -> SettingsRoute.ResetOptions
                                     DeveloperSettingsLogic.ResolvedMoreDestination.UsbPreferences -> SettingsRoute.UsbPreferences
-                                    DeveloperSettingsLogic.ResolvedMoreDestination.SandboxedGooglePlay -> SettingsRoute.SandboxedGooglePlay
                                     DeveloperSettingsLogic.ResolvedMoreDestination.About -> SettingsRoute.About
                                     null -> null
                                 }
@@ -5805,7 +5753,6 @@ class SettingsActivity : ComponentActivity() {
                     uiState = uiState.copy(
                         showHardwareRow = vis.showHardware,
                         system = uiState.system.copy(developerOptionsEnabled = vis.developerOptionsEnabled),
-                        apps = uiState.apps.copy(sandboxedGooglePlaySummary = vis.sandboxedGooglePlaySummary),
                     )
                 }
             }

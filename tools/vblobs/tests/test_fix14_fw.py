@@ -99,13 +99,6 @@ class Fix14FwRegressionTest(unittest.TestCase):
         self.assertNotIn("OplusSeCompat", service)
         self.assertNotIn("OplusSeCompat", terminal)
 
-    def test_known_system_packages_match_shipped_vibeos_packages(self) -> None:
-        ksp = _read("frameworks/base/core/java/android/ext/KnownSystemPackages.java")
-        self.assertIn('launcher = "org.vibeos.launcher";', ksp)
-        self.assertIn('setupWizard = "org.vibeos.setup";', ksp)
-        self.assertNotIn("com.android.launcher3", ksp)
-        self.assertNotIn("app.grapheneos.setupwizard", ksp)
-
     def test_a10_b6_and_torch_heat_systemui_gating_and_macan_overlay(self) -> None:
         # Generic Camera2 multi-level torch strength persistence & long-press for any device
         # (FLASH_INFO_STRENGTH_MAXIMUM_LEVEL > 1); zero Oplus compat gate or flashlight_hide_icon.
