@@ -28,4 +28,35 @@
         <item name="android:textColor">@color/smart_reply_button_text</item>
         <item name="android:fontFamily">inter-light</item>
     </style>
+
+    <!--
+        Keep SystemUI DayNight and Light XML dialog/activity themes on AOSP's own dark
+        values-night parents (frameworks/base/packages/SystemUI/res/values-night/styles.xml)
+        while Android runs in MODE_NIGHT_NO.
+    -->
+    <style name="Theme.SystemUI.DayNightDialog" parent="@android:style/Theme.DeviceDefault.Dialog" />
+
+    <style name="Theme.SystemUI.Dialog.Alert" parent="@android:style/Theme.DeviceDefault.Dialog.Alert" />
+
+    <style name="Theme.SystemUI.Dialog.GlobalActions" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+        <item name="android:colorError">@*android:color/error_color_material_dark</item>
+        <item name="android:windowIsFloating">true</item>
+    </style>
+
+    <style name="LongScreenshotActivity" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:colorBackground">@android:color/system_surface_container_dark</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">@android:color/system_surface_container_dark</item>
+        <item name="android:navigationBarColor">@android:color/system_surface_container_highest_dark</item>
+        <item name="android:windowActivityTransitions">true</item>
+    </style>
+
+    <style name="EditTextActivity" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:navigationBarColor">?android:attr/colorBackgroundFloating</item>
+    </style>
 </resources>

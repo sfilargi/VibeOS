@@ -1,0 +1,85 @@
+From f82e4307e24d4844a578290dfccccc8f1137e756 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 23:15:16 -0800
+Subject: [PATCH] PrintSpooler: bind remaining button and spinner colors to v5
+ palette
+
+PrintSpooler already defines v5 dark colors in res/values/colors.xml,
+but outline_button_rounded_background.xml,
+solid_button_rounded_background.xml, printer_dropdown_item.xml, and
+printer_dropdown_prompt.xml still referenced @color/materialColor*
+aliases that resolve to system_*_light in MODE_NIGHT_NO. Bind them to
+vibe_cream and vibe_cream_muted matching the rest of PrintSpooler.
+
+Change-Id: I9b9c0fde0cfa3f26f4be59974ccc9d6545e8f69b
+---
+ .../res/drawable/outline_button_rounded_background.xml        | 2 +-
+ .../res/drawable/solid_button_rounded_background.xml          | 2 +-
+ packages/PrintSpooler/res/layout/printer_dropdown_item.xml    | 4 ++--
+ packages/PrintSpooler/res/layout/printer_dropdown_prompt.xml  | 2 +-
+ 4 files changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/packages/PrintSpooler/res/drawable/outline_button_rounded_background.xml b/packages/PrintSpooler/res/drawable/outline_button_rounded_background.xml
+index fc32d1632..686562e10 100644
+--- a/packages/PrintSpooler/res/drawable/outline_button_rounded_background.xml
++++ b/packages/PrintSpooler/res/drawable/outline_button_rounded_background.xml
+@@ -19,6 +19,6 @@
+     <solid android:color="@android:color/transparent" />
+     <stroke
+         android:width="2dp"
+-        android:color="@color/materialColorPrimary" />
++        android:color="@color/vibe_cream" />
+     <corners android:radius="28dp" />
+ </shape>
+\ No newline at end of file
+diff --git a/packages/PrintSpooler/res/drawable/solid_button_rounded_background.xml b/packages/PrintSpooler/res/drawable/solid_button_rounded_background.xml
+index bb1386d89..14132ca1a 100644
+--- a/packages/PrintSpooler/res/drawable/solid_button_rounded_background.xml
++++ b/packages/PrintSpooler/res/drawable/solid_button_rounded_background.xml
+@@ -16,6 +16,6 @@
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="rectangle">
+ 
+-    <solid android:color="@color/materialColorPrimary" />
++    <solid android:color="@color/vibe_cream" />
+     <corners android:radius="28dp" />
+ </shape>
+\ No newline at end of file
+diff --git a/packages/PrintSpooler/res/layout/printer_dropdown_item.xml b/packages/PrintSpooler/res/layout/printer_dropdown_item.xml
+index c08ceed67..aec5bb407 100644
+--- a/packages/PrintSpooler/res/layout/printer_dropdown_item.xml
++++ b/packages/PrintSpooler/res/layout/printer_dropdown_item.xml
+@@ -45,7 +45,7 @@
+             android:textAppearance="?android:attr/textAppearanceMedium"
+             android:singleLine="true"
+             android:ellipsize="end"
+-            android:textColor="@color/materialColorOnSurface"
++            android:textColor="@color/vibe_cream"
+             android:duplicateParentState="true">
+         </TextView>
+ 
+@@ -58,7 +58,7 @@
+             android:singleLine="true"
+             android:ellipsize="end"
+             android:visibility="gone"
+-            android:textColor="@color/materialColorOnSurfaceVariant"
++            android:textColor="@color/vibe_cream_muted"
+             android:duplicateParentState="true">
+         </TextView>
+ 
+diff --git a/packages/PrintSpooler/res/layout/printer_dropdown_prompt.xml b/packages/PrintSpooler/res/layout/printer_dropdown_prompt.xml
+index 8abc7cd63..30edc7172 100644
+--- a/packages/PrintSpooler/res/layout/printer_dropdown_prompt.xml
++++ b/packages/PrintSpooler/res/layout/printer_dropdown_prompt.xml
+@@ -18,7 +18,7 @@
+       android:layout_width="fill_parent"
+       android:layout_height="?android:attr/listPreferredItemHeightSmall"
+       android:textAppearance="?android:attr/textAppearanceMedium"
+-      android:textColor="@color/materialColorOnSurface"
++      android:textColor="@color/vibe_cream"
+       android:paddingStart="20dip"
+       style="?android:attr/spinnerItemStyle"
+       android:text="@string/destination_default_text"
+-- 
+2.47.3
+

@@ -81,9 +81,82 @@
         <item name="android:textAppearanceButton">@android:style/TextAppearance.DeviceDefault.Widget.Button</item>
         <item name="android:buttonCornerRadius">@*android:dimen/config_buttonCornerRadius</item>
         <item name="android:buttonBarButtonStyle">@*android:style/Widget.DeviceDefault.Button.ButtonBar.AlertDialog</item>
-        <item name="*android:colorProgressBackgroundNormal">@*android:color/materialColorOutline</item>
+        <item name="*android:colorProgressBackgroundNormal">@android:color/system_outline_dark</item>
         <item name="*android:progressBarCornerRadius">@*android:dimen/config_progressBarCornerRadius</item>
         <item name="android:toolbarStyle">@*android:style/Widget.DeviceDefault.Toolbar</item>
         <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Theme.DeviceDefault.SystemUI.Dialog" parent="@android:style/Theme.DeviceDefault.Dialog">
+        <item name="android:colorPrimary">@*android:color/primary_dark_device_default_settings</item>
+        <item name="android:colorPrimaryDark">@*android:color/primary_dark_device_default_settings</item>
+        <item name="android:colorSecondary">@*android:color/secondary_device_default_settings</item>
+        <item name="android:colorAccent">@*android:color/accent_device_default_dark</item>
+        <item name="*android:colorAccentPrimary">@*android:color/accent_primary_device_default</item>
+        <item name="*android:colorAccentSecondary">@android:color/system_secondary_dark</item>
+        <item name="*android:colorAccentTertiary">@android:color/system_tertiary_dark</item>
+        <item name="*android:colorAccentPrimaryVariant">@android:color/system_primary_container_dark</item>
+        <item name="*android:colorAccentSecondaryVariant">@android:color/system_secondary_container_dark</item>
+        <item name="*android:colorAccentTertiaryVariant">@android:color/system_tertiary_container_dark</item>
+        <item name="*android:colorSurface">@android:color/system_surface_container_dark</item>
+        <item name="*android:colorSurfaceHighlight">@android:color/system_surface_bright_dark</item>
+        <item name="*android:colorSurfaceVariant">@android:color/system_surface_container_high_dark</item>
+        <item name="*android:colorSurfaceHeader">@android:color/system_surface_container_highest_dark</item>
+        <item name="android:colorError">@*android:color/error_color_device_default_dark</item>
+        <item name="android:alertDialogTheme">@android:style/Theme.DeviceDefault.Dialog.Alert</item>
+        <item name="*android:colorProgressBackgroundNormal">@android:color/system_outline_dark</item>
+        <item name="*android:progressBarCornerRadius">@*android:dimen/config_progressBarCornerRadius</item>
+        <item name="android:toolbarStyle">@*android:style/Widget.DeviceDefault.Toolbar</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Theme.DeviceDefault.Settings.DialogBase" parent="@*android:style/Theme.Material.BaseDialog">
+        <item name="android:colorPrimary">@*android:color/primary_dark_device_default_settings</item>
+        <item name="android:colorPrimaryDark">@*android:color/primary_dark_device_default_settings</item>
+        <item name="android:colorSecondary">@*android:color/secondary_device_default_settings</item>
+        <item name="android:colorAccent">@*android:color/accent_device_default_dark</item>
+        <item name="*android:colorAccentPrimary">@*android:color/accent_primary_device_default</item>
+        <item name="*android:colorAccentSecondary">@android:color/system_secondary_dark</item>
+        <item name="*android:colorAccentTertiary">@android:color/system_tertiary_dark</item>
+        <item name="*android:colorAccentPrimaryVariant">@android:color/system_primary_container_dark</item>
+        <item name="*android:colorAccentSecondaryVariant">@android:color/system_secondary_container_dark</item>
+        <item name="*android:colorAccentTertiaryVariant">@android:color/system_tertiary_container_dark</item>
+        <item name="*android:colorSurface">@android:color/system_surface_container_dark</item>
+        <item name="*android:colorSurfaceHighlight">@android:color/system_surface_bright_dark</item>
+        <item name="*android:colorSurfaceVariant">@android:color/system_surface_container_high_dark</item>
+        <item name="*android:colorSurfaceHeader">@android:color/system_surface_container_highest_dark</item>
+        <item name="android:colorError">@*android:color/error_color_device_default_dark</item>
+        <item name="android:colorBackground">@android:color/system_surface_container_dark</item>
+        <item name="android:colorBackgroundFloating">@*android:color/background_floating_device_default_dark</item>
+        <item name="android:textColorPrimary">@android:color/system_on_surface_dark</item>
+        <item name="android:textColorSecondary">@android:color/system_on_surface_variant_dark</item>
+        <item name="android:textColorTertiary">@android:color/system_outline_dark</item>
+        <item name="android:textColorPrimaryInverse">@android:color/system_on_surface_light</item>
+        <item name="android:textColorSecondaryInverse">@android:color/system_on_surface_variant_light</item>
+        <item name="android:textColorTertiaryInverse">@android:color/system_outline_light</item>
+        <item name="*android:textColorOnAccent">@android:color/system_on_primary_dark</item>
+        <item name="android:colorForeground">@*android:color/foreground_device_default_dark</item>
+        <item name="android:colorForegroundInverse">@*android:color/foreground_device_default_light</item>
+        <item name="android:alertDialogTheme">@android:style/Theme.DeviceDefault.Dialog.Alert</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Theme.DeviceDefault.Resolver" parent="@*android:style/Theme.DeviceDefault.ResolverCommon">
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorBackgroundFloating">@*android:color/background_floating_device_default_dark</item>
+        <item name="android:textColorSecondary">@*android:color/resolver_text_color_secondary_dark</item>
+    </style>
+
+    <style name="Theme.DeviceDefault.AutofillHalfScreenDialogButton" parent="@android:style/Theme.DeviceDefault.Panel">
+        <item name="android:selectableItemBackground">@android:color/transparent</item>
+        <item name="*android:colorAccentPrimaryVariant">@android:color/system_accent1_200</item>
+        <item name="*android:colorAccentPrimary">@android:color/system_accent1_700</item>
+        <item name="android:textColorPrimary">@android:color/system_neutral1_100</item>
+        <item name="android:textColorSecondary">@android:color/system_neutral2_100</item>
+        <item name="*android:colorListDivider">@android:color/white</item>
+    </style>
+
+    <style name="Theme.DeviceDefault.AutofillDialogExpressiveButton" parent="@android:style/Theme.DeviceDefault.Panel">
+        <item name="android:colorPrimary">@android:color/system_primary_dark</item>
     </style>
 </resources>

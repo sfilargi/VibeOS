@@ -47,7 +47,9 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     VibeOSOpenEuiccRes \
     VibeOSPermissionRes \
+    VibeOSPrivateSpaceRes \
     VibeOSIntentResolverRes \
+    VibeOSSettingsIntelligenceRes \
     VibeMessages
 
 # Phase 4 (P4.1): VibeSettings front-end and Paper RRO for headless AOSP Settings.

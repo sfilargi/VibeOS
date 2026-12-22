@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Keep SettingsIntelligence search bar and breadcrumb colors on dark system tokens
+  in MODE_NIGHT_NO.
+-->
+<resources>
+    <color name="materialColorSurfaceContainer">@android:color/system_surface_container_dark</color>
+    <color name="materialColorSurfaceContainerHigh">@android:color/system_surface_container_high_dark</color>
+    <color name="materialColorOnSurfaceVariant">@android:color/system_on_surface_variant_dark</color>
+</resources>

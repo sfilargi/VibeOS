@@ -89,4 +89,58 @@
     <color name="m3_sys_color_dynamic_tertiary_fixed_dim">#FF312F2C</color>
     <color name="m3_sys_color_dynamic_on_tertiary_fixed">#FFF4ECDB</color>
     <color name="m3_sys_color_dynamic_on_tertiary_fixed_variant">#B3F4ECDB</color>
+
+    <!--
+      SettingsLib SettingsTheme v34 semantic palette (mirrors values/colors.xml so
+      SettingsLib/SettingsTheme/res/values-v34/colors.xml cannot shadow values/ under 4A).
+    -->
+    <color name="settingslib_track_off_color">#FF22211F</color>
+    <color name="settingslib_text_color_primary_device_default">#FFF4ECDB</color>
+    <color name="settingslib_text_color_secondary_device_default">#B3F4ECDB</color>
+    <color name="settingslib_materialColorPrimary">#FFF4ECDB</color>
+    <color name="settingslib_materialColorOnPrimary">#FF000000</color>
+    <color name="settingslib_materialColorPrimaryContainer">#FF22211F</color>
+    <color name="settingslib_materialColorOnPrimaryContainer">#FFF4ECDB</color>
+    <color name="settingslib_materialColorPrimaryInverse">#FFF4ECDB</color>
+    <color name="settingslib_materialColorPrimaryFixed">#FF22211F</color>
+    <color name="settingslib_materialColorPrimaryFixedDim">#FF312F2C</color>
+    <color name="settingslib_materialColorOnPrimaryFixed">#FFF4ECDB</color>
+    <color name="settingslib_materialColorOnPrimaryFixedVariant">#B3F4ECDB</color>
+    <color name="settingslib_materialColorSecondary">#FFF4ECDB</color>
+    <color name="settingslib_materialColorOnSecondary">#FF000000</color>
+    <color name="settingslib_materialColorSecondaryContainer">#FF22211F</color>
+    <color name="settingslib_materialColorOnSecondaryContainer">#FFF4ECDB</color>
+    <color name="settingslib_materialColorSecondaryFixed">#FF22211F</color>
+    <color name="settingslib_materialColorSecondaryFixedDim">#FF312F2C</color>
+    <color name="settingslib_materialColorOnSecondaryFixed">#FFF4ECDB</color>
+    <color name="settingslib_materialColorOnSecondaryFixedVariant">#B3F4ECDB</color>
+    <color name="settingslib_materialColorTertiary">#FFF4ECDB</color>
+    <color name="settingslib_materialColorOnTertiary">#FF000000</color>
+    <color name="settingslib_materialColorTertiaryContainer">#FF22211F</color>
+    <color name="settingslib_materialColorOnTertiaryContainer">#FFF4ECDB</color>
+    <color name="settingslib_materialColorTertiaryFixed">#FF22211F</color>
+    <color name="settingslib_materialColorTertiaryFixedDim">#FF312F2C</color>
+    <color name="settingslib_materialColorOnTertiaryFixed">#FFF4ECDB</color>
+    <color name="settingslib_materialColorOnTertiaryFixedVariant">#B3F4ECDB</color>
+    <color name="settingslib_materialColorError">#FFF26B1F</color>
+    <color name="settingslib_materialColorOnError">#FF000000</color>
+    <color name="settingslib_materialColorErrorContainer">#FF22211F</color>
+    <color name="settingslib_materialColorOnErrorContainer">#FFF26B1F</color>
+    <color name="settingslib_materialColorOutline">#B3F4ECDB</color>
+    <color name="settingslib_materialColorOutlineVariant">#59F4ECDB</color>
+    <color name="settingslib_materialColorBackground">#FF000000</color>
+    <color name="settingslib_materialColorOnBackground">#FFF4ECDB</color>
+    <color name="settingslib_materialColorSurface">#FF000000</color>
+    <color name="settingslib_materialColorOnSurface">#FFF4ECDB</color>
+    <color name="settingslib_materialColorSurfaceVariant">#FF22211F</color>
+    <color name="settingslib_materialColorOnSurfaceVariant">#B3F4ECDB</color>
+    <color name="settingslib_materialColorSurfaceInverse">#FFF4ECDB</color>
+    <color name="settingslib_materialColorOnSurfaceInverse">#FF000000</color>
+    <color name="settingslib_materialColorSurfaceBright">#FF000000</color>
+    <color name="settingslib_materialColorSurfaceDim">#FF22211F</color>
+    <color name="settingslib_materialColorSurfaceContainer">#FF000000</color>
+    <color name="settingslib_materialColorSurfaceContainerLow">#FF000000</color>
+    <color name="settingslib_materialColorSurfaceContainerLowest">#FF000000</color>
+    <color name="settingslib_materialColorSurfaceContainerHigh">#FF22211F</color>
+    <color name="settingslib_materialColorSurfaceContainerHighest">#FF22211F</color>
 </resources>

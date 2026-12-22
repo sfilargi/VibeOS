@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 23:23:31 -0800
+Subject: [PATCH] EmergencyInfo: bind SettingsLib v34 colors to dark system
+ tokens
+
+SettingsLib/SettingsTheme/res/values-v34/colors.xml defines
+settingslib_materialColor* as @android:color/system_*_light with a
+values-v34 qualifier, which beats res/values/colors.xml on API 34+
+(AssetManager2 config precedence). Add res/values-v34/colors.xml
+binding every settingslib_materialColor* token to @android:color/system_*_dark
+so this system app stays v5 dark in MODE_NIGHT_NO once system_*_light
+uses the warm cream paper palette.
+
+Change-Id: I4533ec906689051e675cca45f440f8dc5ca43a32
+---
+ res/values-v34/colors.xml | 59 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 59 insertions(+)
+ create mode 100644 res/values-v34/colors.xml
+
+diff --git a/res/values-v34/colors.xml b/res/values-v34/colors.xml
+new file mode 100644
+index 0000000..32ff805
+--- /dev/null
++++ b/res/values-v34/colors.xml
+@@ -0,0 +1,59 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 The VibeOS Project
++  SPDX-License-Identifier: Apache-2.0
++
++  Keep SettingsLibSettingsTheme v34 semantic roles on dark system tokens in MODE_NIGHT_NO
++  so SettingsLib/SettingsTheme/res/values-v34/colors.xml cannot shadow values/colors.xml.
++-->
++<resources>
++    <color name="settingslib_track_off_color">@android:color/system_surface_container_highest_dark</color>
++    <color name="settingslib_text_color_primary_device_default">@android:color/system_on_surface_dark</color>
++    <color name="settingslib_text_color_secondary_device_default">@android:color/system_on_surface_variant_dark</color>
++    <color name="settingslib_materialColorPrimary">@android:color/system_primary_dark</color>
++    <color name="settingslib_materialColorOnPrimary">@android:color/system_on_primary_dark</color>
++    <color name="settingslib_materialColorPrimaryContainer">@android:color/system_primary_container_dark</color>
++    <color name="settingslib_materialColorOnPrimaryContainer">@android:color/system_on_primary_container_dark</color>
++    <color name="settingslib_materialColorPrimaryInverse">@android:color/system_inverse_primary_dark</color>
++    <color name="settingslib_materialColorPrimaryFixed">@android:color/system_primary_fixed_dark</color>
++    <color name="settingslib_materialColorPrimaryFixedDim">@android:color/system_primary_fixed_dim_dark</color>
++    <color name="settingslib_materialColorOnPrimaryFixed">@android:color/system_on_primary_fixed_dark</color>
++    <color name="settingslib_materialColorOnPrimaryFixedVariant">@android:color/system_on_primary_fixed_variant_dark</color>
++    <color name="settingslib_materialColorSecondary">@android:color/system_secondary_dark</color>
++    <color name="settingslib_materialColorOnSecondary">@android:color/system_on_secondary_dark</color>
++    <color name="settingslib_materialColorSecondaryContainer">@android:color/system_secondary_container_dark</color>
++    <color name="settingslib_materialColorOnSecondaryContainer">@android:color/system_on_secondary_container_dark</color>
++    <color name="settingslib_materialColorSecondaryFixed">@android:color/system_secondary_fixed_dark</color>
++    <color name="settingslib_materialColorSecondaryFixedDim">@android:color/system_secondary_fixed_dim_dark</color>
++    <color name="settingslib_materialColorOnSecondaryFixed">@android:color/system_on_secondary_fixed_dark</color>
++    <color name="settingslib_materialColorOnSecondaryFixedVariant">@android:color/system_on_secondary_fixed_variant_dark</color>
++    <color name="settingslib_materialColorTertiary">@android:color/system_tertiary_dark</color>
++    <color name="settingslib_materialColorOnTertiary">@android:color/system_on_tertiary_dark</color>
++    <color name="settingslib_materialColorTertiaryContainer">@android:color/system_tertiary_container_dark</color>
++    <color name="settingslib_materialColorOnTertiaryContainer">@android:color/system_on_tertiary_container_dark</color>
++    <color name="settingslib_materialColorTertiaryFixed">@android:color/system_tertiary_fixed_dark</color>
++    <color name="settingslib_materialColorTertiaryFixedDim">@android:color/system_tertiary_fixed_dim_dark</color>
++    <color name="settingslib_materialColorOnTertiaryFixed">@android:color/system_on_tertiary_fixed_dark</color>
++    <color name="settingslib_materialColorOnTertiaryFixedVariant">@android:color/system_on_tertiary_fixed_variant_dark</color>
++    <color name="settingslib_materialColorError">@android:color/system_error_dark</color>
++    <color name="settingslib_materialColorOnError">@android:color/system_on_error_dark</color>
++    <color name="settingslib_materialColorErrorContainer">@android:color/system_error_container_dark</color>
++    <color name="settingslib_materialColorOnErrorContainer">@android:color/system_on_error_container_dark</color>
++    <color name="settingslib_materialColorOutline">@android:color/system_outline_dark</color>
++    <color name="settingslib_materialColorOutlineVariant">@android:color/system_outline_variant_dark</color>
++    <color name="settingslib_materialColorBackground">@android:color/system_background_dark</color>
++    <color name="settingslib_materialColorOnBackground">@android:color/system_on_background_dark</color>
++    <color name="settingslib_materialColorSurface">@android:color/system_surface_dark</color>
++    <color name="settingslib_materialColorOnSurface">@android:color/system_on_surface_dark</color>
++    <color name="settingslib_materialColorSurfaceVariant">@android:color/system_surface_variant_dark</color>
++    <color name="settingslib_materialColorOnSurfaceVariant">@android:color/system_on_surface_variant_dark</color>
++    <color name="settingslib_materialColorSurfaceInverse">@android:color/system_inverse_surface_dark</color>
++    <color name="settingslib_materialColorOnSurfaceInverse">@android:color/system_inverse_on_surface_dark</color>
++    <color name="settingslib_materialColorSurfaceBright">@android:color/system_surface_bright_dark</color>
++    <color name="settingslib_materialColorSurfaceDim">@android:color/system_surface_dim_dark</color>
++    <color name="settingslib_materialColorSurfaceContainer">@android:color/system_surface_container_dark</color>
++    <color name="settingslib_materialColorSurfaceContainerLow">@android:color/system_surface_container_low_dark</color>
++    <color name="settingslib_materialColorSurfaceContainerLowest">@android:color/system_surface_container_lowest_dark</color>
++    <color name="settingslib_materialColorSurfaceContainerHigh">@android:color/system_surface_container_high_dark</color>
++    <color name="settingslib_materialColorSurfaceContainerHighest">@android:color/system_surface_container_highest_dark</color>
++</resources>
+-- 
+2.47.3
+

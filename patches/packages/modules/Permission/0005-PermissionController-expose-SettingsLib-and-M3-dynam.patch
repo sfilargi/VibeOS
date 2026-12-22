@@ -1,0 +1,191 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 23:20:07 -0800
+Subject: [PATCH] PermissionController: expose SettingsLib and M3 dynamic
+ colors in PermissionControllerStyles and pin sc_*_light dark
+
+Expose SettingsLibSettingsTheme (settingslib_materialColor*,
+settingslib_text_color_*, settingslib_track_off_color) and Material 3
+dynamic color tokens (m3_sys_color_dynamic_*) under
+PermissionControllerStyles in overlayable.xml so VibeOSPermissionRes can
+bind them to dark system_*_dark tokens in MODE_NIGHT_NO, following the
+pattern of packages/apps/OpenEUICC/0006-OpenEUICC-declare-Material3-color-tokens-in-overlaya.patch.
+
+Also bind sc_surface_light, sc_surface_variant_light, and
+sc_accent_primary_light in res/values-v34/colors.xml (owned by the
+separate SafetyCenterStyles overlayable) to their dark counterparts so
+SafetyCenter surfaces stay v5 dark once system_*_light switches to warm
+cream paper.
+
+Change-Id: I686fd9cf186353158473c12e6b55318a4c5d799f
+---
+ .../res/values-v34/colors.xml                 |   6 +-
+ .../res/values/overlayable.xml                | 131 ++++++++++++++++++
+ 2 files changed, 134 insertions(+), 3 deletions(-)
+
+diff --git a/PermissionController/res/values-v34/colors.xml b/PermissionController/res/values-v34/colors.xml
+index 1bc2371..754fa64 100644
+--- a/PermissionController/res/values-v34/colors.xml
++++ b/PermissionController/res/values-v34/colors.xml
+@@ -19,13 +19,13 @@
+     <!-- colorAccentPrimaryVariant is not visible from mainline, so UX provided this alternative -->
+     <color name="permission_rationale_accent_primary_variant">@android:color/system_accent1_600</color>
+ 
+-    <color name="sc_surface_light">@android:color/system_surface_bright_light</color>
++    <color name="sc_surface_light">@android:color/system_surface_bright_dark</color>
+     <color name="sc_surface_dark">@android:color/system_surface_bright_dark</color>
+ 
+-    <color name="sc_surface_variant_light">@android:color/system_surface_container_high_light</color>
++    <color name="sc_surface_variant_light">@android:color/system_surface_container_high_dark</color>
+     <color name="sc_surface_variant_dark">@android:color/system_surface_container_high_dark</color>
+ 
+-    <color name="sc_accent_primary_light">@android:color/system_primary_light</color>
++    <color name="sc_accent_primary_light">@android:color/system_primary_dark</color>
+     <color name="sc_accent_primary_dark">@android:color/system_primary_dark</color>
+ 
+     <color name="sc_status_info_light">@color/sc_semantic_green</color>
+diff --git a/PermissionController/res/values/overlayable.xml b/PermissionController/res/values/overlayable.xml
+index 7f9654c..03b5832 100644
+--- a/PermissionController/res/values/overlayable.xml
++++ b/PermissionController/res/values/overlayable.xml
+@@ -670,6 +670,137 @@
+             <!-- Expressive switch style attribute -->
+             <item type="attr" name="expressiveSwitchStyle" />
+             <!-- END EXPRESSIVE DESIGN ATTRIBUTES -->
++
++            <!-- SettingsLib SettingsTheme & Material 3 dynamic color tokens for VibeOSPermissionRes -->
++            <item type="color" name="settingslib_track_off_color" />
++            <item type="color" name="settingslib_text_color_primary_device_default" />
++            <item type="color" name="settingslib_text_color_secondary_device_default" />
++            <item type="color" name="settingslib_materialColorPrimary" />
++            <item type="color" name="settingslib_materialColorOnPrimary" />
++            <item type="color" name="settingslib_materialColorPrimaryContainer" />
++            <item type="color" name="settingslib_materialColorOnPrimaryContainer" />
++            <item type="color" name="settingslib_materialColorPrimaryInverse" />
++            <item type="color" name="settingslib_materialColorPrimaryFixed" />
++            <item type="color" name="settingslib_materialColorPrimaryFixedDim" />
++            <item type="color" name="settingslib_materialColorOnPrimaryFixed" />
++            <item type="color" name="settingslib_materialColorOnPrimaryFixedVariant" />
++            <item type="color" name="settingslib_materialColorSecondary" />
++            <item type="color" name="settingslib_materialColorOnSecondary" />
++            <item type="color" name="settingslib_materialColorSecondaryContainer" />
++            <item type="color" name="settingslib_materialColorOnSecondaryContainer" />
++            <item type="color" name="settingslib_materialColorSecondaryFixed" />
++            <item type="color" name="settingslib_materialColorSecondaryFixedDim" />
++            <item type="color" name="settingslib_materialColorOnSecondaryFixed" />
++            <item type="color" name="settingslib_materialColorOnSecondaryFixedVariant" />
++            <item type="color" name="settingslib_materialColorTertiary" />
++            <item type="color" name="settingslib_materialColorOnTertiary" />
++            <item type="color" name="settingslib_materialColorTertiaryContainer" />
++            <item type="color" name="settingslib_materialColorOnTertiaryContainer" />
++            <item type="color" name="settingslib_materialColorTertiaryFixed" />
++            <item type="color" name="settingslib_materialColorTertiaryFixedDim" />
++            <item type="color" name="settingslib_materialColorOnTertiaryFixed" />
++            <item type="color" name="settingslib_materialColorOnTertiaryFixedVariant" />
++            <item type="color" name="settingslib_materialColorError" />
++            <item type="color" name="settingslib_materialColorOnError" />
++            <item type="color" name="settingslib_materialColorErrorContainer" />
++            <item type="color" name="settingslib_materialColorOnErrorContainer" />
++            <item type="color" name="settingslib_materialColorOutline" />
++            <item type="color" name="settingslib_materialColorOutlineVariant" />
++            <item type="color" name="settingslib_materialColorBackground" />
++            <item type="color" name="settingslib_materialColorOnBackground" />
++            <item type="color" name="settingslib_materialColorSurface" />
++            <item type="color" name="settingslib_materialColorOnSurface" />
++            <item type="color" name="settingslib_materialColorSurfaceVariant" />
++            <item type="color" name="settingslib_materialColorOnSurfaceVariant" />
++            <item type="color" name="settingslib_materialColorSurfaceInverse" />
++            <item type="color" name="settingslib_materialColorOnSurfaceInverse" />
++            <item type="color" name="settingslib_materialColorSurfaceBright" />
++            <item type="color" name="settingslib_materialColorSurfaceDim" />
++            <item type="color" name="settingslib_materialColorSurfaceContainer" />
++            <item type="color" name="settingslib_materialColorSurfaceContainerLow" />
++            <item type="color" name="settingslib_materialColorSurfaceContainerLowest" />
++            <item type="color" name="settingslib_materialColorSurfaceContainerHigh" />
++            <item type="color" name="settingslib_materialColorSurfaceContainerHighest" />
++            <item type="color" name="m3_sys_color_dynamic_light_primary" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_primary" />
++            <item type="color" name="m3_sys_color_dynamic_light_primary_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_primary_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_inverse_primary" />
++            <item type="color" name="m3_sys_color_dynamic_light_secondary" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_secondary" />
++            <item type="color" name="m3_sys_color_dynamic_light_secondary_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_secondary_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_tertiary" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_tertiary" />
++            <item type="color" name="m3_sys_color_dynamic_light_tertiary_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_tertiary_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_background" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_background" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_surface" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_variant" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_surface_variant" />
++            <item type="color" name="m3_sys_color_dynamic_light_inverse_surface" />
++            <item type="color" name="m3_sys_color_dynamic_light_inverse_on_surface" />
++            <item type="color" name="m3_sys_color_dynamic_light_error" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_error" />
++            <item type="color" name="m3_sys_color_dynamic_light_error_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_on_error_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_outline" />
++            <item type="color" name="m3_sys_color_dynamic_light_outline_variant" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_bright" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_dim" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_container" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_container_low" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_container_lowest" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_container_high" />
++            <item type="color" name="m3_sys_color_dynamic_light_surface_container_highest" />
++            <item type="color" name="m3_sys_color_dynamic_dark_primary" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_primary" />
++            <item type="color" name="m3_sys_color_dynamic_dark_primary_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_primary_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_inverse_primary" />
++            <item type="color" name="m3_sys_color_dynamic_dark_secondary" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_secondary" />
++            <item type="color" name="m3_sys_color_dynamic_dark_secondary_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_secondary_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_tertiary" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_tertiary" />
++            <item type="color" name="m3_sys_color_dynamic_dark_tertiary_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_tertiary_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_background" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_background" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_surface" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_variant" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_surface_variant" />
++            <item type="color" name="m3_sys_color_dynamic_dark_inverse_surface" />
++            <item type="color" name="m3_sys_color_dynamic_dark_inverse_on_surface" />
++            <item type="color" name="m3_sys_color_dynamic_dark_error" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_error" />
++            <item type="color" name="m3_sys_color_dynamic_dark_error_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_on_error_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_outline" />
++            <item type="color" name="m3_sys_color_dynamic_dark_outline_variant" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_bright" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_dim" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_container" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_container_low" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_container_lowest" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_container_high" />
++            <item type="color" name="m3_sys_color_dynamic_dark_surface_container_highest" />
++            <item type="color" name="m3_sys_color_dynamic_primary_fixed" />
++            <item type="color" name="m3_sys_color_dynamic_primary_fixed_dim" />
++            <item type="color" name="m3_sys_color_dynamic_on_primary_fixed" />
++            <item type="color" name="m3_sys_color_dynamic_on_primary_fixed_variant" />
++            <item type="color" name="m3_sys_color_dynamic_secondary_fixed" />
++            <item type="color" name="m3_sys_color_dynamic_secondary_fixed_dim" />
++            <item type="color" name="m3_sys_color_dynamic_on_secondary_fixed" />
++            <item type="color" name="m3_sys_color_dynamic_on_secondary_fixed_variant" />
++            <item type="color" name="m3_sys_color_dynamic_tertiary_fixed" />
++            <item type="color" name="m3_sys_color_dynamic_tertiary_fixed_dim" />
++            <item type="color" name="m3_sys_color_dynamic_on_tertiary_fixed" />
++            <item type="color" name="m3_sys_color_dynamic_on_tertiary_fixed_variant" />
+          </policy>
+ 
+     </overlayable>
+-- 
+2.47.3
+

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Keep PrivateSpace shortcut icon drawables (ic_shortcut_add_files.xml,
+  ic_shortcut_open_market_app.xml) on dark system tokens in MODE_NIGHT_NO.
+-->
+<resources>
+    <color name="materialColorSurfaceContainer">@android:color/system_surface_container_dark</color>
+    <color name="materialColorOnSurface">@android:color/system_on_surface_dark</color>
+</resources>

@@ -1,0 +1,215 @@
+From f8ebb995c595035898ddbd0245e7c2eddfcfc806 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 23:15:16 -0800
+Subject: [PATCH] SystemUI: keep PlatformTheme, Compose dark checks, and
+ RemoteInputView dark under VibeOS
+
+VibeOS keeps the platform in MODE_NIGHT_NO so third-party apps retain
+their light themes, while every VibeOS-drawn system surface must stay in
+the v5 dark palette even once system_*_light named roles move to warm
+cream paper.
+
+- PlatformTheme.kt: default isDarkTheme to isSystemInDarkTheme() ||
+  isVibeDarkTheme(), following AOSP always-dark Compose surfaces
+  (HeadlineImpl.kt:1156, QSFragmentCompose.kt:275) and the existing
+  ro.vibeos.ui.vibe + persist.vibeos.vibe.systemui gate
+  (VibeSystemUiCrashGuard.java:39-43, VibeUiGate.kt:16-28). When
+  isDarkTheme is true, construct AndroidColorScheme with a
+  UI_MODE_NIGHT_YES configuration context (matching
+  QSFragmentCompose.kt:1513-1531 and VibeNotificationDarkMode.kt:33-42)
+  so customColor* resources also resolve values-night/colors_dynamic.xml.
+- NotificationContentView.java:1520: inflate RemoteInputView with
+  VibeNotificationDarkMode.nightContextIfRams(mContext), matching
+  NotificationContentView.java:1673, ExpandableNotificationRow.java:825,
+  NotificationGuts.java:218, and NotificationMenuRow.java:266.
+- QSFragmentCompose.kt:275, AttributionDialogComposable.kt:254,
+  MediaOutputTheme.kt:38, LottieColorUtils.kt:51, and
+  RecordDetailsAppSelector.kt:175: treat VibeUiConfig.isEnabled(context)
+  as dark so Compose dialogs, media output switcher, Lottie animations,
+  and screen-record selector stay dark in MODE_NIGHT_NO.
+
+Change-Id: Ie1db942c6101b102bd0b667e06d07cb0fa76584e
+---
+ .../android/compose/theme/PlatformTheme.kt    | 44 ++++++++++++++++++-
+ .../dialog/ui/composable/MediaOutputTheme.kt  |  3 +-
+ .../AttributionDialogComposable.kt            |  3 +-
+ .../qs/composefragment/QSFragmentCompose.kt   | 10 ++++-
+ .../ui/compose/RecordDetailsAppSelector.kt    |  3 +-
+ .../row/NotificationContentView.java          |  3 +-
+ .../util/ui/compose/LottieColorUtils.kt       |  3 +-
+ 7 files changed, 61 insertions(+), 8 deletions(-)
+
+diff --git a/packages/SystemUI/compose/core/src/com/android/compose/theme/PlatformTheme.kt b/packages/SystemUI/compose/core/src/com/android/compose/theme/PlatformTheme.kt
+index 32077366a..d8f954973 100644
+--- a/packages/SystemUI/compose/core/src/com/android/compose/theme/PlatformTheme.kt
++++ b/packages/SystemUI/compose/core/src/com/android/compose/theme/PlatformTheme.kt
+@@ -19,6 +19,8 @@
+ package com.android.compose.theme
+ 
+ import android.content.Context
++import android.content.res.Configuration
++import android.os.SystemProperties
+ import androidx.compose.foundation.isSystemInDarkTheme
+ import androidx.compose.material3.ColorScheme
+ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+@@ -48,7 +50,10 @@ import com.android.systemui.Flags.enableMaterialFocusRings
+ 
+ /** The Material 3 theme that should wrap all Platform Composables. */
+ @Composable
+-fun PlatformTheme(isDarkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
++fun PlatformTheme(
++    isDarkTheme: Boolean = isSystemInDarkTheme() || isVibeDarkTheme(),
++    content: @Composable () -> Unit,
++) {
+     val context = LocalContext.current
+ 
+     // Force recreate the color schemes if the theme might have changed.
+@@ -61,7 +66,9 @@ fun PlatformTheme(isDarkTheme: Boolean = isSystemInDarkTheme(), content: @Compos
+         }
+     val androidColorScheme =
+         remember(context, isDarkTheme, currentAssetsSeq) {
+-            TraceUtils.trace("PlatformTheme.androidColorScheme") { AndroidColorScheme(context) }
++            TraceUtils.trace("PlatformTheme.androidColorScheme") {
++                AndroidColorScheme(if (isDarkTheme) toNightContext(context) else context)
++            }
+         }
+ 
+     val typefaceNames = remember(context) { TypefaceNames.get(context) }
+@@ -125,3 +132,36 @@ private fun platformColorScheme(isDarkTheme: Boolean, context: Context): ColorSc
+ }
+ 
+ private val ExpressiveMotionScheme = MotionScheme.expressive()
++
++private const val VIBE_UI_GATE_PROPERTY = "ro.vibeos.ui.vibe"
++private const val VIBE_KILL_SWITCH_PROPERTY = "persist.vibeos.vibe.systemui"
++private const val VIBE_KILL_SWITCH_DISABLED_VALUE = "0"
++
++/**
++ * Mirrors VibeUiConfig / VibeSystemUiCrashGuard: keeps platform Compose surfaces dark under
++ * VibeOS while Android stays in MODE_NIGHT_NO, honoring the persist.vibeos.vibe.systemui=0
++ * runtime kill switch and remaining a complete no-op on non-VibeOS builds.
++ */
++private fun isVibeDarkTheme(): Boolean {
++    if (!SystemProperties.getBoolean(VIBE_UI_GATE_PROPERTY, false)) {
++        return false
++    }
++    return SystemProperties.get(VIBE_KILL_SWITCH_PROPERTY, "").trim() !=
++        VIBE_KILL_SWITCH_DISABLED_VALUE
++}
++
++/**
++ * Matches VibeNotificationDarkMode.toNightContext so AndroidColorScheme customColor* resources
++ * resolve values-night/colors_dynamic.xml (system_*_dark) when PlatformTheme is dark.
++ */
++private fun toNightContext(context: Context): Context {
++    val configuration = context.resources.configuration
++    val night = Configuration.UI_MODE_NIGHT_YES
++    if (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == night) {
++        return context
++    }
++    val nightConfiguration = Configuration(configuration)
++    nightConfiguration.uiMode =
++        (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
++    return context.createConfigurationContext(nightConfiguration)
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/media/dialog/ui/composable/MediaOutputTheme.kt b/packages/SystemUI/src/com/android/systemui/media/dialog/ui/composable/MediaOutputTheme.kt
+index 91af37940..bb36d8a6b 100644
+--- a/packages/SystemUI/src/com/android/systemui/media/dialog/ui/composable/MediaOutputTheme.kt
++++ b/packages/SystemUI/src/com/android/systemui/media/dialog/ui/composable/MediaOutputTheme.kt
+@@ -35,7 +35,8 @@ import com.android.systemui.monet.ColorScheme
+ @Composable
+ fun MediaOutputTheme(seedColors: List<Int>, content: @Composable () -> Unit) {
+     val context = LocalContext.current
+-    val isDarkTheme = isSystemInDarkTheme()
++    val isDarkTheme =
++        isSystemInDarkTheme() || com.android.systemui.vibe.VibeUiConfig.isEnabled(context)
+ 
+     val colorScheme =
+         remember(seedColors, isDarkTheme) {
+diff --git a/packages/SystemUI/src/com/android/systemui/personalcontext/attribution/AttributionDialogComposable.kt b/packages/SystemUI/src/com/android/systemui/personalcontext/attribution/AttributionDialogComposable.kt
+index 2f6342958..a703d1265 100644
+--- a/packages/SystemUI/src/com/android/systemui/personalcontext/attribution/AttributionDialogComposable.kt
++++ b/packages/SystemUI/src/com/android/systemui/personalcontext/attribution/AttributionDialogComposable.kt
+@@ -251,7 +251,8 @@ fun AttributionFooter() {
+ 
+ @Composable
+ fun MainTheme(
+-    darkTheme: Boolean = isSystemInDarkTheme(),
++    darkTheme: Boolean =
++        isSystemInDarkTheme() || com.android.systemui.vibe.VibeUiConfig.isEnabled(LocalContext.current),
+     dynamicColor: Boolean = true,
+     content: @Composable () -> Unit,
+ ) {
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/composefragment/QSFragmentCompose.kt b/packages/SystemUI/src/com/android/systemui/qs/composefragment/QSFragmentCompose.kt
+index 33e5bae85..ba230d80c 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/composefragment/QSFragmentCompose.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/composefragment/QSFragmentCompose.kt
+@@ -272,7 +272,15 @@ constructor(
+ 
+     @Composable
+     private fun Content(modifier: Modifier = Modifier) {
+-        PlatformTheme(isDarkTheme = if (notificationShadeBlur()) isSystemInDarkTheme() else true) {
++        val context = LocalContext.current
++        PlatformTheme(
++            isDarkTheme =
++                if (notificationShadeBlur()) {
++                    isSystemInDarkTheme() || com.android.systemui.vibe.VibeUiConfig.isEnabled(context)
++                } else {
++                    true
++                }
++        ) {
+             ProvideShortcutHelperIndication(interactionsConfig = interactionsConfig()) {
+                 Box(
+                     modifier =
+diff --git a/packages/SystemUI/src/com/android/systemui/screencapture/record/smallscreen/ui/compose/RecordDetailsAppSelector.kt b/packages/SystemUI/src/com/android/systemui/screencapture/record/smallscreen/ui/compose/RecordDetailsAppSelector.kt
+index e625959d2..24c53e24e 100644
+--- a/packages/SystemUI/src/com/android/systemui/screencapture/record/smallscreen/ui/compose/RecordDetailsAppSelector.kt
++++ b/packages/SystemUI/src/com/android/systemui/screencapture/record/smallscreen/ui/compose/RecordDetailsAppSelector.kt
+@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.draw.shadow
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.asImageBitmap
++import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.platform.LocalResources
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.semantics.Role
+@@ -172,7 +173,7 @@ private fun AppPreview(viewModel: RecentTaskViewModel, modifier: Modifier = Modi
+ 
+         val shape = RoundedCornerShape(20.dp)
+         val shadowColor =
+-            if (isSystemInDarkTheme()) {
++            if (isSystemInDarkTheme() || com.android.systemui.vibe.VibeUiConfig.isEnabled(LocalContext.current)) {
+                 Color.White
+             } else {
+                 Color.Black
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationContentView.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationContentView.java
+index 6f29f762a..c78679dbb 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationContentView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationContentView.java
+@@ -1517,7 +1517,8 @@ public class NotificationContentView extends FrameLayout implements Notification
+                     RemoteInputEntryAdapter riea =
+                             mContainingNotification.getEntryAdapter().getRemoteInputEntryAdapter();
+                     RemoteInputView riv = RemoteInputView.inflate(
+-                            mContext, actionContainer, mContainingNotification, riea,
++                            VibeNotificationDarkMode.nightContextIfRams(mContext),
++                            actionContainer, mContainingNotification, riea,
+                             mRemoteInputController);
+ 
+                     riv.setVisibility(View.GONE);
+diff --git a/packages/SystemUI/src/com/android/systemui/util/ui/compose/LottieColorUtils.kt b/packages/SystemUI/src/com/android/systemui/util/ui/compose/LottieColorUtils.kt
+index 155e0c997..9351c548b 100644
+--- a/packages/SystemUI/src/com/android/systemui/util/ui/compose/LottieColorUtils.kt
++++ b/packages/SystemUI/src/com/android/systemui/util/ui/compose/LottieColorUtils.kt
+@@ -48,7 +48,8 @@ object LottieColorUtils {
+     @Composable
+     fun getDynamicProperties(includeMaterialColorProperties: Boolean): LottieDynamicProperties {
+         val context = LocalContext.current
+-        val isDarkTheme = isSystemInDarkTheme()
++        val isDarkTheme =
++            isSystemInDarkTheme() || com.android.systemui.vibe.VibeUiConfig.isEnabled(context)
+         val colorScheme = MaterialTheme.colorScheme
+ 
+         return remember(context, isDarkTheme, colorScheme, includeMaterialColorProperties) {
+-- 
+2.47.3
+

@@ -11,7 +11,7 @@ Static product Runtime Resource Overlay (RRO) targeting `com.android.systemui` a
 - Sets `config_wallpaperZoomEnabled = false` so bouncer/shade transitions do not zoom the wallpaper (Owner decision 2026-12-17).
 - Sets `config_keyguardSurfaceBehindAnimationEnabled = false` so home appears in place under the 150 ms fading lock screen.
 - Sets `lockscreen_behind_scrim_alpha = 0.0` (`res/values/dimens.xml`) so the lock screen shows the wallpaper undimmed while AOD still dims via `aodDimInteractor`.
-- Overrides SystemUI shade, bouncer fallback, global actions, media dialog, biometric dialog, notification guts, and accessibility menu surface/text colors to the VibeOS v5 dark palette (`#000000` Black, `#F4ECDB` Cream, `#B3F4ECDB` Muted, `#59F4ECDB` Line, `#F26B1F` Orange) with zero drop shadows in both `values/` and `values-night/`.
+- Overrides SystemUI shade, bouncer fallback, global actions, media dialog, biometric dialog, notification guts, accessibility menu, `materialColor*`/`customColor*`, API 34+ `m3_sys_color_dynamic_*`/`settingslib_materialColor*`, `backlinks_rounded_rectangle.xml`, `post_recording_light_toolbar = false`, and XML dialog/activity themes (`Theme.SystemUI.DayNightDialog`, `Theme.SystemUI.Dialog.Alert`, `Theme.SystemUI.Dialog.GlobalActions`, `LongScreenshotActivity`, `EditTextActivity`) to the VibeOS v5 dark palette (`system_*_dark` / `#000000`, `#F4ECDB`, `#B3F4ECDB`, `#59F4ECDB`, `#F26B1F`) with zero drop shadows across `values/`, `values-night/`, `values-v34/`, and `values-night-v34/`.
 - Leaves device hardware SystemUI overlay keys (`doze_*`) untouched.
 
 ## How to build

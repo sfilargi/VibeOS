@@ -16,6 +16,8 @@ SETTINGS_PROVIDER_RRO = OVERLAYS_ROOT / "settingsprovider-res"
 MACAN_DIR = VIBEOS_ROOT / "devices" / "macan"
 
 SYSTEMUI_TARGET_RES = TREE_ROOT / "frameworks/base/packages/SystemUI/res"
+FRAMEWORK_SYMBOLS_XML = TREE_ROOT / "frameworks/base/core/res/res/values/symbols.xml"
+SETTINGSLIB_THEME_RES = TREE_ROOT / "frameworks/base/packages/SettingsLib/SettingsTheme/res"
 SETTINGS_PROVIDER_TARGET_RES = TREE_ROOT / "frameworks/base/packages/SettingsProvider/res"
 
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
@@ -124,6 +126,21 @@ class VibeBaseOverlaysTest(unittest.TestCase):
 
     def test_systemui_rro_schema_matches_aosp_target(self) -> None:
         target = _collect_resources(SYSTEMUI_TARGET_RES, ("values", "values-night"))
+        # SystemUI-res statically links dynamiccolors (SystemUI/Android.bp:423), which generates
+        # materialColor* and customColor* matching framework symbols.xml, plus SettingsLib
+        # (SettingsTheme) and material-1.14.0 dynamic color roles in values-v34.
+        syms_root = ET.parse(FRAMEWORK_SYMBOLS_XML).getroot()
+        for child in syms_root:
+            if child.tag == "java-symbol" and child.attrib.get("type") == "color":
+                name = child.attrib.get("name", "")
+                if name.startswith(("materialColor", "customColor")):
+                    target[("color", name)] = ""
+        target.update(
+            _collect_resources(
+                SETTINGSLIB_THEME_RES,
+                ("values", "values-night", "values-v34", "values-night-v34"),
+            )
+        )
         overlay = _collect_resources(SYSTEMUI_RRO / "res", ("values", "values-night"))
         self.assertTrue(overlay, "VibeOSSystemUIRes has no resources")
         missing = sorted(key for key in overlay if key not in target)

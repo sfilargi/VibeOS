@@ -5,7 +5,7 @@ Static product Runtime Resource Overlay (`product_specific: true`, `priority="98
 ## What it is
 - Activates `config_vibePermissionUiEnabled = true` for the gated VibeOS runtime permission prompt added by `vendor/vibeos/patches/packages/modules/Permission/0001-vibe-ui.patch` (updated in `0002-PermissionController-use-AOSP-notification-permissio.patch` to use AOSP's `"Notifications"` / `"Allow <App> to send you notifications?"` wording for `POST_NOTIFICATIONS`).
 - Disables Material3 / Expressive chrome in PermissionController dialogs and settings while keeping **zero `<style>` overrides** (avoiding partial style-bag replacement).
-- Maps overlayable PermissionController surface and accent colours identically in `values/` and `values-night/` to VibeOS Paper (`#F2F2F0`) and Ink (`#262626`).
+- Maps overlayable PermissionController, `SettingsLibSettingsTheme` (`settingslib_materialColor*`), and Material 3 dynamic (`m3_sys_color_dynamic_*`) colour tokens in `values/`, `values-night/`, `values-v34/`, and `values-night-v34/` to `@android:color/system_*_dark` and VibeOS v5 dark tokens (`#000000` / `#F4ECDB` / `#F26B1F`) so PermissionController stays v5 dark in `MODE_NIGHT_NO` even with Warm Cream Paper `system_*_light` (paired with `patches/packages/modules/Permission/0005-*` exposing the `SettingsLib`/M3 tokens in `PermissionControllerStyles`).
 - Preserves every AOSP permission security check (`GrantPermissions.FilterTouches` `filterTouchesWhenObscured`, `SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS`, `SecureButton` obscured-touch filtering, enter-animation tap-jacking block, keyguard dismissal check, ECM restricted settings, and location precision selection).
 
 ## How to build
