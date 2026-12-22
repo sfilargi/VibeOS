@@ -10,4 +10,19 @@
     <dimen name="config_bottomDialogCornerRadius">10dp</dimen>
     <dimen name="config_buttonCornerRadius">24dp</dimen>
     <bool name="config_buttonTextAllCaps">false</bool>
+
+    <!-- VibeOS v5 notification typography, badge geometry, expand pill, and 18 dp card padding.
+         18 dp margin + 40 dp badge + 14 dp gap = 72 dp (notification_content_margin_start). -->
+    <dimen name="notification_title_text_size">17sp</dimen>
+    <dimen name="notification_text_size">15sp</dimen>
+    <dimen name="notification_subtext_size">13sp</dimen>
+    <dimen name="notification_margin">18dp</dimen>
+    <dimen name="notification_header_height">76dp</dimen>
+    <dimen name="notification_min_height">76dp</dimen>
+    <dimen name="notification_icon_circle_padding">11dp</dimen>
+    <dimen name="notification_expand_button_pill_height">24dp</dimen>
+    <dimen name="notification_expand_button_pill_width">28dp</dimen>
+    <dimen name="notification_expand_button_icon_size">14sp</dimen>
+    <dimen name="notification_expand_button_horizontal_icon_padding">7dp</dimen>
+    <dimen name="notification_expand_button_reduced_end_padding">5dp</dimen>
 </resources>

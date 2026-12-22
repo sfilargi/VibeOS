@@ -1,0 +1,519 @@
+From 353c1e025f32690766814e5144d7f6afe2f65bb4 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 18:21:07 -0800
+Subject: [PATCH] Notification: preserve recoverBuilder night mode and apply v5
+ palette roles
+
+Notification.Builder.recoverBuilder() calls context.createApplicationContext(),
+which drops any UI_MODE_NIGHT_MASK override set on the caller context. When
+SystemUI inflates notifications with a dark context on VibeOS always-black
+shade during light system theme, recoverBuilder() silently reverted to light
+mode (causing washed-out text in standard templates while HybridNotificationView
+stayed dark). Preserve the caller UI_MODE_NIGHT_MASK override on builderContext.
+
+Add com.android.internal.R.bool.config_vibeNotificationStyle (default false in
+AOSP, overlaid true in VibeOSFrameworkRes) to apply VibeOS v5 notification
+roles cleanly through Notification.Builder:
+- suppress colorized card fills and custom call action colors so cards stay
+  pure black with cream/orange v5 pills;
+- keep small icons and standard actions in cream rather than app brand colors;
+- apply v5 opacity hierarchy (100% title, 85% body/messages/hybrid text, 80%
+  header metadata/time, 70% snooze/bubble utility icons, orange live
+  chronometer and active progress fill);
+- tint the outlined expand button pill stroke (35% cream chevron-only, 100%
+  cream with count) and remove ripples on emphasized action pills.
+
+Change-Id: I54ee7b2bb935647852687efaea3de46fce26243a
+---
+ core/java/android/app/Notification.java       | 174 ++++++++++++++----
+ core/res/res/values/config.xml                |   3 +
+ core/res/res/values/symbols.xml               |   3 +
+ .../row/HybridNotificationView.java           |  10 +-
+ 4 files changed, 154 insertions(+), 36 deletions(-)
+
+diff --git a/core/java/android/app/Notification.java b/core/java/android/app/Notification.java
+index a1054469f715..171e60be0b42 100644
+--- a/core/java/android/app/Notification.java
++++ b/core/java/android/app/Notification.java
+@@ -5115,6 +5115,7 @@ public class Notification implements Parcelable
+ 
+         private boolean mTintActionButtons;
+         private boolean mInNightMode;
++        private final boolean mVibeNotificationStyle;
+ 
+         /**
+          * Constructs a new Builder with the defaults:
+@@ -5147,6 +5148,7 @@ public class Notification implements Parcelable
+             mContext = context;
+             Resources res = mContext.getResources();
+             mTintActionButtons = res.getBoolean(R.bool.config_tintNotificationActionButtons);
++            mVibeNotificationStyle = res.getBoolean(R.bool.config_vibeNotificationStyle);
+ 
+             if (res.getBoolean(R.bool.config_enableNightMode)) {
+                 Configuration currentConfig = res.getConfiguration();
+@@ -6717,14 +6719,14 @@ public class Notification implements Parcelable
+                 contentView.setViewVisibility(p.mTextViewId, View.VISIBLE);
+                 contentView.setBoolean(p.mTextViewId, "showAsSummarization", true);
+                 contentView.setTextViewText(p.mTextViewId, p.mSummarization);
+-                setTextColor(contentView, p.mTextViewId, p);
++                setBodyTextColor(contentView, p.mTextViewId, p);
+                 hasSecondLine = true;
+             } else {
+                 if (p.mText != null && p.mText.length() != 0
+                         && (!showProgress || p.mAllowTextWithProgress)) {
+                     contentView.setViewVisibility(p.mTextViewId, View.VISIBLE);
+                     contentView.setTextViewText(p.mTextViewId, stripUnwantedSpans(p.mText, p));
+-                    setTextColor(contentView, p.mTextViewId, p);
++                    setBodyTextColor(contentView, p.mTextViewId, p);
+                     hasSecondLine = true;
+                 } else if (p.mTextViewId != R.id.text) {
+                     // This alternate text view ID is not cleared by resetStandardTemplate
+@@ -6786,6 +6788,41 @@ public class Notification implements Parcelable
+             contentView.setTextColor(id, getTextColor(p));
+         }
+ 
++        private void setBodyTextColor(RemoteViews contentView, @IdRes int id,
++                StandardTemplateParams p) {
++            contentView.setTextColor(id, getBodyTextColor(p));
++        }
++
++        private void setMetaTextColor(RemoteViews contentView, @IdRes int id,
++                StandardTemplateParams p) {
++            contentView.setTextColor(id, getMetaTextColor(p));
++        }
++
++        private @ColorInt int getBodyTextColor(StandardTemplateParams p) {
++            int base = getTextColor(p);
++            // VibeOS v5 PanelTextAlpha = 0.85 (0xD9).
++            return mVibeNotificationStyle ? ColorUtils.setAlphaComponent(base, 0xD9) : base;
++        }
++
++        private @ColorInt int getMetaTextColor(StandardTemplateParams p) {
++            int base = getTextColor(p);
++            // VibeOS v5 VibeAlpha.Quiet = 0.80 (0xCC).
++            return mVibeNotificationStyle ? ColorUtils.setAlphaComponent(base, 0xCC) : base;
++        }
++
++        private @ColorInt int getMutedTextColor(StandardTemplateParams p) {
++            int base = getTextColor(p);
++            // VibeOS v5 VibeAlpha.Muted = 0.70 (0xB3).
++            return mVibeNotificationStyle ? ColorUtils.setAlphaComponent(base, 0xB3) : base;
++        }
++
++        private @ColorInt int getChronometerTextColor(StandardTemplateParams p) {
++            if (mVibeNotificationStyle) {
++                return mContext.getColor(R.color.accent_device_default);
++            }
++            return getTextColor(p);
++        }
++
+         /**
+          * @param p the template params to inflate this with
+          * @return the text color
+@@ -6807,7 +6844,8 @@ public class Notification implements Parcelable
+          */
+         @Hide
+         public Colors getColors(boolean isHeader) {
+-            mColors.resolvePalette(mContext, mN.color, !isHeader && mN.isColorized(), mInNightMode);
++            boolean colorized = !mVibeNotificationStyle && !isHeader && mN.isColorized();
++            mColors.resolvePalette(mContext, mN.color, colorized, mInNightMode);
+             return mColors;
+         }
+ 
+@@ -6845,7 +6883,17 @@ public class Notification implements Parcelable
+                 contentView.setProgressBar(R.id.progress, max, progress, ind);
+                 contentView.setProgressBackgroundTintList(R.id.progress,
+                         mContext.getColorStateList(R.color.notification_progress_background_color));
+-                ColorStateList progressTint = ColorStateList.valueOf(getPrimaryAccentColor(p));
++                int progressColor;
++                if (mVibeNotificationStyle) {
++                    boolean activeOngoing = ind || mN.isFgsOrUij()
++                            || (mN.flags & FLAG_ONGOING_EVENT) != 0;
++                    progressColor = activeOngoing
++                            ? mContext.getColor(R.color.accent_device_default)
++                            : getTextColor(p);
++                } else {
++                    progressColor = getPrimaryAccentColor(p);
++                }
++                ColorStateList progressTint = ColorStateList.valueOf(progressColor);
+                 contentView.setProgressTintList(R.id.progress, progressTint);
+                 contentView.setProgressIndeterminateTintList(R.id.progress, progressTint);
+                 return true;
+@@ -7108,6 +7156,19 @@ public class Notification implements Parcelable
+         }
+ 
+         private void bindExpandButton(RemoteViews contentView, StandardTemplateParams p) {
++            if (mVibeNotificationStyle) {
++                // VibeOS v5 outlined expand pill: stroke-only colorized layer over black pill.
++                // Chevron-only uses quiet 35% cream stroke + 80% chevron; count pill uses full
++                // 100% cream stroke + text.
++                int cream = getTextColor(p);
++                int lineStroke = ColorUtils.setAlphaComponent(cream, 0x59);
++                int quietChevron = ColorUtils.setAlphaComponent(cream, 0xCC);
++                contentView.setInt(R.id.expand_button, "setDefaultTextColor", quietChevron);
++                contentView.setInt(R.id.expand_button, "setDefaultPillColor", lineStroke);
++                contentView.setInt(R.id.expand_button, "setHighlightTextColor", cream);
++                contentView.setInt(R.id.expand_button, "setHighlightPillColor", cream);
++                return;
++            }
+             // set default colors
+             int bgColor = getBackgroundColor(p);
+             int pillColor = Colors.flattenAlpha(getColors(p).getProtectionColor(), bgColor);
+@@ -7141,7 +7202,7 @@ public class Notification implements Parcelable
+ 
+             if ((showsTime || showsChronometer) && hasTextToLeft) {
+                 contentView.setViewVisibility(R.id.time_divider, View.VISIBLE);
+-                setTextColor(contentView, R.id.time_divider, p);
++                setMetaTextColor(contentView, R.id.time_divider, p);
+             }
+             if (showsChronometer) {
+                 contentView.setViewVisibility(R.id.chronometer, View.VISIBLE);
+@@ -7150,7 +7211,7 @@ public class Notification implements Parcelable
+                 boolean countsDown = mN.extras.getBoolean(EXTRA_CHRONOMETER_COUNT_DOWN);
+                 contentView.setChronometerCountDown(R.id.chronometer, countsDown);
+                 contentView.setBoolean(R.id.chronometer, "setStarted", true);
+-                setTextColor(contentView, R.id.chronometer, p);
++                contentView.setTextColor(R.id.chronometer, getChronometerTextColor(p));
+             } else if (showsTime) {
+                 contentView.setViewVisibility(R.id.time, View.VISIBLE);
+             }
+@@ -7158,7 +7219,7 @@ public class Notification implements Parcelable
+             // on demand in case it's a child notification without anything in the header
+             contentView.setLong(R.id.time, "setTime", mN.getWhen() != 0 ? mN.getWhen() :
+                     mN.creationTime);
+-            setTextColor(contentView, R.id.time, p);
++            setMetaTextColor(contentView, R.id.time, p);
+         }
+ 
+         private void bindHeaderChronometerAndTimeLegacy(RemoteViews contentView,
+@@ -7167,7 +7228,7 @@ public class Notification implements Parcelable
+             if (!p.mHideTime && showsTimeOrChronometer(p)) {
+                 if (hasTextToLeft) {
+                     contentView.setViewVisibility(R.id.time_divider, View.VISIBLE);
+-                    setTextColor(contentView, R.id.time_divider, p);
++                    setMetaTextColor(contentView, R.id.time_divider, p);
+                 }
+                 if (mN.extras.getBoolean(EXTRA_SHOW_CHRONOMETER)) {
+                     contentView.setViewVisibility(R.id.chronometer, View.VISIBLE);
+@@ -7176,18 +7237,18 @@ public class Notification implements Parcelable
+                     contentView.setBoolean(R.id.chronometer, "setStarted", true);
+                     boolean countsDown = mN.extras.getBoolean(EXTRA_CHRONOMETER_COUNT_DOWN);
+                     contentView.setChronometerCountDown(R.id.chronometer, countsDown);
+-                    setTextColor(contentView, R.id.chronometer, p);
++                    contentView.setTextColor(R.id.chronometer, getChronometerTextColor(p));
+                 } else {
+                     contentView.setViewVisibility(R.id.time, View.VISIBLE);
+                     contentView.setLong(R.id.time, "setTime", mN.getWhen());
+-                    setTextColor(contentView, R.id.time, p);
++                    setMetaTextColor(contentView, R.id.time, p);
+                 }
+             } else {
+                 // We still want a time to be set but gone, such that we can show and hide it
+                 // on demand in case it's a child notification without anything in the header
+                 contentView.setLong(R.id.time, "setTime", mN.getWhen() != 0 ? mN.getWhen() :
+                         mN.creationTime);
+-                setTextColor(contentView, R.id.time, p);
++                setMetaTextColor(contentView, R.id.time, p);
+             }
+         }
+ 
+@@ -7215,11 +7276,11 @@ public class Notification implements Parcelable
+             if (!TextUtils.isEmpty(headerText)) {
+                 contentView.setTextViewText(p.mSubtextViewId, stripUnwantedSpans(
+                         processLegacyText(headerText), p));
+-                setTextColor(contentView, p.mSubtextViewId, p);
++                setMetaTextColor(contentView, p.mSubtextViewId, p);
+                 contentView.setViewVisibility(p.mSubtextViewId, View.VISIBLE);
+                 if (hasTextToLeft && p.mSubtextViewId == R.id.header_text) {
+                     contentView.setViewVisibility(R.id.header_text_divider, View.VISIBLE);
+-                    setTextColor(contentView, R.id.header_text_divider, p);
++                    setMetaTextColor(contentView, R.id.header_text_divider, p);
+                 }
+                 return true;
+             }
+@@ -7237,11 +7298,11 @@ public class Notification implements Parcelable
+             if (!TextUtils.isEmpty(p.mHeaderTextSecondary)) {
+                 contentView.setTextViewText(R.id.header_text_secondary,
+                         stripUnwantedSpans(processLegacyText(p.mHeaderTextSecondary), p));
+-                setTextColor(contentView, R.id.header_text_secondary, p);
++                setMetaTextColor(contentView, R.id.header_text_secondary, p);
+                 contentView.setViewVisibility(R.id.header_text_secondary, View.VISIBLE);
+                 if (hasTextToLeft) {
+                     contentView.setViewVisibility(R.id.header_text_secondary_divider, View.VISIBLE);
+-                    setTextColor(contentView, R.id.header_text_secondary_divider, p);
++                    setMetaTextColor(contentView, R.id.header_text_secondary_divider, p);
+                 }
+                 return true;
+             }
+@@ -7275,9 +7336,10 @@ public class Notification implements Parcelable
+             }
+             contentView.setViewVisibility(R.id.app_name_text, View.VISIBLE);
+             contentView.setTextViewText(R.id.app_name_text, loadHeaderAppName());
+-            contentView.setTextColor(R.id.app_name_text, getTextColor(p));
++            contentView.setTextColor(R.id.app_name_text, getMetaTextColor(p));
+             if (Flags.apiMetricStyle() && hasTextToLeft) {
+                 contentView.setViewVisibility(R.id.app_name_text_divider, View.VISIBLE);
++                setMetaTextColor(contentView, R.id.app_name_text_divider, p);
+             }
+             return true;
+         }
+@@ -7288,10 +7350,16 @@ public class Notification implements Parcelable
+          * internal coloring logic can still render the notification normally.
+          */
+         private boolean isBackgroundColorized(StandardTemplateParams p) {
++            if (mVibeNotificationStyle) {
++                return false;
++            }
+             return p.allowColorization && mN.isColorized();
+         }
+ 
+         private boolean isCallActionColorCustomizable() {
++            if (mVibeNotificationStyle) {
++                return false;
++            }
+             // NOTE: this doesn't need to check StandardTemplateParams.allowColorization because
+             //  that is only used for disallowing colorization of headers for the minimized state,
+             //  and neither of those conditions applies when showing actions.
+@@ -7369,9 +7437,10 @@ public class Notification implements Parcelable
+ 
+             resetStandardTemplateWithActions(contentView);
+             bindSnoozeAction(contentView, p);
+-            ColorStateList actionColor = ColorStateList.valueOf(getStandardActionColor(p));
+-            contentView.setColorStateList(R.id.snooze_button, "setImageTintList", actionColor);
+-            contentView.setColorStateList(R.id.bubble_button, "setImageTintList", actionColor);
++            ColorStateList utilityIconColor = ColorStateList.valueOf(
++                    mVibeNotificationStyle ? getMutedTextColor(p) : getStandardActionColor(p));
++            contentView.setColorStateList(R.id.snooze_button, "setImageTintList", utilityIconColor);
++            contentView.setColorStateList(R.id.bubble_button, "setImageTintList", utilityIconColor);
+ 
+             ActionButtons actions = getEffectiveActions();
+ 
+@@ -7626,19 +7695,26 @@ public class Notification implements Parcelable
+             if (action.getEmphasisHint() == Action.EMPHASIS_PRIMARY) {
+                 outlineColor = Color.TRANSPARENT;
+                 if (customColor != null) {
+-                    backgroundColor = Colors.ensureMinimalContrast(customColor,
+-                            notifBackgroundColor);
++                    backgroundColor = mVibeNotificationStyle
++                            ? customColor
++                            : Colors.ensureMinimalContrast(customColor, notifBackgroundColor);
+                     // For custom color background, use white/black-ish for text. This will also
+-                    // ensure necessary contrast.
+-                    textColor = ContrastColorUtil.resolvePrimaryColor(mContext,
+-                            backgroundColor, mInNightMode);
++                    // ensure necessary contrast. Under VibeOS v5, filled cream/orange pills always
++                    // carry black ink (materialColorOnPrimary).
++                    textColor = mVibeNotificationStyle
++                            ? colors.getPrimaryEmphasisText()
++                            : ContrastColorUtil.resolvePrimaryColor(mContext,
++                                    backgroundColor, mInNightMode);
+                 } else {
+                     backgroundColor = colors.getPrimaryEmphasisBackground();
+                     textColor = colors.getPrimaryEmphasisText();
+                 }
+             } else {
+                 backgroundColor = Color.TRANSPARENT;
+-                if (customColor != null) {
++                if (mVibeNotificationStyle) {
++                    outlineColor = getTextColor(p);
++                    textColor = getTextColor(p);
++                } else if (customColor != null) {
+                     outlineColor = Colors.ensureThinContrast(customColor, notifBackgroundColor);
+                     textColor = Colors.ensureTextContrast(colors.getSecondaryEmphasisText(),
+                             notifBackgroundColor);
+@@ -7648,8 +7724,10 @@ public class Notification implements Parcelable
+                 }
+             }
+ 
+-            // We only want about 20% alpha for the ripple.
+-            int rippleColor = (textColor & 0x00ffffff) | 0x33000000;
++            // We only want about 20% alpha for the ripple (zero ripple under VibeOS v5).
++            int rippleColor = mVibeNotificationStyle
++                    ? Color.TRANSPARENT
++                    : (textColor & 0x00ffffff) | 0x33000000;
+ 
+             if (isTombstone) {
+                 // Make the colors a bit more transparent.
+@@ -7684,7 +7762,7 @@ public class Notification implements Parcelable
+                         View.VISIBLE);
+                 contentView.setTextViewText(R.id.notification_material_reply_text_1,
+                         stripUnwantedSpans(replyText[0].getText(), p));
+-                setTextColor(contentView, R.id.notification_material_reply_text_1, p);
++                setBodyTextColor(contentView, R.id.notification_material_reply_text_1, p);
+                 contentView.setViewVisibility(R.id.notification_material_reply_progress,
+                         showSpinner ? View.VISIBLE : View.GONE);
+                 contentView.setProgressIndeterminateTintList(
+@@ -7697,7 +7775,7 @@ public class Notification implements Parcelable
+                             View.VISIBLE);
+                     contentView.setTextViewText(R.id.notification_material_reply_text_2,
+                             stripUnwantedSpans(replyText[1].getText(), p));
+-                    setTextColor(contentView, R.id.notification_material_reply_text_2,
++                    setBodyTextColor(contentView, R.id.notification_material_reply_text_2,
+                             p);
+ 
+                     if (replyText.length > 2 && !TextUtils.isEmpty(replyText[2].getText())
+@@ -7706,7 +7784,7 @@ public class Notification implements Parcelable
+                                 R.id.notification_material_reply_text_3, View.VISIBLE);
+                         contentView.setTextViewText(R.id.notification_material_reply_text_3,
+                                 stripUnwantedSpans(replyText[2].getText(), p));
+-                        setTextColor(contentView,
++                        setBodyTextColor(contentView,
+                                 R.id.notification_material_reply_text_3, p);
+                     }
+                 }
+@@ -8337,6 +8415,9 @@ public class Notification implements Parcelable
+          * Gets the standard action button color
+          */
+         private @ColorInt int getStandardActionColor(Notification.StandardTemplateParams p) {
++            if (mVibeNotificationStyle) {
++                return getTextColor(p);
++            }
+             return mTintActionButtons || isBackgroundColorized(p)
+                     ? getPrimaryAccentColor(p) : getTextColor(p);
+         }
+@@ -8346,6 +8427,9 @@ public class Notification implements Parcelable
+          * is the primary text color, otherwise it's the contrast-adjusted app-provided color.
+          */
+         private @ColorInt int getSmallIconColor(StandardTemplateParams p) {
++            if (mVibeNotificationStyle) {
++                return getTextColor(p);
++            }
+             return getColors(p).getContrastColor();
+         }
+ 
+@@ -8355,6 +8439,9 @@ public class Notification implements Parcelable
+          */
+         @Hide
+         public @ColorInt int getSmallIconColor(boolean isHeader) {
++            if (mVibeNotificationStyle) {
++                return getColors(/* isHeader = */ isHeader).getTextColor();
++            }
+             return getColors(/* isHeader = */ isHeader).getContrastColor();
+         }
+ 
+@@ -8417,6 +8504,23 @@ public class Notification implements Parcelable
+                     builderContext = context; // try with given context
+                 }
+ 
++                // createApplicationContext() resets Configuration to the process default,
++                // dropping any UI_MODE_NIGHT_MASK override set on the caller's context
++                // (e.g. SystemUI inflating notifications on an always-dark shade). Preserve
++                // the caller's night-mode override on builderContext.
++                int callerNightMode = context.getResources().getConfiguration().uiMode
++                        & Configuration.UI_MODE_NIGHT_MASK;
++                Configuration builderConfig = builderContext.getResources().getConfiguration();
++                if (callerNightMode != Configuration.UI_MODE_NIGHT_UNDEFINED
++                        && (builderConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK)
++                                != callerNightMode) {
++                    Configuration overrideConfig = new Configuration(builderConfig);
++                    overrideConfig.uiMode =
++                            (builderConfig.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
++                                    | callerNightMode;
++                    builderContext = builderContext.createConfigurationContext(overrideConfig);
++                }
++
+                 return new Builder(builderContext, n);
+             } finally {
+                 Trace.endSection();
+@@ -9600,7 +9704,7 @@ public class Notification implements Parcelable
+             if (mSummaryTextSet) {
+                 contentView.setTextViewText(R.id.text,
+                         mBuilder.stripUnwantedSpans(mBuilder.processLegacyText(mSummaryText), p));
+-                mBuilder.setTextColor(contentView, R.id.text, p);
++                mBuilder.setBodyTextColor(contentView, R.id.text, p);
+                 contentView.setViewVisibility(R.id.text, View.VISIBLE);
+             }
+ 
+@@ -10506,7 +10610,7 @@ public class Notification implements Parcelable
+             contentView.setInt(R.id.status_bar_latest_event_content, "setSenderTextColor",
+                     mBuilder.getTextColor(p));
+             contentView.setInt(R.id.status_bar_latest_event_content, "setMessageTextColor",
+-                    mBuilder.getTextColor(p));
++                    mBuilder.getBodyTextColor(p));
+             if (!SetNotificationBackgroundColorRefactor.isEnabled()) {
+                 contentView.setInt(R.id.status_bar_latest_event_content,
+                         "setNotificationBackgroundColor",
+@@ -11214,7 +11318,7 @@ public class Notification implements Parcelable
+                     contentView.setViewVisibility(rowIds[i], View.VISIBLE);
+                     contentView.setTextViewText(rowIds[i],
+                             mBuilder.stripUnwantedSpans(mBuilder.processLegacyText(str), p));
+-                    mBuilder.setTextColor(contentView, rowIds[i], p);
++                    mBuilder.setBodyTextColor(contentView, rowIds[i], p);
+                     contentView.setViewPadding(rowIds[i], 0, topPadding, 0, 0);
+                     if (first) {
+                         onlyViewId = rowIds[i];
+@@ -12003,7 +12107,7 @@ public class Notification implements Parcelable
+             }
+             if (!TextUtils.isEmpty(mVerificationText)) {
+                 contentView.setTextViewText(R.id.verification_text, mVerificationText);
+-                mBuilder.setTextColor(contentView, R.id.verification_text, p);
++                mBuilder.setMetaTextColor(contentView, R.id.verification_text, p);
+                 contentView.setViewVisibility(R.id.verification_text, View.VISIBLE);
+                 iconContentDescription = null;  // let the app's text take precedence
+             } else {
+@@ -12013,7 +12117,7 @@ public class Notification implements Parcelable
+             contentView.setContentDescription(R.id.verification_icon, iconContentDescription);
+             if (showDivider) {
+                 contentView.setViewVisibility(R.id.verification_divider, View.VISIBLE);
+-                mBuilder.setTextColor(contentView, R.id.verification_divider, p);
++                mBuilder.setMetaTextColor(contentView, R.id.verification_divider, p);
+             } else {
+                 contentView.setViewVisibility(R.id.verification_divider, View.GONE);
+             }
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 33e150960f18..02a42ae89d1a 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -8640,5 +8640,8 @@
+ 
+     <!-- Whether to allow toasts (including system toasts) to be enqueued and shown. -->
+     <bool name="config_enableToasts">true</bool>
++
++    <!-- Whether to apply VibeOS v5 notification palette, opacity hierarchy, and outlined badges. -->
++    <bool name="config_vibeNotificationStyle">false</bool>
+ </resources>
+ 
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index ca44168eadc0..e412b28bbb31 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -6933,5 +6933,8 @@
+ 
+   <!-- Whether to allow toasts (including system toasts) to be enqueued and shown. -->
+   <java-symbol type="bool" name="config_enableToasts" />
++
++  <!-- Whether to apply VibeOS v5 notification palette, opacity hierarchy, and outlined badges. -->
++  <java-symbol type="bool" name="config_vibeNotificationStyle" />
+ </resources>
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/HybridNotificationView.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/HybridNotificationView.java
+index 4bca800cebce..1e53e64bcb1c 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/HybridNotificationView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/HybridNotificationView.java
+@@ -98,7 +98,7 @@ public class HybridNotificationView extends AlphaOptimizedLinearLayout
+         mTitleView = findViewById(R.id.notification_title);
+         mTextView = findViewById(R.id.notification_text);
+         applyTextColor(mTitleView, mTextColor);
+-        applyTextColor(mTextView, mTextColor);
++        applyTextColor(mTextView, getBodyTextColor());
+         mTransformationHelper.setCustomTransformation(
+                 new FadeOutAndDownWithTitleTransformation(mTextView),
+                 TRANSFORMING_VIEW_TEXT);
+@@ -112,6 +112,14 @@ public class HybridNotificationView extends AlphaOptimizedLinearLayout
+         }
+     }
+ 
++    private @ColorInt int getBodyTextColor() {
++        if (mTextColor != COLOR_INVALID
++                && com.android.systemui.vibe.VibeUiConfig.isEnabled(mContext)) {
++            return com.android.internal.graphics.ColorUtils.setAlphaComponent(mTextColor, 0xD9);
++        }
++        return mTextColor;
++    }
++
+     private void resolveThemeTextColors() {
+         mTextColor = mContext.getColor(com.android.internal.R.color.materialColorOnSurface);
+     }
+-- 
+2.47.3
+

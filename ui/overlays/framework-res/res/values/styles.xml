@@ -8,4 +8,28 @@
 <resources>
     <style name="AlertDialog.DeviceDefault" parent="@*android:style/AlertDialog.Material" />
     <style name="AlertDialog.DeviceDefault.Light" parent="@*android:style/AlertDialog.Material" />
+
+    <!-- VibeOS v5 notification typography: Inter Light (300) only; hierarchy via size & alpha. -->
+    <style name="TextAppearance.DeviceDefault.Notification" parent="@*android:style/TextAppearance.Material.Notification">
+        <item name="android:fontFamily">inter-light</item>
+    </style>
+    <style name="TextAppearance.DeviceDefault.Notification.Title" parent="@*android:style/TextAppearance.Material.Notification.Title">
+        <item name="android:fontFamily">inter-light</item>
+    </style>
+    <style name="TextAppearance.DeviceDefault.Notification.Reply" parent="@*android:style/TextAppearance.Material.Notification.Reply">
+        <item name="android:fontFamily">inter-light</item>
+    </style>
+    <style name="TextAppearance.DeviceDefault.Notification.Info" parent="@*android:style/TextAppearance.Material.Notification.Info">
+        <item name="android:fontFamily">inter-light</item>
+    </style>
+    <style name="TextAppearance.DeviceDefault.Notification.Label">
+        <item name="android:fontFamily">inter-light</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:lineHeight">16sp</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+    </style>
+    <style name="TextAppearance.DeviceDefault.Notification.Time" parent="@*android:style/TextAppearance.Material.Notification.Time">
+        <item name="android:fontFamily">inter-light</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+    </style>
 </resources>
