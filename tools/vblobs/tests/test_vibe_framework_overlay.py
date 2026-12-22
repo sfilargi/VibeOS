@@ -196,6 +196,143 @@ class VibeFrameworkOverlayTest(unittest.TestCase):
                     f"Dark token {name} ({val}) differs from {light_name} ({day[('color', light_name)]})",
                 )
 
+        # Dark named roles stay locked to v5 (1A: system_primary_dark stays cream;
+        # inverseSurface/inverseOnSurface/inversePrimary fix dark snackbars).
+        self.assertEqual(day[("color", "system_primary_dark")], "#FFF4ECDB")
+        self.assertEqual(day[("color", "system_on_primary_dark")], "#FF000000")
+        self.assertEqual(day[("color", "system_surface_dark")], "#FF000000")
+        self.assertEqual(day[("color", "system_on_surface_dark")], "#FFF4ECDB")
+        self.assertEqual(day[("color", "system_tertiary_dark")], "#FFF26B1F")
+        self.assertEqual(day[("color", "system_error_dark")], "#FFF26B1F")
+        self.assertEqual(day[("color", "system_inverse_surface_dark")], "#FFF4ECDB")
+        self.assertEqual(day[("color", "system_inverse_on_surface_dark")], "#FF000000")
+        self.assertEqual(day[("color", "system_inverse_primary_dark")], "#FFA24613")
+
+    def test_v5_tonal_palettes_complete_and_monotonic(self) -> None:
+        """All 156 concrete tonal entries match the approved v5 palette spec (2A, 3A)."""
+        day = _collect_resources(FRAMEWORK_RRO / "res", ("values",))
+        shades = ("0", "10", "50", "100", "200", "300", "400", "500", "600", "700", "800", "900", "1000")
+        expected_ramps: dict[str, tuple[str, ...]] = {
+            "neutral1": (
+                "#FFFFFDF9", "#FFFBF6EC", "#FFF7F1E4", "#FFF4ECDB", "#FFCFC8BA", "#FFB0A99D",
+                "#FF948E84", "#FF7A756D", "#FF615E58", "#FF494742", "#FF2E2C29", "#FF1C1B19",
+                "#FF000000",
+            ),
+            "neutral2": (
+                "#FFFFFDF9", "#FFFBF6EC", "#FFF7F1E4", "#FFF4ECDB", "#FFC7C0B2", "#FFAEA799",
+                "#FF969083", "#FF7C776C", "#FF625F57", "#FF4A4741", "#FF2E2C29", "#FF1C1B18",
+                "#FF000000",
+            ),
+            "accent1": (
+                "#FFFFFDFB", "#FFFFF6F0", "#FFFFEAE0", "#FFFFD6C2", "#FFF26B1F", "#FFDB621F",
+                "#FFC5571A", "#FFB34F17", "#FFA24613", "#FF4C1F05", "#FF241000", "#FF180A00",
+                "#FF000000",
+            ),
+            "accent2": (
+                "#FFFFFDF9", "#FFFBF6EC", "#FFF7EFE0", "#FFF4ECDB", "#FFD8CEBA", "#FFB8AF9B",
+                "#FF9B9281", "#FF7F7869", "#FF645E51", "#FF3A3630", "#FF1D1B17", "#FF161411",
+                "#FF000000",
+            ),
+            "accent3": (
+                "#FFFFFDFB", "#FFFFF6F0", "#FFFFEAE0", "#FFFFD6C2", "#FFF26B1F", "#FFDB621F",
+                "#FFC5571A", "#FFB34F17", "#FFA24613", "#FF4C1F05", "#FF241000", "#FF180A00",
+                "#FF000000",
+            ),
+            "error": (
+                "#FFFFFDFC", "#FFFFF6F4", "#FFFFE9E3", "#FFFFD5C9", "#FFF55D3E", "#FFE25033",
+                "#FFD14428", "#FFC23D20", "#FFB43619", "#FF52180A", "#FF260B04", "#FF1A0602",
+                "#FF000000",
+            ),
+        }
+
+        def _rel_luminance(hex_argb: str) -> float:
+            rgb = int(hex_argb[3:], 16)
+            chans = [((rgb >> shift) & 0xFF) / 255.0 for shift in (16, 8, 0)]
+            lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in chans]
+            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+        for ramp, values in expected_ramps.items():
+            lums: list[float] = []
+            for shade, expected_hex in zip(shades, values):
+                for mode in ("light", "dark"):
+                    key = ("color", f"system_{ramp}_{shade}_{mode}")
+                    self.assertIn(key, day, f"Missing tonal token {key[1]}")
+                    self.assertEqual(day[key], expected_hex, f"Mismatch for {key[1]}")
+                lums.append(_rel_luminance(expected_hex))
+            for i in range(len(lums) - 1):
+                self.assertGreater(
+                    lums[i],
+                    lums[i + 1],
+                    f"Ramp {ramp} not strictly monotonic between shades {shades[i]} and {shades[i + 1]}",
+                )
+
+        # 2A: accent3 == accent1; 3A: Braun vermilion error ramp; key v5 anchors.
+        self.assertEqual(expected_ramps["accent3"], expected_ramps["accent1"])
+        self.assertEqual(day[("color", "system_accent1_200_dark")], "#FFF26B1F")
+        self.assertEqual(day[("color", "system_error_200_dark")], "#FFF55D3E")
+        self.assertEqual(day[("color", "system_error_600_light")], "#FFB43619")
+        self.assertEqual(day[("color", "system_neutral1_100_dark")], "#FFF4ECDB")
+        self.assertEqual(day[("color", "system_neutral2_600_dark")], "#FF625F57")
+
+    def test_every_aosp_system_color_is_overlaid(self) -> None:
+        """Every public and private system_* color in AOSP framework-res is overlaid (5A)."""
+        rro_day = _collect_resources(FRAMEWORK_RRO / "res", ("values",))
+        rro_night = _collect_resources(FRAMEWORK_RRO / "res", ("values-night",))
+        aosp_day = _collect_resources(FRAMEWORK_TARGET_RES, ("values",))
+        aosp_night = _collect_resources(FRAMEWORK_TARGET_RES, ("values-night",))
+
+        # 1. Zero un-overlaid system_* colors in frameworks/base/core/res/res/values*/colors.xml.
+        missing_day = sorted(
+            name
+            for (res_type, name) in aosp_day
+            if res_type == "color" and name.startswith("system_") and ("color", name) not in rro_day
+        )
+        self.assertEqual(
+            missing_day,
+            [],
+            f"Un-overlaid system_* colors in AOSP values/: {missing_day}",
+        )
+        missing_night = sorted(
+            name
+            for (res_type, name) in aosp_night
+            if res_type == "color" and name.startswith("system_") and ("color", name) not in rro_night
+        )
+        self.assertEqual(
+            missing_night,
+            [],
+            f"Un-overlaid system_* colors in AOSP values-night/: {missing_night}",
+        )
+
+        # 2. Every public system_* color in public-final.xml is covered: directly in values/,
+        #    via build-generated colors_dynamic.xml (*_light/*_dark targets), or via a res/color/
+        #    selector referencing @color/materialColor* (backed by overlaid system_* roles).
+        pub_root = ET.parse(FRAMEWORK_TARGET_RES / "values" / "public-final.xml").getroot()
+        public_system_colors = sorted(
+            child.attrib["name"]
+            for child in pub_root
+            if child.tag == "public"
+            and child.attrib.get("type") == "color"
+            and child.attrib.get("name", "").startswith("system_")
+        )
+        self.assertTrue(public_system_colors, "Expected public system_* colors in public-final.xml")
+
+        uncovered_public: list[str] = []
+        for name in public_system_colors:
+            if ("color", name) in rro_day:
+                continue
+            if ("color", f"{name}_light") in rro_day and ("color", f"{name}_dark") in rro_day:
+                continue
+            selector_path = FRAMEWORK_TARGET_RES / "color" / f"{name}.xml"
+            if selector_path.is_file():
+                continue
+            uncovered_public.append(name)
+
+        self.assertEqual(
+            uncovered_public,
+            [],
+            f"Public AOSP system_* colors not covered by VibeOSFrameworkRes: {uncovered_public}",
+        )
+
     def test_themes_and_alert_dialog_force_dark_disabled(self) -> None:
         day_styles = _collect_styles(FRAMEWORK_RRO / "res", "values")
         night_styles = _collect_styles(FRAMEWORK_RRO / "res", "values-night")
