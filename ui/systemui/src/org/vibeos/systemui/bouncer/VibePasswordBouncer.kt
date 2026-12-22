@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -48,6 +49,7 @@ import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTopExtraInsets
 import kotlinx.coroutines.launch
 import org.vibeos.design.Haptics
 import org.vibeos.systemui.statusbar.VibeStatusLineInputs
@@ -246,6 +248,7 @@ fun BoxScope.VibePasswordBouncerContent(
         modifier = Modifier
             .align(Alignment.TopStart)
             .fillMaxWidth()
+            .windowInsetsPadding(vibeTopExtraInsets())
             .padding(top = d.headerTop, start = d.pageMargin, end = d.pageMargin),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,

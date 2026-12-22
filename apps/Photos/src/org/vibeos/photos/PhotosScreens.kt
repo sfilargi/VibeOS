@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -66,7 +67,9 @@ import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeListContentPadding
 import com.vibeos.ui.theme.vibeTextStyle
+import com.vibeos.ui.theme.vibeTopExtraInsets
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.ZoneId
@@ -107,6 +110,7 @@ fun PhotosGridScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = d.pageMargin)
+                    .windowInsetsPadding(vibeTopExtraInsets())
                     .padding(top = d.listTop + 16.dp, bottom = 140.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -122,7 +126,7 @@ fun PhotosGridScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = d.pageMargin),
-                contentPadding = PaddingValues(top = d.listTop, bottom = 140.dp),
+                contentPadding = vibeListContentPadding(top = d.listTop, bottom = 140.dp),
             ) {
                 if (statusNotice != null) {
                     item(key = "status_notice") {
@@ -941,6 +945,7 @@ fun PhotosAlbumDetailScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = d.pageMargin)
+                    .windowInsetsPadding(vibeTopExtraInsets())
                     .padding(top = d.listTop + 16.dp),
             ) {
                 VibeText("No items in $albumName.", VibeTheme.type.body, alpha = VibeAlpha.Muted)
@@ -950,7 +955,7 @@ fun PhotosAlbumDetailScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = d.pageMargin),
-                contentPadding = PaddingValues(top = d.listTop, bottom = d.listBottom),
+                contentPadding = vibeListContentPadding(top = d.listTop, bottom = d.listBottom),
             ) {
                 dayGroups.forEachIndexed { groupIndex, group ->
                     item(key = "alb_hdr:$groupIndex:${group.label}") {
@@ -1027,7 +1032,7 @@ fun PhotosSelectScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = d.pageMargin),
-            contentPadding = PaddingValues(top = d.listTop, bottom = 140.dp),
+            contentPadding = vibeListContentPadding(top = d.listTop, bottom = 140.dp),
         ) {
             dayGroups.forEachIndexed { groupIndex, group ->
                 item(key = "sel_hdr:$groupIndex:${group.label}") {
@@ -1321,6 +1326,7 @@ fun PhotosEraseScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = margin)
+                .windowInsetsPadding(vibeTopExtraInsets())
                 .padding(top = VibeTheme.dimens.listTop + 16.dp, bottom = 140.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

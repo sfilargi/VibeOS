@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -83,7 +84,9 @@ import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeListContentPadding
 import com.vibeos.ui.theme.vibeTextStyle
+import com.vibeos.ui.theme.vibeTopExtraInsets
 import java.time.ZoneId
 import com.vibeos.ui.components.HaloSize
 
@@ -762,7 +765,7 @@ private fun AppStoreLazyScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = d.pageMargin),
-            contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
+            contentPadding = vibeListContentPadding(top = topPadding, bottom = bottomPadding),
             content = content,
         )
         Box(Modifier.align(Alignment.TopStart)) { header() }
@@ -826,6 +829,7 @@ private fun StoreSearchHeader(
             .fillMaxWidth()
             .blackHalo(blur = HaloSize.Header.blur, spread = HaloSize.Header.spread)
             .background(VibeTheme.colors.background)
+            .windowInsetsPadding(vibeTopExtraInsets())
             .height(d.headerHeight)
             .padding(start = d.pageMargin, end = d.pageMargin, top = d.headerTop, bottom = d.headerBottom),
         horizontalArrangement = Arrangement.spacedBy(d.gap),

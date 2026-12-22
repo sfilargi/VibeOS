@@ -5,10 +5,14 @@
 package org.vibeos.design
 
 import android.content.Context
+import android.graphics.Insets as AndroidInsets
 import android.view.View
+import android.view.WindowInsets as AndroidWindowInsets
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -349,22 +354,66 @@ class VibeDesignControlsTest {
     }
 
     @Test
-    fun runtimeGeometryHelpersReadPlatformDefaultsWithoutHardcodedDeviceConstants() {
-        var statusBarHeightDp = (-1).dp
-        var cornerRadiusDp = (-1).dp
+    fun runtimeGeometryHelpersReadPlatformDefaultsInLayoutPhaseWithoutHardcodedDeviceConstants() {
+        var hostView: View? = null
+        var densityScale = 3f
+        var cornerRadiusPx = -1
         var topCutoutRect: android.graphics.Rect? = android.graphics.Rect(0, 0, 1, 1)
         composeRule.setContent {
-            statusBarHeightDp = rememberStatusBarHeightDp()
-            cornerRadiusDp = rememberDisplayCornerRadiusDp()
-            topCutoutRect = rememberTopDisplayCutoutRect()
+            val view = LocalView.current
+            hostView = view
+            densityScale = LocalDensity.current.density
+            val statusBarInsets = vibeStatusBarWindowInsets()
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsTopHeight(statusBarInsets)
+                    .testTag("status_band"),
+            )
+            cornerRadiusPx = readDisplayCornerRadiusPx(view)
+            topCutoutRect = readTopDisplayCutoutRect(view)
         }
         composeRule.waitForIdle()
 
         // Without a device framework-res overlay, Robolectric uses AOSP's 24 dp
         // status_bar_height_default, never a hardcoded device cutout height.
-        assertEquals(24.dp, statusBarHeightDp)
-        assertEquals(0.dp, cornerRadiusDp)
+        val initialHeightDp = composeRule.onNodeWithTag("status_band")
+            .fetchSemanticsNode().boundsInRoot.height / densityScale
+        assertEquals(24f, initialHeightDp, 0.5f)
+        assertEquals(0, cornerRadiusPx)
         assertNull(topCutoutRect)
+
+        // Delivering a 47 dp status bar inset updates the band height on the same layout pass
+        // without advancing the Compose frame clock.
+        composeRule.mainClock.autoAdvance = false
+        try {
+            val statusTopPx = (47f * densityScale).toInt()
+            composeRule.runOnUiThread {
+                val view = requireNotNull(hostView)
+                val insets = AndroidWindowInsets.Builder()
+                    .setInsets(
+                        AndroidWindowInsets.Type.statusBars(),
+                        AndroidInsets.of(0, statusTopPx, 0, 0),
+                    )
+                    .setInsetsIgnoringVisibility(
+                        AndroidWindowInsets.Type.statusBars(),
+                        AndroidInsets.of(0, statusTopPx, 0, 0),
+                    )
+                    .setVisible(AndroidWindowInsets.Type.statusBars(), true)
+                    .build()
+                view.dispatchApplyWindowInsets(insets)
+                view.measure(
+                    View.MeasureSpec.makeMeasureSpec(view.width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(view.height, View.MeasureSpec.EXACTLY),
+                )
+                view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+            }
+            val updatedHeightDp = composeRule.onNodeWithTag("status_band")
+                .fetchSemanticsNode().boundsInRoot.height / densityScale
+            assertEquals(47f, updatedHeightDp, 0.5f)
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
     }
 
     @Test

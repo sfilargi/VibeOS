@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +39,7 @@ import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTopExtraInsets
 import kotlinx.coroutines.launch
 import org.vibeos.design.Haptics
 import org.vibeos.systemui.statusbar.VibeStatusLineInputs
@@ -245,6 +247,7 @@ fun BoxScope.VibePatternBouncerContent(
         modifier = Modifier
             .align(Alignment.TopStart)
             .fillMaxWidth()
+            .windowInsetsPadding(vibeTopExtraInsets())
             .padding(top = d.headerTop, start = d.pageMargin, end = d.pageMargin),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,

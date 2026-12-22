@@ -13,14 +13,17 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,9 +36,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -62,8 +67,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import org.vibeos.design.Grid
 import org.vibeos.design.VibeSpec
-import org.vibeos.design.rememberStatusBarHeightDp
-import org.vibeos.design.rememberTopDisplayCutoutRect
+import org.vibeos.design.readTopDisplayCutoutRect
+import org.vibeos.design.vibeStatusBarWindowInsets
 
 /** Semantics test tags for [VibeStatusLine] instrumentation and host Robolectric tests. */
 object VibeStatusLineTags {
@@ -133,16 +138,21 @@ fun VibeStatusLine(
         )
         val hasCallTarget = right != null && right.isCall && onReturnToCall != null
 
-        val resolvedCutout = cutoutRectPx ?: rememberTopDisplayCutoutRect()
-        val resolvedBandHeight = if (bandHeight == Dp.Unspecified) {
-            val statusBarDp = rememberStatusBarHeightDp()
-            if (resolvedCutout != null && !resolvedCutout.isEmpty) {
-                maxOf(statusBarDp, with(density) { resolvedCutout.height().toDp() })
+        val view = LocalView.current
+        val statusBarInsets = vibeStatusBarWindowInsets()
+        val displayCutoutInsets = WindowInsets.displayCutout
+        val explicitCutoutHeightPx = if (cutoutRectPx != null && !cutoutRectPx.isEmpty) cutoutRectPx.height() else 0
+        val bandInsets = remember(statusBarInsets, explicitCutoutHeightPx) {
+            if (explicitCutoutHeightPx > 0) {
+                statusBarInsets.union(WindowInsets(top = explicitCutoutHeightPx))
             } else {
-                statusBarDp
+                statusBarInsets
             }
+        }
+        val heightModifier = if (bandHeight == Dp.Unspecified) {
+            Modifier.windowInsetsTopHeight(bandInsets)
         } else {
-            bandHeight
+            Modifier.height(bandHeight)
         }
 
         val hasPullDown = onPullDownControls != null || onPullDownNotifications != null
@@ -198,14 +208,14 @@ fun VibeStatusLine(
         val containerModifier = if (hasCallTarget || hasSplitTapTargets) {
             modifier
                 .fillMaxWidth()
-                .height(resolvedBandHeight)
+                .then(heightModifier)
                 .then(backgroundModifier)
                 .then(pullDownModifier)
                 .semantics { testTag = VibeStatusLineTags.ROOT }
         } else {
             modifier
                 .fillMaxWidth()
-                .height(resolvedBandHeight)
+                .then(heightModifier)
                 .then(backgroundModifier)
                 .then(pullDownModifier)
                 .then(openControlsClickable)
@@ -215,12 +225,18 @@ fun VibeStatusLine(
                 }
         }
 
-        BoxWithConstraints(
-            modifier = containerModifier,
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            val marginPx = with(density) { horizontalMargin.roundToPx() }
-            val clearancePx = with(density) { Grid.CutoutClearance.roundToPx() }
+        val measurer = rememberTextMeasurer()
+
+        SubcomposeLayout(modifier = containerModifier) { constraints ->
+            // Subscribe this measure pass to live displayCutout changes so rotation / first-frame
+            // dispatchApplyInsets re-measure synchronously before draw.
+            displayCutoutInsets.getTop(this)
+            displayCutoutInsets.getLeft(this, layoutDirection)
+            displayCutoutInsets.getRight(this, layoutDirection)
+            val resolvedCutout = cutoutRectPx ?: readTopDisplayCutoutRect(view)
+
+            val marginPx = horizontalMargin.roundToPx()
+            val clearancePx = Grid.CutoutClearance.roundToPx()
             val split = VibeStatusLineLogic.computeCutoutSplitPx(
                 totalWidthPx = constraints.maxWidth,
                 marginPx = marginPx,
@@ -230,12 +246,11 @@ fun VibeStatusLine(
                 fallbackCutoutWidthPx = 0,
             )
 
-            val leftWidthDp = with(density) { split.leftWidthPx.toDp() }
-            val gapWidthDp = with(density) { split.gapWidthPx.toDp() }
-            val rightWidthDp = with(density) { split.rightWidthPx.toDp() }
-            val spacingPx = with(density) { VibeStatusLineLogic.TIME_DATE_GAP_DP.dp.roundToPx() }
+            val leftWidthDp = split.leftWidthPx.toDp()
+            val gapWidthDp = split.gapWidthPx.toDp()
+            val rightWidthDp = split.rightWidthPx.toDp()
+            val spacingPx = VibeStatusLineLogic.TIME_DATE_GAP_DP.dp.roundToPx()
 
-            val measurer = rememberTextMeasurer()
             val leftSlot = VibeStatusLineLogic.resolveLeftSlot(
                 showTime = inputs.showTime,
                 timeText = inputs.timeText,
@@ -253,152 +268,168 @@ fun VibeStatusLine(
                 },
             )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
-                    .padding(horizontal = horizontalMargin),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val leftAndGapModifier = when {
-                    hasSplitTapTargets -> {
-                        Modifier
-                            .width(leftWidthDp + gapWidthDp)
-                            .fillMaxHeight()
-                            .then(openNotificationsClickable)
-                            .semantics(mergeDescendants = true) {
-                                testTag = VibeStatusLineTags.NOTIFICATIONS_TARGET
-                                liveRegion = LiveRegionMode.Polite
-                            }
-                    }
-                    hasCallTarget -> {
-                        Modifier
-                            .width(leftWidthDp + gapWidthDp)
-                            .fillMaxHeight()
-                            .then(openControlsClickable)
-                            .semantics(mergeDescendants = true) {
-                                testTag = VibeStatusLineTags.CONTROLS_TARGET
-                                liveRegion = LiveRegionMode.Polite
-                            }
-                    }
-                    else -> {
-                        Modifier
-                            .width(leftWidthDp + gapWidthDp)
-                            .fillMaxHeight()
-                    }
-                }
-
+            val placeables = subcompose("status_line_content") {
                 Row(
-                    modifier = leftAndGapModifier,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight()
+                        .padding(horizontal = horizontalMargin),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(leftWidthDp)
-                            .fillMaxHeight(),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (!leftSlot.isEmpty) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (!leftSlot.timeText.isNullOrEmpty()) {
-                                    VibeText(
-                                        text = leftSlot.timeText,
-                                        style = textStyle,
-                                        color = resolvedTextColor,
-                                        maxLines = 1,
-                                    )
-                                    if (!leftSlot.secondaryText.isNullOrEmpty()) {
-                                        Spacer(Modifier.width(VibeStatusLineLogic.TIME_DATE_GAP_DP.dp))
-                                    }
+                    val leftAndGapModifier = when {
+                        hasSplitTapTargets -> {
+                            Modifier
+                                .width(leftWidthDp + gapWidthDp)
+                                .fillMaxHeight()
+                                .then(openNotificationsClickable)
+                                .semantics(mergeDescendants = true) {
+                                    testTag = VibeStatusLineTags.NOTIFICATIONS_TARGET
+                                    liveRegion = LiveRegionMode.Polite
                                 }
-                                if (!leftSlot.secondaryText.isNullOrEmpty()) {
-                                    val resolvedSecondaryColor = when (leftSlot.secondaryColorArgb) {
-                                        VibeSpec.INK -> resolvedTextColor
-                                        VibeSpec.QUIET_INK -> resolvedQuietColor
-                                        else -> resolvedTextColor
+                        }
+                        hasCallTarget -> {
+                            Modifier
+                                .width(leftWidthDp + gapWidthDp)
+                                .fillMaxHeight()
+                                .then(openControlsClickable)
+                                .semantics(mergeDescendants = true) {
+                                    testTag = VibeStatusLineTags.CONTROLS_TARGET
+                                    liveRegion = LiveRegionMode.Polite
+                                }
+                        }
+                        else -> {
+                            Modifier
+                                .width(leftWidthDp + gapWidthDp)
+                                .fillMaxHeight()
+                        }
+                    }
+
+                    Row(
+                        modifier = leftAndGapModifier,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(leftWidthDp)
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (!leftSlot.isEmpty) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (!leftSlot.timeText.isNullOrEmpty()) {
+                                        VibeText(
+                                            text = leftSlot.timeText,
+                                            style = textStyle,
+                                            color = resolvedTextColor,
+                                            maxLines = 1,
+                                        )
+                                        if (!leftSlot.secondaryText.isNullOrEmpty()) {
+                                            Spacer(Modifier.width(VibeStatusLineLogic.TIME_DATE_GAP_DP.dp))
+                                        }
                                     }
-                                    VibeText(
-                                        text = leftSlot.secondaryText,
-                                        style = textStyle,
-                                        color = resolvedSecondaryColor,
-                                        maxLines = 1,
-                                        overflow = if (leftSlot.secondaryIsNotice) TextOverflow.Ellipsis else TextOverflow.Clip,
-                                    )
+                                    if (!leftSlot.secondaryText.isNullOrEmpty()) {
+                                        val resolvedSecondaryColor = when (leftSlot.secondaryColorArgb) {
+                                            VibeSpec.INK -> resolvedTextColor
+                                            VibeSpec.QUIET_INK -> resolvedQuietColor
+                                            else -> resolvedTextColor
+                                        }
+                                        VibeText(
+                                            text = leftSlot.secondaryText,
+                                            style = textStyle,
+                                            color = resolvedSecondaryColor,
+                                            maxLines = 1,
+                                            overflow = if (leftSlot.secondaryIsNotice) TextOverflow.Ellipsis else TextOverflow.Clip,
+                                        )
+                                    }
                                 }
                             }
                         }
+                        Spacer(Modifier.width(gapWidthDp))
                     }
-                    Spacer(Modifier.width(gapWidthDp))
-                }
 
-                val rightModifier = when {
-                    hasCallTarget -> {
-                        Modifier
-                            .width(rightWidthDp)
-                            .fillMaxHeight()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                role = Role.Button,
-                                onClickLabel = "Return to call",
-                            ) { onReturnToCall!!() }
-                            .semantics(mergeDescendants = true) {
-                                testTag = VibeStatusLineTags.CALL_TARGET
-                                liveRegion = LiveRegionMode.Polite
-                            }
+                    val rightModifier = when {
+                        hasCallTarget -> {
+                            Modifier
+                                .width(rightWidthDp)
+                                .fillMaxHeight()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClickLabel = "Return to call",
+                                ) { onReturnToCall!!() }
+                                .semantics(mergeDescendants = true) {
+                                    testTag = VibeStatusLineTags.CALL_TARGET
+                                    liveRegion = LiveRegionMode.Polite
+                                }
+                        }
+                        hasSplitTapTargets -> {
+                            Modifier
+                                .width(rightWidthDp)
+                                .fillMaxHeight()
+                                .then(openControlsClickable)
+                                .semantics(mergeDescendants = true) {
+                                    testTag = VibeStatusLineTags.CONTROLS_TARGET
+                                    liveRegion = LiveRegionMode.Polite
+                                }
+                        }
+                        else -> {
+                            Modifier
+                                .width(rightWidthDp)
+                                .fillMaxHeight()
+                        }
                     }
-                    hasSplitTapTargets -> {
-                        Modifier
-                            .width(rightWidthDp)
-                            .fillMaxHeight()
-                            .then(openControlsClickable)
-                            .semantics(mergeDescendants = true) {
-                                testTag = VibeStatusLineTags.CONTROLS_TARGET
-                                liveRegion = LiveRegionMode.Polite
-                            }
-                    }
-                    else -> {
-                        Modifier
-                            .width(rightWidthDp)
-                            .fillMaxHeight()
-                    }
-                }
 
-                Box(
-                    modifier = rightModifier,
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    if (right != null) {
-                        if (right.isCall) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                AccentDot(size = 6.dp)
+                    Box(
+                        modifier = rightModifier,
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        if (right != null) {
+                            if (right.isCall) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    AccentDot(size = 6.dp)
+                                    VibeText(
+                                        text = right.text,
+                                        style = textStyle,
+                                        color = resolvedTextColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            } else {
+                                val resolvedRightColor = when (right.colorArgb) {
+                                    VibeSpec.RED -> colors.accent
+                                    VibeSpec.QUIET_INK -> resolvedQuietColor
+                                    else -> resolvedTextColor
+                                }
                                 VibeText(
                                     text = right.text,
                                     style = textStyle,
-                                    color = resolvedTextColor,
+                                    color = resolvedRightColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                        } else {
-                            val resolvedRightColor = when (right.colorArgb) {
-                                VibeSpec.RED -> colors.accent
-                                VibeSpec.QUIET_INK -> resolvedQuietColor
-                                else -> resolvedTextColor
-                            }
-                            VibeText(
-                                text = right.text,
-                                style = textStyle,
-                                color = resolvedRightColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
                     }
                 }
+            }.map { it.measure(constraints) }
+
+            val width = if (constraints.hasBoundedWidth) {
+                constraints.maxWidth
+            } else {
+                placeables.maxOfOrNull { it.width } ?: 0
+            }
+            val height = if (constraints.hasBoundedHeight) {
+                constraints.maxHeight
+            } else {
+                placeables.maxOfOrNull { it.height } ?: 0
+            }
+            layout(width, height) {
+                placeables.forEach { it.placeRelative(0, 0) }
             }
         }
     }

@@ -65,6 +65,7 @@ import com.vibeos.ui.components.vibeClickable
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeListContentPadding
 import java.time.ZoneId
 
 /** Filter chip selection on `MusicLibrary`. */
@@ -376,7 +377,7 @@ fun MusicAlbumContent(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = d.pageMargin),
-            contentPadding = PaddingValues(top = d.listTop, bottom = d.listBottom),
+            contentPadding = vibeListContentPadding(top = d.listTop, bottom = d.listBottom),
         ) {
             item(key = "album_hero") {
                 Column(

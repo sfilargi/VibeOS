@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
@@ -63,6 +64,7 @@ import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTopExtraInsets
 import com.vibeos.ui.theme.vibeTextStyle
 import com.vibeos.ui.components.HaloSize
 
@@ -363,6 +365,7 @@ private fun PhoneSearchHeader(
             .fillMaxWidth()
             .blackHalo(blur = HaloSize.Header.blur, spread = HaloSize.Header.spread)
             .background(colors.background)
+            .windowInsetsPadding(vibeTopExtraInsets())
             .height(d.headerHeight)
             .padding(start = d.pageMargin, end = d.pageMargin, top = d.headerTop, bottom = d.headerBottom),
         horizontalArrangement = Arrangement.spacedBy(d.gap),

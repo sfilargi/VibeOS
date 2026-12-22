@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -109,12 +109,21 @@ fun NumericKeyboard(
 
     // Pad by all bottom system bars (navigationBars + IME captionBar) matching CTS MockIme
     // (MockIme.java:1084-1120) and WindowInsets.Type.systemBars(), keeping metrics.bottomMinDp as
-    // the lower bound. System-bar clearance sits outside KeyHitArea so taps on the IME nav bar
-    // never route to keys.
+    // the lower bound. Both modifiers run in the layout phase (WindowInsetsPadding.kt:474-514):
+    // outerBottomModifier applies and consumes systemBars outside KeyHitArea so taps on the IME
+    // nav bar never route to keys, and keyAreaBottomModifier pads only the unconsumed remainder
+    // (max(bottomMinDp - systemBottom, 0)) inside KeyHitArea.
     val systemBottomInsets = WindowInsets.systemBars.only(WindowInsetsSides.Bottom)
-    val systemBottom = systemBottomInsets.asPaddingValues().calculateBottomPadding()
-    val outerBottom = if (bottomClearance != null) 0.dp else systemBottom
-    val keyAreaBottom = bottomClearance ?: (metrics.bottomMinDp.dp - systemBottom).coerceAtLeast(0.dp)
+    val outerBottomModifier = if (bottomClearance == null) {
+        Modifier.windowInsetsPadding(systemBottomInsets)
+    } else {
+        Modifier.consumeWindowInsets(systemBottomInsets)
+    }
+    val keyAreaBottomModifier = if (bottomClearance != null) {
+        Modifier.padding(bottom = bottomClearance)
+    } else {
+        Modifier.windowInsetsPadding(WindowInsets(bottom = metrics.bottomMinDp.dp))
+    }
 
     val keyHeight = metrics.keyHeightDp.dp
     val rowGap = metrics.rowGapDp.dp
@@ -143,8 +152,7 @@ fun NumericKeyboard(
             .fillMaxWidth()
             .background(colors.background)
             .topDivider()
-            .consumeWindowInsets(systemBottomInsets)
-            .padding(bottom = outerBottom),
+            .then(outerBottomModifier),
     ) {
         if (showStrip) {
             Row(
@@ -233,7 +241,8 @@ fun NumericKeyboard(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = clipboardMargin, end = clipboardMargin, bottom = keyAreaBottom)
+                    .padding(start = clipboardMargin, end = clipboardMargin)
+                    .then(keyAreaBottomModifier)
                     .height(padAreaHeight)
                     .clipToBounds(),
             ) {
@@ -275,8 +284,8 @@ fun NumericKeyboard(
                             start = horizontalMargin,
                             end = horizontalMargin,
                             top = keyAreaTopPad,
-                            bottom = keyAreaBottom,
                         )
+                        .then(keyAreaBottomModifier)
                         .height(padAreaHeight)
                         .clipToBounds(),
                 ) {

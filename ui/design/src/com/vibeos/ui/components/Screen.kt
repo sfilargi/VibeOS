@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTopExtraInsets
 
 /**
  * The page every screen is drawn on: full screen, black, cream ink.
@@ -87,6 +89,7 @@ fun ScreenHeader(
                     Modifier.background(VibeTheme.colors.background)
                 },
             )
+            .windowInsetsPadding(vibeTopExtraInsets())
             .height(d.headerHeight)
             .padding(start = d.pageMargin, end = d.pageMargin, top = d.headerTop, bottom = d.headerBottom),
         horizontalArrangement = Arrangement.spacedBy(spacing),
@@ -136,6 +139,7 @@ fun ListScreen(
                 .fillMaxSize()
                 .padding(horizontal = d.pageMargin)
                 .verticalScroll(scrollState)
+                .windowInsetsPadding(vibeTopExtraInsets())
                 .padding(PaddingValues(top = topPadding, bottom = bottomPadding)),
             verticalArrangement = verticalArrangement,
             content = content,

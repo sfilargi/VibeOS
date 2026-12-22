@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTopExtraInsets
 
 private enum class PinnedScaffoldSlot {
     Content,
@@ -65,11 +66,17 @@ fun PinnedHeaderScaffold(
     content: @Composable BoxScope.(topPadding: Dp) -> Unit,
 ) {
     val d = VibeTheme.dimens
+    val topExtraInsets = vibeTopExtraInsets()
     SubcomposeLayout(modifier = modifier.fillMaxSize()) { constraints ->
         val layoutWidth = constraints.maxWidth
         val layoutHeight = constraints.maxHeight
         val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
-        val pinnedTopPx = pinnedTop.roundToPx()
+        // Read live top inset extra in the measure/layout phase (matching Material3 Scaffold.kt:163-172)
+        // so frame 1 places the header, pinned bar, backdrop, and list accurately before draw.
+        val extraTopPx = topExtraInsets.getTop(this)
+        val extraTopDp = extraTopPx.toDp()
+        val effectivePinnedTop = pinnedTop + extraTopDp
+        val effectivePinnedTopPx = pinnedTop.roundToPx() + extraTopPx
 
         val pinnedPlaceables = if (pinned != null) {
             subcompose(PinnedScaffoldSlot.Pinned) {
@@ -95,14 +102,15 @@ fun PinnedHeaderScaffold(
         val hasPinned = pinned != null && pinnedHeightPx > 0
         val pinnedHeightDp = pinnedHeightPx.toDp()
         val contentTopPadding = if (hasPinned) {
-            pinnedTop + pinnedHeightDp + pinnedBottomGap
+            effectivePinnedTop + pinnedHeightDp + pinnedBottomGap
         } else {
-            d.listTop
+            d.listTop + extraTopDp
         }
 
         val backdropPlaceables = if (hasPinned) {
             val tailInset = minOf(pinnedHeightDp / 2, 8.dp)
-            val backdropHeight = (pinnedTop + pinnedHeightDp - tailInset).coerceAtLeast(d.headerHeight)
+            val backdropHeight = (effectivePinnedTop + pinnedHeightDp - tailInset)
+                .coerceAtLeast(d.headerHeight + extraTopDp)
             subcompose(PinnedScaffoldSlot.Backdrop) {
                 Box(
                     modifier = Modifier
@@ -141,7 +149,7 @@ fun PinnedHeaderScaffold(
         layout(layoutWidth, layoutHeight) {
             contentPlaceables.forEach { it.placeRelative(0, 0) }
             backdropPlaceables.forEach { it.placeRelative(0, 0) }
-            pinnedPlaceables.forEach { it.placeRelative(0, pinnedTopPx) }
+            pinnedPlaceables.forEach { it.placeRelative(0, effectivePinnedTopPx) }
             headerPlaceables.forEach { it.placeRelative(0, 0) }
             overlayPlaceables.forEach { it.placeRelative(0, 0) }
         }

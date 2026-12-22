@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -77,6 +78,7 @@ import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibePalette
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.vibeTextStyle
+import com.vibeos.ui.theme.vibeTopExtraInsets
 
 /**
  * Primary VibeOS v5 Settings screens and native utility screens, built strictly
@@ -654,6 +656,7 @@ fun SettingsEraseScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = VibeTheme.dimens.pageMargin)
+                .windowInsetsPadding(vibeTopExtraInsets())
                 .padding(top = VibeTheme.dimens.listTop, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -777,6 +780,7 @@ fun SettingsWifiConnectScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = VibeTheme.dimens.pageMargin)
+                .windowInsetsPadding(vibeTopExtraInsets())
                 .padding(top = VibeTheme.dimens.listTop, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

@@ -11,13 +11,13 @@ import androidx.compose.ui.unit.dp
  * Transitional device-geometry aliases kept strictly for `ui/systemui` (`VibeStatusLine.kt`)
  * pending track `v37-systemui` migration (audit row 11).
  *
- * Runtime UI must read live [rememberStatusBarHeightDp], [rememberTopDisplayCutoutRect], and
- * [rememberDisplayCornerRadiusDp] instead of hardcoded device constants.
+ * Runtime UI must read live [vibeStatusBarWindowInsets], [readTopDisplayCutoutRect], and
+ * [readDisplayCornerRadiusPx] in the layout phase instead of hardcoded device constants.
  */
 @Suppress("DEPRECATION")
 @Deprecated(
-    "Do not read device constants at runtime; use rememberStatusBarHeightDp(), " +
-        "rememberTopDisplayCutoutRect(), and rememberDisplayCornerRadiusDp().",
+    "Do not read device constants at runtime; use vibeStatusBarWindowInsets(), " +
+        "readTopDisplayCutoutRect(), and readDisplayCornerRadiusPx() in the layout phase.",
 )
 object Device {
     val Hole: Dp = 25.33f.dp

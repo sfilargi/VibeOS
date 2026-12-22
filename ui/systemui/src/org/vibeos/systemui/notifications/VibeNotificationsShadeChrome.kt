@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +58,7 @@ import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.vibeTextStyle
+import com.vibeos.ui.theme.vibeTopExtraInsets
 import org.vibeos.systemui.controls.PanelTextAlpha
 import org.vibeos.systemui.controls.VibePanelMedia
 import org.vibeos.systemui.controls.VibePanelStatus
@@ -90,15 +92,15 @@ fun VibeNotificationsShadeHeader(
     VibeTheme {
         val margin = VibeTheme.dimens.pageMargin
         val topOffset = VibeTheme.dimens.headerTop
-        val headerHeight = VibeNotificationsStyle.FLOATING_HEADER_HEIGHT_DP.dp +
-            (topOffset - 40.dp).coerceAtLeast(0.dp)
+        val headerHeight = VibeNotificationsStyle.FLOATING_HEADER_HEIGHT_DP.dp
 
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .height(headerHeight)
+                .semantics { testTag = VibeNotificationsShadeTags.HEADER }
                 .floatingSurface()
-                .semantics { testTag = VibeNotificationsShadeTags.HEADER },
+                .windowInsetsPadding(vibeTopExtraInsets())
+                .height(headerHeight),
         ) {
             CompositionLocalProvider(LocalFloatingOverlay provides false) {
                 Column(

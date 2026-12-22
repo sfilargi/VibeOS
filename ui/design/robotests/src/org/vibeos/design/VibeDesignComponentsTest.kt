@@ -4,9 +4,15 @@
  */
 package com.vibeos.ui.components
 
+import android.graphics.Insets as AndroidInsets
+import android.view.View
+import android.view.WindowInsets as AndroidWindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,6 +26,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -54,6 +61,7 @@ import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.interNormalLineHeightPx
 import com.vibeos.ui.theme.resolveBlinkLineHeight
 import com.vibeos.ui.theme.vibeTextStyle
+import com.vibeos.ui.theme.vibeTopExtraInsets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -361,18 +369,19 @@ class VibeDesignComponentsTest {
     }
 
     @Test
-    fun dimensMoveHeaderBelowATallerStatusBar() {
+    fun topExtraInsetsMoveHeaderBelowATallerStatusBarInLayoutPhase() {
         val base = VibeDimens()
-        // A 47 dp status bar pushes the header row, header and list start down 7 dp.
-        val tallStatusBar = base.belowStatusBar(47.dp)
-        assertEquals(47.dp, tallStatusBar.headerTop)
-        assertEquals(111.dp, tallStatusBar.headerHeight)
-        assertEquals(127.dp, tallStatusBar.listTop)
-        assertEquals(base.headerBottom, tallStatusBar.headerBottom)
-        // A status bar no taller than the mockups' 40 leaves the mockup geometry unchanged.
-        assertEquals(base, base.belowStatusBar(40.dp))
-        assertEquals(base, base.belowStatusBar(24.dp))
-        assertEquals(base, base.belowStatusBar(0.dp))
+        // VibeDimens holds pure mockup constants (no status-bar inset baked in).
+        assertEquals(40.dp, base.headerTop)
+        assertEquals(104.dp, base.headerHeight)
+        assertEquals(120.dp, base.listTop)
+
+        // WindowInsets.exclude yields max(statusBarTop - 40.dp, 0) in layout-phase pixel math.
+        val density = androidx.compose.ui.unit.Density(3f)
+        assertEquals(21, WindowInsets(top = 47.dp).exclude(WindowInsets(top = base.headerTop)).getTop(density))
+        assertEquals(0, WindowInsets(top = 40.dp).exclude(WindowInsets(top = base.headerTop)).getTop(density))
+        assertEquals(0, WindowInsets(top = 24.dp).exclude(WindowInsets(top = base.headerTop)).getTop(density))
+        assertEquals(0, WindowInsets(top = 0.dp).exclude(WindowInsets(top = base.headerTop)).getTop(density))
     }
 
     @Test
@@ -761,10 +770,12 @@ class VibeDesignComponentsTest {
     }
 
     @Test
-    fun pinnedSearchPillPreserves16DpGapBelowTallerStatusBar() {
+    fun pinnedSearchPillPreserves16DpGapBelowTallerStatusBarOnFirstLayoutPass() {
+        var hostView: View? = null
         var densityScale = 0f
         composeRule.setContent {
-            VibeTheme(dimens = VibeDimens().belowStatusBar(47.dp)) {
+            hostView = LocalView.current
+            VibeTheme {
                 densityScale = LocalDensity.current.density
                 PinnedListScreen(
                     header = { halo ->
@@ -792,11 +803,44 @@ class VibeDesignComponentsTest {
         }
         composeRule.waitForIdle()
 
-        val titleRowBottom = composeRule.onNodeWithContentDescription("Home")
-            .fetchSemanticsNode().boundsInRoot.bottom
-        val pillTop = composeRule.onNodeWithContentDescription("Search the store")
-            .fetchSemanticsNode().boundsInRoot.top
-        assertEquals(111f, pillTop / densityScale, 0.5f)
-        assertEquals(16f, (pillTop - titleRowBottom) / densityScale, 0.5f)
+        // Pause the frame clock so no recomposition can run; deliver a 47 dp status bar inset
+        // and perform a synchronous layout pass (matching ViewRootImpl.performTraversals).
+        composeRule.mainClock.autoAdvance = false
+        try {
+            val statusBarTopPx = (47f * densityScale).toInt()
+            composeRule.runOnUiThread {
+                val view = requireNotNull(hostView)
+                val insets = AndroidWindowInsets.Builder()
+                    .setInsets(
+                        AndroidWindowInsets.Type.statusBars(),
+                        AndroidInsets.of(0, statusBarTopPx, 0, 0),
+                    )
+                    .setInsetsIgnoringVisibility(
+                        AndroidWindowInsets.Type.statusBars(),
+                        AndroidInsets.of(0, statusBarTopPx, 0, 0),
+                    )
+                    .setVisible(AndroidWindowInsets.Type.statusBars(), true)
+                    .build()
+                view.dispatchApplyWindowInsets(insets)
+                view.measure(
+                    View.MeasureSpec.makeMeasureSpec(view.width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(view.height, View.MeasureSpec.EXACTLY),
+                )
+                view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+            }
+
+            val homeBounds = composeRule.onNodeWithContentDescription("Home")
+                .fetchSemanticsNode().boundsInRoot
+            val pillTop = composeRule.onNodeWithContentDescription("Search the store")
+                .fetchSemanticsNode().boundsInRoot.top
+            val firstRowTop = composeRule.onNodeWithText("First app")
+                .fetchSemanticsNode().boundsInRoot.top
+            assertEquals(47f, homeBounds.top / densityScale, 0.5f)
+            assertEquals(111f, pillTop / densityScale, 0.5f)
+            assertEquals(16f, (pillTop - homeBounds.bottom) / densityScale, 0.5f)
+            assertEquals(175f, firstRowTop / densityScale, 0.5f)
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
     }
 }

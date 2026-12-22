@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -64,6 +65,7 @@ import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.VibeTextLine
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTopExtraInsets
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import org.vibeos.launcher.LauncherCatalogSpec
@@ -113,6 +115,7 @@ fun RecentsOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .windowInsetsPadding(vibeTopExtraInsets())
                 .padding(top = VibeTheme.dimens.headerHeight, bottom = 120.dp),
             contentAlignment = Alignment.Center,
         ) {

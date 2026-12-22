@@ -33,6 +33,7 @@ else
     "org.vibeos.settings.NativeSystemSettingsRoboTest"
     "org.vibeos.settings.NativeMoreSettingsRoboTest"
     "org.vibeos.settings.SettingsSpeedLoadingRoboTest"
+    "org.vibeos.settings.SettingsFirstFrameInsetsRoboTest"
     "org.vibeos.settings.VibeSettingsV5ScreenshotTest"
   )
 fi

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -82,6 +83,7 @@ import com.vibeos.ui.components.vibeClickable
 import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
+import com.vibeos.ui.theme.vibeTopExtraInsets
 import com.vibeos.ui.components.MessageBubble
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.interNormalLineHeight
@@ -742,6 +744,7 @@ private fun MomHeader(
             .fillMaxWidth()
             .blackHalo(blur = HaloSize.Header.blur, spread = HaloSize.Header.spread)
             .background(VibeTheme.colors.background)
+            .windowInsetsPadding(vibeTopExtraInsets())
             .height(d.headerHeight)
             .padding(start = d.pageMargin, end = d.pageMargin, top = d.headerTop, bottom = d.headerBottom),
         horizontalArrangement = Arrangement.spacedBy(16.dp),

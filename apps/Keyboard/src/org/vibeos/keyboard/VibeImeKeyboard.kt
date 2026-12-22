@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -506,15 +506,21 @@ fun VibeKeyboardTray(
     val colors = VibeTheme.colors
     // Pad by all bottom system bars (navigationBars + IME captionBar) matching CTS MockIme
     // (MockIme.java:1084-1120) and WindowInsets.Type.systemBars(), keeping Grid.KeyboardLow as
-    // the lower bound. System-bar clearance sits outside KeyHitArea so taps on the IME nav bar
-    // never route to keys.
+    // the lower bound. Both modifiers run in the layout phase (WindowInsetsPadding.kt:474-514):
+    // outerBottomModifier applies and consumes systemBars outside KeyHitArea so taps on the IME
+    // nav bar never route to keys, and keyAreaBottomModifier pads only the unconsumed remainder
+    // (max(Grid.KeyboardLow - systemBottom, 0)) inside KeyHitArea.
     val systemBottomInsets = WindowInsets.systemBars.only(WindowInsetsSides.Bottom)
-    val systemBottom = systemBottomInsets.asPaddingValues().calculateBottomPadding()
-    val outerBottom = if (showHomeBar || bottomClearance != null) 0.dp else systemBottom
-    val keyAreaBottom = when {
-        showHomeBar -> 0.dp
-        bottomClearance != null -> bottomClearance
-        else -> (Grid.KeyboardLow - systemBottom).coerceAtLeast(0.dp)
+    val useLiveSystemBottom = !showHomeBar && bottomClearance == null
+    val outerBottomModifier = if (useLiveSystemBottom) {
+        Modifier.windowInsetsPadding(systemBottomInsets)
+    } else {
+        Modifier.consumeWindowInsets(systemBottomInsets)
+    }
+    val keyAreaBottomModifier = when {
+        showHomeBar -> Modifier
+        bottomClearance != null -> Modifier.padding(bottom = bottomClearance)
+        else -> Modifier.windowInsetsPadding(WindowInsets(bottom = Grid.KeyboardLow))
     }
 
     val recentCount = clips.count { !it.pinned }
@@ -650,7 +656,6 @@ fun VibeKeyboardTray(
             .then(if (showHomeBar) Modifier.height(VibeMockupHeight) else Modifier)
             .background(colors.background)
             .topDivider()
-            .consumeWindowInsets(systemBottomInsets)
             .onGloballyPositioned { coords ->
                 trayTopLeftInRoot = coords.positionInRoot()
                 trayWidthPx = coords.size.width.toFloat()
@@ -660,7 +665,8 @@ fun VibeKeyboardTray(
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(top = VibeKeyboardTopPad, bottom = outerBottom),
+                .then(outerBottomModifier)
+                .padding(top = VibeKeyboardTopPad),
         ) {
             // Top strip (44 dp tall): dictionary suggestions while writing a word, clipboard
             // controls when open, or Paste / Cut / Copy / Select all / Clipboard key when idle.
@@ -786,7 +792,8 @@ fun VibeKeyboardTray(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .padding(top = bottomHalfRowGap, bottom = keyAreaBottom),
+                            .padding(top = bottomHalfRowGap)
+                            .then(keyAreaBottomModifier),
                     ) {
                         VibeKeyRow(
                             specs = bottomRowSpecs(),
@@ -808,7 +815,8 @@ fun VibeKeyboardTray(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .padding(top = bottomHalfRowGap, bottom = keyAreaBottom),
+                            .padding(top = bottomHalfRowGap)
+                            .then(keyAreaBottomModifier),
                     ) {
                         Box(Modifier.fillMaxWidth().height(VibeRowsHeight).clipToBounds()) {
                             Column(verticalArrangement = Arrangement.spacedBy(VibeRowGap)) {

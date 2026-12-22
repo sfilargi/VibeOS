@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -77,6 +78,7 @@ import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTopExtraInsets
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -438,7 +440,11 @@ fun WorkspaceHomeScreen(
         ) {
             // No top grabber (owner, 2026-12-19): it sat on the front-camera hole, and pulling
             // down anywhere on Home opens notifications.
-            Spacer(Modifier.height(VibeTheme.dimens.headerHeight - 8.dp))
+            Spacer(
+                Modifier
+                    .windowInsetsPadding(vibeTopExtraInsets())
+                    .height(VibeTheme.dimens.headerHeight - 8.dp),
+            )
 
             HorizontalPager(
                 state = pagerState,
@@ -644,6 +650,7 @@ fun WorkspaceHomeScreen(
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
+                    .windowInsetsPadding(vibeTopExtraInsets())
                     .padding(top = VibeTheme.dimens.headerTop, start = margin, end = margin),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -675,6 +682,7 @@ fun WorkspaceHomeScreen(
                 showUninstall = (drag.item as? WorkspaceItem.App)?.let(canUninstall) == true,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
+                    .windowInsetsPadding(vibeTopExtraInsets())
                     .padding(top = VibeTheme.dimens.headerTop, start = margin, end = margin),
             )
 

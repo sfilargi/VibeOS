@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -87,6 +88,7 @@ import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.vibeTextStyle
+import com.vibeos.ui.theme.vibeTopExtraInsets
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -360,6 +362,7 @@ internal fun ThreadColumn(
             .fillMaxSize()
             .padding(horizontal = d.pageMargin)
             .verticalScroll(scrollState, reverseScrolling = startAtEnd)
+            .windowInsetsPadding(vibeTopExtraInsets())
             .padding(top = d.listTop, bottom = bottomPadding),
     ) {
         items.forEach { item ->

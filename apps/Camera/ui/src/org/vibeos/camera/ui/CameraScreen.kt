@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -50,6 +51,7 @@ import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
+import com.vibeos.ui.theme.vibeTopExtraInsets
 import org.vibeos.camera.core.CameraStorageEstimator
 
 /**
@@ -108,7 +110,9 @@ fun CameraContent(
     val dimens = VibeTheme.dimens
     val type = VibeTheme.type
 
-    // Offset all vertical bands from live status-bar-adapted VibeTheme.dimens.headerTop.
+    // All vertical bands sit relative to mockup headerTop; the inner Box shifts the entire
+    // viewfinder column down by vibeTopExtraInsets() in the layout phase while VibeScreen keeps
+    // its pure black surface full-bleed to the top edge.
     val topBarY = dimens.headerTop
     val finderY = topBarY + 60.dp
     val zoomY = topBarY + 596.dp
@@ -125,6 +129,11 @@ fun CameraContent(
         !state.isRecording
 
     VibeScreen {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(vibeTopExtraInsets()),
+        ) {
         if (state.isRecording) {
             RecordingTopBar(
                 top = topBarY,
@@ -243,6 +252,7 @@ fun CameraContent(
                 state = state,
                 callbacks = callbacks,
             )
+        }
         }
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -78,6 +79,7 @@ import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.vibeTextStyle
+import com.vibeos.ui.theme.vibeTopExtraInsets
 import kotlinx.coroutines.delay
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -458,6 +460,7 @@ fun SetConfirmCredentialScreen(
                 .fillMaxSize()
                 .imePadding()
                 .padding(horizontal = VibeTheme.dimens.pageMargin)
+                .windowInsetsPadding(vibeTopExtraInsets())
                 .padding(top = VibeTheme.dimens.listTop, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -763,6 +766,7 @@ fun SetChoosePinPasswordScreen(
                 .fillMaxSize()
                 .imePadding()
                 .padding(horizontal = VibeTheme.dimens.pageMargin)
+                .windowInsetsPadding(vibeTopExtraInsets())
                 .padding(top = VibeTheme.dimens.listTop, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -925,6 +929,7 @@ fun SetChoosePatternScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = VibeTheme.dimens.pageMargin)
+                .windowInsetsPadding(vibeTopExtraInsets())
                 .padding(top = VibeTheme.dimens.listTop, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1202,6 +1207,7 @@ fun SetFingerprintEnrollScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = VibeTheme.dimens.pageMargin)
+                        .windowInsetsPadding(vibeTopExtraInsets())
                         .padding(top = VibeTheme.dimens.listTop, bottom = 120.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
@@ -1248,6 +1254,7 @@ fun SetFingerprintEnrollScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = VibeTheme.dimens.pageMargin)
+                        .windowInsetsPadding(vibeTopExtraInsets())
                         .padding(top = VibeTheme.dimens.listTop, bottom = 120.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -1324,6 +1331,7 @@ fun SetFingerprintEnrollScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = VibeTheme.dimens.pageMargin)
+                        .windowInsetsPadding(vibeTopExtraInsets())
                         .padding(top = VibeTheme.dimens.listTop, bottom = 120.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -1412,6 +1420,7 @@ fun SetFingerprintEnrollScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = VibeTheme.dimens.pageMargin)
+                        .windowInsetsPadding(vibeTopExtraInsets())
                         .padding(top = VibeTheme.dimens.listTop, bottom = 120.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -1463,6 +1472,7 @@ fun SetFingerprintEnrollScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = VibeTheme.dimens.pageMargin)
+                        .windowInsetsPadding(vibeTopExtraInsets())
                         .padding(top = VibeTheme.dimens.listTop, bottom = 120.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {

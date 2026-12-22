@@ -4,6 +4,7 @@
  */
 package org.vibeos.design
 
+import android.graphics.Rect
 import android.view.RoundedCorner
 import android.view.View
 import androidx.compose.foundation.background
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,23 +28,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -53,7 +56,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 
 /**
@@ -77,6 +79,10 @@ data class StatusLineState(
  * Production screen frame: full-bleed [Vibe.Paper] surface, live [WindowInsets.statusBarsIgnoringVisibility]
  * and [WindowInsets.displayCutout] safety, 24 dp margins, optional [StatusLine] in the top band,
  * content column, and bottom clearance (>= 34 dp / navigation inset).
+ *
+ * All inset geometry is applied in the layout phase via [Modifier.windowInsetsPadding],
+ * [Modifier.windowInsetsTopHeight], and [Modifier.windowInsetsBottomHeight] so frame 1 is
+ * positioned accurately after `ViewRootImpl.dispatchApplyInsets` without waiting for recomposition.
  */
 @Suppress("DEPRECATION")
 @Deprecated("Replaced by com.vibeos.ui.components.VibeScreen / ListScreen")
@@ -94,28 +100,25 @@ fun VibeLegacyScreen(
     statusTextShadow: Shadow? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val density = LocalDensity.current
-    val layoutDirection = LocalLayoutDirection.current
-    val cutout = WindowInsets.displayCutout
-    val statusTopDp = with(density) { WindowInsets.statusBarsIgnoringVisibility.getTop(density).toDp() }
-    val cutoutTopDp = with(density) { cutout.getTop(density).toDp() }
-    val navBottomDp = with(density) { WindowInsets.navigationBarsIgnoringVisibility.getBottom(density).toDp() }
-    val cutoutLeftDp = with(density) { cutout.getLeft(density, layoutDirection).toDp() }
-    val cutoutRightDp = with(density) { cutout.getRight(density, layoutDirection).toDp() }
-
-    val liveTopInsetDp = max(statusTopDp, cutoutTopDp)
-    val topBandHeight = if (liveTopInsetDp > 0.dp) liveTopInsetDp + Grid.HeaderTopGap else Grid.Top
-    val startPadding = max(Grid.Margin, cutoutLeftDp)
-    val endPadding = max(Grid.Margin, cutoutRightDp)
-    val bottomClearance = if (includeBottomClearance) max(Grid.Bottom, navBottomDp) else 0.dp
+    val topBandInsets = WindowInsets.statusBarsIgnoringVisibility
+        .union(WindowInsets.displayCutout)
+        .only(WindowInsetsSides.Top)
+        .add(WindowInsets(top = Grid.HeaderTopGap))
+        .union(WindowInsets(top = Grid.Top))
+    val horizontalInsets = WindowInsets.displayCutout
+        .only(WindowInsetsSides.Horizontal)
+        .union(WindowInsets(left = Grid.Margin, right = Grid.Margin))
+    val bottomInsets = WindowInsets.navigationBarsIgnoringVisibility
+        .only(WindowInsetsSides.Bottom)
+        .union(WindowInsets(bottom = Grid.Bottom))
 
     Column(
         modifier
             .fillMaxSize()
             .then(if (background != Color.Transparent) Modifier.background(background) else Modifier)
-            .padding(start = startPadding, end = endPadding),
+            .windowInsetsPadding(horizontalInsets),
     ) {
-        Box(Modifier.fillMaxWidth().height(topBandHeight)) {
+        Box(Modifier.fillMaxWidth().windowInsetsTopHeight(topBandInsets)) {
             if (status != null) {
                 StatusLine(
                     state = status,
@@ -128,133 +131,65 @@ fun VibeLegacyScreen(
             }
         }
         content()
-        if (bottomClearance > 0.dp) {
-            Spacer(Modifier.height(bottomClearance))
+        if (includeBottomClearance) {
+            Spacer(Modifier.windowInsetsBottomHeight(bottomInsets))
         }
     }
 }
 
 /**
- * Live status bar / top display cutout height in dp from AOSP
- * [WindowInsets.statusBarsIgnoringVisibility] and [WindowInsets.displayCutout].
+ * Live status bar / top display cutout height as a [WindowInsets] value whose pixels are read
+ * only in the layout phase (e.g. [Modifier.windowInsetsTopHeight], [Modifier.windowInsetsPadding],
+ * or [WindowInsets.getTop] inside a measure block), never in composition.
  *
- * When a headless host test has not dispatched window insets (both are 0), falls back to the
+ * When a headless host test has not dispatched window insets (both are 0), unions with the
  * platform `android:dimen/status_bar_height` resource
  * (`frameworks/base/core/res/res/values/dimens.xml:44`, default 24 dp or the active device overlay).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun rememberStatusBarHeightDp(): Dp {
-    val density = LocalDensity.current
-    val statusTopPx = WindowInsets.statusBarsIgnoringVisibility.getTop(density)
-    val cutoutTopPx = WindowInsets.displayCutout.getTop(density)
-    val insetPx = maxOf(statusTopPx, cutoutTopPx)
-    if (insetPx > 0) {
-        return with(density) { insetPx.toDp() }
-    }
+fun vibeStatusBarWindowInsets(): WindowInsets {
     val resources = LocalContext.current.resources
-    val resId = remember(resources) {
-        resources.getIdentifier("status_bar_height", "dimen", "android")
+    val fallbackPx = remember(resources) {
+        val resId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        if (resId != 0) resources.getDimensionPixelSize(resId) else 0
     }
-    val resPx = if (resId != 0) resources.getDimensionPixelSize(resId) else 0
-    return with(density) { resPx.toDp() }
+    val liveTop = WindowInsets.statusBarsIgnoringVisibility
+        .union(WindowInsets.displayCutout)
+        .only(WindowInsetsSides.Top)
+    val fallback = remember(fallbackPx) { WindowInsets(top = fallbackPx) }
+    return remember(liveTop, fallback) { liveTop.union(fallback) }
 }
 
 /**
- * Reactively observes the live physical display corner radius in dp from AOSP
+ * Reads the live physical display corner radius in pixels from AOSP
  * [android.view.WindowInsets.getRoundedCorner] / [android.view.Display.getRoundedCorner]
  * (`frameworks/base/core/java/android/view/RoundedCorner.java:48,93,136`,
  * `frameworks/base/core/java/android/view/WindowInsets.java:648`).
  *
- * Returns `0.dp` on displays without rounded corners or when window insets are not attached.
+ * Call ONLY in the layout/measure/draw phase (after `ViewRootImpl.dispatchApplyInsets`),
+ * alongside a measure-phase read of [WindowInsets.displayCutout] or
+ * [WindowInsets.statusBarsIgnoringVisibility] so inset updates trigger relayout.
  */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun rememberDisplayCornerRadiusDp(
+fun readDisplayCornerRadiusPx(
+    view: View,
     position: Int = RoundedCorner.POSITION_TOP_LEFT,
-): Dp {
-    val view = LocalView.current
-    val density = LocalDensity.current
-    val statusTop = WindowInsets.statusBarsIgnoringVisibility.getTop(density)
-    val cutoutTop = WindowInsets.displayCutout.getTop(density)
-
-    fun readRadiusPx(): Int =
-        view.rootWindowInsets?.getRoundedCorner(position)?.radius
-            ?: view.display?.getRoundedCorner(position)?.radius
-            ?: 0
-
-    var radiusPx by remember(view, position) { mutableStateOf(readRadiusPx()) }
-
-    DisposableEffect(view, position, statusTop, cutoutTop) {
-        fun refresh() {
-            radiusPx = readRadiusPx()
-        }
-        refresh()
-        val attachListener = object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) = refresh()
-            override fun onViewDetachedFromWindow(v: View) = Unit
-        }
-        val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            refresh()
-        }
-        view.addOnAttachStateChangeListener(attachListener)
-        view.addOnLayoutChangeListener(layoutListener)
-        onDispose {
-            view.removeOnAttachStateChangeListener(attachListener)
-            view.removeOnLayoutChangeListener(layoutListener)
-        }
-    }
-    return with(density) { radiusPx.toDp() }
-}
+): Int =
+    view.rootWindowInsets?.getRoundedCorner(position)?.radius
+        ?: view.display?.getRoundedCorner(position)?.radius
+        ?: 0
 
 /**
- * Reactively observes the current view's top display cutout bounding rect across attach,
- * window-insets dispatch, rotation, and layout changes without clobbering Compose's internal
- * `OnApplyWindowInsetsListener`.
+ * Reads the current view's top display cutout bounding rect from AOSP
+ * [android.view.DisplayCutout.getBoundingRectTop].
+ *
+ * Call ONLY in the layout/measure/draw phase (after `ViewRootImpl.dispatchApplyInsets`),
+ * alongside a measure-phase read of [WindowInsets.displayCutout] so inset updates and rotation
+ * trigger relayout on the same traversal without waiting for recomposition.
  */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun rememberTopDisplayCutoutRect(): android.graphics.Rect? {
-    val view = LocalView.current
-    val density = LocalDensity.current
-    val layoutDirection = LocalLayoutDirection.current
-    val cutout = WindowInsets.displayCutout
-    val insetTop = cutout.getTop(density)
-    val insetLeft = cutout.getLeft(density, layoutDirection)
-    val insetRight = cutout.getRight(density, layoutDirection)
-
-    var topRect by remember(view) {
-        mutableStateOf(
-            view.rootWindowInsets?.displayCutout?.boundingRectTop
-                ?.takeIf { !it.isEmpty }
-                ?.let { android.graphics.Rect(it) },
-        )
-    }
-
-    DisposableEffect(view, insetTop, insetLeft, insetRight) {
-        fun refresh() {
-            val rect = view.rootWindowInsets?.displayCutout?.boundingRectTop
-            topRect = if (rect != null && !rect.isEmpty) android.graphics.Rect(rect) else null
-        }
-        refresh()
-        val attachListener = object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) {
-                refresh()
-            }
-
-            override fun onViewDetachedFromWindow(v: View) = Unit
-        }
-        val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            refresh()
-        }
-        view.addOnAttachStateChangeListener(attachListener)
-        view.addOnLayoutChangeListener(layoutListener)
-        onDispose {
-            view.removeOnAttachStateChangeListener(attachListener)
-            view.removeOnLayoutChangeListener(layoutListener)
-        }
-    }
-    return topRect
+fun readTopDisplayCutoutRect(view: View): Rect? {
+    val rect = view.rootWindowInsets?.displayCutout?.boundingRectTop
+    return if (rect != null && !rect.isEmpty) Rect(rect) else null
 }
 
 /**
@@ -270,7 +205,7 @@ fun rememberTopDisplayCutoutRect(): android.graphics.Rect? {
 fun StatusLine(
     state: StatusLineState,
     modifier: Modifier = Modifier,
-    bandHeight: Dp = rememberStatusBarHeightDp(),
+    bandHeight: Dp = Dp.Unspecified,
     cutoutWidthDp: Dp? = null,
     onStatusClick: (() -> Unit)? = null,
     onCallClick: (() -> Unit)? = null,
@@ -279,13 +214,9 @@ fun StatusLine(
     textShadow: Shadow? = null,
 ) {
     val density = LocalDensity.current
-    val liveCutoutRect = if (cutoutWidthDp == null) rememberTopDisplayCutoutRect() else null
-    val gap = when {
-        cutoutWidthDp != null -> if (cutoutWidthDp > 0.dp) cutoutWidthDp + Grid.CutoutClearance * 2 else 0.dp
-        liveCutoutRect != null && !liveCutoutRect.isEmpty ->
-            with(density) { liveCutoutRect.width().toDp() + Grid.CutoutClearance * 2 }
-        else -> 0.dp
-    }
+    val view = LocalView.current
+    val statusBarInsets = vibeStatusBarWindowInsets()
+    val displayCutoutInsets = WindowInsets.displayCutout
 
     val connection = StatusLineSpec.connectionNotice(state.flightMode, state.online)
     val right = StatusLineSpec.rightNotice(
@@ -307,135 +238,165 @@ fun StatusLine(
         Modifier
     }
 
+    val heightModifier = if (bandHeight == Dp.Unspecified) {
+        Modifier.windowInsetsTopHeight(statusBarInsets)
+    } else {
+        Modifier.height(bandHeight)
+    }
+
     // When a clickable "Return to call" target sits on the right, keep click +
     // mergeDescendants on the left status container only so TalkBack can focus
     // and activate "Return to call" independently instead of absorbing it.
     val rowModifier = if (hasCallTarget) {
         modifier
             .fillMaxWidth()
-            .height(bandHeight)
+            .then(heightModifier)
     } else {
         modifier
             .fillMaxWidth()
-            .height(bandHeight)
+            .then(heightModifier)
             .then(clickModifier)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
     }
 
-    Row(
-        rowModifier,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val leftModifier = if (hasCallTarget) {
-            Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .then(clickModifier)
-                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
-        } else {
-            Modifier.weight(1f)
+    val measurer = rememberTextMeasurer()
+
+    SubcomposeLayout(rowModifier) { constraints ->
+        // Subscribe this measure pass to live displayCutout changes so rotation / first-frame
+        // dispatchApplyInsets re-measure synchronously before draw.
+        displayCutoutInsets.getTop(this)
+        displayCutoutInsets.getLeft(this, layoutDirection)
+        displayCutoutInsets.getRight(this, layoutDirection)
+        val liveCutoutRect = if (cutoutWidthDp == null) readTopDisplayCutoutRect(view) else null
+        val gap = when {
+            cutoutWidthDp != null -> if (cutoutWidthDp > 0.dp) cutoutWidthDp + Grid.CutoutClearance * 2 else 0.dp
+            liveCutoutRect != null && !liveCutoutRect.isEmpty ->
+                liveCutoutRect.width().toDp() + Grid.CutoutClearance * 2
+            else -> 0.dp
         }
-        BoxWithConstraints(leftModifier, contentAlignment = Alignment.CenterStart) {
-            val measurer = rememberTextMeasurer()
-            fun measurePx(text: String, weight: FontWeight = FontWeight.Normal): Int =
-                measurer.measure(
-                    text = text,
-                    style = TextStyle(fontSize = 14.sp, fontWeight = weight, fontFeatureSettings = "tnum"),
-                    maxLines = 1,
-                    density = density,
-                ).size.width
 
-            val showTime = !state.time.isNullOrEmpty()
-            val spacingPx = with(density) { 10.dp.roundToPx() }
-            val timeWidth = if (showTime) measurePx(state.time!!, FontWeight.Medium) + spacingPx else 0
-            val remainingPx = (constraints.maxWidth - timeWidth).coerceAtLeast(0)
-            val timeFits = connection == null || remainingPx >= measurePx(connection.text)
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (showTime && timeFits) {
-                    Label(
-                        text = state.time!!,
-                        size = 14.sp,
-                        color = textColor,
-                        weight = FontWeight.Medium,
-                        tabular = true,
-                        maxLines = 1,
-                        shadow = textShadow,
-                    )
-                    Spacer(Modifier.width(10.dp))
+        val placeables = subcompose("status_line_row") {
+            Row(
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val leftModifier = if (hasCallTarget) {
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .then(clickModifier)
+                        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                } else {
+                    Modifier.weight(1f)
                 }
-                when {
-                    connection != null -> Label(
-                        text = connection.text,
-                        size = 14.sp,
-                        color = if (connection.colorArgb == VibeSpec.QUIET_INK) quietColor else Color(connection.colorArgb),
-                        maxLines = 1,
-                        ellipsis = true,
-                        shadow = textShadow,
-                    )
-                    showTime -> {
-                        val candidates = if (state.shortDateCandidates.isNotEmpty()) {
-                            state.shortDateCandidates
-                        } else {
-                            listOfNotNull(state.date)
-                        }
-                        val fittingDate = candidates.firstOrNull { measurePx(it) <= remainingPx }
-                        if (fittingDate != null) {
+                BoxWithConstraints(leftModifier, contentAlignment = Alignment.CenterStart) {
+                    fun measurePx(text: String, weight: FontWeight = FontWeight.Normal): Int =
+                        measurer.measure(
+                            text = text,
+                            style = TextStyle(fontSize = 14.sp, fontWeight = weight, fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            density = density,
+                        ).size.width
+
+                    val showTime = !state.time.isNullOrEmpty()
+                    val spacingPx = with(density) { 10.dp.roundToPx() }
+                    val timeWidth = if (showTime) measurePx(state.time!!, FontWeight.Medium) + spacingPx else 0
+                    val remainingPx = (this.constraints.maxWidth - timeWidth).coerceAtLeast(0)
+                    val timeFits = connection == null || remainingPx >= measurePx(connection.text)
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (showTime && timeFits) {
                             Label(
-                                text = fittingDate,
+                                text = state.time!!,
                                 size = 14.sp,
-                                color = quietColor,
+                                color = textColor,
+                                weight = FontWeight.Medium,
                                 tabular = true,
                                 maxLines = 1,
                                 shadow = textShadow,
+                            )
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        when {
+                            connection != null -> Label(
+                                text = connection.text,
+                                size = 14.sp,
+                                color = if (connection.colorArgb == VibeSpec.QUIET_INK) quietColor else Color(connection.colorArgb),
+                                maxLines = 1,
+                                ellipsis = true,
+                                shadow = textShadow,
+                            )
+                            showTime -> {
+                                val candidates = if (state.shortDateCandidates.isNotEmpty()) {
+                                    state.shortDateCandidates
+                                } else {
+                                    listOfNotNull(state.date)
+                                }
+                                val fittingDate = candidates.firstOrNull { measurePx(it) <= remainingPx }
+                                if (fittingDate != null) {
+                                    Label(
+                                        text = fittingDate,
+                                        size = 14.sp,
+                                        color = quietColor,
+                                        tabular = true,
+                                        maxLines = 1,
+                                        shadow = textShadow,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.width(gap))
+                Row(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (right != null) {
+                        if (hasCallTarget) {
+                            Box(
+                                Modifier
+                                    .fillMaxHeight()
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        role = Role.Button,
+                                        onClickLabel = "Return to call",
+                                    ) { onCallClick!!() }
+                                    .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                                contentAlignment = Alignment.CenterEnd,
+                            ) {
+                                Label(
+                                    text = right.text,
+                                    size = 14.sp,
+                                    weight = if (right.mediumWeight) FontWeight.Medium else FontWeight.Normal,
+                                    color = Color(right.colorArgb),
+                                    tabular = true,
+                                    maxLines = 1,
+                                    ellipsis = true,
+                                )
+                            }
+                        } else {
+                            Label(
+                                text = right.text,
+                                size = 14.sp,
+                                weight = if (right.mediumWeight) FontWeight.Medium else FontWeight.Normal,
+                                color = Color(right.colorArgb),
+                                tabular = true,
+                                maxLines = 1,
+                                ellipsis = true,
                             )
                         }
                     }
                 }
             }
-        }
-        Spacer(Modifier.width(gap))
-        Row(
-            Modifier.weight(1f).fillMaxHeight(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (right != null) {
-                if (hasCallTarget) {
-                    Box(
-                        Modifier
-                            .fillMaxHeight()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                role = Role.Button,
-                                onClickLabel = "Return to call",
-                            ) { onCallClick!!() }
-                            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                        contentAlignment = Alignment.CenterEnd,
-                    ) {
-                        Label(
-                            text = right.text,
-                            size = 14.sp,
-                            weight = if (right.mediumWeight) FontWeight.Medium else FontWeight.Normal,
-                            color = Color(right.colorArgb),
-                            tabular = true,
-                            maxLines = 1,
-                            ellipsis = true,
-                        )
-                    }
-                } else {
-                    Label(
-                        text = right.text,
-                        size = 14.sp,
-                        weight = if (right.mediumWeight) FontWeight.Medium else FontWeight.Normal,
-                        color = Color(right.colorArgb),
-                        tabular = true,
-                        maxLines = 1,
-                        ellipsis = true,
-                    )
-                }
-            }
+        }.map { it.measure(constraints) }
+
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else (placeables.maxOfOrNull { it.width } ?: 0)
+        val height = if (constraints.hasBoundedHeight) constraints.maxHeight else (placeables.maxOfOrNull { it.height } ?: 0)
+        layout(width, height) {
+            placeables.forEach { it.placeRelative(0, 0) }
         }
     }
 }

@@ -12,12 +12,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,14 +35,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.LevelSlider
@@ -229,11 +232,15 @@ fun VibeVolumeDialogOverlay(
     accessibilityActive: Boolean = false,
     autoDismissEnabled: Boolean = true,
 ) {
-    val density = LocalDensity.current
-    val statusTopDp = with(density) { WindowInsets.statusBarsIgnoringVisibility.getTop(density).toDp() }
-    val navBottomDp = with(density) { WindowInsets.navigationBarsIgnoringVisibility.getBottom(density).toDp() }
-    val topClearance = max(Grid.Top, statusTopDp) + 8.dp
-    val bottomClearance = max(Grid.Bottom, navBottomDp) + 8.dp
+    val overlayInsets = when (position) {
+        VolumeSheetPosition.Top -> WindowInsets.statusBarsIgnoringVisibility
+            .union(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Top)
+            .union(WindowInsets(top = Grid.Top))
+        VolumeSheetPosition.Bottom -> WindowInsets.navigationBarsIgnoringVisibility
+            .only(WindowInsetsSides.Bottom)
+            .union(WindowInsets(bottom = Grid.Bottom))
+    }
 
     val alignment = when (position) {
         VolumeSheetPosition.Top -> Alignment.TopCenter
@@ -243,9 +250,10 @@ fun VibeVolumeDialogOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .windowInsetsPadding(overlayInsets)
             .padding(
-                top = if (position == VolumeSheetPosition.Top) topClearance else 0.dp,
-                bottom = if (position == VolumeSheetPosition.Bottom) bottomClearance else 0.dp,
+                top = if (position == VolumeSheetPosition.Top) 8.dp else 0.dp,
+                bottom = if (position == VolumeSheetPosition.Bottom) 8.dp else 0.dp,
             )
             .semantics { testTag = VibeVolumeTags.OVERLAY },
         contentAlignment = alignment,
