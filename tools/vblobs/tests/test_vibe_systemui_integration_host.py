@@ -284,7 +284,11 @@ class VibeSystemUiIntegrationHostTests(unittest.TestCase):
 
         lockscreen = (VIBE_SYSUI_HOSTS / "VibeLockscreenHost.kt").read_text(encoding="utf-8")
         # DECISION-8: armed single 8 dp unlit ink ring while listening and bouncer is closed.
-        self.assertIn("deviceEntryUdfpsInteractor.isListeningForUdfps", lockscreen)
+        # Listening follows AOSP's lock icon (DeviceEntryIconViewModel.iconType == FINGERPRINT),
+        # not the raw interactor, so the ring never flashes during the unlock transition (0186).
+        self.assertIn("deviceEntryIconViewModel.get().iconType", lockscreen)
+        self.assertIn("iconType == DeviceEntryIconView.IconType.FINGERPRINT", lockscreen)
+        self.assertNotIn("deviceEntryUdfpsInteractor.isListeningForUdfps", lockscreen)
         self.assertIn("Overlays.Bouncer in sceneInteractor.get().currentOverlaysAsState", lockscreen)
         self.assertIn("UdfpsLockState.Armed(", lockscreen)
         self.assertIn("UdfpsLockState.NotArmed", lockscreen)
