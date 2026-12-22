@@ -9,6 +9,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -396,6 +398,17 @@ class NativeMoreSettingsRoboTest {
         screenshotRule.composeRule.onNodeWithText("Reset").performClick()
         assertTrue(resetBtWifiDone)
         assertTrue(bridge.resetBtWifiCalled)
+    }
+
+    @Test
+    fun searchScreenFocusesItsSearchFieldWhenItOpens() {
+        // Owner 2026-12-21: the field was not focused, so a second tap was needed for the
+        // keyboard. AOSP Spa SearchScaffold requests focus once the page is resumed.
+        screenshotRule.composeRule.setContent {
+            VibeTheme { SettingsSearchScreen(showHardware = true) }
+        }
+        screenshotRule.composeRule.waitForIdle()
+        screenshotRule.composeRule.onNode(hasSetTextAction()).assertIsFocused()
     }
 
     @Test

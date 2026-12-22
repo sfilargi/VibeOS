@@ -24,6 +24,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -887,6 +894,19 @@ fun SettingsSearchScreen(
     scrollState: ScrollState = rememberScrollState(),
 ) {
     val queryState = rememberTextFieldState()
+    // The search field takes focus (and so the keyboard) when the screen opens, once, while
+    // the activity is resumed: AOSP SettingsLib Spa SearchScaffold.SearchBox (focusRequester,
+    // shouldRequestFocus = !hasFocused, LaunchedEffect on isResumed).
+    val searchFocus = remember { FocusRequester() }
+    var hasFocused by rememberSaveable { mutableStateOf(false) }
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val isResumed = lifecycleState == Lifecycle.State.RESUMED
+    LaunchedEffect(searchFocus, isResumed, hasFocused) {
+        if (isResumed && !hasFocused) {
+            searchFocus.requestFocus()
+            hasFocused = true
+        }
+    }
     val allTargets = remember(showHardware, showDeveloperOptions, showSandboxedGooglePlay) {
         buildList {
             add(Triple("Network and internet", "Wi-Fi, mobile, airplane mode, DNS", SettingsRoute.Network))
@@ -986,6 +1006,7 @@ fun SettingsSearchScreen(
                 placeholder = "Search settings",
                 floating = LocalFloatingOverlay.current,
                 contentDescription = "Search settings",
+                fieldModifier = Modifier.focusRequester(searchFocus),
             )
         },
         pinnedBottomGap = 12.dp,

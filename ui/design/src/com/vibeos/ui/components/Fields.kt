@@ -194,6 +194,8 @@ fun FloatingSearchField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onKeyboardAction: KeyboardActionHandler? = null,
     contentDescription: String = placeholder,
+    /** Applied to the text field itself, e.g. `Modifier.focusRequester(...)`. */
+    fieldModifier: Modifier = Modifier,
 ) {
     FloatingSearchPill(
         modifier = modifier,
@@ -214,7 +216,8 @@ fun FloatingSearchField(
             placeholder = placeholder,
             modifier = Modifier
                 .weight(1f)
-                .height(height - 8.dp),
+                .height(height - 8.dp)
+                .then(fieldModifier),
             keyboardOptions = keyboardOptions,
             onKeyboardAction = onKeyboardAction,
             contentDescription = contentDescription,
