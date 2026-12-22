@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!--
+    VibeOS v5 notification leading icon badge (PanelShade.dc.html):
+    40 dp hollow circle with 1.5 dp cream (#F4ECDB) outline and transparent interior.
+    Combined with notification_icon_circle_padding = 11 dp -> 18 dp cream small icon inside.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="@android:color/transparent" />
+    <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
+</shape>

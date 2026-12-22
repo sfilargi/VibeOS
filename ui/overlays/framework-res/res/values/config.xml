@@ -37,4 +37,8 @@
 
     <!-- Enable VibeOS v5 notification palette, opacity hierarchy, and outlined badges. -->
     <bool name="config_vibeNotificationStyle">true</bool>
+
+    <!-- Owner decision (DECISION-1=A): always show monochrome small icon inside the 40 dp
+         outlined cream circle rather than full-color third-party launcher icons. -->
+    <bool name="config_useAppIconInNotifications">false</bool>
 </resources>

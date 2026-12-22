@@ -1,0 +1,105 @@
+From f94dfa7620414966b9606093ce2acfbc53451d16 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 18:23:02 -0800
+Subject: [PATCH] Notification: support outlined small-icon badges and
+ config_useAppIconInNotifications
+
+When com.android.internal.R.bool.config_vibeNotificationStyle is enabled,
+CachingIconView keeps the hollow outlined notification_icon_circle ring
+untinted and tints only the monochrome foreground small icon (SRC_IN) instead
+of filling the circle and inverting the icon.
+
+Add com.android.internal.R.bool.config_useAppIconInNotifications (default true
+in AOSP, overlaid false in VibeOSFrameworkRes) and check it in
+NotificationIconStyleProviderBase.shouldShowAppIcon() so all apps render their
+monochrome small icon inside the v5 40 dp outlined badge rather than
+full-colour launcher icons.
+
+Change-Id: I773ca42852872f72463bf4a886981233dbe3c07b
+---
+ .../android/internal/widget/CachingIconView.java  | 15 ++++++++++++---
+ core/res/res/values/config.xml                    |  3 +++
+ core/res/res/values/symbols.xml                   |  3 +++
+ .../src/main/NotificationIconStyleProviderImpl.kt |  7 +++++++
+ 4 files changed, 25 insertions(+), 3 deletions(-)
+
+diff --git a/core/java/com/android/internal/widget/CachingIconView.java b/core/java/com/android/internal/widget/CachingIconView.java
+index 3c3221b172f9..8a5baf35d369 100644
+--- a/core/java/com/android/internal/widget/CachingIconView.java
++++ b/core/java/com/android/internal/widget/CachingIconView.java
+@@ -345,6 +345,14 @@ public class CachingIconView extends ImageView {
+             if (hasColor && icon != null) {
+                 icon.mutate().setColorFilter(color, PorterDuff.Mode.SRC_ATOP);
+             }
++        } else if (mContext.getResources().getBoolean(
++                com.android.internal.R.bool.config_vibeNotificationStyle)) {
++            // VibeOS v5 outlined icon badge: notification_icon_circle is a hollow 1.5 dp cream
++            // ring on black, so keep the ring untouched and tint only the monochrome glyph.
++            background.mutate().clearColorFilter();
++            if (hasColor && icon != null) {
++                icon.mutate().setColorFilter(color, PorterDuff.Mode.SRC_IN);
++            }
+         } else {
+             // When there is a background drawable, color it with the foreground color and
+             // colorize the icon itself with the background color, creating an inverted effect.
+@@ -364,9 +372,10 @@ public class CachingIconView extends ImageView {
+      * If this icon has no original color, this has no effect.
+      */
+     public void setGrayedOut(boolean grayedOut) {
+-        // If there is a background drawable, then it has the foreground color and the image
+-        // drawable has the background color, creating an inverted efffect.
+-        Drawable drawable = getBackground();
++        // If this is an outlined badge (VibeOS v5) or has no background, tint the foreground icon.
++        boolean outlined = mContext.getResources().getBoolean(
++                com.android.internal.R.bool.config_vibeNotificationStyle);
++        Drawable drawable = outlined ? getDrawable() : getBackground();
+         if (drawable == null) {
+             drawable = getDrawable();
+         }
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 02a42ae89d1a..5d1a0cb6d754 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -8643,5 +8643,8 @@
+ 
+     <!-- Whether to apply VibeOS v5 notification palette, opacity hierarchy, and outlined badges. -->
+     <bool name="config_vibeNotificationStyle">false</bool>
++
++    <!-- Whether notifications may replace the monochrome small icon with the app launcher icon. -->
++    <bool name="config_useAppIconInNotifications">true</bool>
+ </resources>
+ 
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index e412b28bbb31..ffe8366173a9 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -6936,5 +6936,8 @@
+ 
+   <!-- Whether to apply VibeOS v5 notification palette, opacity hierarchy, and outlined badges. -->
+   <java-symbol type="bool" name="config_vibeNotificationStyle" />
++
++  <!-- Whether notifications may replace the monochrome small icon with the app launcher icon. -->
++  <java-symbol type="bool" name="config_useAppIconInNotifications" />
+ </resources>
+ 
+diff --git a/packages/SystemUI/pods/notifications/content/icon/src/main/NotificationIconStyleProviderImpl.kt b/packages/SystemUI/pods/notifications/content/icon/src/main/NotificationIconStyleProviderImpl.kt
+index 733a3c46ddc4..e6c33c668b19 100644
+--- a/packages/SystemUI/pods/notifications/content/icon/src/main/NotificationIconStyleProviderImpl.kt
++++ b/packages/SystemUI/pods/notifications/content/icon/src/main/NotificationIconStyleProviderImpl.kt
+@@ -37,6 +37,13 @@ import javax.inject.Inject
+  */
+ abstract class NotificationIconStyleProviderBase : NotificationIconStyleProvider {
+     override fun shouldShowAppIcon(notification: StatusBarNotification, context: Context): Boolean {
++        if (
++            !context.resources.getBoolean(
++                com.android.internal.R.bool.config_useAppIconInNotifications
++            )
++        ) {
++            return false
++        }
+         return !prefersSmallIcon(notification.notification) &&
+             packageHasAppIcon(notification, context)
+     }
+-- 
+2.47.3
+

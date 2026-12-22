@@ -1,0 +1,33 @@
+From 7074832249808018bb7c60be560d14dd076f59f5 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 18:23:02 -0800
+Subject: [PATCH] MissedCallNotifier: pass resolved color int to
+ Notification.Builder.setColor
+
+MissedCallNotifierImpl.java:422 passed TelecomResourceId.getIdentifier(...)
+directly to Notification.Builder.setColor(), supplying a resource ID
+(0x7f0600xx, near-black) instead of the resolved ARGB color. Resolve the
+color with TelecomResourceId.getColor(), matching IncomingCallNotifier and
+line 406 of MissedCallNotifierImpl.
+
+Change-Id: I7eb7e23fdffc40b453ce04e44cac2b2ab40a523e
+---
+ src/com/android/server/telecom/ui/MissedCallNotifierImpl.java | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/com/android/server/telecom/ui/MissedCallNotifierImpl.java b/src/com/android/server/telecom/ui/MissedCallNotifierImpl.java
+index 7ec6d7d26..b107032f6 100644
+--- a/src/com/android/server/telecom/ui/MissedCallNotifierImpl.java
++++ b/src/com/android/server/telecom/ui/MissedCallNotifierImpl.java
+@@ -419,7 +419,7 @@ public class MissedCallNotifierImpl extends CallsManagerListenerBase implements
+         // Create the notification suitable for display when sensitive information is showing.
+         Notification.Builder builder = mNotificationBuilderFactory.getBuilder(contextForUser);
+         builder.setSmallIcon(android.R.drawable.stat_notify_missed_call)
+-                .setColor(TelecomResourceId.getIdentifier(mContext, "theme_color", "color"))
++                .setColor(TelecomResourceId.getColor(mContext, "theme_color"))
+                 .setWhen(callInfo.getCreationTimeMillis())
+                 .setShowWhen(true)
+                 .setContentTitle(titleText)
+-- 
+2.47.3
+
