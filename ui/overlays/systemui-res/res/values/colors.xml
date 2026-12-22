@@ -26,6 +26,7 @@
     <color name="notification_guts_priority_button_content_color">#B3F4ECDB</color>
     <color name="notification_guts_priority_button_bg_fill_color_selected">#FF22211F</color>
     <color name="notification_guts_priority_button_bg_stroke_color">#59F4ECDB</color>
+    <color name="notification_section_header_label_color">#B3F4ECDB</color>
     <color name="notification_section_clear_all_btn_color">#FFF4ECDB</color>
     <color name="notif_pill_text">#FFF4ECDB</color>
 

@@ -41,11 +41,11 @@ object VibeNotificationsStyle {
     /** Vertical gap between notification cards (`12 dp`). */
     const val CARD_GAP_DP: Float = 12f
 
-    /** Top floating header height in the notifications-only Dual Shade (`156 dp` base + status inset). */
-    const val FLOATING_HEADER_HEIGHT_DP: Float = 156f
+    /** Top floating header height in the notifications-only Dual Shade (`124 dp` base + status inset). */
+    const val FLOATING_HEADER_HEIGHT_DP: Float = 124f
 
     /** Top resting padding of the scrolling notification stack beneath the floating header. */
-    const val STACK_TOP_PADDING_DP: Float = 168f
+    const val STACK_TOP_PADDING_DP: Float = 136f
 
     /** Bottom resting padding of the scrolling stack above the floating Manage / Clear all pills. */
     const val STACK_BOTTOM_PADDING_DP: Float = 120f

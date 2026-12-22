@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!--
+    VibeOS v5 outlined expand/collapse pill (NotifShadeV5.dc.html):
+    pure black interior over a stroke-only colorized layer tinted by NotificationExpandButton
+    (35% cream #59F4ECDB chevron-only, 100% cream #FFF4ECDB with group/unread count).
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <corners android:radius="@*android:dimen/notification_expand_button_pill_height" />
+            <solid android:color="#FF000000" />
+        </shape>
+    </item>
+    <item android:id="@*android:id/expand_button_pill_colorized_layer">
+        <shape>
+            <corners android:radius="@*android:dimen/notification_expand_button_pill_height" />
+            <solid android:color="@android:color/transparent" />
+            <stroke android:width="1.5dp" android:color="@android:color/white" />
+        </shape>
+    </item>
+</layer-list>

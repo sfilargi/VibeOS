@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!--
+    VibeOS v5 SystemUI notification section header typography (DECISION-3=A):
+    drop Widget.DeviceDefault.Button.Borderless horizontal padding/minHeight so
+    Conversations, Notifications, and Silent align flush at 24 dp in 13 sp Inter Light
+    with +0.4 sp tracking and 70% cream (#B3F4ECDB).
+-->
+<resources>
+    <style name="TextAppearance.NotificationSectionHeaderLabel" parent="">
+        <item name="android:textColor">@color/notification_section_header_label_color</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:fontFamily">inter-light</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:lineHeight">18sp</item>
+        <item name="android:letterSpacing">0.03</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:paddingStart">0dp</item>
+        <item name="android:paddingEnd">0dp</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:background">@null</item>
+    </style>
+</resources>

@@ -84,7 +84,6 @@ fun VibeNotificationsShadeHeader(
     dateText: String,
     batteryPercent: Int,
     wifiConnected: Boolean,
-    showSectionLabel: Boolean,
     onClockClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -135,9 +134,6 @@ fun VibeNotificationsShadeHeader(
                             batteryPercent = batteryPercent,
                             wifiConnected = wifiConnected,
                         )
-                    }
-                    if (showSectionLabel) {
-                        SectionLabel("Notifications", top = 16.dp, bottom = 0.dp)
                     }
                 }
             }
@@ -315,6 +311,9 @@ fun VibeThemedNotificationShade(
                 if (items.isEmpty() && media == null) {
                     VibeNotificationsEmptyShade()
                 } else {
+                    if (items.isNotEmpty()) {
+                        SectionLabel("Notifications", top = 0.dp, bottom = 0.dp)
+                    }
                     items.forEach { item ->
                         when (item) {
                             is VibeShadeNotificationItem.Standard -> VibeStandardCard(item)
@@ -330,7 +329,6 @@ fun VibeThemedNotificationShade(
                 dateText = dateText,
                 batteryPercent = batteryPercent,
                 wifiConnected = wifiConnected,
-                showSectionLabel = items.isNotEmpty() || media != null,
                 onClockClick = onClockClick,
                 modifier = Modifier.align(Alignment.TopStart),
             )

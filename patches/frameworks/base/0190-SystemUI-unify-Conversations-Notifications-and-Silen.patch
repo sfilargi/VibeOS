@@ -1,0 +1,172 @@
+From 0cc16d2a2dcb2fb3280f67893c5387817b24dbdc Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 18:27:42 -0800
+Subject: [PATCH] SystemUI: unify Conversations, Notifications, and Silent
+ section headers in NSSL
+
+Remove the static floating Notifications label from VibeNotificationsShadeHost
+and let NSSL SectionHeaderView render Conversations, Notifications, and Silent
+identically via RankingCoordinator and ConversationCoordinator when VibeUiConfig
+is enabled (matching AOSP NodeSpecBuilder header deduplication across priority
+and regular conversation sections).
+
+Strip the 4 dp horizontal padding from status_bar_notification_section_header so
+headers align flush with cards at 24 dp, and pass 70% muted cream (#B3F4ECDB)
+from NotificationStackScrollLayout.updateDecorViews() under VibeUiConfig.
+
+Change-Id: Ic83344a6bf12f9c0639e849f44b08413c0333646
+---
+ .../status_bar_notification_section_header.xml    |  5 +++--
+ .../coordinator/ConversationCoordinator.kt        | 15 ++++++++++++++-
+ .../coordinator/RankingCoordinator.java           | 11 ++++++++++-
+ .../collection/render/SectionHeaderController.kt  |  4 ++++
+ .../stack/NotificationStackScrollLayout.java      |  8 +++++++-
+ .../systemui/vibe/VibeNotificationsShadeHost.kt   |  7 -------
+ 6 files changed, 38 insertions(+), 12 deletions(-)
+
+diff --git a/packages/SystemUI/res/layout/status_bar_notification_section_header.xml b/packages/SystemUI/res/layout/status_bar_notification_section_header.xml
+index 894671d99511..42556d33a419 100644
+--- a/packages/SystemUI/res/layout/status_bar_notification_section_header.xml
++++ b/packages/SystemUI/res/layout/status_bar_notification_section_header.xml
+@@ -19,8 +19,8 @@
+     xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+     android:layout_height="@dimen/notification_section_header_height"
+-    android:paddingStart="4dp"
+-    android:paddingEnd="4dp"
++    android:paddingStart="0dp"
++    android:paddingEnd="0dp"
+     >
+ 
+     <LinearLayout
+@@ -30,6 +30,7 @@
+         android:layout_gravity="bottom"
+         android:gravity="center_vertical"
+         android:orientation="horizontal"
++        android:paddingBottom="8dp"
+         android:forceHasOverlappingRendering="false"
+         android:clipChildren="false"
+         >
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/coordinator/ConversationCoordinator.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/coordinator/ConversationCoordinator.kt
+index b5da5e399474..8b0b21e8fbb0 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/coordinator/ConversationCoordinator.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/coordinator/ConversationCoordinator.kt
+@@ -95,6 +95,9 @@ constructor(
+                 }
+                 return getPeopleType(entry) == TYPE_IMPORTANT_PERSON
+             }
++
++            override fun getHeaderNodeController(): NodeController? =
++                conversationHeaderNodeController
+         }
+ 
+     // TODO(b/330193582): Rename to just "People"
+@@ -141,7 +144,17 @@ constructor(
+ 
+     // TODO: remove SHOW_ALL_SECTIONS, this redundant method, and peopleHeaderController
+     private val conversationHeaderNodeController: NodeController? =
+-        if (RankingCoordinator.SHOW_ALL_SECTIONS) peopleHeaderController else null
++        if (
++            RankingCoordinator.SHOW_ALL_SECTIONS ||
++                (peopleHeaderController as?
++                    com.android.systemui.statusbar.notification.collection.render
++                        .SectionHeaderNodeControllerImpl)
++                    ?.isVibeSectionHeadersEnabled() == true
++        ) {
++            peopleHeaderController
++        } else {
++            null
++        }
+ 
+     private companion object {
+         private const val TAG = "ConversationCoordinator"
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/coordinator/RankingCoordinator.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/coordinator/RankingCoordinator.java
+index 44f13a7ddd6b..3bd6703085c2 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/coordinator/RankingCoordinator.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/coordinator/RankingCoordinator.java
+@@ -125,13 +125,22 @@ public class RankingCoordinator implements Coordinator {
+         @Override
+         public NodeController getHeaderNodeController() {
+             // TODO: remove SHOW_ALL_SECTIONS, this redundant method, and mAlertingHeaderController
+-            if (SHOW_ALL_SECTIONS) {
++            if (SHOW_ALL_SECTIONS || isVibeSectionHeaderEnabled(mAlertingHeaderController)) {
+                 return mAlertingHeaderController;
+             }
+             return null;
+         }
+     };
+ 
++    private static boolean isVibeSectionHeaderEnabled(NodeController controller) {
++        if (controller instanceof
++                com.android.systemui.statusbar.notification.collection.render
++                        .SectionHeaderNodeControllerImpl impl) {
++            return impl.isVibeSectionHeadersEnabled();
++        }
++        return false;
++    }
++
+     private final NotifSectioner mSilentNotifSectioner = new NotifSectioner("Silent",
+             NotificationPriorityBucketKt.BUCKET_SILENT) {
+         @Override
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/render/SectionHeaderController.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/render/SectionHeaderController.kt
+index 37005c1644e0..b677c7b21739 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/render/SectionHeaderController.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/render/SectionHeaderController.kt
+@@ -93,6 +93,10 @@ constructor(
+     override val headerView: SectionHeaderView?
+         get() = _view
+ 
++    /** True when VibeOS v5 unified NSSL section headers (Conversations/Notifications/Silent) are active. */
++    fun isVibeSectionHeadersEnabled(): Boolean =
++        com.android.systemui.vibe.VibeUiConfig.isEnabled(layoutInflater.context)
++
+     override fun setClearSectionEnabled(enabled: Boolean) {
+         clearAllButtonEnabled = enabled
+         _view?.setClearSectionButtonEnabled(enabled)
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java
+index 44f591de3769..a8696686bd81 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java
+@@ -5619,7 +5619,13 @@ public class NotificationStackScrollLayout
+                             + " onSurfaceVariant=" + ColorUtilKt.hexColorString(onSurfaceVariant));
+         }
+ 
+-        mSectionsManager.setHeaderForegroundColors(onSurface, onSurfaceVariant);
++        if (com.android.systemui.vibe.VibeUiConfig.isEnabled(mContext)) {
++            final int mutedCream =
++                    org.vibeos.systemui.notifications.VibeNotificationsStyle.CARD_SECONDARY_ARGB;
++            mSectionsManager.setHeaderForegroundColors(mutedCream, mutedCream);
++        } else {
++            mSectionsManager.setHeaderForegroundColors(onSurface, onSurfaceVariant);
++        }
+ 
+         if (mFooterView != null) {
+             mFooterView.updateColors();
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationsShadeHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationsShadeHost.kt
+index 11992c5b4d6b..e5fafffc7e53 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationsShadeHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeNotificationsShadeHost.kt
+@@ -198,12 +198,6 @@ constructor(
+                     val hasNonClearableSilent by
+                         activeNotificationsInteractor.hasNonClearableSilentNotifications
+                             .collectAsStateWithLifecycle(initialValue = false)
+-                    val anyPresent by
+-                        activeNotificationsInteractor.areAnyNotificationsPresent
+-                            .collectAsStateWithLifecycle(
+-                                initialValue =
+-                                    activeNotificationsInteractor.areAnyNotificationsPresentValue
+-                            )
+                     val wifiNetwork by
+                         wifiInteractor.wifiNetwork.collectAsStateWithLifecycle(
+                             initialValue = WifiNetworkModel.Inactive()
+@@ -252,7 +246,6 @@ constructor(
+                             dateText = now.formatPanelDate(),
+                             batteryPercent = batteryPercent,
+                             wifiConnected = wifiNetwork is WifiNetworkModel.Active,
+-                            showSectionLabel = anyPresent,
+                             onClockClick = {
+                                 shadeInteractor
+                                     .get()
+-- 
+2.47.3
+
