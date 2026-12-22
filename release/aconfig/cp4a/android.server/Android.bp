@@ -1,0 +1,9 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+aconfig_values {
+    name: "aconfig-values-vibeos-cp4a-android.server-all",
+    package: "android.server",
+    srcs: [
+        "*_flag_values.textproto",
+    ],
+}

@@ -99,6 +99,24 @@
     <color name="system_error_container_light">#FF22211F</color>
     <color name="system_on_error_container_light">#FFF26B1F</color>
     <color name="system_shadow_light">#00000000</color>
+    <color name="system_primary_fixed_light">#FFF4ECDB</color>
+    <color name="system_primary_fixed_dim_light">#FFF4ECDB</color>
+    <color name="system_on_primary_fixed_light">#FF000000</color>
+    <color name="system_on_primary_fixed_variant_light">#FF000000</color>
+    <color name="system_secondary_fixed_light">#FFF4ECDB</color>
+    <color name="system_secondary_fixed_dim_light">#FFF4ECDB</color>
+    <color name="system_on_secondary_fixed_light">#FF000000</color>
+    <color name="system_on_secondary_fixed_variant_light">#FF000000</color>
+    <color name="system_tertiary_fixed_light">#FFF4ECDB</color>
+    <color name="system_tertiary_fixed_dim_light">#FFF4ECDB</color>
+    <color name="system_on_tertiary_fixed_light">#FF000000</color>
+    <color name="system_on_tertiary_fixed_variant_light">#FF000000</color>
+    <color name="system_surface_effect_0_light">#FF000000</color>
+    <color name="system_surface_effect_0_fallback_light">#FF000000</color>
+    <color name="system_surface_effect_1_light">#FF000000</color>
+    <color name="system_surface_effect_2_light">#FF000000</color>
+    <color name="system_surface_effect_3_light">#FF000000</color>
+    <color name="system_surface_effect_4_light">#FF000000</color>
 
     <!-- AOSP 17 semantic system_* dark tokens (identical day/night parity) -->
     <color name="system_background_dark">#FF000000</color>
@@ -137,11 +155,30 @@
     <color name="system_error_container_dark">#FF22211F</color>
     <color name="system_on_error_container_dark">#FFF26B1F</color>
     <color name="system_shadow_dark">#00000000</color>
+    <color name="system_primary_fixed_dark">#FFF4ECDB</color>
+    <color name="system_primary_fixed_dim_dark">#FFF4ECDB</color>
+    <color name="system_on_primary_fixed_dark">#FF000000</color>
+    <color name="system_on_primary_fixed_variant_dark">#FF000000</color>
+    <color name="system_secondary_fixed_dark">#FFF4ECDB</color>
+    <color name="system_secondary_fixed_dim_dark">#FFF4ECDB</color>
+    <color name="system_on_secondary_fixed_dark">#FF000000</color>
+    <color name="system_on_secondary_fixed_variant_dark">#FF000000</color>
+    <color name="system_tertiary_fixed_dark">#FFF4ECDB</color>
+    <color name="system_tertiary_fixed_dim_dark">#FFF4ECDB</color>
+    <color name="system_on_tertiary_fixed_dark">#FF000000</color>
+    <color name="system_on_tertiary_fixed_variant_dark">#FF000000</color>
+    <color name="system_surface_effect_0_dark">#FF000000</color>
+    <color name="system_surface_effect_0_fallback_dark">#FF000000</color>
+    <color name="system_surface_effect_1_dark">#FF000000</color>
+    <color name="system_surface_effect_2_dark">#FF000000</color>
+    <color name="system_surface_effect_3_dark">#FF000000</color>
+    <color name="system_surface_effect_4_dark">#FF000000</color>
 
     <!-- Framework surfaces shared between values/ and values-night/ -->
     <color name="notification_primary_text_color_current">#FFF4ECDB</color>
     <color name="notification_secondary_text_color_current">#B3F4ECDB</color>
     <color name="notification_default_color_current">#FFF4ECDB</color>
+    <color name="notification_progress_background_color">#59F4ECDB</color>
     <color name="chooser_row_divider">#59F4ECDB</color>
     <color name="chooser_gradient_background">#FF000000</color>
     <color name="chooser_gradient_highlight">#FF22211F</color>

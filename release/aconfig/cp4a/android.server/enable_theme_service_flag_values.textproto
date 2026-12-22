@@ -1,0 +1,11 @@
+# Disables Android 17's ThemeManagerService (SystemServer.java:2504) so runtime Monet
+# FabricatedOverlays (android:dynamic_<userId>) do not overwrite VibeOSFrameworkRes's
+# static v5 system_* palette tokens. Pairs with flag_monet = false in VibeOSSystemUIRes
+# (ThemeModule.java:67 falls back to ThemeOverlayController, which returns early when
+# flag_monet is false).
+flag_value {
+  package: "android.server"
+  name: "enable_theme_service"
+  state: DISABLED
+  permission: READ_ONLY
+}

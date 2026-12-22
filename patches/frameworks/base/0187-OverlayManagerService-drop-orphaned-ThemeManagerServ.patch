@@ -1,0 +1,52 @@
+From 0985c71416a1a8a934d619de0f392f494aaeed24 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 18:16:17 -0800
+Subject: [PATCH] OverlayManagerService: drop orphaned ThemeManagerService
+ dynamic overlay when disabled
+
+When android.server.enable_theme_service is disabled after an OTA from a build
+where ThemeManagerService ran, overlays.xml and idmap2d still retain the
+previously fabricated android:dynamic_<userId> Monet overlay. That stale
+fabricated overlay overrides static framework-res RRO system_* tokens even
+though ThemeManagerService is no longer started.
+
+Unregister any android:dynamic_* fabricated overlay targeting android during
+updateOverlaysForUser() when enableThemeService() is false, matching
+ThemeOverlayHelper.cleanupLegacyOverlays() in reverse, so cleanStaleResourceCache()
+deletes the orphaned .frro and static framework-res tokens take effect on boot.
+
+Change-Id: Ie73591cfca8705b49b2a1211303421daf29a1368
+---
+ .../server/om/OverlayManagerServiceImpl.java      | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/om/OverlayManagerServiceImpl.java b/services/core/java/com/android/server/om/OverlayManagerServiceImpl.java
+index 9e5b2a36ec7d..2c87d6d92d9e 100644
+--- a/services/core/java/com/android/server/om/OverlayManagerServiceImpl.java
++++ b/services/core/java/com/android/server/om/OverlayManagerServiceImpl.java
+@@ -224,8 +224,21 @@ final class OverlayManagerServiceImpl {
+         }
+ 
+         // Update the state of all fabricated overlays, and initialize fabricated overlays in the
+-        // new user.
++        // new user. When ThemeManagerService is disabled (e.g. after OTA from a build where it
++        // ran), unregister any orphaned android:dynamic_<userId> Monet overlay left in
++        // overlays.xml so static framework-res tokens take effect immediately.
+         for (final FabricatedOverlayInfo info : getFabricatedOverlayInfos()) {
++            if (!android.server.Flags.enableThemeService()
++                    && "android".equals(info.packageName)
++                    && "android".equals(info.targetPackageName)
++                    && info.overlayName != null
++                    && info.overlayName.startsWith("dynamic_")) {
++                Slog.i(TAG, "Unregistering orphaned ThemeManagerService overlay "
++                        + info.packageName + ":" + info.overlayName);
++                CollectionUtils.addAll(updatedTargets, unregisterFabricatedOverlay(
++                        new OverlayIdentifier(info.packageName, info.overlayName)));
++                continue;
++            }
+             try {
+                 CollectionUtils.addAll(updatedTargets, registerFabricatedOverlay(
+                         info, newUserId));
+-- 
+2.47.3
+
