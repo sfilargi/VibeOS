@@ -11,5 +11,9 @@
             android:name="androidx.activity.ComponentActivity"
             android:exported="true"
             android:theme="@style/Theme.VibeOS" />
+        <activity
+            android:name="org.vibeos.settings.SettingsActivity"
+            android:exported="true"
+            android:theme="@style/Theme.VibeOS" />
     </application>
 </manifest>

@@ -7,14 +7,13 @@ package org.vibeos.settings
 import android.app.admin.DevicePolicyManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.database.ContentObserver
 import android.debug.AdbManager
 import android.hardware.display.DisplayManager
 import android.hardware.fingerprint.FingerprintManager
+import android.location.LocationManager
 import android.media.AudioManager
 import android.media.RingtoneManager
 import android.net.TetheringManager
@@ -24,6 +23,7 @@ import android.nfc.NfcAdapter
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.UserHandle
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
@@ -71,8 +71,10 @@ class SettingsActivity : ComponentActivity() {
 
     private val backStack = mutableStateListOf<SettingsRoute>(SettingsRoute.Main)
     private var launchedDirectly: Boolean = false
+    private var isActivityStarted: Boolean by mutableStateOf(false)
     private var startGeneration: Int by mutableIntStateOf(0)
     private var routeRefreshTick: Int by mutableIntStateOf(0)
+    private var lastBatterySnapshot: BatteryBroadcastSnapshot? = null
     private var wifiScanning: Boolean = false
     private var wifiError: String? = null
     private var actionError: String? by mutableStateOf(null)
@@ -159,41 +161,6 @@ class SettingsActivity : ComponentActivity() {
             }
         }
 
-    private val adbWirelessReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val action = intent?.action ?: return
-            when (action) {
-                AdbManager.WIRELESS_DEBUG_PAIRING_RESULT_ACTION -> {
-                    when (intent.getIntExtra(AdbManager.WIRELESS_STATUS_EXTRA, AdbManager.WIRELESS_STATUS_FAIL)) {
-                        AdbManager.WIRELESS_STATUS_PAIRING_CODE -> {
-                            wirelessPairingCode = intent.getStringExtra(AdbManager.WIRELESS_PAIRING_CODE_EXTRA)
-                        }
-                        AdbManager.WIRELESS_STATUS_CONNECTED -> {
-                            val port = intent.getIntExtra(AdbManager.WIRELESS_DEBUG_PORT_EXTRA, 0)
-                            if (port > 0) {
-                                val base = repo.developerBackend.readWirelessDebuggingState().ipAndPort
-                                    .substringBefore(":")
-                                wirelessPairingAddr = if (base.isNotBlank()) "$base:$port" else ":$port"
-                            }
-                        }
-                        AdbManager.WIRELESS_STATUS_SUCCESS,
-                        AdbManager.WIRELESS_STATUS_FAIL,
-                        -> {
-                            wirelessPairingCode = null
-                            wirelessPairingAddr = null
-                            devRevision++
-                        }
-                    }
-                }
-                AdbManager.WIRELESS_DEBUG_PAIRED_DEVICES_ACTION,
-                AdbManager.WIRELESS_DEBUG_STATE_CHANGED_ACTION,
-                -> {
-                    devRevision++
-                }
-            }
-        }
-    }
-
     private val ringtonePickerLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val target = pendingSoundChannel
@@ -223,51 +190,6 @@ class SettingsActivity : ComponentActivity() {
             }
         }
 
-    private val settingsObserver = object : ContentObserver(mainHandler) {
-        override fun onChange(selfChange: Boolean) {
-            refreshState()
-        }
-    }
-
-    private val packageReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            appsRevision++
-            val pkg = intent.data?.schemeSpecificPart
-            val cur = currentRoute
-            if (intent.action == Intent.ACTION_PACKAGE_FULLY_REMOVED &&
-                cur is SettingsRoute.AppInfo &&
-                cur.packageName == pkg
-            ) {
-                navigateBack()
-            } else {
-                refreshState()
-            }
-        }
-    }
-
-    private val systemReceiver = object : BroadcastReceiver() {
-        @Suppress("DEPRECATION")
-        override fun onReceive(context: Context, intent: Intent) {
-            when (intent.action) {
-                WifiManager.SCAN_RESULTS_AVAILABLE_ACTION -> {
-                    wifiScanning = false
-                    refreshState()
-                }
-                BluetoothDevice.ACTION_FOUND -> {
-                    val dev = intent.getParcelableExtra(
-                        BluetoothDevice.EXTRA_DEVICE,
-                        BluetoothDevice::class.java,
-                    )
-                    if (dev != null) {
-                        repo.recordDiscoveredBluetoothDevice(dev)
-                        refreshState()
-                    }
-                }
-                else -> refreshState()
-            }
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repo = testRepositoryFactory?.invoke(applicationContext) ?: SettingsRepository(applicationContext)
@@ -294,6 +216,32 @@ class SettingsActivity : ComponentActivity() {
                     val isRefresh = lastLoadedRoute == curRoute
                     lastLoadedRoute = curRoute
                     loadActiveRoute(curRoute, isRefresh = isRefresh)
+                }
+            }
+            // Targeted, route-scoped observers modeled on AOSP SettingsLib Spa
+            // (`ContentChangeFlow.kt:26-44`, `SettingsGlobalChangeFlow.kt:22-24`,
+            // `BroadcastReceiverFlow.kt:37-61`) and AOSP `BatteryBroadcastReceiver.java:118-160`.
+            // Only URIs, broadcasts, and callbacks needed by `curRoute` are registered while STARTED.
+            LaunchedEffect(curRoute, isActivityStarted) {
+                if (isActivityStarted) {
+                    observeActiveRoute(curRoute)
+                }
+            }
+            DisposableEffect(curRoute, isActivityStarted) {
+                val needTether = isActivityStarted && SettingsLoadingPolicy.needsTetheringObserver(curRoute)
+                if (needTether) {
+                    repo.registerTetheringObserver {
+                        if (SettingsLoadingPolicy.domainForRoute(currentRoute) == SettingsDomain.NETWORK_DETAIL) {
+                            networkRevision++
+                        } else {
+                            requestRouteRefresh()
+                        }
+                    }
+                }
+                onDispose {
+                    if (needTether) {
+                        repo.unregisterTetheringObserver()
+                    }
                 }
             }
             VibeTheme {
@@ -4317,12 +4265,12 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        registerObservers()
+        isActivityStarted = true
         startGeneration++
     }
 
     override fun onStop() {
-        unregisterObservers()
+        isActivityStarted = false
         if (!isChangingConfigurations && isPrivilegedSecurityRoute(currentRoute)) {
             clearSecurityDraftsAndSession()
             while (backStack.size > 1 && isPrivilegedSecurityRoute(backStack.last())) {
@@ -5914,7 +5862,10 @@ class SettingsActivity : ComponentActivity() {
                     )
                 }
                 MainSummarySlice.BATTERY -> {
-                    val summary = withContext(ioDispatcher) { repo.readMainBatterySummary() }
+                    val (summary, snap) = withContext(ioDispatcher) {
+                        Pair(repo.readMainBatterySummary(), repo.readBatteryStickySnapshot())
+                    }
+                    if (snap != null) lastBatterySnapshot = snap
                     uiState = uiState.copy(about = uiState.about.copy(batterySummary = summary))
                 }
                 MainSummarySlice.ABOUT -> {
@@ -5978,75 +5929,239 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Collects only the Settings URIs and system broadcasts relevant to [route], using AOSP
+     * SettingsLib Spa-style Flows (`settingsUrisChangeFlow` with `notifyForDescendants = false`
+     * and `broadcastReceiverFlow` with `ignoreInitialSticky = true`).
+     *
+     * Automatically unregisters every observer when navigating away or on `onStop()`.
+     */
     @Suppress("DEPRECATION")
-    private fun registerObservers() {
-        val uris = listOf(
-            Settings.System.CONTENT_URI,
-            Settings.Secure.CONTENT_URI,
-            Settings.Global.CONTENT_URI,
-        )
-        for (uri in uris) {
-            contentResolver.registerContentObserver(uri, true, settingsObserver)
+    private suspend fun observeActiveRoute(route: SettingsRoute) = coroutineScope {
+        val domain = SettingsLoadingPolicy.domainForRoute(route) ?: return@coroutineScope
+        val observerDispatcher = testObserverDispatcher ?: Dispatchers.Default
+
+        val uris = SettingsLoadingPolicy.settingKeysForDomain(domain).toUris()
+        if (uris.isNotEmpty()) {
+            launch {
+                settingsUrisChangeFlow(
+                    uris = uris,
+                    sendInitial = false,
+                    dispatcher = observerDispatcher,
+                ).collect { changedUri ->
+                    if (domain == SettingsDomain.MAIN_SUMMARY) {
+                        val slice = SettingsLoadingPolicy.mainSliceForSettingUri(changedUri)
+                        if (slice != null) {
+                            loadMainSummarySlice(slice)
+                        }
+                    } else {
+                        loadActiveRoute(route, isRefresh = true)
+                    }
+                }
+            }
         }
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
-            addAction(Intent.ACTION_BATTERY_CHANGED)
-            addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
-            addAction(WifiManager.WIFI_AP_STATE_CHANGED_ACTION)
-            addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION)
-            addAction(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
-            addAction(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED)
-            addAction(DisplayManager.ACTION_WIFI_DISPLAY_STATUS_CHANGED)
-            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
-            addAction(BluetoothAdapter.ACTION_DISCOVERY_STARTED)
-            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
-            addAction(BluetoothDevice.ACTION_FOUND)
-            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
-            addAction(AudioManager.VOLUME_CHANGED_ACTION)
+
+        val actions = SettingsLoadingPolicy.broadcastActionsForDomain(domain)
+        if (actions.isNotEmpty()) {
+            val filter = IntentFilter().apply {
+                for (a in actions) addAction(a)
+            }
+            launch {
+                broadcastReceiverFlow(
+                    intentFilter = filter,
+                    flags = RECEIVER_NOT_EXPORTED,
+                    ignoreInitialSticky = true,
+                    dispatcher = observerDispatcher,
+                ).collect { intent ->
+                    handleDomainBroadcast(route, domain, intent)
+                }
+            }
         }
-        registerReceiver(systemReceiver, filter, RECEIVER_NOT_EXPORTED)
-        val pkgFilter = IntentFilter().apply {
-            addAction(Intent.ACTION_PACKAGE_ADDED)
-            addAction(Intent.ACTION_PACKAGE_CHANGED)
-            addAction(Intent.ACTION_PACKAGE_REMOVED)
-            addAction(Intent.ACTION_PACKAGE_FULLY_REMOVED)
-            addAction(Intent.ACTION_PACKAGE_REPLACED)
-            addAction(Intent.ACTION_PACKAGE_RESTARTED)
-            addDataScheme("package")
+
+        if (SettingsLoadingPolicy.needsPackageReceiver(domain)) {
+            val pkgFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_CHANGED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_FULLY_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_REPLACED)
+                addAction(Intent.ACTION_PACKAGE_RESTARTED)
+                addDataScheme("package")
+            }
+            launch {
+                broadcastReceiverFlow(
+                    intentFilter = pkgFilter,
+                    flags = RECEIVER_NOT_EXPORTED,
+                    ignoreInitialSticky = true,
+                    dispatcher = observerDispatcher,
+                ).collect { intent ->
+                    val pkg = intent.data?.schemeSpecificPart
+                    if (intent.action == Intent.ACTION_PACKAGE_FULLY_REMOVED &&
+                        route is SettingsRoute.AppInfo &&
+                        route.packageName == pkg
+                    ) {
+                        navigateBack()
+                    } else if (domain == SettingsDomain.MAIN_SUMMARY) {
+                        launch { loadMainSummarySlice(MainSummarySlice.APPS) }
+                        launch { loadMainSummarySlice(MainSummarySlice.HARDWARE) }
+                    } else if (domain == SettingsDomain.APPS_DETAIL) {
+                        appsRevision++
+                    } else {
+                        loadActiveRoute(route, isRefresh = true)
+                    }
+                }
+            }
         }
-        registerReceiver(packageReceiver, pkgFilter, RECEIVER_NOT_EXPORTED)
-        val adbFilter = IntentFilter().apply {
-            addAction(AdbManager.WIRELESS_DEBUG_PAIRING_RESULT_ACTION)
-            addAction(AdbManager.WIRELESS_DEBUG_PAIRED_DEVICES_ACTION)
-            addAction(AdbManager.WIRELESS_DEBUG_STATE_CHANGED_ACTION)
+
+        if (SettingsLoadingPolicy.needsAdbWirelessReceiver(route)) {
+            val adbFilter = IntentFilter().apply {
+                addAction(AdbManager.WIRELESS_DEBUG_PAIRING_RESULT_ACTION)
+                addAction(AdbManager.WIRELESS_DEBUG_PAIRED_DEVICES_ACTION)
+                addAction(AdbManager.WIRELESS_DEBUG_STATE_CHANGED_ACTION)
+            }
+            launch {
+                broadcastReceiverFlow(
+                    intentFilter = adbFilter,
+                    flags = RECEIVER_EXPORTED,
+                    ignoreInitialSticky = true,
+                    dispatcher = observerDispatcher,
+                ).collect { intent ->
+                    handleAdbWirelessBroadcast(intent)
+                }
+            }
         }
-        registerReceiver(adbWirelessReceiver, adbFilter, RECEIVER_EXPORTED)
-        repo.registerTetheringObserver { refreshState() }
     }
 
-    private fun unregisterObservers() {
-        repo.unregisterTetheringObserver()
-        try {
-            unregisterReceiver(adbWirelessReceiver)
-        } catch (_: Throwable) {
+    @Suppress("DEPRECATION")
+    private suspend fun handleDomainBroadcast(
+        route: SettingsRoute,
+        domain: SettingsDomain,
+        intent: Intent,
+    ) {
+        when (intent.action) {
+            Intent.ACTION_BATTERY_CHANGED -> {
+                val snap = BatteryBroadcastSnapshot.fromIntent(intent)
+                if (snap == lastBatterySnapshot) return
+                lastBatterySnapshot = snap
+                when (domain) {
+                    SettingsDomain.MAIN_SUMMARY,
+                    SettingsDomain.ABOUT,
+                    -> {
+                        val summary = repo.readBatterySummaryFromIntent(intent)
+                        uiState = uiState.copy(about = uiState.about.copy(batterySummary = summary))
+                    }
+                    SettingsDomain.QUICK_SETTINGS -> {
+                        val pct = snap.percent ?: return
+                        uiState = uiState.copy(battery = uiState.battery.copy(percent = pct))
+                    }
+                    else -> loadActiveRoute(route, isRefresh = true)
+                }
+            }
+            WifiManager.SCAN_RESULTS_AVAILABLE_ACTION -> {
+                wifiScanning = false
+                loadActiveRoute(route, isRefresh = true)
+            }
+            BluetoothDevice.ACTION_FOUND -> {
+                val dev = intent.getParcelableExtra(
+                    BluetoothDevice.EXTRA_DEVICE,
+                    BluetoothDevice::class.java,
+                )
+                if (dev != null) {
+                    repo.recordDiscoveredBluetoothDevice(dev)
+                    loadActiveRoute(route, isRefresh = true)
+                }
+            }
+            AudioManager.VOLUME_CHANGED_ACTION -> {
+                if (domain == SettingsDomain.MAIN_SUMMARY) {
+                    val stream = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", AudioManager.STREAM_RING)
+                    if (stream == AudioManager.STREAM_RING) {
+                        loadMainSummarySlice(MainSummarySlice.SOUND)
+                    }
+                } else {
+                    loadActiveRoute(route, isRefresh = true)
+                }
+            }
+            Intent.ACTION_AIRPLANE_MODE_CHANGED,
+            WifiManager.WIFI_STATE_CHANGED_ACTION,
+            WifiManager.NETWORK_STATE_CHANGED_ACTION,
+            -> {
+                if (domain == SettingsDomain.MAIN_SUMMARY) {
+                    loadMainSummarySlice(MainSummarySlice.NETWORK)
+                } else {
+                    loadActiveRoute(route, isRefresh = true)
+                }
+            }
+            BluetoothAdapter.ACTION_STATE_CHANGED,
+            BluetoothDevice.ACTION_BOND_STATE_CHANGED,
+            -> {
+                if (domain == SettingsDomain.MAIN_SUMMARY) {
+                    loadMainSummarySlice(MainSummarySlice.BLUETOOTH)
+                } else {
+                    loadActiveRoute(route, isRefresh = true)
+                }
+            }
+            LocationManager.MODE_CHANGED_ACTION -> {
+                if (domain == SettingsDomain.MAIN_SUMMARY) {
+                    loadMainSummarySlice(MainSummarySlice.LOCATION)
+                } else {
+                    loadActiveRoute(route, isRefresh = true)
+                }
+            }
+            PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
+                if (domain == SettingsDomain.MAIN_SUMMARY) {
+                    loadMainSummarySlice(MainSummarySlice.BATTERY)
+                } else {
+                    loadActiveRoute(route, isRefresh = true)
+                }
+            }
+            else -> loadActiveRoute(route, isRefresh = true)
         }
-        try {
-            contentResolver.unregisterContentObserver(settingsObserver)
-        } catch (_: Throwable) {
-        }
-        try {
-            unregisterReceiver(systemReceiver)
-        } catch (_: Throwable) {
-        }
-        try {
-            unregisterReceiver(packageReceiver)
-        } catch (_: Throwable) {
+    }
+
+    private suspend fun handleAdbWirelessBroadcast(intent: Intent) {
+        when (intent.action) {
+            AdbManager.WIRELESS_DEBUG_PAIRING_RESULT_ACTION -> {
+                when (intent.getIntExtra(AdbManager.WIRELESS_STATUS_EXTRA, AdbManager.WIRELESS_STATUS_FAIL)) {
+                    AdbManager.WIRELESS_STATUS_PAIRING_CODE -> {
+                        wirelessPairingCode = intent.getStringExtra(AdbManager.WIRELESS_PAIRING_CODE_EXTRA)
+                    }
+                    AdbManager.WIRELESS_STATUS_CONNECTED -> {
+                        val port = intent.getIntExtra(AdbManager.WIRELESS_DEBUG_PORT_EXTRA, 0)
+                        if (port > 0) {
+                            val base = withContext(ioDispatcher) {
+                                repo.developerBackend.readWirelessDebuggingState().ipAndPort
+                                    .substringBefore(":")
+                            }
+                            wirelessPairingAddr = if (base.isNotBlank()) "$base:$port" else ":$port"
+                        }
+                    }
+                    AdbManager.WIRELESS_STATUS_SUCCESS,
+                    AdbManager.WIRELESS_STATUS_FAIL,
+                    -> {
+                        wirelessPairingCode = null
+                        wirelessPairingAddr = null
+                        devRevision++
+                    }
+                }
+            }
+            AdbManager.WIRELESS_DEBUG_PAIRED_DEVICES_ACTION,
+            AdbManager.WIRELESS_DEBUG_STATE_CHANGED_ACTION,
+            -> {
+                devRevision++
+            }
         }
     }
 
     companion object {
         private const val TAG = "SettingsActivity"
-        internal var testRepositoryFactory: ((Context) -> SettingsRepository)? = null
-        internal var testIoDispatcher: CoroutineDispatcher? = null
+
+        @androidx.annotation.VisibleForTesting
+        var testRepositoryFactory: ((Context) -> SettingsRepository)? = null
+
+        @androidx.annotation.VisibleForTesting
+        var testIoDispatcher: CoroutineDispatcher? = null
+
+        @androidx.annotation.VisibleForTesting
+        var testObserverDispatcher: CoroutineDispatcher? = null
     }
 }

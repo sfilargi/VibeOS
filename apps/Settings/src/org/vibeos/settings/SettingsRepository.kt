@@ -431,6 +431,15 @@ open class SettingsRepository(
      * matching AOSP `TopLevelBatteryPreferenceController` / `BatteryBroadcastReceiver`
      * without querying `BatteryStatsManager`.
      */
+    open fun readBatteryStickySnapshot(): BatteryBroadcastSnapshot? {
+        val sticky = try {
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        return BatteryBroadcastSnapshot.fromIntent(sticky)
+    }
+
     open fun readMainBatterySummary(): String {
         val sticky = try {
             context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
