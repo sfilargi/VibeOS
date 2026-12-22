@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: VibeOS <vibeos@users.noreply.github.com>
-Date: Mon, 21 Dec 2026 23:38:33 -0800
+Date: Tue, 22 Dec 2026 00:49:00 -0800
 Subject: [PATCH] SystemUI: keep PlatformTheme, Compose dark checks, and
  RemoteInputView dark under VibeOS
 
@@ -20,7 +20,7 @@ cream paper.
   resolve values-night/colors_dynamic.xml.
 - NotificationContentView.java:1520: inflate RemoteInputView with
   VibeNotificationDarkMode.nightContextIfRams(mContext), matching
-  NotificationContentView.java:1673, ExpandableNotificationRow.java:825,
+  NotificationContentView.java:1674, ExpandableNotificationRow.java:825,
   NotificationGuts.java:218, and NotificationMenuRow.java:266.
 - QSFragmentCompose.kt:275, AttributionDialogComposable.kt:254,
   MediaOutputTheme.kt:38, LottieColorUtils.kt:51, and
@@ -28,16 +28,16 @@ cream paper.
   as dark so Compose dialogs, media output switcher, Lottie animations,
   and screen-record selector stay dark in MODE_NIGHT_NO.
 
-Change-Id: I892ebd0bd24903c54255b2ebbc464d08171f8e53
+Change-Id: Ibcff165fca49028becd3fd9f1b8c203aa7c0d785
 ---
  .../android/compose/theme/PlatformTheme.kt    | 45 ++++++++++++++++++-
  .../dialog/ui/composable/MediaOutputTheme.kt  |  3 +-
  .../AttributionDialogComposable.kt            |  3 +-
  .../qs/composefragment/QSFragmentCompose.kt   | 10 ++++-
  .../ui/compose/RecordDetailsAppSelector.kt    |  3 +-
- .../row/NotificationContentView.java          |  3 +-
+ .../row/NotificationContentView.java          |  4 +-
  .../util/ui/compose/LottieColorUtils.kt       |  3 +-
- 7 files changed, 62 insertions(+), 8 deletions(-)
+ 7 files changed, 63 insertions(+), 8 deletions(-)
 
 diff --git a/packages/SystemUI/compose/core/src/com/android/compose/theme/PlatformTheme.kt b/packages/SystemUI/compose/core/src/com/android/compose/theme/PlatformTheme.kt
 index 32077366a..c1aaa1c1e 100644
@@ -184,15 +184,16 @@ index e625959d2..24c53e24e 100644
              } else {
                  Color.Black
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationContentView.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationContentView.java
-index 6f29f762a..c78679dbb 100644
+index 6f29f762a..8b76d3628 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationContentView.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationContentView.java
-@@ -1517,7 +1517,8 @@ public class NotificationContentView extends FrameLayout implements Notification
+@@ -1517,7 +1517,9 @@ public class NotificationContentView extends FrameLayout implements Notification
                      RemoteInputEntryAdapter riea =
                              mContainingNotification.getEntryAdapter().getRemoteInputEntryAdapter();
                      RemoteInputView riv = RemoteInputView.inflate(
 -                            mContext, actionContainer, mContainingNotification, riea,
-+                            VibeNotificationDarkMode.nightContextIfRams(mContext),
++                            com.android.systemui.vibe.VibeNotificationDarkMode
++                                    .nightContextIfRams(mContext),
 +                            actionContainer, mContainingNotification, riea,
                              mRemoteInputController);
  
