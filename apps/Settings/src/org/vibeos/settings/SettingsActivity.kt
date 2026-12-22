@@ -288,9 +288,12 @@ class SettingsActivity : ComponentActivity() {
             }
             // Per-route async loader modeled on AOSP SettingsLib Spa per-page coroutine
             // loading on Dispatchers.IO (`frameworks/base/packages/SettingsLib/Spa`).
+            var lastLoadedRoute by remember { mutableStateOf<SettingsRoute?>(null) }
             LaunchedEffect(curRoute, startGeneration, routeRefreshTick) {
                 if (startGeneration > 0) {
-                    loadActiveRoute(curRoute)
+                    val isRefresh = lastLoadedRoute == curRoute
+                    lastLoadedRoute = curRoute
+                    loadActiveRoute(curRoute, isRefresh = isRefresh)
                 }
             }
             VibeTheme {
@@ -308,6 +311,34 @@ class SettingsActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Loads per-screen state off the main thread on [ioDispatcher] whenever [keys] change,
+     * keeping the last loaded value visible across refreshes so controls never flicker back
+     * to defaults.
+     *
+     * Modeled on AOSP SettingsLib Spa per-page coroutine loading (`produceState` / `Dispatchers.IO`,
+     * `frameworks/base/packages/SettingsLib/Spa`).
+     */
+    @Composable
+    private fun <T> rememberAsyncState(
+        vararg keys: Any?,
+        initialValue: T,
+        errorLabel: String = "Couldn’t load settings",
+        loader: () -> T,
+    ): T {
+        val state by produceState(initialValue = initialValue, keys = keys) {
+            try {
+                value = withContext(ioDispatcher) { loader() }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Throwable) {
+                Log.e(TAG, "$errorLabel failed", e)
+                reportResult(SettingsActionResult.failed(errorLabel, e))
+            }
+        }
+        return state
     }
 
     @Composable
@@ -382,12 +413,16 @@ class SettingsActivity : ComponentActivity() {
                             onOpenSavedNetworks = { navigateTo(SettingsRoute.WifiSavedNetworks) },
                             onOpenNetworkPreferences = { navigateTo(SettingsRoute.WifiPreferences) },
                             onOpenCarrier = {
-                                val sims = repo.networkBackend.loadMobileSims().subscriptions
-                                val active = sims.filter { it.isActive }
-                                if (active.size == 1) {
-                                    navigateTo(SettingsRoute.MobileNetworkDetail(active.first().subId))
-                                } else {
-                                    navigateTo(SettingsRoute.MobileSims)
+                                lifecycle.coroutineScope.launch {
+                                    val sims = withContext(ioDispatcher) {
+                                        repo.networkBackend.loadMobileSims().subscriptions
+                                    }
+                                    val active = sims.filter { it.isActive }
+                                    if (active.size == 1) {
+                                        navigateTo(SettingsRoute.MobileNetworkDetail(active.first().subId))
+                                    } else {
+                                        navigateTo(SettingsRoute.MobileSims)
+                                    }
                                 }
                             },
                             onToggleMobileData = { on -> runAction { repo.setMobileDataEnabled(on) } },
@@ -413,11 +448,14 @@ class SettingsActivity : ComponentActivity() {
                             },
                         )
                         is SettingsRoute.WifiAddEdit -> {
-                            val caps = remember(networkRevision) {
-                                repo.networkBackend.getWifiCapabilities()
-                            }
-                            val initialDraft = remember(current, networkRevision) {
-                                if (current.editNetworkId != null && current.presetSsid.isNotBlank()) {
+                            val addEditLoaded = rememberAsyncState(
+                                current,
+                                networkRevision,
+                                initialValue = Pair(WifiCapabilitiesUi(), WifiAddEditDraft()),
+                                errorLabel = "Couldn’t load Wi-Fi form",
+                            ) {
+                                val caps = repo.networkBackend.getWifiCapabilities()
+                                val draft = if (current.editNetworkId != null && current.presetSsid.isNotBlank()) {
                                     val d = repo.networkBackend.loadWifiNetworkDetail(
                                         current.presetSsid,
                                         current.editNetworkId,
@@ -470,7 +508,9 @@ class SettingsActivity : ComponentActivity() {
                                 } else {
                                     WifiAddEditDraft()
                                 }
+                                Pair(caps, draft)
                             }
+                            val (caps, initialDraft) = addEditLoaded
                             SetWifiAddEditScreen(
                                 initialDraft = initialDraft,
                                 capabilities = caps,
@@ -490,7 +530,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.WifiSavedNetworks -> {
-                            val saved = remember(networkRevision) {
+                            val saved = rememberAsyncState(
+                                networkRevision,
+                                initialValue = emptyList<WifiSavedNetworkUi>(),
+                                errorLabel = "Couldn’t load saved networks",
+                            ) {
                                 repo.networkBackend.loadSavedWifiNetworks()
                             }
                             SetWifiSavedNetworksScreen(
@@ -502,62 +546,74 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.WifiDetails -> {
-                            val detail = remember(current.ssid, current.networkId, networkRevision) {
+                            val detail = rememberAsyncState<WifiNetworkDetailUi?>(
+                                current.ssid,
+                                current.networkId,
+                                networkRevision,
+                                initialValue = null,
+                                errorLabel = "Couldn’t load network details",
+                            ) {
                                 repo.networkBackend.loadWifiNetworkDetail(current.ssid, current.networkId)
                             }
-                            SetWifiDetailsScreen(
-                                detail = detail,
-                                onBack = { navigateBack() },
-                                onModify = {
-                                    val id = detail.networkId
-                                    if (id != null) {
-                                        navigateTo(
-                                            SettingsRoute.WifiAddEdit(
-                                                editNetworkId = id,
-                                                presetSsid = detail.ssid,
-                                                presetSecurityTypes = listOf(detail.securityType),
-                                            ),
-                                        )
-                                    }
-                                },
-                                onForget = {
-                                    val res = runNetworkAction {
-                                        repo.networkBackend.forgetWifiNetwork(detail.networkId, detail.ssid)
-                                    }
-                                    if (res.isOk) navigateBack()
-                                },
-                                onDisconnect = {
-                                    runNetworkAction { repo.networkBackend.disconnectWifi() }
-                                },
-                                onConnect = {
-                                    detail.networkId?.let { id ->
-                                        runNetworkAction { repo.networkBackend.connectSavedWifi(id) }
-                                    }
-                                },
-                                onToggleAutoJoin = { on ->
-                                    detail.networkId?.let { id ->
-                                        runNetworkAction { repo.networkBackend.setWifiAutoJoin(id, on) }
-                                    }
-                                },
-                                onSetMetered = { m ->
-                                    detail.networkId?.let { id ->
-                                        runNetworkAction { repo.networkBackend.setWifiMetered(id, m) }
-                                    }
-                                },
-                                onSetPrivacy = { p ->
-                                    detail.networkId?.let { id ->
-                                        runNetworkAction { repo.networkBackend.setWifiPrivacy(id, p) }
-                                    }
-                                },
-                                onToggleSendDhcpHostname = { on ->
-                                    detail.networkId?.let { id ->
-                                        runNetworkAction { repo.networkBackend.setWifiSendDhcpHostname(id, on) }
-                                    }
-                                },
-                            )
+                            if (detail != null) {
+                                SetWifiDetailsScreen(
+                                    detail = detail,
+                                    onBack = { navigateBack() },
+                                    onModify = {
+                                        val id = detail.networkId
+                                        if (id != null) {
+                                            navigateTo(
+                                                SettingsRoute.WifiAddEdit(
+                                                    editNetworkId = id,
+                                                    presetSsid = detail.ssid,
+                                                    presetSecurityTypes = listOf(detail.securityType),
+                                                ),
+                                            )
+                                        }
+                                    },
+                                    onForget = {
+                                        val res = runNetworkAction {
+                                            repo.networkBackend.forgetWifiNetwork(detail.networkId, detail.ssid)
+                                        }
+                                        if (res.isOk) navigateBack()
+                                    },
+                                    onDisconnect = {
+                                        runNetworkAction { repo.networkBackend.disconnectWifi() }
+                                    },
+                                    onConnect = {
+                                        detail.networkId?.let { id ->
+                                            runNetworkAction { repo.networkBackend.connectSavedWifi(id) }
+                                        }
+                                    },
+                                    onToggleAutoJoin = { on ->
+                                        detail.networkId?.let { id ->
+                                            runNetworkAction { repo.networkBackend.setWifiAutoJoin(id, on) }
+                                        }
+                                    },
+                                    onSetMetered = { m ->
+                                        detail.networkId?.let { id ->
+                                            runNetworkAction { repo.networkBackend.setWifiMetered(id, m) }
+                                        }
+                                    },
+                                    onSetPrivacy = { p ->
+                                        detail.networkId?.let { id ->
+                                            runNetworkAction { repo.networkBackend.setWifiPrivacy(id, p) }
+                                        }
+                                    },
+                                    onToggleSendDhcpHostname = { on ->
+                                        detail.networkId?.let { id ->
+                                            runNetworkAction { repo.networkBackend.setWifiSendDhcpHostname(id, on) }
+                                        }
+                                    },
+                                )
+                            }
                         }
                         SettingsRoute.WifiPreferences -> {
-                            val prefs = remember(networkRevision) {
+                            val prefs = rememberAsyncState(
+                                networkRevision,
+                                initialValue = WifiPreferencesUi(),
+                                errorLabel = "Couldn’t load Wi-Fi preferences",
+                            ) {
                                 repo.networkBackend.loadWifiPreferences()
                             }
                             SetWifiPreferencesScreen(
@@ -583,7 +639,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.HotspotTethering -> {
-                            val tether = remember(networkRevision) {
+                            val tether = rememberAsyncState(
+                                networkRevision,
+                                initialValue = HotspotTetheringUi(),
+                                errorLabel = "Couldn’t load hotspot settings",
+                            ) {
                                 repo.networkBackend.loadHotspotTethering()
                             }
                             SetHotspotTetheringScreen(
@@ -613,7 +673,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.WifiHotspot -> {
-                            val cfg = remember(networkRevision) {
+                            val cfg = rememberAsyncState(
+                                networkRevision,
+                                initialValue = WifiHotspotConfigUi(),
+                                errorLabel = "Couldn’t load Wi-Fi hotspot settings",
+                            ) {
                                 repo.networkBackend.loadWifiHotspotConfig()
                             }
                             SetWifiHotspotScreen(
@@ -632,7 +696,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.VpnList -> {
-                            val vpnState = remember(networkRevision) {
+                            val vpnState = rememberAsyncState(
+                                networkRevision,
+                                initialValue = VpnListUi(),
+                                errorLabel = "Couldn’t load VPN list",
+                            ) {
                                 repo.networkBackend.loadVpnList()
                             }
                             SetVpnListScreen(
@@ -663,7 +731,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.VpnProfileEdit -> {
-                            val vpnState = remember(networkRevision) {
+                            val vpnState = rememberAsyncState(
+                                networkRevision,
+                                initialValue = VpnListUi(),
+                                errorLabel = "Couldn’t load VPN profiles",
+                            ) {
                                 repo.networkBackend.loadVpnList()
                             }
                             val existing = vpnState.profiles.firstOrNull { it.key == current.profileKey }
@@ -686,7 +758,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.VpnAppDetail -> {
-                            val vpnState = remember(networkRevision) {
+                            val vpnState = rememberAsyncState(
+                                networkRevision,
+                                initialValue = VpnListUi(),
+                                errorLabel = "Couldn’t load VPN details",
+                            ) {
                                 repo.networkBackend.loadVpnList()
                             }
                             val app = vpnState.apps.firstOrNull {
@@ -739,7 +815,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.PrivateDns -> {
-                            val dnsState = remember(networkRevision) {
+                            val dnsState = rememberAsyncState(
+                                networkRevision,
+                                initialValue = PrivateDnsUi(),
+                                errorLabel = "Couldn’t load Private DNS",
+                            ) {
                                 repo.networkBackend.loadPrivateDns()
                             }
                             SetPrivateDnsScreen(
@@ -754,7 +834,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.DataSaver -> {
-                            val dsState = remember(networkRevision) {
+                            val dsState = rememberAsyncState(
+                                networkRevision,
+                                initialValue = DataSaverUi(),
+                                errorLabel = "Couldn’t load Data Saver",
+                            ) {
                                 repo.networkBackend.loadDataSaver()
                             }
                             SetDataSaverScreen(
@@ -767,11 +851,15 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.UnrestrictedData -> {
-                            val dsState = remember(networkRevision) {
-                                repo.networkBackend.loadDataSaver()
-                            }
-                            val apps = remember(networkRevision) {
-                                repo.networkBackend.loadUnrestrictedDataApps()
+                            val (dsState, apps) = rememberAsyncState(
+                                networkRevision,
+                                initialValue = Pair(DataSaverUi(), emptyList<DataSaverAppEntryUi>()),
+                                errorLabel = "Couldn’t load unrestricted data apps",
+                            ) {
+                                Pair(
+                                    repo.networkBackend.loadDataSaver(),
+                                    repo.networkBackend.loadUnrestrictedDataApps(),
+                                )
                             }
                             SetUnrestrictedDataScreen(
                                 apps = apps,
@@ -793,7 +881,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.MobileSims -> {
-                            val simsState = remember(networkRevision) {
+                            val simsState = rememberAsyncState(
+                                networkRevision,
+                                initialValue = MobileSimsUi(),
+                                errorLabel = "Couldn’t load SIMs",
+                            ) {
                                 repo.networkBackend.loadMobileSims()
                             }
                             SetMobileSimsScreen(
@@ -820,74 +912,85 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.MobileNetworkDetail -> {
-                            val simsState = remember(networkRevision) {
+                            val simsState = rememberAsyncState<MobileSimsUi?>(
+                                networkRevision,
+                                initialValue = null,
+                                errorLabel = "Couldn’t load mobile network",
+                            ) {
                                 repo.networkBackend.loadMobileSims()
                             }
-                            val sim = simsState.subscriptions.firstOrNull { it.subId == current.subId }
-                                ?: simsState.subscriptions.firstOrNull()
-                            if (sim == null) {
-                                SetMobileSimsScreen(
-                                    state = simsState,
-                                    onBack = { navigateBack() },
-                                    onOpenEsimManager = {
-                                        runAction(refresh = false) { repo.launchEsimManager() }
-                                    },
-                                )
-                            } else {
-                                SetMobileNetworkDetailScreen(
-                                    sim = sim,
-                                    onBack = { navigateBack() },
-                                    onToggleSimEnabled = { on ->
-                                        runNetworkAction { repo.networkBackend.setSimEnabled(sim.subId, on) }
-                                    },
-                                    onRenameAndColor = { name, tint ->
-                                        runNetworkAction {
-                                            repo.networkBackend.updateSimNameAndColor(sim.subId, name, tint)
-                                        }
-                                    },
-                                    onToggleMobileData = { on ->
-                                        runNetworkAction { repo.networkBackend.setSimMobileData(sim.subId, on) }
-                                    },
-                                    onToggleRoaming = { on ->
-                                        runNetworkAction { repo.networkBackend.setSimRoaming(sim.subId, on) }
-                                    },
-                                    onSelectPreferredNetwork = { opt ->
-                                        runNetworkAction {
-                                            repo.networkBackend.setSimPreferredNetwork(sim.subId, opt)
-                                        }
-                                    },
-                                    onToggle2gProtection = { on ->
-                                        runNetworkAction {
-                                            repo.networkBackend.setSim2gProtection(sim.subId, on)
-                                        }
-                                    },
-                                    onToggleVolte = { on ->
-                                        runNetworkAction { repo.networkBackend.setSimVolte(sim.subId, on) }
-                                    },
-                                    onUpdateWifiCalling = { on, mode ->
-                                        runNetworkAction {
-                                            repo.networkBackend.setSimWifiCalling(sim.subId, on, mode)
-                                        }
-                                    },
-                                    onOpenApns = { navigateTo(SettingsRoute.ApnList(sim.subId)) },
-                                    onOpenEsimManager = {
-                                        runAction(refresh = false) { repo.launchEsimManager() }
-                                    },
-                                )
+                            if (simsState != null) {
+                                val sim = simsState.subscriptions.firstOrNull { it.subId == current.subId }
+                                    ?: simsState.subscriptions.firstOrNull()
+                                if (sim == null) {
+                                    SetMobileSimsScreen(
+                                        state = simsState,
+                                        onBack = { navigateBack() },
+                                        onOpenEsimManager = {
+                                            runAction(refresh = false) { repo.launchEsimManager() }
+                                        },
+                                    )
+                                } else {
+                                    SetMobileNetworkDetailScreen(
+                                        sim = sim,
+                                        onBack = { navigateBack() },
+                                        onToggleSimEnabled = { on ->
+                                            runNetworkAction { repo.networkBackend.setSimEnabled(sim.subId, on) }
+                                        },
+                                        onRenameAndColor = { name, tint ->
+                                            runNetworkAction {
+                                                repo.networkBackend.updateSimNameAndColor(sim.subId, name, tint)
+                                            }
+                                        },
+                                        onToggleMobileData = { on ->
+                                            runNetworkAction { repo.networkBackend.setSimMobileData(sim.subId, on) }
+                                        },
+                                        onToggleRoaming = { on ->
+                                            runNetworkAction { repo.networkBackend.setSimRoaming(sim.subId, on) }
+                                        },
+                                        onSelectPreferredNetwork = { opt ->
+                                            runNetworkAction {
+                                                repo.networkBackend.setSimPreferredNetwork(sim.subId, opt)
+                                            }
+                                        },
+                                        onToggle2gProtection = { on ->
+                                            runNetworkAction {
+                                                repo.networkBackend.setSim2gProtection(sim.subId, on)
+                                            }
+                                        },
+                                        onToggleVolte = { on ->
+                                            runNetworkAction { repo.networkBackend.setSimVolte(sim.subId, on) }
+                                        },
+                                        onUpdateWifiCalling = { on, mode ->
+                                            runNetworkAction {
+                                                repo.networkBackend.setSimWifiCalling(sim.subId, on, mode)
+                                            }
+                                        },
+                                        onOpenApns = { navigateTo(SettingsRoute.ApnList(sim.subId)) },
+                                        onOpenEsimManager = {
+                                            runAction(refresh = false) { repo.launchEsimManager() }
+                                        },
+                                    )
+                                }
                             }
                         }
                         is SettingsRoute.ApnList -> {
-                            val effectiveSubId = remember(current.subId, networkRevision) {
-                                if (current.subId >= 0) {
+                            val (effectiveSubId, apns) = rememberAsyncState(
+                                current.subId,
+                                networkRevision,
+                                initialValue = Pair(current.subId, emptyList<ApnEntryUi>()),
+                                errorLabel = "Couldn’t load access point names",
+                            ) {
+                                val subId = if (current.subId >= 0) {
                                     current.subId
                                 } else {
-                                    repo.networkBackend.loadMobileSims().defaultDataSubId.takeIf { it >= 0 }
-                                        ?: repo.networkBackend.loadMobileSims().subscriptions.firstOrNull()?.subId
+                                    val sims = repo.networkBackend.loadMobileSims()
+                                    sims.defaultDataSubId.takeIf { it >= 0 }
+                                        ?: sims.subscriptions.firstOrNull()?.subId
                                         ?: -1
                                 }
-                            }
-                            val apns = remember(effectiveSubId, networkRevision) {
-                                if (effectiveSubId >= 0) repo.networkBackend.loadApns(effectiveSubId) else emptyList()
+                                val list = if (subId >= 0) repo.networkBackend.loadApns(subId) else emptyList()
+                                Pair(subId, list)
                             }
                             SetApnListScreen(
                                 apns = apns,
@@ -911,7 +1014,13 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.ApnEdit -> {
-                            val existing = remember(current.subId, current.apnId, networkRevision) {
+                            val existing = rememberAsyncState<ApnEntryUi?>(
+                                current.subId,
+                                current.apnId,
+                                networkRevision,
+                                initialValue = null,
+                                errorLabel = "Couldn’t load access point",
+                            ) {
                                 if (current.apnId != null && current.subId >= 0) {
                                     repo.networkBackend.loadApns(current.subId)
                                         .firstOrNull { it.id == current.apnId }
@@ -937,12 +1046,16 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.Cast -> {
-                            val castState = remember(networkRevision) {
+                            val castState = rememberAsyncState(
+                                networkRevision,
+                                initialValue = CastUi(),
+                                errorLabel = "Couldn’t load Cast settings",
+                            ) {
                                 repo.networkBackend.loadCast()
                             }
                             LaunchedEffect(castState.wirelessDisplayEnabled) {
                                 if (castState.supported && castState.wirelessDisplayEnabled) {
-                                    repo.networkBackend.startWifiDisplayScan()
+                                    withContext(ioDispatcher) { repo.networkBackend.startWifiDisplayScan() }
                                 }
                             }
                             SetCastScreen(
@@ -971,7 +1084,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.Printing -> {
-                            val printState = remember(networkRevision) {
+                            val printState = rememberAsyncState(
+                                networkRevision,
+                                initialValue = PrintingUi(),
+                                errorLabel = "Couldn’t load printing settings",
+                            ) {
                                 repo.networkBackend.loadPrinting()
                             }
                             SetPrintingScreen(
@@ -989,22 +1106,33 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.PrintServiceDetail -> {
-                            val printState = remember(networkRevision) {
-                                repo.networkBackend.loadPrinting()
-                            }
-                            val svc = printState.services.firstOrNull {
-                                it.componentName == current.componentName
-                            } ?: PrintServiceItemUi(
-                                componentName = current.componentName,
-                                label = current.componentName,
-                                enabled = false,
-                            )
-                            val printers = remember(svc.componentName, svc.enabled, networkRevision) {
-                                if (svc.enabled) {
-                                    repo.networkBackend.loadDiscoveredPrinters(svc.componentName)
+                            val (svc, printers) = rememberAsyncState(
+                                current.componentName,
+                                networkRevision,
+                                initialValue = Pair(
+                                    PrintServiceItemUi(
+                                        componentName = current.componentName,
+                                        label = current.componentName,
+                                        enabled = false,
+                                    ),
+                                    emptyList<DiscoveredPrinterUi>(),
+                                ),
+                                errorLabel = "Couldn’t load print service",
+                            ) {
+                                val printState = repo.networkBackend.loadPrinting()
+                                val item = printState.services.firstOrNull {
+                                    it.componentName == current.componentName
+                                } ?: PrintServiceItemUi(
+                                    componentName = current.componentName,
+                                    label = current.componentName,
+                                    enabled = false,
+                                )
+                                val discovered = if (item.enabled) {
+                                    repo.networkBackend.loadDiscoveredPrinters(item.componentName)
                                 } else {
                                     emptyList()
                                 }
+                                Pair(item, discovered)
                             }
                             SetPrintServiceScreen(
                                 service = svc,
@@ -1033,7 +1161,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.Nfc -> {
-                            val nfcState = remember(networkRevision) {
+                            val nfcState = rememberAsyncState(
+                                networkRevision,
+                                initialValue = NfcUi(),
+                                errorLabel = "Couldn’t load NFC settings",
+                            ) {
                                 repo.networkBackend.loadNfc()
                             }
                             SetNfcScreen(
@@ -1106,12 +1238,14 @@ class SettingsActivity : ComponentActivity() {
                         )
                         SettingsRoute.AllApps -> {
                             val selectedUser = if (allAppsUserId >= 0) allAppsUserId else repo.appsBackend.myUserId()
-                            val allAppsState = remember(
+                            val allAppsState = rememberAsyncState(
                                 appsRevision,
                                 selectedUser,
                                 allAppsFilter,
                                 allAppsSort,
                                 allAppsShowSystem,
+                                initialValue = AllAppsState(selectedUserId = selectedUser),
+                                errorLabel = "Couldn’t load installed apps",
                             ) {
                                 repo.appsBackend.loadAllAppsState(
                                     selectedUserId = selectedUser,
@@ -1136,7 +1270,17 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.AppInfo -> {
-                            val appInfoState = remember(current, appsRevision, notifRevision, uiState.apps) {
+                            val appInfoState = rememberAsyncState(
+                                current,
+                                appsRevision,
+                                notifRevision,
+                                initialValue = AppInfoState(
+                                    packageName = current.packageName,
+                                    userId = current.userId,
+                                    label = current.packageName,
+                                ),
+                                errorLabel = "Couldn’t load app info",
+                            ) {
                                 repo.appsBackend.loadAppInfoState(current.packageName, current.userId)
                             }
                             SetAppInfoScreen(
@@ -1251,7 +1395,15 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.AppStorage -> {
-                            val storageState = remember(current, appsRevision) {
+                            val storageState = rememberAsyncState(
+                                current,
+                                appsRevision,
+                                initialValue = AppStorageState(
+                                    packageName = current.packageName,
+                                    userId = current.userId,
+                                ),
+                                errorLabel = "Couldn’t load app storage",
+                            ) {
                                 repo.appsBackend.loadAppStorageState(current.packageName, current.userId)
                             }
                             SetAppStorageScreen(
@@ -1275,7 +1427,15 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.AppDataUsage -> {
-                            val dataState = remember(current, appsRevision) {
+                            val dataState = rememberAsyncState(
+                                current,
+                                appsRevision,
+                                initialValue = AppDataUsageState(
+                                    packageName = current.packageName,
+                                    userId = current.userId,
+                                ),
+                                errorLabel = "Couldn’t load app data usage",
+                            ) {
                                 repo.appsBackend.loadAppDataUsageState(current.packageName, current.userId)
                             }
                             SetAppDataUsageScreen(
@@ -1294,7 +1454,15 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.AppBattery -> {
-                            val batteryState = remember(current, appsRevision) {
+                            val batteryState = rememberAsyncState(
+                                current,
+                                appsRevision,
+                                initialValue = AppBatteryState(
+                                    packageName = current.packageName,
+                                    userId = current.userId,
+                                ),
+                                errorLabel = "Couldn’t load app battery usage",
+                            ) {
                                 repo.appsBackend.loadAppBatteryState(current.packageName, current.userId)
                             }
                             SetAppBatteryScreen(
@@ -1326,7 +1494,15 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.AppOpenByDefault -> {
-                            val openState = remember(current, appsRevision) {
+                            val openState = rememberAsyncState(
+                                current,
+                                appsRevision,
+                                initialValue = AppOpenByDefaultState(
+                                    packageName = current.packageName,
+                                    userId = current.userId,
+                                ),
+                                errorLabel = "Couldn’t load default links",
+                            ) {
                                 repo.appsBackend.loadAppOpenByDefaultState(current.packageName, current.userId)
                             }
                             SetAppOpenByDefaultScreen(
@@ -1359,7 +1535,15 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.AppLanguage -> {
-                            val langState = remember(current, appsRevision) {
+                            val langState = rememberAsyncState(
+                                current,
+                                appsRevision,
+                                initialValue = AppLanguageState(
+                                    packageName = current.packageName,
+                                    userId = current.userId,
+                                ),
+                                errorLabel = "Couldn’t load app language",
+                            ) {
                                 repo.appsBackend.loadAppLanguageState(current.packageName, current.userId)
                             }
                             SetAppLanguageScreen(
@@ -1373,7 +1557,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.UnusedApps -> {
-                            val unusedState = remember(appsRevision, uiState.apps) {
+                            val unusedState = rememberAsyncState(
+                                appsRevision,
+                                initialValue = UnusedAppsState(),
+                                errorLabel = "Couldn’t load unused apps",
+                            ) {
                                 repo.appsBackend.loadUnusedAppsState()
                             }
                             SetUnusedAppsScreen(
@@ -1395,7 +1583,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.SpecialAccess -> {
-                            val overviewState = remember(appsRevision) {
+                            val overviewState = rememberAsyncState(
+                                appsRevision,
+                                initialValue = SpecialAccessOverviewState(),
+                                errorLabel = "Couldn’t load special app access",
+                            ) {
                                 repo.appsBackend.loadSpecialAccessOverview()
                             }
                             SetSpecialAccessScreen(
@@ -1412,7 +1604,17 @@ class SettingsActivity : ComponentActivity() {
                             } else {
                                 repo.appsBackend.myUserId()
                             }
-                            val listState = remember(current, appsRevision, selectedUser, specialAccessShowSystem) {
+                            val listState = rememberAsyncState(
+                                current,
+                                appsRevision,
+                                selectedUser,
+                                specialAccessShowSystem,
+                                initialValue = SpecialAccessListState(
+                                    type = current.type,
+                                    title = current.type.title,
+                                ),
+                                errorLabel = "Couldn’t load special access list",
+                            ) {
                                 repo.appsBackend.loadSpecialAccessList(
                                     type = current.type,
                                     selectedUserId = selectedUser,
@@ -1430,7 +1632,21 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.SpecialAccessDetail -> {
-                            val detailState = remember(current, appsRevision) {
+                            val detailState = rememberAsyncState(
+                                current,
+                                appsRevision,
+                                initialValue = SpecialAccessDetailState(
+                                    type = current.type,
+                                    title = current.type.title,
+                                    switchTitle = current.type.switchTitle,
+                                    footerText = current.type.footerText,
+                                    packageName = current.packageName,
+                                    uid = -1,
+                                    userId = current.userId,
+                                    appLabel = current.packageName,
+                                ),
+                                errorLabel = "Couldn’t load special access details",
+                            ) {
                                 repo.appsBackend.loadSpecialAccessDetail(
                                     type = current.type,
                                     packageName = current.packageName,
@@ -1488,7 +1704,17 @@ class SettingsActivity : ComponentActivity() {
                         )
                         is SettingsRoute.AppNotificationDetail -> {
                             val showAll = showAllChannelsForPkg == current.packageName
-                            val appDetail = remember(current, notifRevision, showAll, uiState.notifications) {
+                            val appDetail = rememberAsyncState(
+                                current,
+                                notifRevision,
+                                showAll,
+                                initialValue = AppNotificationDetailState(
+                                    packageName = current.packageName,
+                                    uid = current.uid,
+                                    appLabel = current.packageName,
+                                ),
+                                errorLabel = "Couldn’t load app notifications",
+                            ) {
                                 repo.notificationsBackend.loadAppNotificationDetail(
                                     packageName = current.packageName,
                                     requestedUid = current.uid,
@@ -1603,7 +1829,17 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.ChannelNotificationDetail -> {
-                            val channelState = remember(current, notifRevision, uiState.notifications) {
+                            val channelState = rememberAsyncState(
+                                current,
+                                notifRevision,
+                                initialValue = ChannelNotificationState(
+                                    packageName = current.packageName,
+                                    uid = current.uid,
+                                    channelId = current.channelId,
+                                    conversationId = current.conversationId,
+                                ),
+                                errorLabel = "Couldn’t load notification category",
+                            ) {
                                 repo.notificationsBackend.loadChannelDetail(
                                     packageName = current.packageName,
                                     requestedUid = current.uid,
@@ -1794,11 +2030,12 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.NotificationHistory -> {
-                            val historyState = remember(
+                            val historyState = rememberAsyncState(
                                 notifRevision,
                                 historySnoozed,
                                 historyLiveDismissed,
-                                uiState.notifications,
+                                initialValue = NotificationHistoryState(),
+                                errorLabel = "Couldn’t load notification history",
                             ) {
                                 repo.notificationsBackend.loadNotificationHistory(
                                     snoozedSbns = historySnoozed,
@@ -1852,7 +2089,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.Conversations -> {
-                            val convoState = remember(notifRevision, uiState.notifications) {
+                            val convoState = rememberAsyncState(
+                                notifRevision,
+                                initialValue = ConversationsState(),
+                                errorLabel = "Couldn’t load conversations",
+                            ) {
                                 repo.notificationsBackend.loadConversationsState()
                             }
                             SetConversationsScreen(
@@ -1896,7 +2137,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.Bubbles -> {
-                            val bubblesState = remember(notifRevision, uiState.notifications) {
+                            val bubblesState = rememberAsyncState(
+                                notifRevision,
+                                initialValue = BubblesState(),
+                                errorLabel = "Couldn’t load bubbles settings",
+                            ) {
                                 repo.notificationsBackend.loadBubblesState()
                             }
                             SetBubblesScreen(
@@ -1918,7 +2163,16 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.AppBubblesDetail -> {
-                            val appBubblesState = remember(current, notifRevision, uiState.notifications) {
+                            val appBubblesState = rememberAsyncState(
+                                current,
+                                notifRevision,
+                                initialValue = AppBubblesState(
+                                    packageName = current.packageName,
+                                    uid = current.uid,
+                                    appLabel = current.packageName,
+                                ),
+                                errorLabel = "Couldn’t load app bubbles settings",
+                            ) {
                                 repo.notificationsBackend.loadAppBubblesState(
                                     packageName = current.packageName,
                                     requestedUid = current.uid,
@@ -1944,7 +2198,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.LockScreenNotifications -> {
-                            val lockNotifState = remember(notifRevision, uiState.notifications) {
+                            val lockNotifState = rememberAsyncState(
+                                notifRevision,
+                                initialValue = LockScreenNotificationsState(),
+                                errorLabel = "Couldn’t load lock screen notifications",
+                            ) {
                                 repo.notificationsBackend.loadLockScreenNotificationsState()
                             }
                             SetLockScreenNotificationsScreen(
@@ -1999,7 +2257,11 @@ class SettingsActivity : ComponentActivity() {
                             },
                         )
                         SettingsRoute.BatterySaver -> {
-                            val bsState = remember(systemRevision, uiState.battery) {
+                            val bsState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = BatterySaverUiState(),
+                                errorLabel = "Couldn’t load Battery Saver",
+                            ) {
                                 repo.systemBackend.loadBatterySaver()
                             }
                             SetBatterySaverScreen(
@@ -2050,18 +2312,26 @@ class SettingsActivity : ComponentActivity() {
                             },
                             onOpenTrash = { navigateTo(SettingsRoute.StorageTrash) },
                             onOpenFreeUpSpace = {
-                                val overview = repo.systemBackend.loadStorageOverview()
-                                if (overview.canLaunchManageStorage) {
-                                    runSystemAction(refresh = false) { repo.systemBackend.launchManageStorage() }
-                                } else {
-                                    allAppsSort = AppsSettingsLogic.AllAppsSort.SIZE
-                                    navigateTo(SettingsRoute.AllApps)
+                                lifecycle.coroutineScope.launch {
+                                    val canManage = withContext(ioDispatcher) {
+                                        repo.systemBackend.loadStorageOverview().canLaunchManageStorage
+                                    }
+                                    if (canManage) {
+                                        runSystemAction(refresh = false) { repo.systemBackend.launchManageStorage() }
+                                    } else {
+                                        allAppsSort = AppsSettingsLogic.AllAppsSort.SIZE
+                                        navigateTo(SettingsRoute.AllApps)
+                                    }
                                 }
                             },
                             onToggleStorageManager = { on -> runAction { repo.setStorageManagerEnabled(on) } },
                         )
                         SettingsRoute.StorageTrash -> {
-                            val trashState = remember(systemRevision) {
+                            val trashState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = StorageTrashUiState(),
+                                errorLabel = "Couldn’t load trash",
+                            ) {
                                 repo.systemBackend.loadStorageTrash()
                             }
                             SetStorageTrashScreen(
@@ -2154,7 +2424,11 @@ class SettingsActivity : ComponentActivity() {
                             onOpenDisplayOptions = { navigateTo(SettingsRoute.DndDisplayOptions) },
                         )
                         SettingsRoute.DndPeople -> {
-                            val policyState = remember(dndRevision, uiState.notifications) {
+                            val policyState = rememberAsyncState(
+                                dndRevision,
+                                initialValue = DndPolicyState(),
+                                errorLabel = "Couldn’t load Do Not Disturb settings",
+                            ) {
                                 repo.dndBackend.loadPolicyState()
                             }
                             SetDndPeopleScreen(
@@ -2175,8 +2449,12 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.DndApps -> {
-                            val appsState = remember(dndRevision, uiState.notifications) {
-                                repo.dndBackend.loadDndAppsState(uiState.notifications.appList)
+                            val appsState = rememberAsyncState(
+                                dndRevision,
+                                initialValue = DndAppsState(),
+                                errorLabel = "Couldn’t load Do Not Disturb apps",
+                            ) {
+                                repo.dndBackend.loadDndAppsState(repo.readLaunchableApps())
                             }
                             SetDndAppsScreen(
                                 state = appsState,
@@ -2195,7 +2473,16 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.DndAppChannels -> {
-                            val appBypassState = remember(current, dndRevision, uiState.notifications) {
+                            val appBypassState = rememberAsyncState(
+                                current,
+                                dndRevision,
+                                initialValue = DndAppBypassDetailState(
+                                    packageName = current.packageName,
+                                    uid = current.uid,
+                                    appLabel = current.packageName,
+                                ),
+                                errorLabel = "Couldn’t load app Do Not Disturb channels",
+                            ) {
                                 repo.dndBackend.loadAppBypassDetail(current.packageName, current.uid)
                             }
                             SetDndAppChannelsScreen(
@@ -2223,7 +2510,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.DndAlarms -> {
-                            val policyState = remember(dndRevision, uiState.notifications) {
+                            val policyState = rememberAsyncState(
+                                dndRevision,
+                                initialValue = DndPolicyState(),
+                                errorLabel = "Couldn’t load Do Not Disturb alarms",
+                            ) {
                                 repo.dndBackend.loadPolicyState()
                             }
                             SetDndAlarmsScreen(
@@ -2235,7 +2526,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.DndDisplayOptions -> {
-                            val policyState = remember(dndRevision, uiState.notifications) {
+                            val policyState = rememberAsyncState(
+                                dndRevision,
+                                initialValue = DndPolicyState(),
+                                errorLabel = "Couldn’t load Do Not Disturb display options",
+                            ) {
                                 repo.dndBackend.loadPolicyState()
                             }
                             SetDndDisplayOptionsScreen(
@@ -2252,7 +2547,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.DndDuration -> {
-                            val policyState = remember(dndRevision, uiState.notifications) {
+                            val policyState = rememberAsyncState(
+                                dndRevision,
+                                initialValue = DndPolicyState(),
+                                errorLabel = "Couldn’t load Do Not Disturb duration",
+                            ) {
                                 repo.dndBackend.loadPolicyState()
                             }
                             SetDndDurationScreen(
@@ -2264,8 +2563,12 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.DndSchedules -> {
-                            val schedulesState = remember(dndRevision, uiState.dateTime.use24HourOn) {
-                                repo.dndBackend.loadSchedulesState(use24Hour = uiState.dateTime.use24HourOn)
+                            val schedulesState = rememberAsyncState(
+                                dndRevision,
+                                initialValue = DndSchedulesState(),
+                                errorLabel = "Couldn’t load Do Not Disturb schedules",
+                            ) {
+                                repo.dndBackend.loadSchedulesState(use24Hour = repo.readUse24Hour())
                             }
                             SetDndSchedulesScreen(
                                 state = schedulesState,
@@ -2282,15 +2585,21 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.DndScheduleDetail -> {
-                            val schedulesState = remember(dndRevision, uiState.dateTime.use24HourOn) {
-                                repo.dndBackend.loadSchedulesState(use24Hour = uiState.dateTime.use24HourOn)
+                            val (use24Hour, schedulesState) = rememberAsyncState(
+                                current,
+                                dndRevision,
+                                initialValue = Pair(uiState.dateTime.use24HourOn, DndSchedulesState()),
+                                errorLabel = "Couldn’t load Do Not Disturb schedule",
+                            ) {
+                                val u24 = repo.readUse24Hour()
+                                Pair(u24, repo.dndBackend.loadSchedulesState(use24Hour = u24))
                             }
                             val target = current.ruleId?.let { id ->
                                 schedulesState.schedules.firstOrNull { it.id == id }
                             }
                             SetDndScheduleDetailScreen(
                                 schedule = target,
-                                use24Hour = uiState.dateTime.use24HourOn,
+                                use24Hour = use24Hour,
                                 onBack = { navigateBack() },
                                 onSaveTimeSchedule = { ruleId, name, days, sh, sm, eh, em, exitAlarm, enabled ->
                                     val res = runDndAction {
@@ -2304,7 +2613,7 @@ class SettingsActivity : ComponentActivity() {
                                             endMinute = em,
                                             exitAtAlarm = exitAlarm,
                                             enabled = enabled,
-                                            use24Hour = uiState.dateTime.use24HourOn,
+                                            use24Hour = use24Hour,
                                         )
                                     }
                                     if (res.isOk) navigateBack()
@@ -2356,7 +2665,11 @@ class SettingsActivity : ComponentActivity() {
                             onSmoothDisplayToggle = { on -> runAction { repo.setSmoothDisplay(on) } },
                         )
                         SettingsRoute.NightLight -> {
-                            val nlState = remember(systemRevision, uiState.display) {
+                            val nlState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = NightLightUiState(),
+                                errorLabel = "Couldn’t load Night Light",
+                            ) {
                                 repo.systemBackend.loadNightLight()
                             }
                             SetNightLightScreen(
@@ -2382,7 +2695,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.ScreenTimeout -> {
-                            val timeoutState = remember(systemRevision, uiState.display) {
+                            val timeoutState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = ScreenTimeoutUiState(),
+                                errorLabel = "Couldn’t load screen timeout",
+                            ) {
                                 repo.systemBackend.loadScreenTimeout()
                             }
                             SetScreenTimeoutScreen(
@@ -2446,7 +2763,11 @@ class SettingsActivity : ComponentActivity() {
                             },
                         )
                         SettingsRoute.AccessibilityColorMotion -> {
-                            val cmState = remember(systemRevision, uiState.accessibility) {
+                            val cmState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = ColorMotionUiState(),
+                                errorLabel = "Couldn’t load color and motion settings",
+                            ) {
                                 repo.systemBackend.loadColorMotion()
                             }
                             SetColorMotionScreen(
@@ -2463,7 +2784,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.AccessibilityColorCorrection -> {
-                            val ccState = remember(systemRevision) {
+                            val ccState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = ColorCorrectionUiState(),
+                                errorLabel = "Couldn’t load color correction",
+                            ) {
                                 repo.systemBackend.loadColorCorrection()
                             }
                             SetColorCorrectionScreen(
@@ -2486,7 +2811,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.AccessibilityColorInversion -> {
-                            val invState = remember(systemRevision) {
+                            val invState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = ColorInversionUiState(),
+                                errorLabel = "Couldn’t load color inversion",
+                            ) {
                                 repo.systemBackend.loadColorInversion()
                             }
                             SetColorInversionScreen(
@@ -2506,7 +2835,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.AccessibilityMagnification -> {
-                            val magState = remember(systemRevision) {
+                            val magState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = MagnificationUiState(),
+                                errorLabel = "Couldn’t load magnification settings",
+                            ) {
                                 repo.systemBackend.loadMagnification()
                             }
                             SetMagnificationScreen(
@@ -2524,7 +2857,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.AccessibilityTiming -> {
-                            val timingState = remember(systemRevision) {
+                            val timingState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = TimingControlsUiState(),
+                                errorLabel = "Couldn’t load timing controls",
+                            ) {
                                 repo.systemBackend.loadTimingControls()
                             }
                             SetTimingControlsScreen(
@@ -2542,7 +2879,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.AccessibilityCaptions -> {
-                            val capState = remember(systemRevision) {
+                            val capState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = CaptionsUiState(),
+                                errorLabel = "Couldn’t load caption preferences",
+                            ) {
                                 repo.systemBackend.loadCaptions()
                             }
                             SetCaptionsScreen(
@@ -2560,7 +2901,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.AccessibilityAudio -> {
-                            val audState = remember(systemRevision) {
+                            val audState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = AudioAdjustmentUiState(),
+                                errorLabel = "Couldn’t load audio adjustment",
+                            ) {
                                 repo.systemBackend.loadAudioAdjustment()
                             }
                             SetAudioAdjustmentScreen(
@@ -2581,7 +2926,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.AccessibilityShortcuts -> {
-                            val scState = remember(systemRevision) {
+                            val scState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = AccessibilityShortcutsUiState(),
+                                errorLabel = "Couldn’t load accessibility shortcuts",
+                            ) {
                                 repo.systemBackend.loadAccessibilityShortcuts()
                             }
                             SetAccessibilityShortcutsScreen(
@@ -2605,7 +2954,14 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.AccessibilityServiceDetail -> {
-                            val svcState = remember(current.componentId, systemRevision) {
+                            val svcState = rememberAsyncState(
+                                current.componentId,
+                                systemRevision,
+                                initialValue = AccessibilityServiceDetailUiState(
+                                    componentId = current.componentId,
+                                ),
+                                errorLabel = "Couldn’t load accessibility service",
+                            ) {
                                 repo.systemBackend.loadAccessibilityServiceDetail(current.componentId)
                             }
                             SetAccessibilityServiceDetailScreen(
@@ -2658,7 +3014,11 @@ class SettingsActivity : ComponentActivity() {
                             onToggleShowPasswords = { on -> runAction { repo.setShowPasswords(on) } },
                         )
                         is SettingsRoute.MoreSecurityPrivacy -> {
-                            val mspState = remember(systemRevision) {
+                            val mspState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = MoreSecurityPrivacyUiState(),
+                                errorLabel = "Couldn’t load security settings",
+                            ) {
                                 repo.systemBackend.loadMoreSecurityPrivacy()
                             }
                             SetMoreSecurityPrivacyScreen(
@@ -2710,7 +3070,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.DeviceAdmins -> {
-                            val admins = remember(systemRevision) {
+                            val admins = rememberAsyncState(
+                                systemRevision,
+                                initialValue = emptyList<DeviceAdminItemUi>(),
+                                errorLabel = "Couldn’t load device admin apps",
+                            ) {
                                 repo.systemBackend.loadDeviceAdmins()
                             }
                             SetDeviceAdminsScreen(
@@ -2722,7 +3086,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.AppPinning -> {
-                            val pinState = remember(systemRevision) {
+                            val pinState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = AppPinningUiState(),
+                                errorLabel = "Couldn’t load app pinning",
+                            ) {
                                 repo.systemBackend.loadAppPinning()
                             }
                             SetAppPinningScreen(
@@ -2737,7 +3105,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.TrustAgents -> {
-                            val agents = remember(systemRevision) {
+                            val agents = rememberAsyncState(
+                                systemRevision,
+                                initialValue = emptyList<TrustAgentItemUi>(),
+                                errorLabel = "Couldn’t load trust agents",
+                            ) {
                                 repo.systemBackend.loadTrustAgents()
                             }
                             SetTrustAgentsScreen(
@@ -2749,7 +3121,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.PrivacyDashboard -> {
-                            val privState = remember(systemRevision, uiState.security) {
+                            val privState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = PrivacyDashboardUiState(),
+                                errorLabel = "Couldn’t load privacy dashboard",
+                            ) {
                                 repo.systemBackend.loadPrivacyDashboard()
                             }
                             SetPrivacyDashboardScreen(
@@ -2776,7 +3152,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.Backup -> {
-                            val bkState = remember(systemRevision) {
+                            val bkState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = BackupUiState(),
+                                errorLabel = "Couldn’t load backup settings",
+                            ) {
                                 repo.systemBackend.loadBackupState()
                             }
                             SetBackupScreen(
@@ -2830,7 +3210,12 @@ class SettingsActivity : ComponentActivity() {
                             },
                         )
                         is SettingsRoute.ScreenLock -> {
-                            val pickerState = remember(current, securityRevision, uiState.lock) {
+                            val pickerState = rememberAsyncState(
+                                current,
+                                securityRevision,
+                                initialValue = ScreenLockPickerUiState(),
+                                errorLabel = "Couldn’t load screen lock options",
+                            ) {
                                 repo.securityBackend.loadScreenLockPickerState(
                                     hideInsecure = current.hideInsecure,
                                     forFingerprintSetup = current.forFingerprintSetup,
@@ -2936,7 +3321,12 @@ class SettingsActivity : ComponentActivity() {
                             onCancel = { cancelChooseSecretOrPattern() },
                         )
                         SettingsRoute.FingerprintSettings -> {
-                            val fpState = remember(securityRevision, removingFingerprintId, uiState.lock) {
+                            val fpState = rememberAsyncState(
+                                securityRevision,
+                                removingFingerprintId,
+                                initialValue = FingerprintSettingsUiState(),
+                                errorLabel = "Couldn’t load fingerprints",
+                            ) {
                                 repo.securityBackend.loadFingerprintSettingsState(
                                     removingId = removingFingerprintId,
                                 )
@@ -2996,7 +3386,12 @@ class SettingsActivity : ComponentActivity() {
                             onOpenLocationServices = { navigateTo(SettingsRoute.LocationServices) },
                         )
                         SettingsRoute.LocationRecentAccess -> {
-                            val recentState = remember(systemRevision, locationShowSystem) {
+                            val recentState = rememberAsyncState(
+                                systemRevision,
+                                locationShowSystem,
+                                initialValue = LocationRecentAccessUiState(showSystem = locationShowSystem),
+                                errorLabel = "Couldn’t load recent location access",
+                            ) {
                                 repo.systemBackend.loadLocationRecentAccess(locationShowSystem)
                             }
                             SetLocationRecentAccessScreen(
@@ -3010,7 +3405,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.LocationServices -> {
-                            val lsState = remember(systemRevision) {
+                            val lsState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = LocationServicesUiState(),
+                                errorLabel = "Couldn’t load location services",
+                            ) {
                                 repo.systemBackend.loadLocationServices()
                             }
                             SetLocationServicesScreen(
@@ -3043,7 +3442,11 @@ class SettingsActivity : ComponentActivity() {
                             onToggleAutoSync = { on -> runAction { repo.setAutoSync(on) } },
                         )
                         SettingsRoute.CredentialProviders -> {
-                            val cpState = remember(systemRevision) {
+                            val cpState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = CredentialProvidersUiState(),
+                                errorLabel = "Couldn’t load credential providers",
+                            ) {
                                 repo.systemBackend.loadCredentialProviders()
                             }
                             SetCredentialProvidersScreen(
@@ -3058,7 +3461,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.AddAccount -> {
-                            val types = remember(systemRevision) {
+                            val types = rememberAsyncState(
+                                systemRevision,
+                                initialValue = emptyList<AuthenticatorTypeUi>(),
+                                errorLabel = "Couldn’t load account types",
+                            ) {
                                 repo.systemBackend.loadAuthenticatorTypes()
                             }
                             SetAddAccountScreen(
@@ -3072,7 +3479,15 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.AccountDetail -> {
-                            val detail = remember(current, systemRevision) {
+                            val detail = rememberAsyncState(
+                                current,
+                                systemRevision,
+                                initialValue = AccountDetailUiState(
+                                    accountName = current.accountName,
+                                    accountType = current.accountType,
+                                ),
+                                errorLabel = "Couldn’t load account details",
+                            ) {
                                 repo.systemBackend.loadAccountDetail(current.accountName, current.accountType)
                             }
                             SetAccountDetailScreen(
@@ -3138,7 +3553,11 @@ class SettingsActivity : ComponentActivity() {
                             onOpenResetOptions = { navigateTo(SettingsRoute.ResetOptions) },
                         )
                         SettingsRoute.MultipleUsers -> {
-                            val muState = remember(systemRevision) {
+                            val muState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = MultipleUsersUiState(),
+                                errorLabel = "Couldn’t load users",
+                            ) {
                                 repo.systemBackend.loadMultipleUsers()
                             }
                             SetMultipleUsersScreen(
@@ -3171,44 +3590,55 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         is SettingsRoute.UserDetail -> {
-                            val muState = remember(systemRevision) {
-                                repo.systemBackend.loadMultipleUsers()
-                            }
-                            val target = muState.users.firstOrNull { it.id == current.userId }
-                            if (target == null) {
-                                LaunchedEffect(current.userId) { navigateBack() }
-                            } else {
-                                val photo = remember(current.userId, systemRevision) {
+                            val loaded = rememberAsyncState<Pair<MultipleUsersUiState, android.graphics.Bitmap?>?>(
+                                current.userId,
+                                systemRevision,
+                                initialValue = null,
+                                errorLabel = "Couldn’t load user details",
+                            ) {
+                                val mu = repo.systemBackend.loadMultipleUsers()
+                                val pic = if (mu.users.any { it.id == current.userId }) {
                                     repo.systemBackend.loadUserPhoto(current.userId)
+                                } else {
+                                    null
                                 }
-                                SetUserDetailScreen(
-                                    user = target,
-                                    userPhoto = photo,
-                                    canSwitchUsers = muState.canSwitchUsers,
-                                    onBack = { navigateBack() },
-                                    onRename = { newName ->
-                                        runSystemAction { repo.systemBackend.renameUser(target.id, newName) }
-                                    },
-                                    onPickPhoto = { launchUserPhotoPicker(target.id) },
-                                    onRemovePhoto = {
-                                        runSystemAction { repo.systemBackend.resetUserPhoto(target.id) }
-                                    },
-                                    onSetAdmin = { isAdmin ->
-                                        runSystemAction { repo.systemBackend.setUserAdmin(target.id, isAdmin) }
-                                    },
-                                    onSetCallsAndSms = { enabled ->
-                                        runSystemAction {
-                                            repo.systemBackend.setUserCallsAndSmsEnabled(target.id, enabled)
-                                        }
-                                    },
-                                    onSwitchUser = {
-                                        runSystemAction(refresh = false) { repo.systemBackend.switchUser(target.id) }
-                                    },
-                                    onRemoveUser = {
-                                        val res = runSystemAction { repo.systemBackend.removeUser(target.id) }
-                                        if (res.isOk) navigateBack()
-                                    },
-                                )
+                                Pair(mu, pic)
+                            }
+                            if (loaded != null) {
+                                val (muState, photo) = loaded
+                                val target = muState.users.firstOrNull { it.id == current.userId }
+                                if (target == null) {
+                                    LaunchedEffect(current.userId) { navigateBack() }
+                                } else {
+                                    SetUserDetailScreen(
+                                        user = target,
+                                        userPhoto = photo,
+                                        canSwitchUsers = muState.canSwitchUsers,
+                                        onBack = { navigateBack() },
+                                        onRename = { newName ->
+                                            runSystemAction { repo.systemBackend.renameUser(target.id, newName) }
+                                        },
+                                        onPickPhoto = { launchUserPhotoPicker(target.id) },
+                                        onRemovePhoto = {
+                                            runSystemAction { repo.systemBackend.resetUserPhoto(target.id) }
+                                        },
+                                        onSetAdmin = { isAdmin ->
+                                            runSystemAction { repo.systemBackend.setUserAdmin(target.id, isAdmin) }
+                                        },
+                                        onSetCallsAndSms = { enabled ->
+                                            runSystemAction {
+                                                repo.systemBackend.setUserCallsAndSmsEnabled(target.id, enabled)
+                                            }
+                                        },
+                                        onSwitchUser = {
+                                            runSystemAction(refresh = false) { repo.systemBackend.switchUser(target.id) }
+                                        },
+                                        onRemoveUser = {
+                                            val res = runSystemAction { repo.systemBackend.removeUser(target.id) }
+                                            if (res.isOk) navigateBack()
+                                        },
+                                    )
+                                }
                             }
                         }
                         SettingsRoute.Languages -> SetLanguagesScreen(
@@ -3222,7 +3652,11 @@ class SettingsActivity : ComponentActivity() {
                             onOpenRegionalPreferences = { navigateTo(SettingsRoute.RegionalPreferences) },
                         )
                         SettingsRoute.SystemLanguages -> {
-                            val langs = remember(systemRevision, uiState.languages) {
+                            val langs = rememberAsyncState(
+                                systemRevision,
+                                initialValue = emptyList<SystemLanguageItemUi>(),
+                                errorLabel = "Couldn’t load system languages",
+                            ) {
                                 repo.systemBackend.loadSystemLanguages()
                             }
                             SetSystemLanguagesScreen(
@@ -3254,11 +3688,13 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.AddLanguage -> {
-                            val currentTags = remember(systemRevision) {
-                                repo.systemBackend.loadSystemLanguages().map { it.languageTag }
-                            }
-                            val options = remember(currentTags) {
-                                repo.systemBackend.loadAddLanguageOptions(currentTags.toSet())
+                            val (currentTags, options) = rememberAsyncState(
+                                systemRevision,
+                                initialValue = Pair(emptyList<String>(), emptyList<AddLanguageOptionUi>()),
+                                errorLabel = "Couldn’t load available languages",
+                            ) {
+                                val tags = repo.systemBackend.loadSystemLanguages().map { it.languageTag }
+                                Pair(tags, repo.systemBackend.loadAddLanguageOptions(tags.toSet()))
                             }
                             SetAddLanguageScreen(
                                 options = options,
@@ -3273,7 +3709,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.AppLanguagesList -> {
-                            val apps = remember(systemRevision) {
+                            val apps = rememberAsyncState(
+                                systemRevision,
+                                initialValue = emptyList<AppLanguageRowUi>(),
+                                errorLabel = "Couldn’t load app languages",
+                            ) {
                                 repo.systemBackend.loadAppLanguagesList()
                             }
                             SetAppLanguagesListScreen(
@@ -3285,7 +3725,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.RegionalPreferences -> {
-                            val regState = remember(systemRevision, uiState.languages) {
+                            val regState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = RegionalPreferencesUiState(),
+                                errorLabel = "Couldn’t load regional preferences",
+                            ) {
                                 repo.systemBackend.loadRegionalPreferences()
                             }
                             SetRegionalPreferencesScreen(
@@ -3299,7 +3743,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.VoiceInput -> {
-                            val voiceServices = remember(systemRevision) {
+                            val voiceServices = rememberAsyncState(
+                                systemRevision,
+                                initialValue = emptyList<VoiceInputItemUi>(),
+                                errorLabel = "Couldn’t load voice input services",
+                            ) {
                                 repo.systemBackend.loadVoiceInputServices()
                             }
                             SetVoiceInputScreen(
@@ -3311,7 +3759,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.TextToSpeech -> {
-                            val ttsState = remember(systemRevision) {
+                            val ttsState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = TtsUiState(),
+                                errorLabel = "Couldn’t load text-to-speech settings",
+                            ) {
                                 repo.systemBackend.loadTtsState()
                             }
                             SetTtsScreen(
@@ -3380,7 +3832,11 @@ class SettingsActivity : ComponentActivity() {
                             onToggleClipboardHistory = { on -> runAction { repo.setClipboardHistoryOn(on) } },
                         )
                         SettingsRoute.ManageKeyboards -> {
-                            val kbState = remember(systemRevision) {
+                            val kbState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = ManageKeyboardsUiState(),
+                                errorLabel = "Couldn’t load keyboards",
+                            ) {
                                 repo.systemBackend.loadManageKeyboards()
                             }
                             SetManageKeyboardsScreen(
@@ -3407,7 +3863,11 @@ class SettingsActivity : ComponentActivity() {
                             onOpenPowerButtonHold = { navigateTo(SettingsRoute.PowerButtonHold) },
                         )
                         SettingsRoute.SystemNavigation -> {
-                            val navState = remember(systemRevision, uiState.gestures) {
+                            val navState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = SystemNavigationUiState(),
+                                errorLabel = "Couldn’t load navigation mode",
+                            ) {
                                 repo.systemBackend.loadSystemNavigation()
                             }
                             SetSystemNavigationScreen(
@@ -3425,7 +3885,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.PowerButtonHold -> {
-                            val pbState = remember(systemRevision, uiState.gestures) {
+                            val pbState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = PowerButtonHoldUiState(),
+                                errorLabel = "Couldn’t load power button settings",
+                            ) {
                                 repo.systemBackend.loadPowerButtonHold()
                             }
                             SetPowerButtonHoldScreen(
@@ -3451,7 +3915,11 @@ class SettingsActivity : ComponentActivity() {
                             onToggleUse24Hour = { on -> runAction { repo.setUse24Hour(on) } },
                         )
                         SettingsRoute.DateTimeManual -> {
-                            val dtState = remember(systemRevision, uiState.dateTime) {
+                            val dtState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = DateTimeManualUiState(),
+                                errorLabel = "Couldn’t load date and time",
+                            ) {
                                 repo.systemBackend.loadDateTimeManual()
                             }
                             SetManualDateTimeScreen(
@@ -3472,10 +3940,20 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.TimeZonePicker -> {
-                            val dtState = remember(systemRevision, uiState.dateTime) {
+                            val dtState = rememberAsyncState(
+                                systemRevision,
+                                initialValue = DateTimeManualUiState(),
+                                errorLabel = "Couldn’t load time zone",
+                            ) {
                                 repo.systemBackend.loadDateTimeManual()
                             }
-                            val zones = remember { repo.systemBackend.loadTimeZones() }
+                            val zones = rememberAsyncState(
+                                Unit,
+                                initialValue = emptyList<TimeZoneOptionUi>(),
+                                errorLabel = "Couldn’t load time zones",
+                            ) {
+                                repo.systemBackend.loadTimeZones()
+                            }
                             SetTimeZonePickerScreen(
                                 zones = zones,
                                 currentZoneId = dtState.timeZoneId,
@@ -3499,7 +3977,11 @@ class SettingsActivity : ComponentActivity() {
                             buildNumberHint = buildNumberHint,
                         )
                         SettingsRoute.DeveloperOptions -> {
-                            val devState = remember(devRevision, uiState.system) {
+                            val devState = rememberAsyncState(
+                                devRevision,
+                                initialValue = DeveloperOptionsUiState(),
+                                errorLabel = "Couldn’t load developer options",
+                            ) {
                                 repo.developerBackend.readDeveloperOptionsState()
                             }
                             SetDeveloperOptionsScreen(
@@ -3642,7 +4124,16 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.WirelessDebugging -> {
-                            val wdState = remember(devRevision, wirelessPairingCode, wirelessPairingAddr) {
+                            val wdState = rememberAsyncState(
+                                devRevision,
+                                wirelessPairingCode,
+                                wirelessPairingAddr,
+                                initialValue = WirelessDebuggingUiState(
+                                    pairingCode = wirelessPairingCode,
+                                    pairingIpAndPort = wirelessPairingAddr,
+                                ),
+                                errorLabel = "Couldn’t load wireless debugging",
+                            ) {
                                 repo.developerBackend.readWirelessDebuggingState().copy(
                                     pairingCode = wirelessPairingCode,
                                     pairingIpAndPort = wirelessPairingAddr,
@@ -3675,7 +4166,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.EmergencySos -> {
-                            val sosState = remember(devRevision, uiState.safety) {
+                            val sosState = rememberAsyncState(
+                                devRevision,
+                                initialValue = EmergencySosUiState(),
+                                errorLabel = "Couldn’t load Emergency SOS",
+                            ) {
                                 repo.developerBackend.readEmergencySosState()
                             }
                             SetEmergencySosScreen(
@@ -3693,7 +4188,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.ResetOptions -> {
-                            val resetState = remember(devRevision, uiState.about) {
+                            val resetState = rememberAsyncState(
+                                devRevision,
+                                initialValue = ResetOptionsUiState(),
+                                errorLabel = "Couldn’t load reset options",
+                            ) {
                                 repo.developerBackend.readResetOptionsState()
                             }
                             SetResetOptionsScreen(
@@ -3712,7 +4211,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.UsbPreferences -> {
-                            val usbState = remember(devRevision, uiState.bluetooth) {
+                            val usbState = rememberAsyncState(
+                                devRevision,
+                                initialValue = UsbPreferencesUiState(),
+                                errorLabel = "Couldn’t load USB preferences",
+                            ) {
                                 repo.developerBackend.readUsbPreferencesState()
                             }
                             SetUsbPreferencesScreen(
@@ -3727,7 +4230,11 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                         SettingsRoute.SandboxedGooglePlay -> {
-                            val gplayState = remember(devRevision, uiState.apps) {
+                            val gplayState = rememberAsyncState(
+                                devRevision,
+                                initialValue = SandboxedGooglePlayUiState(),
+                                errorLabel = "Couldn’t load Sandboxed Google Play",
+                            ) {
                                 repo.developerBackend.readSandboxedGooglePlayState()
                             }
                             SetSandboxedGooglePlayScreen(
@@ -3866,7 +4373,9 @@ class SettingsActivity : ComponentActivity() {
         val result = block()
         reportResult(result)
         dndRevision++
-        refreshState()
+        if (SettingsLoadingPolicy.domainForRoute(currentRoute) != SettingsDomain.DND_DETAIL) {
+            requestRouteRefresh()
+        }
         return result
     }
 
@@ -3877,8 +4386,10 @@ class SettingsActivity : ComponentActivity() {
         val result = block()
         reportResult(result)
         appsRevision++
-        if (refresh || !result.isOk) {
-            refreshState()
+        if ((refresh || !result.isOk) &&
+            SettingsLoadingPolicy.domainForRoute(currentRoute) != SettingsDomain.APPS_DETAIL
+        ) {
+            requestRouteRefresh()
         }
         return result
     }
@@ -3890,8 +4401,10 @@ class SettingsActivity : ComponentActivity() {
         val result = block()
         reportResult(result)
         securityRevision++
-        if (refresh || !result.isOk) {
-            refreshState()
+        if ((refresh || !result.isOk) &&
+            SettingsLoadingPolicy.domainForRoute(currentRoute) != SettingsDomain.CREDENTIAL_DETAIL
+        ) {
+            requestRouteRefresh()
         }
         return result
     }
@@ -4502,8 +5015,10 @@ class SettingsActivity : ComponentActivity() {
         }
         reportResult(result)
         notifRevision++
-        if (refresh || !ok) {
-            refreshState()
+        if ((refresh || !ok) &&
+            SettingsLoadingPolicy.domainForRoute(currentRoute) != SettingsDomain.NOTIFICATIONS_DETAIL
+        ) {
+            requestRouteRefresh()
         }
         return ok
     }
@@ -4511,11 +5026,14 @@ class SettingsActivity : ComponentActivity() {
     private fun openInternet() {
         wifiError = null
         navigateTo(SettingsRoute.Internet)
-        if (uiState.internet.wifiEnabled) {
-            val scanRes = repo.startWifiScan()
-            wifiScanning = scanRes.isOk
-            if (!scanRes.isOk) reportResult(scanRes)
-            refreshState()
+        lifecycle.coroutineScope.launch {
+            val enabled = withContext(ioDispatcher) { repo.readMainNetworkSummary().wifiEnabled }
+            if (enabled && currentRoute == SettingsRoute.Internet) {
+                val scanRes = withContext(ioDispatcher) { repo.startWifiScan() }
+                wifiScanning = scanRes.isOk
+                if (!scanRes.isOk) reportResult(scanRes)
+                requestRouteRefresh()
+            }
         }
     }
 
@@ -4526,8 +5044,12 @@ class SettingsActivity : ComponentActivity() {
         val result = block()
         reportResult(result)
         networkRevision++
-        if (refresh || !result.isOk) {
-            refreshState()
+        val domain = SettingsLoadingPolicy.domainForRoute(currentRoute)
+        if ((refresh || !result.isOk) &&
+            domain != SettingsDomain.NETWORK_DETAIL &&
+            domain != SettingsDomain.CONNECTED_DETAIL
+        ) {
+            requestRouteRefresh()
         }
         return result
     }
@@ -4539,10 +5061,27 @@ class SettingsActivity : ComponentActivity() {
         val result = block()
         reportResult(result)
         systemRevision++
-        if (refresh || !result.isOk) {
-            refreshState()
+        if ((refresh || !result.isOk) && !isSystemRevisionDetailDomain(SettingsLoadingPolicy.domainForRoute(currentRoute))) {
+            requestRouteRefresh()
         }
         return result
+    }
+
+    private fun isSystemRevisionDetailDomain(domain: SettingsDomain?): Boolean = when (domain) {
+        SettingsDomain.BATTERY_DETAIL,
+        SettingsDomain.STORAGE_DETAIL,
+        SettingsDomain.DISPLAY_DETAIL,
+        SettingsDomain.ACCESSIBILITY_DETAIL,
+        SettingsDomain.SECURITY_DETAIL,
+        SettingsDomain.LOCATION_DETAIL,
+        SettingsDomain.PASSWORDS_DETAIL,
+        SettingsDomain.SYSTEM_DETAIL,
+        SettingsDomain.LANGUAGES_DETAIL,
+        SettingsDomain.KEYBOARD_DETAIL,
+        SettingsDomain.GESTURES_DETAIL,
+        SettingsDomain.DATE_TIME_DETAIL,
+        -> true
+        else -> false
     }
 
     private fun launchSystemRingtonePicker(ringtoneType: Int, title: String) {
@@ -4962,7 +5501,10 @@ class SettingsActivity : ComponentActivity() {
         val result = block()
         reportResult(result)
         devRevision++
-        if (refresh) refreshState()
+        val domain = SettingsLoadingPolicy.domainForRoute(currentRoute)
+        if (refresh && domain != SettingsDomain.SAFETY_DETAIL && domain != SettingsDomain.DEVELOPER_DETAIL) {
+            requestRouteRefresh()
+        }
         return result
     }
 
@@ -5121,7 +5663,7 @@ class SettingsActivity : ComponentActivity() {
      * modeled on AOSP SettingsLib Spa per-page coroutine loaders and AOSP Settings
      * `TopLevel*PreferenceController` async summary loaders.
      */
-    private suspend fun loadActiveRoute(route: SettingsRoute) {
+    private suspend fun loadActiveRoute(route: SettingsRoute, isRefresh: Boolean = false) {
         val domain = SettingsLoadingPolicy.domainForRoute(route) ?: return
         try {
             when (domain) {
@@ -5158,7 +5700,7 @@ class SettingsActivity : ComponentActivity() {
                 SettingsDomain.NETWORK_DETAIL,
                 SettingsDomain.CONNECTED_DETAIL,
                 -> {
-                    networkRevision++
+                    if (isRefresh) networkRevision++
                 }
                 SettingsDomain.BLUETOOTH -> {
                     val bt = withContext(ioDispatcher) { repo.readBluetoothState() }
@@ -5169,7 +5711,7 @@ class SettingsActivity : ComponentActivity() {
                     uiState = uiState.copy(apps = apps)
                 }
                 SettingsDomain.APPS_DETAIL -> {
-                    appsRevision++
+                    if (isRefresh) appsRevision++
                 }
                 SettingsDomain.NOTIFICATIONS -> {
                     val (notifications, silenceOn) = withContext(ioDispatcher) {
@@ -5178,7 +5720,7 @@ class SettingsActivity : ComponentActivity() {
                     uiState = uiState.copy(notifications = notifications, silenceOn = silenceOn)
                 }
                 SettingsDomain.NOTIFICATIONS_DETAIL -> {
-                    notifRevision++
+                    if (isRefresh) notifRevision++
                 }
                 SettingsDomain.DND -> {
                     val (dndNotif, silenceOn) = withContext(ioDispatcher) {
@@ -5198,7 +5740,7 @@ class SettingsActivity : ComponentActivity() {
                     )
                 }
                 SettingsDomain.DND_DETAIL -> {
-                    dndRevision++
+                    if (isRefresh) dndRevision++
                 }
                 SettingsDomain.BATTERY -> {
                     val battery = withContext(ioDispatcher) { repo.readBatteryState() }
@@ -5217,7 +5759,7 @@ class SettingsActivity : ComponentActivity() {
                 SettingsDomain.GESTURES_DETAIL,
                 SettingsDomain.DATE_TIME_DETAIL,
                 -> {
-                    systemRevision++
+                    if (isRefresh) systemRevision++
                 }
                 SettingsDomain.STORAGE -> {
                     val storage = withContext(ioDispatcher) { repo.readStorageState() }
@@ -5248,7 +5790,7 @@ class SettingsActivity : ComponentActivity() {
                     uiState = uiState.copy(lock = lock)
                 }
                 SettingsDomain.CREDENTIAL_DETAIL -> {
-                    securityRevision++
+                    if (isRefresh) securityRevision++
                 }
                 SettingsDomain.LOCATION -> {
                     val location = withContext(ioDispatcher) { repo.readLocationState() }
@@ -5261,7 +5803,7 @@ class SettingsActivity : ComponentActivity() {
                 SettingsDomain.SAFETY_DETAIL,
                 SettingsDomain.DEVELOPER_DETAIL,
                 -> {
-                    devRevision++
+                    if (isRefresh) devRevision++
                 }
                 SettingsDomain.PASSWORDS -> {
                     val passwords = withContext(ioDispatcher) { repo.readPasswordsState() }
