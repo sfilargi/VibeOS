@@ -31,9 +31,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +49,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
@@ -89,7 +88,6 @@ object VibeLockscreenTags {
     const val TORCH_BUTTON = "vibe_lockscreen_torch"
     const val CAMERA_BUTTON = "vibe_lockscreen_camera"
     const val FOOTER = "vibe_lockscreen_footer"
-    const val UNLOCK_BUTTON = "vibe_lockscreen_unlock"
 }
 
 /** Weather line shown beneath the v5 lock clock when a weather provider supplies data. */
@@ -121,8 +119,8 @@ data class VibeLockNotificationIcon(
  *    [VibeLockscreenLogic.isHumanNotification]).
  *  - [udfpsState] renders the v5 `96 dp` dashed ring centred on HAL-reported ultrasonic UDFPS
  *    bounds when [UdfpsLockState.Armed] (or at mockup `top = 494.dp` when
- *    [useMockupFingerprintPosition] is true), or the `300 dp` vertical `SwipeTrack` (`Main`)
- *    when [UdfpsLockState.NotArmed].
+ *    [useMockupFingerprintPosition] is true); nothing when [UdfpsLockState.NotArmed] (a swipe
+ *    up anywhere unlocks; the v5 `Main` unlock groove was removed by the owner 2026-12-21).
  */
 @Immutable
 data class VibeLockscreenUiState(
@@ -144,6 +142,9 @@ data class VibeLockscreenUiState(
 )
 
 private const val MAX_CLOCK_FONT_SCALE = 1.3f
+
+/** AOSP lock icon's accessibility click label (SystemUI `accessibility_enter_hint`). */
+const val ENTER_DEVICE_ACTION_LABEL = "enter device"
 
 /** Lock-screen glance text: 18 / 24, Light (300), tabular numbers (`Main.dc.html:22,27`). */
 private val LockLine: TextStyle =
@@ -178,12 +179,15 @@ private fun WithCappedFontScale(
  * - Pure black `#000000` canvas, `#F4ECDB` cream typography and grooves, `#F26B1F` orange dots.
  * - Top glance: 96 sp clock, weather/date/next-event line, and aggregate notification count row.
  * - Centre: `96 dp` dashed `FingerprintRing` at real HAL ultrasonic sensor coordinates when
- *   [VibeLockscreenUiState.udfpsState] is [UdfpsLockState.Armed] (kept visible on AOD/doze),
- *   or vertical `92 x 300 dp` `SwipeTrack` (`SwipeDirection.Up`) wired to [onUnlock] when
- *   not armed.
- * - Bottom: two `174 x 60 dp` `SwipeTrack` grooves — left `SwipeDirection.Left` wired to real
- *   torch ([onToggleTorch]) and right `SwipeDirection.Right` wired to real secure camera
- *   ([onOpenCamera]). Hidden while dozing.
+ *   [VibeLockscreenUiState.udfpsState] is [UdfpsLockState.Armed] (kept visible on AOD/doze);
+ *   nothing otherwise. There is no unlock control: a swipe up anywhere unlocks, as on AOSP
+ *   (owner 2026-12-21: "swipe up without slider"). In SystemUI the scene framework's
+ *   Swipe.Up user action does it; [enableInternalSwipeUp] is for hosts without one.
+ *   Accessibility services get the AOSP lock icon's "enter device" click action on the face
+ *   (`DeviceEntryIconView` `AccessibilityHintType.ENTER`), wired to [onUnlock].
+ * - Bottom: two `174 x 60 dp` `SwipeTrack` grooves, both `SwipeDirection.Right` (owner
+ *   2026-12-21: same direction, left to right): left wired to the real torch
+ *   ([onToggleTorch]), right to the real secure camera ([onOpenCamera]). Hidden while dozing.
  * - `KEYCODE_BACK` is consumed as a no-op on the lock face.
  */
 @Composable
@@ -199,23 +203,11 @@ fun VibeLockscreen(
     val density = LocalDensity.current.density
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val scope = rememberCoroutineScope()
-    val unlockKnob = rememberSwipeKnobState()
     val torchKnob = rememberSwipeKnobState()
     val cameraKnob = rememberSwipeKnobState()
-    // The unlock knob stays locked at the end from the swipe until the lock screen goes away.
-    // On an unlock the lock-screen scene leaves composition; when it stays (the bouncer opened
-    // over it and was closed, or the screen dozed) the knob goes back, as AOSP keyguard resets
-    // its views when it is shown again.
-    var unlockRequested by remember { mutableStateOf(false) }
-    LaunchedEffect(state.isBouncerOpen, state.isDozing) {
-        if (unlockRequested && (!state.isBouncerOpen || state.isDozing)) {
-            unlockRequested = false
-            unlockKnob.reset()
-        }
-    }
 
     // The swipe tracks are dedicated controls: their fixed track length is the intent check,
-    // and a track drag (92 x 300 dp unlock, 174 dp torch/camera) can never meet BrightLine's
+    // and a track drag (174 dp torch/camera) can never meet BrightLine's
     // free-swipe distance rule (DistanceClassifier: 3 in, or a 1.5 in fling). Like AOSP's PIN
     // keys (PinBouncerViewModel.onDigitButtonDown -> FalsingInteractor.avoidGesture), a down
     // on a track is reported before the track consumes it so the falsing collector skips the
@@ -246,7 +238,13 @@ fun VibeLockscreen(
                     event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK
                 }
                 .then(gestureModifier)
-                .semantics { testTag = VibeLockscreenTags.ROOT },
+                .semantics {
+                    testTag = VibeLockscreenTags.ROOT
+                    onClick(label = ENTER_DEVICE_ACTION_LABEL) {
+                        onUnlock()
+                        true
+                    }
+                },
         ) {
             LockGlanceContent(state = state)
 
@@ -258,29 +256,8 @@ fun VibeLockscreen(
                     )
                 }
 
-                UdfpsLockState.NotArmed -> {
-                    if (!state.isDozing) {
-                        // 92 x 300 groove, top 392, centred (`Main.dc.html:37`).
-                        SwipeTrack(
-                            direction = SwipeDirection.Up,
-                            length = 300.dp,
-                            goalIcon = VibeIcons.LockOpen,
-                            contentDescription = "Swipe up to unlock",
-                            state = unlockKnob,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 392.dp)
-                                .then(controlDown)
-                                .semantics { testTag = VibeLockscreenTags.UNLOCK_BUTTON },
-                            // Unlock as the knob locks, not after its 320 ms settle.
-                            completionDelayMillis = 0L,
-                            onComplete = {
-                                unlockRequested = true
-                                onUnlock()
-                            },
-                        )
-                    }
-                }
+                // Nothing to show: a swipe up anywhere unlocks.
+                UdfpsLockState.NotArmed -> Unit
             }
 
             if (!state.isDozing) {
@@ -456,13 +433,13 @@ private fun BoxScope.LockShortcutsRow(
             if (hasTorch) {
                 Box {
                     SwipeTrack(
-                        direction = SwipeDirection.Left,
+                        direction = SwipeDirection.Right,
                         length = 174.dp,
                         goalIcon = VibeIcons.Flashlight,
                         contentDescription = if (torchOn) {
-                            "Swipe left to turn off the torch"
+                            "Swipe right to turn off the torch"
                         } else {
-                            "Swipe left to turn on the torch"
+                            "Swipe right to turn on the torch"
                         },
                         knobSize = 48.dp,
                         goalIconSize = 22.dp,
@@ -471,11 +448,12 @@ private fun BoxScope.LockShortcutsRow(
                         onComplete = onToggleTorch,
                     )
                     if (torchOn) {
+                        // Over the torch icon, which waits at the groove's right end.
                         AccentDot(
                             size = 6.dp,
                             modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(start = 27.dp, top = 7.dp),
+                                .align(Alignment.TopEnd)
+                                .padding(end = 27.dp, top = 7.dp),
                         )
                     }
                 }

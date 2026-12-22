@@ -1,0 +1,88 @@
+From 4b3818be08778e5fec72cb44233284649fc24d2f Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 17:21:58 -0800
+Subject: [PATCH] SystemUI: VibeOS lock face follows AOSP's lock icon state,
+ one icon per app
+
+The fingerprint ring now shows when AOSP's DeviceEntryIconViewModel.iconType is FINGERPRINT,
+instead of whenever the sensor is running. When a fingerprint is accepted the sensor stops a
+moment before "unlocked" arrives; the raw signal briefly said "not listening" and the lock face
+drew its unlock slider (owner 2026-12-21: "for a moment I see the home screen with the
+slider"). iconType carries AOSP's handling of that moment (50 ms LOCK delay, no changes while
+going to Gone, NONE when already unlocked).
+
+Lock-screen notification icons: one per app (uid), the first in shade order. AOSP's AOD shows
+one per top-level entry, and NotificationManagerService auto-groups an app's alerting and
+silent notifications separately, so one app could show two icons (owner 2026-12-21).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BnX9wiTHQHs1jcE2Df5hcU
+Change-Id: I4406e436a170c274c383f079a3da85bfb8e65f9c
+---
+ .../systemui/vibe/VibeLockscreenHost.kt       | 21 +++++++++++++------
+ 1 file changed, 15 insertions(+), 6 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
+index 430eccfd7a65..e797fe80faed 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
+@@ -24,6 +24,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import com.android.internal.colorextraction.ColorExtractor
+ import com.android.systemui.auth.biometrics.fingerprint.udfps.interactor.DeviceEntryUdfpsInteractor
+ import com.android.systemui.biometrics.domain.interactor.UdfpsOverlayInteractor
++import com.android.systemui.keyguard.ui.view.DeviceEntryIconView
++import com.android.systemui.keyguard.ui.viewmodel.DeviceEntryIconViewModel
+ import com.android.systemui.camera.CameraGestureHelper
+ import com.android.systemui.classifier.domain.interactor.FalsingInteractor
+ import com.android.systemui.colorextraction.SysuiColorExtractor
+@@ -67,6 +69,7 @@ constructor(
+     private val flashlightInteractor: FlashlightInteractor,
+     private val deviceEntryInteractor: Lazy<DeviceEntryInteractor>,
+     private val deviceEntryUdfpsInteractor: DeviceEntryUdfpsInteractor,
++    private val deviceEntryIconViewModel: Lazy<DeviceEntryIconViewModel>,
+     private val udfpsOverlayInteractor: UdfpsOverlayInteractor,
+     private val cameraGestureHelper: Lazy<CameraGestureHelper>,
+     private val sceneInteractor: Lazy<SceneInteractor>,
+@@ -86,10 +89,15 @@ constructor(
+     @Composable
+     fun Content(modifier: Modifier = Modifier) {
+         val flashlightState by flashlightInteractor.state.collectAsStateWithLifecycle()
+-        val isListeningForUdfps by
+-            deviceEntryUdfpsInteractor.isListeningForUdfps.collectAsStateWithLifecycle(
+-                initialValue = false
++        // AOSP's lock icon state, not the raw "fingerprint running" signal: FINGERPRINT only while
++        // the sensor listens and the device is still locked, with AOSP's handling of the moment
++        // the sensor stops before "unlocked" arrives and of the transition to Gone
++        // (DeviceEntryIconViewModel.rawIconType / iconType).
++        val iconType by
++            deviceEntryIconViewModel.get().iconType.collectAsStateWithLifecycle(
++                initialValue = DeviceEntryIconView.IconType.NONE
+             )
++        val isListeningForUdfps = iconType == DeviceEntryIconView.IconType.FINGERPRINT
+         val udfpsLocation by
+             deviceEntryUdfpsInteractor.udfpsLocation.collectAsStateWithLifecycle(initialValue = null)
+         val udfpsOverlayParams by
+@@ -264,7 +272,8 @@ constructor(
+      * The apps' small icons for the human notifications, in shade order, the way AOSP's
+      * always-on display picks its icons (`AlwaysOnDisplayNotificationIconsInteractor`: no
+      * ambient, dismissed or replied-to notifications; one icon per top-level entry, the AOD
+-     * icon). A group shows when its summary or any of its children is human.
++     * icon). A group shows when its summary or any of its children is human. Unlike AOD, one
++     * icon per app ([VibeLockscreenLogic.oneIconPerApp], owner 2026-12-21).
+      */
+     private fun humanNotificationIcons(
+         topLevel: List<ActiveNotificationModel>,
+@@ -289,8 +298,8 @@ constructor(
+             all.filter { !it.isGroupSummary && isShown(it) && isHuman(it) }
+                 .mapNotNull { it.groupKey }
+                 .toSet()
+-        return topLevel
+-            .filter { isShown(it) && (isHuman(it) || it.groupKey in humanGroups) }
++        val shown = topLevel.filter { isShown(it) && (isHuman(it) || it.groupKey in humanGroups) }
++        return VibeLockscreenLogic.oneIconPerApp(shown) { it.uid }
+             .mapNotNull { model ->
+                 val icon = model.aodIcon ?: model.statusBarIcon ?: return@mapNotNull null
+                 VibeLockNotificationIcon(key = model.key, appName = model.appName, icon = icon)
+-- 
+2.47.3
+

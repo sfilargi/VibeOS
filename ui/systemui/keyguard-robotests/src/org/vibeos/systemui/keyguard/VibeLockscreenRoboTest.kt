@@ -24,7 +24,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -106,7 +111,8 @@ class VibeLockscreenRoboTest {
         assertEquals(DisplayProfile.REFERENCE_PHONE.heightPx, bmp.height)
         assertEquals("v5 lockscreen background must be pure black", AndroidColor.BLACK, bmp.getPixel(50, 50))
         screenshotRule.composeRule.onNodeWithText("9:41").assertIsDisplayed()
-        screenshotRule.composeRule.onNodeWithTag(VibeLockscreenTags.UNLOCK_BUTTON).assertIsDisplayed()
+        // No unlock slider (owner 2026-12-21): a swipe up anywhere unlocks.
+        screenshotRule.composeRule.onNodeWithContentDescription("Swipe up to unlock").assertDoesNotExist()
         screenshotRule.composeRule.onNodeWithTag(VibeLockscreenTags.TORCH_BUTTON).assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithTag(VibeLockscreenTags.CAMERA_BUTTON).assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithTag(VibeLockscreenTags.UDFPS_RING).assertDoesNotExist()
@@ -337,14 +343,12 @@ class VibeLockscreenRoboTest {
     }
 
     @Test
-    fun unlockKnobStaysLockedUntilTheBouncerClosesAgain() {
+    fun noUnlockSliderSwipeUpAnywhereAndTheAccessibilityEnterActionUnlock() {
         var unlockClicks = 0
-        var state by mutableStateOf(
-            VibeLockscreenUiState(
-                time = "9:41",
-                date = "Fri, Dec 18",
-                udfpsState = UdfpsLockState.NotArmed,
-            ),
+        val state = VibeLockscreenUiState(
+            time = "9:41",
+            date = "Fri, Dec 18",
+            udfpsState = UdfpsLockState.NotArmed,
         )
         screenshotRule.composeRule.setContent {
             VibeLockscreen(
@@ -352,37 +356,32 @@ class VibeLockscreenRoboTest {
                 onToggleTorch = {},
                 onOpenCamera = {},
                 onUnlock = { unlockClicks++ },
-                enableInternalSwipeUp = false,
             )
         }
         val rule = screenshotRule.composeRule
         rule.waitForIdle()
-        val knob = rule.onNodeWithContentDescription("Swipe up to unlock")
-        val restTop = knob.getUnclippedBoundsInRoot().top
+        rule.onNodeWithContentDescription("Swipe up to unlock").assertDoesNotExist()
 
-        knob.performTouchInput { swipeUp(startY = centerY, endY = centerY - 900f) }
-        rule.mainClock.advanceTimeBy(500L)
+        // A swipe up from the middle of the empty lock face, where the slider used to be.
+        rule.onNodeWithTag(VibeLockscreenTags.ROOT).performTouchInput {
+            swipeUp(startY = height * 0.7f, endY = height * 0.1f)
+        }
         rule.waitForIdle()
         assertEquals(1, unlockClicks)
-        // Locked at the top (300 groove - 80 knob - 2 x 6 inset = 208 dp of travel).
-        val lockedTop = knob.getUnclippedBoundsInRoot().top
-        assertTrue("knob stays up after unlock: $restTop -> $lockedTop", restTop - lockedTop > 200.dp)
 
-        // The bouncer opens over the lock screen: the knob stays up.
-        state = state.copy(isBouncerOpen = true)
-        rule.mainClock.advanceTimeBy(500L)
-        rule.waitForIdle()
-        assertEquals(lockedTop, knob.getUnclippedBoundsInRoot().top)
-
-        // The bouncer is dismissed and the lock screen shows again: the knob goes back.
-        state = state.copy(isBouncerOpen = false)
-        rule.mainClock.advanceTimeBy(500L)
-        rule.waitForIdle()
-        assertEquals(restTop, knob.getUnclippedBoundsInRoot().top)
+        // Accessibility: the AOSP lock icon's "enter device" click action.
+        val root = rule.onNodeWithTag(VibeLockscreenTags.ROOT)
+        root.assert(
+            SemanticsMatcher("onClick labelled enter device") {
+                it.config.getOrNull(SemanticsActions.OnClick)?.label == ENTER_DEVICE_ACTION_LABEL
+            }
+        )
+        root.performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(2, unlockClicks)
     }
 
     @Test
-    fun swipeKnobGesturesForUnlockTorchCameraAndBackNoOpWork() {
+    fun torchAndCameraTracksBothSwipeLeftToRightAndBackIsANoOp() {
         var torchClicks = 0
         var cameraClicks = 0
         var unlockClicks = 0
@@ -410,26 +409,24 @@ class VibeLockscreenRoboTest {
         val rule = screenshotRule.composeRule
         rule.waitForIdle()
 
-        // 1. Swipe up on unlock knob triggers onUnlock.
-        rule.onNodeWithContentDescription("Swipe up to unlock").performTouchInput {
-            swipeUp(startY = centerY, endY = centerY - 900f)
-        }
-        rule.mainClock.advanceTimeBy(500L)
-        rule.waitForIdle()
-        assertEquals(1, unlockClicks)
-        // The track drag was reported to falsing before the track consumed it.
-        assertEquals(1, controlDowns)
-
-        // 2. Swipe left on torch knob triggers onToggleTorch.
-        rule.onNodeWithContentDescription("Swipe left to turn on the torch").performTouchInput {
+        // 1. The torch track swipes left to right, like the camera track (owner 2026-12-21);
+        //    a swipe to the left does nothing.
+        rule.onNodeWithContentDescription("Swipe right to turn on the torch").performTouchInput {
             swipeLeft(startX = centerX, endX = centerX - 500f)
         }
         rule.mainClock.advanceTimeBy(500L)
         rule.waitForIdle()
+        assertEquals(0, torchClicks)
+        rule.onNodeWithContentDescription("Swipe right to turn on the torch").performTouchInput {
+            swipeRight(startX = left + 10f, endX = right + 500f)
+        }
+        rule.mainClock.advanceTimeBy(500L)
+        rule.waitForIdle()
         assertEquals(1, torchClicks)
+        // Both track drags were reported to falsing before the track consumed them.
         assertEquals(2, controlDowns)
 
-        // 3. Swipe right on camera knob triggers onOpenCamera after the v5.1 260 ms delay.
+        // 2. Swipe right on camera knob triggers onOpenCamera after the v5.1 260 ms delay.
         rule.mainClock.autoAdvance = false
         try {
             rule.onNodeWithContentDescription("Swipe right to open the camera").performTouchInput {
@@ -458,11 +455,11 @@ class VibeLockscreenRoboTest {
         rule.onNodeWithTag(VibeLockscreenTags.ROOT).performKeyPress(
             androidx.compose.ui.input.key.KeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)),
         )
-        assertEquals(1, unlockClicks)
         assertEquals(1, torchClicks)
         assertEquals(2, cameraClicks)
         // Three track drags; the key presses are not pointer input.
         assertEquals(3, controlDowns)
+        assertEquals(0, unlockClicks)
 
         // 5. Verify secure camera intent contract.
         val camIntent = VibeLockscreenController.buildSecureCameraIntent()

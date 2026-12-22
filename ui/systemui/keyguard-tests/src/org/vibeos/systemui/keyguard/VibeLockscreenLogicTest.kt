@@ -17,6 +17,23 @@ import org.vibeos.design.VibeWallpaperContrastSpec
 class VibeLockscreenLogicTest {
 
     @Test
+    fun oneIconPerAppKeepsTheFirstEntryOfEachAppInShadeOrder() {
+        // Stavmail (uid 10200) in an alerting and a silent auto-group, Phone (10050) once,
+        // and Stavmail for another user (1010200).
+        val entries = listOf(
+            "mail-alerting" to 10200,
+            "missed-call" to 10050,
+            "mail-silent" to 10200,
+            "mail-work-profile" to 1010200,
+        )
+        assertEquals(
+            listOf("mail-alerting" to 10200, "missed-call" to 10050, "mail-work-profile" to 1010200),
+            VibeLockscreenLogic.oneIconPerApp(entries) { it.second },
+        )
+        assertEquals(emptyList<Pair<String, Int>>(), VibeLockscreenLogic.oneIconPerApp(emptyList<Pair<String, Int>>()) { it.second })
+    }
+
+    @Test
     fun onlyCallsMessagesConversationsAndMailAreHumanNotifications() {
         fun facts(
             category: String? = null,

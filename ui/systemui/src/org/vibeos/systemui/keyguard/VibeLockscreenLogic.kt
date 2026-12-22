@@ -105,6 +105,15 @@ object VibeLockscreenLogic {
     const val MAX_LOCK_NOTIFICATION_ICONS = 3
 
     /**
+     * One icon per app (owner 2026-12-21: "we shouldn't see more than one"), the first in shade
+     * order. AOSP's always-on display shows one icon per top-level entry, so an app whose
+     * notifications sit in two entries (NotificationManagerService auto-groups alerting and
+     * silent notifications separately, and a second notification is top level until it is
+     * auto-grouped) showed twice. [appOf] is the app's identity: the uid (app and user).
+     */
+    fun <T> oneIconPerApp(items: List<T>, appOf: (T) -> Int): List<T> = items.distinctBy(appOf)
+
+    /**
      * `Notification.CATEGORY_CALL`, `CATEGORY_MISSED_CALL`, `CATEGORY_MESSAGE`, `CATEGORY_EMAIL`
      * (values written out: this file also compiles for the pure-JVM keyguard tests; the
      * keyguard Robolectric test checks them against android.app.Notification).
