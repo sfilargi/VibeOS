@@ -1,6 +1,6 @@
-From f8ebb995c595035898ddbd0245e7c2eddfcfc806 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: VibeOS <vibeos@users.noreply.github.com>
-Date: Mon, 21 Dec 2026 23:15:16 -0800
+Date: Mon, 21 Dec 2026 23:38:33 -0800
 Subject: [PATCH] SystemUI: keep PlatformTheme, Compose dark checks, and
  RemoteInputView dark under VibeOS
 
@@ -13,11 +13,11 @@ cream paper.
   isVibeDarkTheme(), following AOSP always-dark Compose surfaces
   (HeadlineImpl.kt:1156, QSFragmentCompose.kt:275) and the existing
   ro.vibeos.ui.vibe + persist.vibeos.vibe.systemui gate
-  (VibeSystemUiCrashGuard.java:39-43, VibeUiGate.kt:16-28). When
-  isDarkTheme is true, construct AndroidColorScheme with a
-  UI_MODE_NIGHT_YES configuration context (matching
-  QSFragmentCompose.kt:1513-1531 and VibeNotificationDarkMode.kt:33-42)
-  so customColor* resources also resolve values-night/colors_dynamic.xml.
+  (AppErrors.java:1310, VibeUiGate.kt:16-28). When isDarkTheme is true,
+  construct AndroidColorScheme with a UI_MODE_NIGHT_YES configuration
+  context (matching QSFragmentCompose.kt:1513-1531 and
+  VibeNotificationDarkMode.kt:33-42) so customColor* resources also
+  resolve values-night/colors_dynamic.xml.
 - NotificationContentView.java:1520: inflate RemoteInputView with
   VibeNotificationDarkMode.nightContextIfRams(mContext), matching
   NotificationContentView.java:1673, ExpandableNotificationRow.java:825,
@@ -28,19 +28,19 @@ cream paper.
   as dark so Compose dialogs, media output switcher, Lottie animations,
   and screen-record selector stay dark in MODE_NIGHT_NO.
 
-Change-Id: Ie1db942c6101b102bd0b667e06d07cb0fa76584e
+Change-Id: I892ebd0bd24903c54255b2ebbc464d08171f8e53
 ---
- .../android/compose/theme/PlatformTheme.kt    | 44 ++++++++++++++++++-
+ .../android/compose/theme/PlatformTheme.kt    | 45 ++++++++++++++++++-
  .../dialog/ui/composable/MediaOutputTheme.kt  |  3 +-
  .../AttributionDialogComposable.kt            |  3 +-
  .../qs/composefragment/QSFragmentCompose.kt   | 10 ++++-
  .../ui/compose/RecordDetailsAppSelector.kt    |  3 +-
  .../row/NotificationContentView.java          |  3 +-
  .../util/ui/compose/LottieColorUtils.kt       |  3 +-
- 7 files changed, 61 insertions(+), 8 deletions(-)
+ 7 files changed, 62 insertions(+), 8 deletions(-)
 
 diff --git a/packages/SystemUI/compose/core/src/com/android/compose/theme/PlatformTheme.kt b/packages/SystemUI/compose/core/src/com/android/compose/theme/PlatformTheme.kt
-index 32077366a..d8f954973 100644
+index 32077366a..c1aaa1c1e 100644
 --- a/packages/SystemUI/compose/core/src/com/android/compose/theme/PlatformTheme.kt
 +++ b/packages/SystemUI/compose/core/src/com/android/compose/theme/PlatformTheme.kt
 @@ -19,6 +19,8 @@
@@ -75,7 +75,7 @@ index 32077366a..d8f954973 100644
          }
  
      val typefaceNames = remember(context) { TypefaceNames.get(context) }
-@@ -125,3 +132,36 @@ private fun platformColorScheme(isDarkTheme: Boolean, context: Context): ColorSc
+@@ -125,3 +132,37 @@ private fun platformColorScheme(isDarkTheme: Boolean, context: Context): ColorSc
  }
  
  private val ExpressiveMotionScheme = MotionScheme.expressive()
@@ -85,9 +85,10 @@ index 32077366a..d8f954973 100644
 +private const val VIBE_KILL_SWITCH_DISABLED_VALUE = "0"
 +
 +/**
-+ * Mirrors VibeUiConfig / VibeSystemUiCrashGuard: keeps platform Compose surfaces dark under
-+ * VibeOS while Android stays in MODE_NIGHT_NO, honoring the persist.vibeos.vibe.systemui=0
-+ * runtime kill switch and remaining a complete no-op on non-VibeOS builds.
++ * Mirrors VibeUiConfig / VibeUiGate (and AppErrors.java:1310): keeps platform Compose surfaces
++ * dark under VibeOS while Android stays in MODE_NIGHT_NO, honoring the
++ * persist.vibeos.vibe.systemui=0 runtime kill switch and remaining a complete no-op on non-VibeOS
++ * builds.
 + */
 +private fun isVibeDarkTheme(): Boolean {
 +    if (!SystemProperties.getBoolean(VIBE_UI_GATE_PROPERTY, false)) {
