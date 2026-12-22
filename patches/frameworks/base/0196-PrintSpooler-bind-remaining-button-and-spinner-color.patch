@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: VibeOS <vibeos@users.noreply.github.com>
-Date: Mon, 21 Dec 2026 23:38:34 -0800
+Date: Tue, 22 Dec 2026 00:49:00 -0800
 Subject: [PATCH] PrintSpooler: bind remaining button and spinner colors to v5
  palette
 
@@ -11,7 +11,7 @@ printer_dropdown_prompt.xml still referenced @color/materialColor*
 aliases that resolve to system_*_light in MODE_NIGHT_NO. Bind them to
 vibe_cream and vibe_cream_muted matching the rest of PrintSpooler.
 
-Change-Id: Icfdc2cebda9d8fca2f6b93c896a2aa0c512e8197
+Change-Id: I3e1fe4e4d671fd408a9d4c5e8a64e9fe936ac11a
 ---
  .../res/drawable/outline_button_rounded_background.xml        | 2 +-
  .../res/drawable/solid_button_rounded_background.xml          | 2 +-
