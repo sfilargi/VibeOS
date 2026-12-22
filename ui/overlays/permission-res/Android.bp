@@ -5,4 +5,11 @@ runtime_resource_overlay {
     name: "VibeOSPermissionRes",
     product_specific: true,
     certificate: "platform",
+    // Link with PermissionController's own min SDK (it uses the same defaults,
+    // packages/modules/Permission/PermissionController/Android.bp). aapt2 folds version
+    // qualifiers at or below the min SDK into the default config: with the platform min SDK our
+    // values-v34 colors became () while the target keeps (v34), and AssetManager2 only takes an
+    // overlay entry whose config is equal to or better than the target's
+    // (frameworks/base/libs/androidfw/AssetManager2.cpp:847), so they were ignored.
+    defaults: ["mainline-module-lowest-min-sdk-version"],
 }
