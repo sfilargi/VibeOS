@@ -28,6 +28,7 @@ import android.os.UserHandle
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import android.telephony.SubscriptionManager
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -40,9 +41,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.coroutineScope
 import com.vibeos.ui.theme.VibeTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Primary Settings activity for VibeOS v5 (`org.vibeos.settings`).
@@ -57,9 +66,13 @@ class SettingsActivity : ComponentActivity() {
 
     private lateinit var repo: SettingsRepository
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioDispatcher: CoroutineDispatcher
+        get() = testIoDispatcher ?: Dispatchers.IO
 
     private val backStack = mutableStateListOf<SettingsRoute>(SettingsRoute.Main)
     private var launchedDirectly: Boolean = false
+    private var startGeneration: Int by mutableIntStateOf(0)
+    private var routeRefreshTick: Int by mutableIntStateOf(0)
     private var wifiScanning: Boolean = false
     private var wifiError: String? = null
     private var actionError: String? by mutableStateOf(null)
@@ -257,10 +270,13 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        SettingsLauncherMigration.runIfNeeded(this)
         repo = testRepositoryFactory?.invoke(applicationContext) ?: SettingsRepository(applicationContext)
+        // Run one-time AOSP Settings launcher migration off the main thread so cold start
+        // does no synchronous ContentResolver/PackageManager binder work before frame 0.
+        lifecycle.coroutineScope.launch(ioDispatcher) {
+            SettingsLauncherMigration.runIfNeeded(applicationContext)
+        }
         applyIntentRoute(intent)
-        refreshState()
 
         setContent {
             BackHandler(enabled = backStack.size > 1 || launchedDirectly) {
@@ -269,6 +285,13 @@ class SettingsActivity : ComponentActivity() {
             val curRoute = currentRoute
             LaunchedEffect(curRoute) {
                 updateWindowSecureFlag(curRoute)
+            }
+            // Per-route async loader modeled on AOSP SettingsLib Spa per-page coroutine
+            // loading on Dispatchers.IO (`frameworks/base/packages/SettingsLib/Spa`).
+            LaunchedEffect(curRoute, startGeneration, routeRefreshTick) {
+                if (startGeneration > 0) {
+                    loadActiveRoute(curRoute)
+                }
             }
             VibeTheme {
                 SettingsActionErrorHost(
@@ -3782,13 +3805,13 @@ class SettingsActivity : ComponentActivity() {
         setIntent(intent)
         actionError = null
         applyIntentRoute(intent)
-        refreshState()
+        requestRouteRefresh()
     }
 
     override fun onStart() {
         super.onStart()
         registerObservers()
-        refreshState()
+        startGeneration++
     }
 
     override fun onStop() {
@@ -4464,7 +4487,6 @@ class SettingsActivity : ComponentActivity() {
         } else {
             backStack[backStack.lastIndex] = target
         }
-        refreshState()
     }
 
     private inline fun runNotifAction(
@@ -4585,7 +4607,6 @@ class SettingsActivity : ComponentActivity() {
         if (backStack.lastOrNull() != target) {
             backStack.add(target)
         }
-        refreshState()
     }
 
     private fun navigateBack() {
@@ -4605,7 +4626,6 @@ class SettingsActivity : ComponentActivity() {
             ) {
                 clearSecurityDraftsAndSession()
             }
-            refreshState()
         } else {
             clearSecurityDraftsAndSession()
             finish()
@@ -5084,11 +5104,336 @@ class SettingsActivity : ComponentActivity() {
         runAction { repo.erasePhone() }
     }
 
+    /**
+     * Triggers an async reload of only the currently visible route's domain on [ioDispatcher],
+     * replacing the previous monolithic main-thread `SettingsRepository.readState()`.
+     */
     private fun refreshState() {
-        uiState = repo.readState(wifiScanning = wifiScanning, wifiError = wifiError)
-        networkRevision++
-        systemRevision++
-        devRevision++
+        requestRouteRefresh()
+    }
+
+    private fun requestRouteRefresh() {
+        routeRefreshTick++
+    }
+
+    /**
+     * Loads ONLY the state needed by [route] off the main thread on [ioDispatcher],
+     * modeled on AOSP SettingsLib Spa per-page coroutine loaders and AOSP Settings
+     * `TopLevel*PreferenceController` async summary loaders.
+     */
+    private suspend fun loadActiveRoute(route: SettingsRoute) {
+        val domain = SettingsLoadingPolicy.domainForRoute(route) ?: return
+        try {
+            when (domain) {
+                SettingsDomain.MAIN_SUMMARY -> loadMainSummaries()
+                SettingsDomain.QUICK_SETTINGS -> {
+                    val quick = withContext(ioDispatcher) { repo.readQuickSettingsState() }
+                    uiState = uiState.copy(
+                        silenceOn = quick.silenceOn,
+                        flightModeOn = quick.flightModeOn,
+                        display = uiState.display.copy(brightnessPercent = quick.display.brightnessPercent),
+                        sound = uiState.sound.copy(mediaPercent = quick.sound.mediaPercent),
+                        internet = uiState.internet.copy(
+                            wifiEnabled = quick.internet.wifiEnabled,
+                            connectedSsid = quick.internet.connectedSsid,
+                            mobileDataEnabled = quick.internet.mobileDataEnabled,
+                        ),
+                        bluetooth = quick.bluetooth,
+                        battery = uiState.battery.copy(percent = quick.battery.percent),
+                        lock = uiState.lock.copy(pinSummary = quick.lock.pinSummary),
+                        storage = uiState.storage.copy(
+                            usedGb = quick.storage.usedGb,
+                            totalGb = quick.storage.totalGb,
+                            freeGb = quick.storage.freeGb,
+                            usedPercent = quick.storage.usedPercent,
+                        ),
+                    )
+                }
+                SettingsDomain.NETWORK -> {
+                    val (internet, flightMode) = withContext(ioDispatcher) {
+                        repo.readInternetState(wifiScanning = wifiScanning, wifiError = wifiError)
+                    }
+                    uiState = uiState.copy(internet = internet, flightModeOn = flightMode)
+                }
+                SettingsDomain.NETWORK_DETAIL,
+                SettingsDomain.CONNECTED_DETAIL,
+                -> {
+                    networkRevision++
+                }
+                SettingsDomain.BLUETOOTH -> {
+                    val bt = withContext(ioDispatcher) { repo.readBluetoothState() }
+                    uiState = uiState.copy(bluetooth = bt)
+                }
+                SettingsDomain.APPS -> {
+                    val apps = withContext(ioDispatcher) { repo.readAppsState() }
+                    uiState = uiState.copy(apps = apps)
+                }
+                SettingsDomain.APPS_DETAIL -> {
+                    appsRevision++
+                }
+                SettingsDomain.NOTIFICATIONS -> {
+                    val (notifications, silenceOn) = withContext(ioDispatcher) {
+                        repo.readNotificationsState()
+                    }
+                    uiState = uiState.copy(notifications = notifications, silenceOn = silenceOn)
+                }
+                SettingsDomain.NOTIFICATIONS_DETAIL -> {
+                    notifRevision++
+                }
+                SettingsDomain.DND -> {
+                    val (dndNotif, silenceOn) = withContext(ioDispatcher) {
+                        repo.readDndOverviewState()
+                    }
+                    uiState = uiState.copy(
+                        silenceOn = silenceOn,
+                        notifications = uiState.notifications.copy(
+                            dndPeopleSummary = dndNotif.dndPeopleSummary,
+                            dndAppsSummary = dndNotif.dndAppsSummary,
+                            dndAlarmsSummary = dndNotif.dndAlarmsSummary,
+                            dndSchedulesSummary = dndNotif.dndSchedulesSummary,
+                            dndDurationSummary = dndNotif.dndDurationSummary,
+                            dndDisplayOptionsSummary = dndNotif.dndDisplayOptionsSummary,
+                            appList = dndNotif.appList,
+                        ),
+                    )
+                }
+                SettingsDomain.DND_DETAIL -> {
+                    dndRevision++
+                }
+                SettingsDomain.BATTERY -> {
+                    val battery = withContext(ioDispatcher) { repo.readBatteryState() }
+                    uiState = uiState.copy(battery = battery)
+                }
+                SettingsDomain.BATTERY_DETAIL,
+                SettingsDomain.STORAGE_DETAIL,
+                SettingsDomain.DISPLAY_DETAIL,
+                SettingsDomain.ACCESSIBILITY_DETAIL,
+                SettingsDomain.SECURITY_DETAIL,
+                SettingsDomain.LOCATION_DETAIL,
+                SettingsDomain.PASSWORDS_DETAIL,
+                SettingsDomain.SYSTEM_DETAIL,
+                SettingsDomain.LANGUAGES_DETAIL,
+                SettingsDomain.KEYBOARD_DETAIL,
+                SettingsDomain.GESTURES_DETAIL,
+                SettingsDomain.DATE_TIME_DETAIL,
+                -> {
+                    systemRevision++
+                }
+                SettingsDomain.STORAGE -> {
+                    val storage = withContext(ioDispatcher) { repo.readStorageState() }
+                    uiState = uiState.copy(storage = storage)
+                }
+                SettingsDomain.SOUND -> {
+                    val (sound, silenceOn) = withContext(ioDispatcher) { repo.readSoundState() }
+                    uiState = uiState.copy(sound = sound, silenceOn = silenceOn)
+                }
+                SettingsDomain.DISPLAY -> {
+                    val display = withContext(ioDispatcher) { repo.readDisplayState() }
+                    uiState = uiState.copy(display = display)
+                }
+                SettingsDomain.WALLPAPER -> {
+                    val wallpaper = withContext(ioDispatcher) { repo.readWallpaperState() }
+                    uiState = uiState.copy(wallpaper = wallpaper)
+                }
+                SettingsDomain.ACCESSIBILITY -> {
+                    val accessibility = withContext(ioDispatcher) { repo.readAccessibilityState() }
+                    uiState = uiState.copy(accessibility = accessibility)
+                }
+                SettingsDomain.SECURITY -> {
+                    val security = withContext(ioDispatcher) { repo.readSecurityState() }
+                    uiState = uiState.copy(security = security)
+                }
+                SettingsDomain.LOCK -> {
+                    val lock = withContext(ioDispatcher) { repo.readLockState() }
+                    uiState = uiState.copy(lock = lock)
+                }
+                SettingsDomain.CREDENTIAL_DETAIL -> {
+                    securityRevision++
+                }
+                SettingsDomain.LOCATION -> {
+                    val location = withContext(ioDispatcher) { repo.readLocationState() }
+                    uiState = uiState.copy(location = location)
+                }
+                SettingsDomain.SAFETY -> {
+                    val safety = withContext(ioDispatcher) { repo.readSafetyState() }
+                    uiState = uiState.copy(safety = safety)
+                }
+                SettingsDomain.SAFETY_DETAIL,
+                SettingsDomain.DEVELOPER_DETAIL,
+                -> {
+                    devRevision++
+                }
+                SettingsDomain.PASSWORDS -> {
+                    val passwords = withContext(ioDispatcher) { repo.readPasswordsState() }
+                    uiState = uiState.copy(passwords = passwords)
+                }
+                SettingsDomain.WELLBEING -> {
+                    val (wellbeing, silenceOn) = withContext(ioDispatcher) {
+                        repo.readWellbeingState()
+                    }
+                    uiState = uiState.copy(wellbeing = wellbeing, silenceOn = silenceOn)
+                }
+                SettingsDomain.SYSTEM -> {
+                    val slice = withContext(ioDispatcher) { repo.readSystemOverviewSlice() }
+                    uiState = uiState.copy(
+                        system = slice.system,
+                        languages = uiState.languages.copy(systemLanguages = slice.systemLanguages),
+                        keyboard = slice.keyboard,
+                        dateTime = uiState.dateTime.copy(timeZoneSubtitle = slice.timeZoneSubtitle),
+                        about = uiState.about.copy(canErasePhone = slice.canErasePhone),
+                    )
+                }
+                SettingsDomain.LANGUAGES -> {
+                    val languages = withContext(ioDispatcher) { repo.readLanguagesState() }
+                    uiState = uiState.copy(languages = languages)
+                }
+                SettingsDomain.KEYBOARD -> {
+                    val keyboard = withContext(ioDispatcher) { repo.readKeyboardState() }
+                    uiState = uiState.copy(keyboard = keyboard)
+                }
+                SettingsDomain.GESTURES -> {
+                    val gestures = withContext(ioDispatcher) { repo.readGesturesState() }
+                    uiState = uiState.copy(gestures = gestures)
+                }
+                SettingsDomain.DATE_TIME -> {
+                    val dateTime = withContext(ioDispatcher) { repo.readDateTimeState() }
+                    uiState = uiState.copy(dateTime = dateTime)
+                }
+                SettingsDomain.ABOUT -> {
+                    val about = withContext(ioDispatcher) { repo.readAboutState() }
+                    uiState = uiState.copy(about = about)
+                }
+                SettingsDomain.HARDWARE -> {
+                    val entries = withContext(ioDispatcher) { repo.readMainHardwareEntries() }
+                    uiState = uiState.copy(
+                        deviceHardwareEntries = entries,
+                        showHardwareRow = entries.isNotEmpty(),
+                    )
+                }
+                SettingsDomain.SEARCH -> {
+                    val vis = withContext(ioDispatcher) { repo.readSearchVisibility() }
+                    uiState = uiState.copy(
+                        showHardwareRow = vis.showHardware,
+                        system = uiState.system.copy(developerOptionsEnabled = vis.developerOptionsEnabled),
+                        apps = uiState.apps.copy(sandboxedGooglePlaySummary = vis.sandboxedGooglePlaySummary),
+                    )
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to load route state for $domain", e)
+        }
+    }
+
+    /**
+     * Loads only the lightweight row summaries displayed on `SetMainScreen` concurrently on
+     * [ioDispatcher], updating `uiState` as each arrives so the first frame draws immediately
+     * without waiting on binder/disk I/O or any sub-screen loader.
+     */
+    private suspend fun loadMainSummaries() = coroutineScope {
+        launch { loadMainSummarySlice(MainSummarySlice.NETWORK) }
+        launch { loadMainSummarySlice(MainSummarySlice.STORAGE) }
+        launch { loadMainSummarySlice(MainSummarySlice.BATTERY) }
+        launch { loadMainSummarySlice(MainSummarySlice.ABOUT) }
+        launch { loadMainSummarySlice(MainSummarySlice.DISPLAY) }
+        launch { loadMainSummarySlice(MainSummarySlice.SOUND) }
+        launch { loadMainSummarySlice(MainSummarySlice.PASSWORDS_ACCOUNT) }
+        launch { loadMainSummarySlice(MainSummarySlice.BLUETOOTH) }
+        launch { loadMainSummarySlice(MainSummarySlice.SECURITY) }
+        launch { loadMainSummarySlice(MainSummarySlice.APPS) }
+        launch { loadMainSummarySlice(MainSummarySlice.LOCATION) }
+        launch { loadMainSummarySlice(MainSummarySlice.HARDWARE) }
+    }
+
+    private suspend fun loadMainSummarySlice(slice: MainSummarySlice) {
+        try {
+            when (slice) {
+                MainSummarySlice.NETWORK -> {
+                    val net = withContext(ioDispatcher) { repo.readMainNetworkSummary() }
+                    uiState = uiState.copy(
+                        flightModeOn = net.flightModeOn,
+                        internet = uiState.internet.copy(
+                            wifiEnabled = net.wifiEnabled,
+                            connectedSsid = net.connectedSsid,
+                            mobileDataEnabled = net.mobileDataEnabled,
+                        ),
+                    )
+                }
+                MainSummarySlice.STORAGE -> {
+                    val storage = withContext(ioDispatcher) { repo.readMainStorageSummary() }
+                    uiState = uiState.copy(
+                        storage = uiState.storage.copy(
+                            usedGb = storage.usedGb,
+                            totalGb = storage.totalGb,
+                            freeGb = storage.freeGb,
+                            usedPercent = storage.usedPercent,
+                        ),
+                    )
+                }
+                MainSummarySlice.BATTERY -> {
+                    val summary = withContext(ioDispatcher) { repo.readMainBatterySummary() }
+                    uiState = uiState.copy(about = uiState.about.copy(batterySummary = summary))
+                }
+                MainSummarySlice.ABOUT -> {
+                    val name = withContext(ioDispatcher) { repo.readMainAboutDeviceName() }
+                    uiState = uiState.copy(
+                        about = uiState.about.copy(deviceName = name, aboutRowSummary = name),
+                    )
+                }
+                MainSummarySlice.DISPLAY -> {
+                    val choice = withContext(ioDispatcher) { repo.readMainDisplayScreenOffChoice() }
+                    uiState = uiState.copy(display = uiState.display.copy(screenOffChoice = choice))
+                }
+                MainSummarySlice.SOUND -> {
+                    val sound = withContext(ioDispatcher) { repo.readMainSoundSummary() }
+                    uiState = uiState.copy(
+                        sound = uiState.sound.copy(
+                            ringingPercent = sound.ringingPercent,
+                            vibrateOn = sound.vibrateOn,
+                        ),
+                    )
+                }
+                MainSummarySlice.PASSWORDS_ACCOUNT -> {
+                    val pwAcct = withContext(ioDispatcher) { repo.readMainPasswordsAndAccountSummary() }
+                    uiState = uiState.copy(
+                        account = pwAcct.account,
+                        passwords = uiState.passwords.copy(
+                            passwordManagerSummary = pwAcct.passwordManagerSummary,
+                        ),
+                    )
+                }
+                MainSummarySlice.BLUETOOTH -> {
+                    val bt = withContext(ioDispatcher) { repo.readMainBluetoothSummary() }
+                    uiState = uiState.copy(bluetooth = bt)
+                }
+                MainSummarySlice.SECURITY -> {
+                    val unlock = withContext(ioDispatcher) { repo.readMainSecurityUnlockSummary() }
+                    uiState = uiState.copy(
+                        security = uiState.security.copy(deviceUnlockSummary = unlock),
+                    )
+                }
+                MainSummarySlice.APPS -> {
+                    val count = withContext(ioDispatcher) { repo.readMainAppsCount() }
+                    uiState = uiState.copy(apps = uiState.apps.copy(totalInstalledCount = count))
+                }
+                MainSummarySlice.LOCATION -> {
+                    val loc = withContext(ioDispatcher) { repo.readMainLocationSummary() }
+                    uiState = uiState.copy(location = uiState.location.copy(recentSummary = loc))
+                }
+                MainSummarySlice.HARDWARE -> {
+                    val entries = withContext(ioDispatcher) { repo.readMainHardwareEntries() }
+                    uiState = uiState.copy(
+                        deviceHardwareEntries = entries,
+                        showHardwareRow = entries.isNotEmpty(),
+                    )
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to load main summary slice $slice", e)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -5158,6 +5503,8 @@ class SettingsActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val TAG = "SettingsActivity"
         internal var testRepositoryFactory: ((Context) -> SettingsRepository)? = null
+        internal var testIoDispatcher: CoroutineDispatcher? = null
     }
 }

@@ -113,6 +113,12 @@ interface SystemPlatformBridge {
     fun loadBatteryUsageEntries(): Pair<List<BatteryUsageAppItemUi>, List<BatteryUsageAppItemUi>>
 
     // Storage
+    /**
+     * Lightweight volume summary (`totalGb`, `freeGb`, `usedGb`, `usedPercent`) for the main
+     * Settings page without per-package `StorageStatsManager` or `MediaStore` queries, matching
+     * AOSP `packages/apps/Settings/src/com/android/settings/deviceinfo/TopLevelStoragePreferenceController.java:70-80`.
+     */
+    fun loadStorageSummary(): StorageOverviewUiState = loadStorageOverview()
     fun loadStorageOverview(): StorageOverviewUiState
     fun loadStorageTrash(): StorageTrashUiState
     fun emptyStorageTrash(): Int
@@ -491,6 +497,46 @@ class AndroidSystemPlatformBridge(private val context: Context) : SystemPlatform
     }
 
     // --- Storage (`StorageDashboardFragment` / `StorageAsyncLoader` / `EmptyTrashFragment`) ---
+
+    /**
+     * Fast volume-only storage summary matching AOSP `TopLevelStoragePreferenceController.java:70-80`
+     * (`PrivateStorageInfo`): avoids iterating installed packages via `StorageStatsManager` or
+     * querying `MediaStore`, which belong on `SettingsRoute.Storage` (`StorageDashboardFragment` /
+     * `StorageAsyncLoader`).
+     */
+    override fun loadStorageSummary(): StorageOverviewUiState {
+        val totalBytes: Long
+        val freeBytes: Long
+        try {
+            val stat = StatFs(Environment.getDataDirectory().path)
+            val ssm = storageStatsManager
+            if (ssm != null) {
+                totalBytes = runCatching { ssm.getTotalBytes(StorageManager.UUID_DEFAULT) }
+                    .getOrDefault(stat.totalBytes)
+                freeBytes = runCatching { ssm.getFreeBytes(StorageManager.UUID_DEFAULT) }
+                    .getOrDefault(stat.availableBytes)
+            } else {
+                totalBytes = stat.totalBytes
+                freeBytes = stat.availableBytes
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "Failed to query volume summary bytes", e)
+            return StorageOverviewUiState()
+        }
+        val usedBytes = (totalBytes - freeBytes).coerceAtLeast(0L)
+        val totalGb = SystemSettingsLogic.bytesToRoundedGb(totalBytes).coerceAtLeast(1)
+        val freeGb = SystemSettingsLogic.bytesToRoundedGb(freeBytes).coerceIn(0, totalGb)
+        val usedGb = (totalGb - freeGb).coerceAtLeast(0)
+        return StorageOverviewUiState(
+            usedBytes = usedBytes,
+            totalBytes = totalBytes,
+            freeBytes = freeBytes,
+            usedGb = usedGb,
+            totalGb = totalGb,
+            freeGb = freeGb,
+            usedPercent = SettingsLogic.storageUsedPercent(freeBytes, totalBytes),
+        )
+    }
 
     override fun loadStorageOverview(): StorageOverviewUiState {
         val userId = myUserId()
@@ -2778,6 +2824,7 @@ class SystemBackendRepository(
         bridge.loadBatteryUsageEntries()
 
     // Storage
+    fun loadStorageSummary(): StorageOverviewUiState = bridge.loadStorageSummary()
     fun loadStorageOverview(): StorageOverviewUiState = bridge.loadStorageOverview()
     fun loadStorageTrash(): StorageTrashUiState = bridge.loadStorageTrash()
     fun emptyStorageTrash(): SettingsActionResult =

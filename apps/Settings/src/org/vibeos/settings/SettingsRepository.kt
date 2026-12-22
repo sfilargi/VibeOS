@@ -133,6 +133,45 @@ object SettingsIntents {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 }
 
+/** Lightweight slices for `SetMainScreen`, `SetSystemScreen`, and `SettingsSearchScreen`. */
+data class MainNetworkSummary(
+    val flightModeOn: Boolean,
+    val wifiEnabled: Boolean,
+    val connectedSsid: String?,
+    val mobileDataEnabled: Boolean,
+)
+
+data class MainSoundSummary(
+    val ringingPercent: Int,
+    val vibrateOn: Boolean,
+)
+
+data class MainStorageSummary(
+    val usedGb: Int,
+    val totalGb: Int,
+    val freeGb: Int,
+    val usedPercent: Int,
+)
+
+data class MainPasswordsAccountSummary(
+    val account: AccountBannerState,
+    val passwordManagerSummary: String,
+)
+
+data class SystemOverviewSlice(
+    val system: SystemState,
+    val systemLanguages: List<LanguageEntry>,
+    val keyboard: KeyboardUiState,
+    val timeZoneSubtitle: String,
+    val canErasePhone: Boolean,
+)
+
+data class SearchVisibilitySlice(
+    val showHardware: Boolean,
+    val developerOptionsEnabled: Boolean,
+    val sandboxedGooglePlaySummary: String?,
+)
+
 /**
  * Live Android platform controller backing [VibeSettings].
  *
@@ -141,8 +180,11 @@ object SettingsIntents {
  * device-provided hardware activities ([DeviceHardwareSettingsContract]). Every write or launch
  * returns [SettingsActionResult] with its real cause on failure — no silent swallowing, no
  * retries, no fallbacks.
+ *
+ * Per-page state readers follow AOSP SettingsLib Spa / AOSP Settings TopLevel* controllers:
+ * callers read only the domain slice needed by the active screen, on `Dispatchers.IO`.
  */
-class SettingsRepository(
+open class SettingsRepository(
     private val context: Context,
     dndBridge: DndPlatformBridge = AndroidDndPlatformBridge(context),
     appsBridge: AppsPlatformBridge = AndroidAppsPlatformBridge(context),
@@ -231,8 +273,11 @@ class SettingsRepository(
         } ?: return
         val cb = object : TetheringManager.TetheringEventCallback {
             override fun onTetheredInterfacesChanged(interfaces: Set<TetheringInterface>) {
-                tetheredTypes = interfaces.map { it.type }.toSet()
-                onChanged()
+                val next = interfaces.map { it.type }.toSet()
+                if (next != tetheredTypes) {
+                    tetheredTypes = next
+                    onChanged()
+                }
             }
         }
         try {
@@ -292,10 +337,272 @@ class SettingsRepository(
         discoveredBluetooth.clear()
     }
 
-    fun readState(wifiScanning: Boolean = false, wifiError: String? = null): SettingsUiState {
-        val userId = currentUserId()
+    // --- Lightweight Main-Page Summary Readers (AOSP TopLevel*PreferenceController pattern) ---
 
-        // Display
+    open fun readFlightModeOn(): Boolean =
+        Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, 0) != 0
+
+    open fun readSilenceOn(): Boolean = dndBackend.isDndOn()
+
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    open fun readMainNetworkSummary(): MainNetworkSummary {
+        val flightModeOn = readFlightModeOn()
+        val wm = wifiManager
+        val wifiEnabled = try {
+            wm?.isWifiEnabled ?: false
+        } catch (_: Throwable) {
+            false
+        }
+        val connectedSsid = if (wifiEnabled) {
+            try {
+                wm?.connectionInfo?.ssid
+                    ?.removeSurrounding("\"")
+                    ?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+        val mobileDataEnabled = try {
+            telephonyManager?.isDataEnabledForReason(TelephonyManager.DATA_ENABLED_REASON_USER)
+                ?: false
+        } catch (_: Throwable) {
+            false
+        }
+        return MainNetworkSummary(
+            flightModeOn = flightModeOn,
+            wifiEnabled = wifiEnabled,
+            connectedSsid = connectedSsid,
+            mobileDataEnabled = mobileDataEnabled,
+        )
+    }
+
+    /**
+     * Lightweight Bluetooth summary for the main page: only enabled state and bonded/connected
+     * counts, skipping Cast, Printing, Quick Share, NFC, USB, and per-device battery/class queries.
+     */
+    @SuppressLint("MissingPermission")
+    open fun readMainBluetoothSummary(): BluetoothState {
+        val adapter = bluetoothAdapter ?: return BluetoothState(enabled = false)
+        val enabled = try {
+            adapter.isEnabled
+        } catch (_: Throwable) {
+            false
+        }
+        if (!enabled) return BluetoothState(enabled = false)
+        val paired = try {
+            adapter.bondedDevices.orEmpty().map { dev ->
+                val connected = try {
+                    dev.isConnected
+                } catch (_: Throwable) {
+                    false
+                }
+                BluetoothDeviceEntry(
+                    address = dev.address ?: "",
+                    name = dev.address ?: "",
+                    paired = true,
+                    connected = connected,
+                )
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        return BluetoothState(enabled = true, pairedDevices = paired)
+    }
+
+    /**
+     * Fast launchable-app count for the main page: counts distinct launchable packages without
+     * calling `ResolveInfo.loadLabel(pm)` (which opens APK resources for every installed app).
+     */
+    open fun readMainAppsCount(): Int {
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolved = try {
+            pm.queryIntentActivities(launcherIntent, 0)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        return resolved.mapNotNull { it.activityInfo?.packageName }.distinct().size
+    }
+
+    /**
+     * Main-page battery summary from the sticky `ACTION_BATTERY_CHANGED` intent only,
+     * matching AOSP `TopLevelBatteryPreferenceController` / `BatteryBroadcastReceiver`
+     * without querying `BatteryStatsManager`.
+     */
+    open fun readMainBatterySummary(): String {
+        val sticky = try {
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        } catch (_: Throwable) {
+            null
+        } ?: return "Unknown"
+        return readBatterySummaryFromIntent(sticky)
+    }
+
+    open fun readBatterySummaryFromIntent(intent: Intent): String {
+        val snap = BatteryBroadcastSnapshot.fromIntent(intent)
+        return SettingsLogic.formatBattery(snap.percent, snap.charging)
+    }
+
+    /**
+     * Fast volume-only storage summary for the main page, matching AOSP
+     * `TopLevelStoragePreferenceController.java:70-80` (`PrivateStorageInfo`) without
+     * per-package `StorageStatsManager` or `MediaStore` scans.
+     */
+    open fun readMainStorageSummary(): MainStorageSummary {
+        val summary = systemBackend.loadStorageSummary()
+        return MainStorageSummary(
+            usedGb = summary.usedGb,
+            totalGb = summary.totalGb,
+            freeGb = summary.freeGb,
+            usedPercent = summary.usedPercent,
+        )
+    }
+
+    open fun readMainSoundSummary(): MainSoundSummary {
+        val userId = currentUserId()
+        val ringPct = readStreamPercent(AudioManager.STREAM_RING)
+        val vibrateOn = Settings.System.getIntForUser(
+            cr,
+            Settings.System.VIBRATE_WHEN_RINGING,
+            1,
+            userId,
+        ) != 0
+        return MainSoundSummary(ringingPercent = ringPct, vibrateOn = vibrateOn)
+    }
+
+    open fun readMainDisplayScreenOffChoice(): Int {
+        val screenOffMs = Settings.System.getIntForUser(
+            cr,
+            Settings.System.SCREEN_OFF_TIMEOUT,
+            60_000,
+            currentUserId(),
+        )
+        return SettingsLogic.screenOffChoiceForTimeoutMs(screenOffMs)
+    }
+
+    open fun readMainSecurityUnlockSummary(): String {
+        val userId = currentUserId()
+        val deviceSecure = readDeviceSecure(userId)
+        val lockKind = securityBackend.currentLockKind(userId)
+        val (hasFp, fpCount) = readFingerprintInfo(userId)
+        return SecuritySettingsLogic.formatDeviceUnlockSummary(
+            lockKind = if (deviceSecure && !lockKind.isSecure) {
+                SecuritySettingsLogic.ScreenLockKind.PIN
+            } else {
+                lockKind
+            },
+            hasFingerprintHardware = hasFp,
+            enrolledFingerprints = fpCount,
+        )
+    }
+
+    open fun readMainLocationSummary(): String {
+        val enabled = try {
+            locationManager?.isLocationEnabled == true
+        } catch (_: Throwable) {
+            false
+        }
+        if (!enabled) return "Off"
+        val showSys = Settings.Secure.getIntForUser(
+            cr,
+            Settings.Secure.LOCATION_SHOW_SYSTEM_OPS,
+            0,
+            currentUserId(),
+        ) == 1
+        val recent = systemBackend.loadLocationRecentAccess(showSystem = showSys).entries
+        return if (recent.isNotEmpty()) "On · ${recent.first().label}" else "On"
+    }
+
+    @SuppressLint("MissingPermission")
+    open fun readMainPasswordsAndAccountSummary(): MainPasswordsAccountSummary {
+        val userId = currentUserId()
+        val credSummary = readCredentialProviderSummary(userId)
+        val userName = readCurrentUserName()
+        val accounts = try {
+            accountManager?.accounts.orEmpty().map { acc -> acc.type to acc.name }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val first = accounts.firstOrNull()
+        val account = if (first != null) {
+            val initial = first.second.firstOrNull()?.uppercaseChar()?.toString() ?: "A"
+            AccountBannerState(initial = initial, title = first.second, subtitle = first.first)
+        } else {
+            val displayTitle = userName ?: "This device"
+            AccountBannerState(
+                initial = displayTitle.firstOrNull()?.uppercaseChar()?.toString() ?: "V",
+                title = displayTitle,
+                subtitle = "No account configured",
+            )
+        }
+        return MainPasswordsAccountSummary(
+            account = account,
+            passwordManagerSummary = credSummary,
+        )
+    }
+
+    open fun readMainAboutDeviceName(): String =
+        Settings.Global.getString(cr, Settings.Global.DEVICE_NAME)
+            ?.takeIf { it.isNotBlank() } ?: Build.MODEL ?: "VibeOS"
+
+    open fun readMainHardwareEntries(): List<DeviceSettingsEntry> = queryDeviceSettingsEntries()
+
+    // --- Per-Screen Domain Readers (called only when their screen opens, on Dispatchers.IO) ---
+
+    private fun readDeviceSecure(userId: Int): Boolean = try {
+        securityBackend.isDeviceSecure(userId) || (keyguardManager?.isDeviceSecure(userId) == true)
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun readPowerSaveMode(): Boolean = try {
+        powerManager?.isPowerSaveMode == true
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun readTapToCheckOn(userId: Int): Boolean = Settings.Secure.getIntForUser(
+        cr,
+        Settings.Secure.DOZE_TAP_SCREEN_GESTURE,
+        if (context.resources.getBoolean(
+                com.android.internal.R.bool.config_dozeTapGestureEnabled,
+            )
+        ) 1 else 0,
+        userId,
+    ) != 0
+
+    private fun readLiftToCheckOn(userId: Int): Boolean = Settings.Secure.getIntForUser(
+        cr,
+        "doze_pulse_on_pick_up",
+        1,
+        userId,
+    ) != 0
+
+    open fun readDisplayState(): DisplayState {
+        val userId = currentUserId()
+        val deviceHardwareEntries = queryDeviceSettingsEntries()
+        val sensitive = Settings.Secure.getIntForUser(
+            cr,
+            "lock_screen_allow_private_notifications",
+            1,
+            userId,
+        ) != 0
+        return readDisplayStateInternal(
+            userId = userId,
+            powerSaveMode = readPowerSaveMode(),
+            sensitiveOnLockScreen = sensitive,
+            deviceHardwareEntries = deviceHardwareEntries,
+        )
+    }
+
+    private fun readDisplayStateInternal(
+        userId: Int,
+        powerSaveMode: Boolean,
+        sensitiveOnLockScreen: Boolean,
+        deviceHardwareEntries: List<DeviceSettingsEntry>,
+    ): DisplayState {
         val linear = isLinearBrightness()
         val brightnessFloat = try {
             displayManager?.getBrightness(Display.DEFAULT_DISPLAY)
@@ -366,11 +673,6 @@ class SettingsRepository(
             userId,
         )
         val displaySizePercent = readDisplaySizePercent()
-        val powerSaveMode = try {
-            powerManager?.isPowerSaveMode == true
-        } catch (_: Throwable) {
-            false
-        }
         // AOSP DarkModeStorage.kt:46-47
         val darkThemeOn =
             (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
@@ -389,23 +691,8 @@ class SettingsRepository(
             userId,
         )
         val smoothDisplayOn = peakRefresh > 65f
-        // Pixel's "Tap to check phone": AOSP DOZE_TAP_SCREEN_GESTURE, default
-        // config_dozeTapGestureEnabled as AmbientDisplayConfiguration.tapGestureEnabled reads it.
-        val tapToCheckOn = Settings.Secure.getIntForUser(
-            cr,
-            Settings.Secure.DOZE_TAP_SCREEN_GESTURE,
-            if (context.resources.getBoolean(
-                    com.android.internal.R.bool.config_dozeTapGestureEnabled,
-                )
-            ) 1 else 0,
-            userId,
-        ) != 0
-        val liftToCheckOn = Settings.Secure.getIntForUser(
-            cr,
-            "doze_pulse_on_pick_up",
-            1,
-            userId,
-        ) != 0
+        val tapToCheckOn = readTapToCheckOn(userId)
+        val liftToCheckOn = readLiftToCheckOn(userId)
         val boldTextOn = Settings.Secure.getIntForUser(
             cr,
             "font_weight_adjustment",
@@ -419,7 +706,51 @@ class SettingsRepository(
             userId,
         ) != 0
 
-        // Sound & Silence
+        return DisplayState(
+            brightnessPercent = brightnessPercent,
+            autoBrightness = autoBrightness,
+            adaptiveToneOn = adaptiveToneOn,
+            showDisplayWhiteBalance = showDisplayWhiteBalance,
+            availableColorModes = availableColorModes,
+            activeColorMode = activeColorMode,
+            colorModeLabel = AospDisplayColorContract.colorModeLabel(activeColorMode),
+            doubleTapToWakeSupported = doubleTapToWakeSupported,
+            doubleTapToWakeOn = doubleTapToWakeOn,
+            displayDeviceEntries = DeviceHardwareSettingsContract.entriesForCategory(
+                deviceHardwareEntries,
+                DeviceHardwareSettingsContract.CATEGORY_DISPLAY,
+            ),
+            screenOffChoice = SettingsLogic.screenOffChoiceForTimeoutMs(screenOffMs),
+            textSizeChoice = SettingsLogic.textSizeChoiceForFontScale(fontScale),
+            fontSizePercent = SettingsLogic.fontScaleToPercent(fontScale),
+            displaySizePercent = displaySizePercent,
+            darkThemeOn = darkThemeOn,
+            darkThemeSubtitle = darkThemeSubtitle,
+            darkThemeEnabled = !powerSaveMode,
+            nightLightOn = nightLightOn,
+            lockScreenSummary = if (sensitiveOnLockScreen) {
+                "Show all content"
+            } else {
+                "Hide sensitive content"
+            },
+            tapToCheckOn = tapToCheckOn,
+            liftToCheckOn = liftToCheckOn,
+            autoRotateOn = autoRotateOn,
+            smoothDisplayOn = smoothDisplayOn,
+            boldTextOn = boldTextOn,
+            highContrastTextOn = highContrastOn,
+            outlineButtonsOn = true,
+            showOutlineButtonsRow = false,
+            showAutoBrightness = true,
+        )
+    }
+
+    open fun readSoundState(): Pair<SoundState, Boolean> {
+        val userId = currentUserId()
+        return Pair(readSoundStateInternal(userId), readSilenceOn())
+    }
+
+    private fun readSoundStateInternal(userId: Int): SoundState {
         val ringPct = readStreamPercent(AudioManager.STREAM_RING)
         val mediaPct = readStreamPercent(AudioManager.STREAM_MUSIC)
         val callPct = readStreamPercent(AudioManager.STREAM_VOICE_CALL)
@@ -467,11 +798,28 @@ class SettingsRepository(
             0,
             userId,
         ) != 0
-        val silenceOn = dndBackend.isDndOn()
-        val flightModeOn = Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, 0) != 0
+        return SoundState(
+            ringingPercent = ringPct,
+            mediaPercent = mediaPct,
+            callPercent = callPct,
+            alarmsPercent = alarmPct,
+            vibrateOn = vibrateOn,
+            touchFeedbackOn = touchFeedbackOn,
+            hapticIntensity = hapticIntensity,
+            showHapticIntensity = hasVibrator,
+            dialPadTonesOn = dialPadTonesOn,
+            screenLockSoundOn = screenLockSoundOn,
+            chargingSoundsOn = chargingSoundsOn,
+            keySoundsOn = keySoundsOn,
+            phoneRingtoneName = readRingtoneTitle(RingtoneManager.TYPE_RINGTONE),
+            notificationSoundName = readRingtoneTitle(RingtoneManager.TYPE_NOTIFICATION),
+            alarmSoundName = readRingtoneTitle(RingtoneManager.TYPE_ALARM),
+        )
+    }
 
-        // Keyboard (VibeKeyboard reads only vibeos_keyboard_{languages,word_suggestions,clipboard_history}
-        // plus system haptic feedback via View.performHapticFeedback)
+    open fun readKeyboardState(): KeyboardUiState = readKeyboardStateInternal(currentUserId())
+
+    private fun readKeyboardStateInternal(userId: Int): KeyboardUiState {
         val (enOn, elOn) = VibeKeyboardSettingsContract.parseEnabledLanguages(
             Settings.Secure.getStringForUser(
                 cr,
@@ -491,24 +839,277 @@ class SettingsRepository(
             1,
             userId,
         ) != 0
+        val touchFeedbackOn = Settings.System.getIntForUser(
+            cr,
+            Settings.System.HAPTIC_FEEDBACK_ENABLED,
+            1,
+            userId,
+        ) != 0
+        val keySoundsOn = Settings.System.getIntForUser(
+            cr,
+            Settings.System.SOUND_EFFECTS_ENABLED,
+            0,
+            userId,
+        ) != 0
+        return KeyboardUiState(
+            englishOn = enOn,
+            greekOn = elOn,
+            wordSuggestionsOn = wordSuggestionsOn,
+            clipboardHistoryOn = clipboardHistoryOn,
+            numberRowOn = false,
+            emojiInSymbolsOn = false,
+            keyPopupOn = true,
+            soundOnKeypressOn = keySoundsOn,
+            hapticOnKeypressOn = touchFeedbackOn,
+            keyboardHeightLabel = null,
+            autoCorrectionOn = false,
+            autoCapitalizationOn = true,
+            doubleSpacePeriodOn = false,
+            greekAccentKeyOn = true,
+            glideTypingOn = false,
+            showClipboardHistoryRow = true,
+            showExtendedMockupRows = false,
+        )
+    }
 
-        // Lock and PIN
+    open fun readLockState(): LockState {
+        val userId = currentUserId()
+        val lockKind = securityBackend.currentLockKind(userId)
+        val (hasFp, fpCount) = readFingerprintInfo(userId)
+        val credentialProviderSummary = readCredentialProviderSummary(userId)
+        return readLockStateInternal(userId, lockKind, hasFp, fpCount, credentialProviderSummary)
+    }
+
+    private fun readLockStateInternal(
+        userId: Int,
+        lockKind: SecuritySettingsLogic.ScreenLockKind,
+        hasFp: Boolean,
+        fpCount: Int,
+        credentialProviderSummary: String,
+    ): LockState {
         val lockAfterMs = Settings.Secure.getIntForUser(
             cr,
             Settings.Secure.LOCK_SCREEN_LOCK_AFTER_TIMEOUT,
             0,
             userId,
         )
-        val deviceSecure = try {
-            securityBackend.isDeviceSecure(userId) || (keyguardManager?.isDeviceSecure(userId) == true)
-        } catch (_: Throwable) {
-            false
+        return LockState(
+            lockAfterChoice = SettingsLogic.lockAfterChoiceForMs(lockAfterMs),
+            pinSummary = SecuritySettingsLogic.formatScreenLockSubtitle(lockKind),
+            hasFingerprintHardware = hasFp,
+            fingerprintEnrolledCount = fpCount,
+            showFingerprintRow = hasFp,
+            credentialProviderSummary = credentialProviderSummary,
+            showPasswordsAndPasskeysRow = true,
+        )
+    }
+
+    open fun readInternetState(
+        wifiScanning: Boolean = false,
+        wifiError: String? = null,
+    ): Pair<InternetState, Boolean> {
+        val userId = currentUserId()
+        val networkEntries = DeviceHardwareSettingsContract.entriesForCategory(
+            queryDeviceSettingsEntries(),
+            DeviceHardwareSettingsContract.CATEGORY_NETWORK,
+        )
+        return Pair(
+            readInternetState(
+                userId = userId,
+                wifiScanning = wifiScanning,
+                wifiError = wifiError,
+                networkDeviceEntries = networkEntries,
+            ),
+            readFlightModeOn(),
+        )
+    }
+
+    open fun readBluetoothState(): BluetoothState = readBluetoothState(currentUserId())
+
+    open fun readLaunchableApps(): List<AppEntry> = queryLaunchableApps()
+
+    open fun readAppsState(): AppsState {
+        val launchableApps = queryLaunchableApps()
+        val todayScreenTime = readTodayScreenTimeValue()
+        return readAppsStateInternal(launchableApps, todayScreenTime)
+    }
+
+    open fun readNotificationsState(): Pair<NotificationsState, Boolean> {
+        val userId = currentUserId()
+        val launchableApps = queryLaunchableApps()
+        val dndSummaries = dndBackend.loadOverviewSummaries(launchableApps)
+        return Pair(
+            readNotificationsState(userId, launchableApps, dndSummaries),
+            readSilenceOn(),
+        )
+    }
+
+    open fun readDndOverviewState(): Pair<NotificationsState, Boolean> {
+        val launchableApps = queryLaunchableApps()
+        val dndSummaries = dndBackend.loadOverviewSummaries(launchableApps)
+        return Pair(
+            NotificationsState(
+                dndPeopleSummary = dndSummaries.peopleSummary,
+                dndAppsSummary = dndSummaries.appsSummary,
+                dndAlarmsSummary = dndSummaries.alarmsSummary,
+                dndSchedulesSummary = dndSummaries.schedulesSummary,
+                dndDurationSummary = dndSummaries.durationSummary,
+                dndDisplayOptionsSummary = dndSummaries.displayOptionsSummary,
+                appList = launchableApps,
+            ),
+            readSilenceOn(),
+        )
+    }
+
+    open fun readBatteryState(): BatteryState = readBatteryState(currentUserId(), readPowerSaveMode())
+
+    open fun readStorageState(): StorageState = readStorageState(currentUserId())
+
+    open fun readSecurityState(): SecurityState {
+        val userId = currentUserId()
+        val deviceSecure = readDeviceSecure(userId)
+        val lockKind = securityBackend.currentLockKind(userId)
+        val (hasFp, fpCount) = readFingerprintInfo(userId)
+        val patch = Build.VERSION.SECURITY_PATCH?.takeIf { it.isNotBlank() }.orEmpty()
+        val sysUpdateSummary = SettingsLogic.formatSystemUpdateSummary(
+            vibeosVersion = SystemProperties.get(SettingsLogic.PROP_VIBEOS_VERSION, ""),
+            incremental = Build.VERSION.INCREMENTAL,
+        )
+        return readSecurityState(userId, deviceSecure, lockKind, hasFp, fpCount, patch, sysUpdateSummary)
+    }
+
+    open fun readLocationState(): LocationState = readLocationStateInternal()
+
+    open fun readSafetyState(): SafetyState = readSafetyState(currentUserId(), readCurrentUserName())
+
+    open fun readPasswordsState(): PasswordsState {
+        val userId = currentUserId()
+        return readPasswordsState(userId, readCredentialProviderSummary(userId))
+    }
+
+    open fun readWellbeingState(): Pair<WellbeingState, Boolean> {
+        val dndSummaries = dndBackend.loadOverviewSummaries(emptyList())
+        return Pair(readWellbeingState(dndSummaries), readSilenceOn())
+    }
+
+    open fun readAccessibilityState(): AccessibilityState = readAccessibilityState(currentUserId())
+
+    open fun readWallpaperState(): WallpaperState = readWallpaperStateInternal()
+
+    open fun readGesturesState(): GesturesState {
+        val userId = currentUserId()
+        return readGesturesState(userId, readTapToCheckOn(userId), readLiftToCheckOn(userId))
+    }
+
+    open fun readLanguagesState(): LanguagesState = readLanguagesState(currentUserId())
+
+    open fun readDateTimeState(): DateTimeState = readDateTimeState(currentUserId())
+
+    open fun readUse24Hour(): Boolean = readDateTimeState(currentUserId()).use24HourOn
+
+    open fun readAboutState(): AboutState {
+        val userName = readCurrentUserName()
+        val emergencySummary = readEmergencyInfoSummary(userName)
+        return readAboutState(emergencySummary)
+    }
+
+    open fun readSystemOverviewSlice(): SystemOverviewSlice {
+        val userId = currentUserId()
+        val userName = readCurrentUserName()
+        val list = LocaleList.getDefault()
+        val langs = buildList {
+            for (i in 0 until list.size()) {
+                val loc = list.get(i)
+                add(
+                    LanguageEntry(
+                        name = loc.getDisplayLanguage(loc).replaceFirstChar { it.titlecase(loc) },
+                        region = loc.getDisplayCountry(loc),
+                    ),
+                )
+            }
+            if (isEmpty()) add(LanguageEntry("English", "United States"))
         }
+        val dateTime = readDateTimeState(userId)
+        return SystemOverviewSlice(
+            system = readSystemState(userId, userName),
+            systemLanguages = langs,
+            keyboard = readKeyboardStateInternal(userId),
+            timeZoneSubtitle = dateTime.timeZoneSubtitle,
+            canErasePhone = canErasePhone(),
+        )
+    }
+
+    open fun readQuickSettingsState(): SettingsUiState {
+        val userId = currentUserId()
+        val linear = isLinearBrightness()
+        val brightnessFloat = try {
+            displayManager?.getBrightness(Display.DEFAULT_DISPLAY) ?: Float.NaN
+        } catch (_: Throwable) {
+            Float.NaN
+        }
+        val brightnessPercent = if (!brightnessFloat.isNaN()) {
+            SettingsLogic.brightnessFloatToPercent(brightnessFloat, linear = linear)
+        } else {
+            0
+        }
+        val mediaPct = readStreamPercent(AudioManager.STREAM_MUSIC)
+        val net = readMainNetworkSummary()
+        val bt = readMainBluetoothSummary()
+        val silenceOn = readSilenceOn()
+        val sticky = try {
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        } catch (_: Throwable) {
+            null
+        }
+        val batteryPct = sticky?.let { BatteryBroadcastSnapshot.fromIntent(it).percent } ?: 0
+        val lockKind = securityBackend.currentLockKind(userId)
+        val storage = readMainStorageSummary()
+        return SettingsUiState(
+            silenceOn = silenceOn,
+            flightModeOn = net.flightModeOn,
+            display = DisplayState(brightnessPercent = brightnessPercent),
+            sound = SoundState(mediaPercent = mediaPct),
+            internet = InternetState(
+                wifiEnabled = net.wifiEnabled,
+                connectedSsid = net.connectedSsid,
+                mobileDataEnabled = net.mobileDataEnabled,
+            ),
+            bluetooth = bt,
+            battery = BatteryState(percent = batteryPct),
+            lock = LockState(pinSummary = SecuritySettingsLogic.formatScreenLockSubtitle(lockKind)),
+            storage = StorageState(
+                usedGb = storage.usedGb,
+                totalGb = storage.totalGb,
+                freeGb = storage.freeGb,
+                usedPercent = storage.usedPercent,
+            ),
+        )
+    }
+
+    open fun readSearchVisibility(): SearchVisibilitySlice {
+        val entries = queryDeviceSettingsEntries()
+        val gplay = developerBackend.readSandboxedGooglePlayState()
+        return SearchVisibilitySlice(
+            showHardware = entries.isNotEmpty(),
+            developerOptionsEnabled = developerBackend.isDeveloperOptionsEnabled(),
+            sandboxedGooglePlaySummary = if (gplay.available) "Available" else null,
+        )
+    }
+
+    /**
+     * Full monolithic snapshot retained for backward-compatible unit/Robolectric tests;
+     * production [SettingsActivity] loads only the active screen's domain slice off the main thread.
+     */
+    open fun readState(wifiScanning: Boolean = false, wifiError: String? = null): SettingsUiState {
+        val userId = currentUserId()
+        val powerSaveMode = readPowerSaveMode()
+        val silenceOn = readSilenceOn()
+        val flightModeOn = readFlightModeOn()
+        val deviceSecure = readDeviceSecure(userId)
         val lockKind = securityBackend.currentLockKind(userId)
         val (hasFp, fpCount) = readFingerprintInfo(userId)
         val credentialProviderSummary = readCredentialProviderSummary(userId)
 
-        // Domain readers
         val userName = readCurrentUserName()
         val deviceHardwareEntries = queryDeviceSettingsEntries()
         val internet = readInternetState(
@@ -525,18 +1126,26 @@ class SettingsRepository(
         val dndSummaries = dndBackend.loadOverviewSummaries(launchableApps)
         val notifications = readNotificationsState(userId, launchableApps, dndSummaries)
         val wellbeing = readWellbeingState(dndSummaries)
-        val apps = readAppsState(launchableApps, wellbeing)
+        val apps = readAppsStateInternal(launchableApps, wellbeing.screenTimeValue)
         val safety = readSafetyState(userId, userName)
         val system = readSystemState(userId, userName)
         val about = readAboutState(safety.medicalInfoSummary ?: safety.emergencyContactsSummary)
         val battery = readBatteryState(userId, powerSaveMode)
         val storage = readStorageState(userId)
-        val security = readSecurityState(userId, deviceSecure, lockKind, hasFp, fpCount, about.securityPatch, system.systemUpdateSummary)
-        val location = readLocationState()
+        val security = readSecurityState(
+            userId,
+            deviceSecure,
+            lockKind,
+            hasFp,
+            fpCount,
+            about.securityPatch,
+            system.systemUpdateSummary,
+        )
+        val location = readLocationStateInternal()
         val passwords = readPasswordsState(userId, credentialProviderSummary)
         val accessibility = readAccessibilityState(userId)
-        val wallpaper = readWallpaperState()
-        val gestures = readGesturesState(userId, tapToCheckOn, liftToCheckOn)
+        val wallpaper = readWallpaperStateInternal()
+        val gestures = readGesturesState(userId, readTapToCheckOn(userId), readLiftToCheckOn(userId))
         val languages = readLanguagesState(userId)
         val dateTime = readDateTimeState(userId)
         val account = readAccountBannerState(passwords, userName)
@@ -545,88 +1154,15 @@ class SettingsRepository(
             silenceOn = silenceOn,
             flightModeOn = flightModeOn,
             account = account,
-            display = DisplayState(
-                brightnessPercent = brightnessPercent,
-                autoBrightness = autoBrightness,
-                adaptiveToneOn = adaptiveToneOn,
-                showDisplayWhiteBalance = showDisplayWhiteBalance,
-                availableColorModes = availableColorModes,
-                activeColorMode = activeColorMode,
-                colorModeLabel = AospDisplayColorContract.colorModeLabel(activeColorMode),
-                doubleTapToWakeSupported = doubleTapToWakeSupported,
-                doubleTapToWakeOn = doubleTapToWakeOn,
-                displayDeviceEntries = DeviceHardwareSettingsContract.entriesForCategory(
-                    deviceHardwareEntries,
-                    DeviceHardwareSettingsContract.CATEGORY_DISPLAY,
-                ),
-                screenOffChoice = SettingsLogic.screenOffChoiceForTimeoutMs(screenOffMs),
-                textSizeChoice = SettingsLogic.textSizeChoiceForFontScale(fontScale),
-                fontSizePercent = SettingsLogic.fontScaleToPercent(fontScale),
-                displaySizePercent = displaySizePercent,
-                darkThemeOn = darkThemeOn,
-                darkThemeSubtitle = darkThemeSubtitle,
-                darkThemeEnabled = !powerSaveMode,
-                nightLightOn = nightLightOn,
-                lockScreenSummary = if (notifications.sensitiveOnLockScreen) {
-                    "Show all content"
-                } else {
-                    "Hide sensitive content"
-                },
-                tapToCheckOn = tapToCheckOn,
-                liftToCheckOn = liftToCheckOn,
-                autoRotateOn = autoRotateOn,
-                smoothDisplayOn = smoothDisplayOn,
-                boldTextOn = boldTextOn,
-                highContrastTextOn = highContrastOn,
-                outlineButtonsOn = true,
-                showOutlineButtonsRow = false,
-                showAutoBrightness = true,
+            display = readDisplayStateInternal(
+                userId = userId,
+                powerSaveMode = powerSaveMode,
+                sensitiveOnLockScreen = notifications.sensitiveOnLockScreen,
+                deviceHardwareEntries = deviceHardwareEntries,
             ),
-            sound = SoundState(
-                ringingPercent = ringPct,
-                mediaPercent = mediaPct,
-                callPercent = callPct,
-                alarmsPercent = alarmPct,
-                vibrateOn = vibrateOn,
-                touchFeedbackOn = touchFeedbackOn,
-                hapticIntensity = hapticIntensity,
-                showHapticIntensity = hasVibrator,
-                dialPadTonesOn = dialPadTonesOn,
-                screenLockSoundOn = screenLockSoundOn,
-                chargingSoundsOn = chargingSoundsOn,
-                keySoundsOn = keySoundsOn,
-                phoneRingtoneName = readRingtoneTitle(RingtoneManager.TYPE_RINGTONE),
-                notificationSoundName = readRingtoneTitle(RingtoneManager.TYPE_NOTIFICATION),
-                alarmSoundName = readRingtoneTitle(RingtoneManager.TYPE_ALARM),
-            ),
-            keyboard = KeyboardUiState(
-                englishOn = enOn,
-                greekOn = elOn,
-                wordSuggestionsOn = wordSuggestionsOn,
-                clipboardHistoryOn = clipboardHistoryOn,
-                numberRowOn = false,
-                emojiInSymbolsOn = false,
-                keyPopupOn = true,
-                soundOnKeypressOn = keySoundsOn,
-                hapticOnKeypressOn = touchFeedbackOn,
-                keyboardHeightLabel = null,
-                autoCorrectionOn = false,
-                autoCapitalizationOn = true,
-                doubleSpacePeriodOn = false,
-                greekAccentKeyOn = true,
-                glideTypingOn = false,
-                showClipboardHistoryRow = true,
-                showExtendedMockupRows = false,
-            ),
-            lock = LockState(
-                lockAfterChoice = SettingsLogic.lockAfterChoiceForMs(lockAfterMs),
-                pinSummary = SecuritySettingsLogic.formatScreenLockSubtitle(lockKind),
-                hasFingerprintHardware = hasFp,
-                fingerprintEnrolledCount = fpCount,
-                showFingerprintRow = hasFp,
-                credentialProviderSummary = credentialProviderSummary,
-                showPasswordsAndPasskeysRow = true,
-            ),
+            sound = readSoundStateInternal(userId),
+            keyboard = readKeyboardStateInternal(userId),
+            lock = readLockStateInternal(userId, lockKind, hasFp, fpCount, credentialProviderSummary),
             about = about,
             internet = internet,
             bluetooth = bluetooth,
@@ -2429,14 +2965,14 @@ class SettingsRepository(
             .sortedBy { it.label.lowercase() }
     }
 
-    private fun readAppsState(entries: List<AppEntry>, wellbeing: WellbeingState): AppsState {
+    private fun readAppsStateInternal(entries: List<AppEntry>, screenTimeValue: String): AppsState {
         val unusedCount = appsBackend.loadUnusedAppsCount()
         val gplayState = developerBackend.readSandboxedGooglePlayState()
         return AppsState(
             recentApps = entries.take(4),
             totalInstalledCount = entries.size,
             defaultAppsSummary = "Phone, messages, browser",
-            screenTimeSummary = "${wellbeing.screenTimeValue} today",
+            screenTimeSummary = "$screenTimeValue today",
             unusedAppsSummary = AppsSettingsLogic.formatUnusedAppsSummary(unusedCount),
             specialAccessSummary = "Manage special app access",
             sandboxedGooglePlaySummary = if (gplayState.available) {
@@ -2450,6 +2986,36 @@ class SettingsRepository(
                 null
             },
         )
+    }
+
+    private fun readTodayScreenTimeValue(): String {
+        val usm = usageStatsManager ?: return SettingsLogic.formatScreenTimeDuration(0L)
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val startMs = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val endMs = System.currentTimeMillis()
+        if (endMs <= startMs) return SettingsLogic.formatScreenTimeDuration(0L)
+        val fgMs = try {
+            queryDayScreenTime(usm, startMs, endMs).first
+        } catch (e: Throwable) {
+            Log.w(TAG, "UsageStatsManager today screen time query failed", e)
+            0L
+        }
+        return SettingsLogic.formatScreenTimeDuration(fgMs)
+    }
+
+    private fun readEmergencyInfoSummary(userName: String?): String? {
+        val hasEmergencyInfo = canResolve(
+            Intent(ACTION_EDIT_EMERGENCY_INFO).setPackage(PKG_EMERGENCY_INFO),
+        )
+        val hasMedicalInfo = canResolve(
+            Intent(ACTION_EDIT_MEDICAL_INFO).setPackage(PKG_EMERGENCY_INFO),
+        )
+        return if (hasMedicalInfo || hasEmergencyInfo) {
+            if (!userName.isNullOrBlank()) "Info & contacts for $userName" else "Manage emergency info"
+        } else {
+            null
+        }
     }
 
     private fun readNotificationsState(
@@ -2642,7 +3208,7 @@ class SettingsRepository(
         )
     }
 
-    private fun readLocationState(): LocationState {
+    private fun readLocationStateInternal(): LocationState {
         val enabled = try {
             locationManager?.isLocationEnabled == true
         } catch (_: Throwable) {
@@ -3004,7 +3570,7 @@ class SettingsRepository(
      * have fixed palette/icons/grid/clock/shortcuts with no user settings, so non-configurable
      * rows are hidden in production (`showConfigurableStyleRows = false`, summaries = `null`).
      */
-    private fun readWallpaperState(): WallpaperState {
+    private fun readWallpaperStateInternal(): WallpaperState {
         val summary = try {
             val wm = WallpaperManager.getInstance(context)
             val liveInfo = wm.wallpaperInfo
