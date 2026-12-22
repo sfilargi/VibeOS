@@ -215,6 +215,12 @@ public:
             return false;
         }
 
+        if (cwbError != mLastCwbError) {
+            // ICwbService reports why a capture failed only through this code; log each change.
+            ALOGW("MacanSensors: ICwbService.getCwbValue error code %d (was %d), %zu values",
+                  cwbError, mLastCwbError, rgb.size());
+            mLastCwbError = cwbError;
+        }
         if (cwbError == kCwbErrorBlackScreen) {
             outRgb[0] = outRgb[1] = outRgb[2] = 0;
             return true;
@@ -323,6 +329,7 @@ private:
 
     std::mutex mCwbLock;
     ndk::SpAIBinder mCwbBinder;
+    int32_t mLastCwbError = kCwbErrorOk;  // guarded by mCwbLock
     std::shared_ptr<CallbackState> mCallbackState;
     android::sp<SensorFeatureRegCallback> mRegCallback;
 };

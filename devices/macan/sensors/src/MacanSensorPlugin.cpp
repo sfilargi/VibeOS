@@ -11,15 +11,30 @@
 #include <cstring>
 
 #ifdef __ANDROID__
+#include <android/log.h>
 #include <log/log.h>
 #define MS_LOGI(fmt, ...) ALOGI("MacanSensors: " fmt, ##__VA_ARGS__)
 #define MS_LOGW(fmt, ...) ALOGW("MacanSensors: " fmt, ##__VA_ARGS__)
 #define MS_LOGE(fmt, ...) ALOGE("MacanSensors: " fmt, ##__VA_ARGS__)
+// Per-sample colour/light trace, off unless enabled the standard liblog way:
+//   setprop persist.log.tag.MacanSensors D
+// (__android_log_is_loggable reads log.tag.<TAG> / persist.log.tag.<TAG>,
+// system/logging/liblog/properties.cpp).
+#define MS_LOGD(fmt, ...)                                                               \
+    do {                                                                                \
+        if (__android_log_is_loggable(ANDROID_LOG_DEBUG, "MacanSensors", ANDROID_LOG_INFO)) { \
+            __android_log_print(ANDROID_LOG_DEBUG, "MacanSensors", fmt, ##__VA_ARGS__); \
+        }                                                                               \
+    } while (0)
 #else
 #include <cstdio>
 #define MS_LOGI(fmt, ...) ((void)0)
 #define MS_LOGW(fmt, ...) std::fprintf(stderr, "W MacanSensors: " fmt "\n", ##__VA_ARGS__)
 #define MS_LOGE(fmt, ...) std::fprintf(stderr, "E MacanSensors: " fmt "\n", ##__VA_ARGS__)
+#define MS_LOGD(fmt, ...)                                       \
+    do {                                                        \
+        if (false) std::fprintf(stderr, fmt "\n", ##__VA_ARGS__); \
+    } while (0)
 #endif
 
 namespace vibeos::macan::sensors {
@@ -31,6 +46,14 @@ constexpr int32_t kMinCwbPeriodMs = 50;
 constexpr int32_t kMaxCwbPeriodMs = 2000;
 
 int32_t okStatus() { return 0; }
+
+// One trace line per ambient colour output: what was chosen, and the window averages it was
+// chosen from (DualAmbientCctSelector, stock OplusColorAmbientAdapter::decisionDataUsage).
+void logCctDecision(const char* input, const DualAmbientCctSelector::Decision& d) {
+    MS_LOGD("cct out: %.0f K lux=%.1f from=%s (input %s) front avg lux=%.1f n=%zu, rear avg lux=%.1f n=%zu",
+            d.selected.cct, d.selected.lux, d.fromRear ? "rear" : "front", input, d.frontAvgLux,
+            d.frontCount, d.rearAvgLux, d.rearCount);
+}
 int32_t badValueStatus() { return -22; }  // -EINVAL
 
 }  // namespace
@@ -524,15 +547,24 @@ void MacanSensorPlugin::handleRawLightEvent(std::unique_lock<std::mutex>& lock,
     if (mVirtualRgbActive) {
         const int32_t mode = static_cast<int32_t>(std::lround(event.data[2]));
         const int32_t algo = static_cast<int32_t>(std::lround(event.data[8]));
+        if (fusionRgbNeedsCwbPath(mode, algo) && bri > 0 && !cwbOk) {
+            MS_LOGD("front cct: dropped, no CWB sample (backlight=%d mode=%d algo=%d)", bri, mode,
+                    algo);
+        }
         if (fusionRgbNeedsCwbPath(mode, algo) && (bri <= 0 || cwbOk)) {
             double compLux = 0.0;
             double compRgbc[4] = {};
             double compCct = computeCompensatedCct(mProfile, bri, rawRgbc, cwbRgb, &compLux,
                                                    compRgbc);
+            MS_LOGD("front cct (CWB path): backlight=%d raw rgbc=%.0f/%.0f/%.0f/%.0f "
+                    "cwb rgb=%d/%d/%d -> %.0f K lux=%.1f",
+                    bri, rawRgbc[0], rawRgbc[1], rawRgbc[2], rawRgbc[3], cwbRgb[0], cwbRgb[1],
+                    cwbRgb[2], compCct, compLux);
             DualAmbientCctSelector::Sample selected;
             if (compCct > 0.0 &&
                 mDualCctSelector.onFrontSample(static_cast<float>(compCct),
                                                static_cast<float>(compLux), &selected)) {
+                logCctDecision("front-cwb", mDualCctSelector.lastDecision());
                 sensors_event_t ev{};
                 ev.version = sizeof(sensors_event_t);
                 ev.sensor = kVirtualRgbHandle;
@@ -560,8 +592,11 @@ void MacanSensorPlugin::handleRawCctEvent(const sensors_event_t& event,
     }
     const float cct = event.data[0];
     const float lux = std::max(0.0f, event.data[11]);
+    MS_LOGD("front cct (sensor path): mode=%d algo=%d %.0f K lux=%.1f rgbc=%.0f/%.0f/%.0f/%.0f",
+            mode, algo, cct, lux, event.data[4], event.data[5], event.data[6], event.data[7]);
     DualAmbientCctSelector::Sample selected;
     if (mDualCctSelector.onFrontSample(cct, lux, &selected)) {
+        logCctDecision("front-sensor", mDualCctSelector.lastDecision());
         sensors_event_t ev{};
         ev.version = sizeof(sensors_event_t);
         ev.sensor = kVirtualRgbHandle;
@@ -582,8 +617,11 @@ void MacanSensorPlugin::handleRearRgbEvent(const sensors_event_t& event,
     if (!mVirtualRgbActive) return;
     const float cct = event.data[0];
     const float lux = std::max(0.0f, event.data[9]);
+    MS_LOGD("rear cct: %.0f K lux=%.1f rgbc=%.0f/%.0f/%.0f/%.0f", cct, lux, event.data[1],
+            event.data[2], event.data[3], event.data[4]);
     DualAmbientCctSelector::Sample selected;
     if (mDualCctSelector.onRearSample(cct, lux, &selected)) {
+        logCctDecision("rear", mDualCctSelector.lastDecision());
         sensors_event_t ev{};
         ev.version = sizeof(sensors_event_t);
         ev.sensor = kVirtualRgbHandle;
@@ -729,6 +767,7 @@ void MacanSensorPlugin::ensureCwbThreadStartedLocked() {
 
 void MacanSensorPlugin::cwbWorkerLoop() {
     std::unique_lock<std::mutex> lock(mLock);
+    int lastCaptureOk = -1;  // -1 before the first capture, then 0 or 1
     while (!mShutdown) {
         const bool shouldPoll = (mVirtualLightActive || mVirtualRgbActive) && mLastBri > 0 &&
                                 isDisplayStateCwbAllowed(mDisplayState) && mProfileLoaded;
@@ -750,6 +789,16 @@ void MacanSensorPlugin::cwbWorkerLoop() {
 
         int rgb[3] = {0, 0, 0};
         const bool ok = mProvider->captureCwbRgb(rect, rgb);
+
+        if (static_cast<int>(ok) != lastCaptureOk) {
+            if (ok) {
+                MS_LOGI("CWB capture working (rgb=%d/%d/%d)", rgb[0], rgb[1], rgb[2]);
+            } else {
+                MS_LOGW("CWB capture failing; front lux/CCT samples are dropped until it recovers");
+            }
+            lastCaptureOk = static_cast<int>(ok);
+        }
+        MS_LOGD("cwb capture: ok=%d rgb=%d/%d/%d", ok ? 1 : 0, rgb[0], rgb[1], rgb[2]);
 
         lock.lock();
         if (ok && isDisplayStateCwbAllowed(mDisplayState)) {

@@ -740,6 +740,7 @@ float LuxMedianFilter::filter(float lux, int64_t timestampNs) {
 void DualAmbientCctSelector::reset() {
     mFront.clear();
     mRear.clear();
+    mLastDecision = Decision{};
 }
 
 float DualAmbientCctSelector::averageLux(const std::deque<Sample>& q) {
@@ -760,34 +761,41 @@ float DualAmbientCctSelector::applyHbmOffset(float cct, float lux) {
     return cct;
 }
 
-bool DualAmbientCctSelector::select(Sample* outSelected) const {
+bool DualAmbientCctSelector::select(Sample* outSelected) {
     if (mFront.empty() && mRear.empty()) {
         return false;
     }
+    const float frontAvg = averageLux(mFront);
+    const float rearAvg = averageLux(mRear);
     Sample chosen;
     float avgLux = 0.0f;
+    bool fromRear = false;
     if (mRear.empty()) {
         chosen = mFront.back();
-        avgLux = averageLux(mFront);
+        avgLux = frontAvg;
     } else if (mFront.empty()) {
         chosen = mRear.back();
-        avgLux = averageLux(mRear);
+        avgLux = rearAvg;
+        fromRear = true;
+    } else if (frontAvg >= rearAvg) {
+        chosen = mFront.back();
+        avgLux = frontAvg;
     } else {
-        const float frontAvg = averageLux(mFront);
-        const float rearAvg = averageLux(mRear);
-        if (frontAvg >= rearAvg) {
-            chosen = mFront.back();
-            avgLux = frontAvg;
-        } else {
-            chosen = mRear.back();
-            avgLux = rearAvg;
-        }
+        chosen = mRear.back();
+        avgLux = rearAvg;
+        fromRear = true;
     }
     if (!(chosen.cct > 0.0f) || !std::isfinite(chosen.cct)) {
         return false;
     }
     outSelected->cct = applyHbmOffset(chosen.cct, std::max(chosen.lux, avgLux));
     outSelected->lux = std::max(0.0f, chosen.lux);
+    mLastDecision.selected = *outSelected;
+    mLastDecision.fromRear = fromRear;
+    mLastDecision.frontAvgLux = frontAvg;
+    mLastDecision.rearAvgLux = rearAvg;
+    mLastDecision.frontCount = mFront.size();
+    mLastDecision.rearCount = mRear.size();
     return true;
 }
 

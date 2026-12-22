@@ -190,18 +190,30 @@ public:
         float lux = 0.0f;
     };
 
+    // The inputs and outcome of the last successful selection, for debug logging.
+    struct Decision {
+        Sample selected;
+        bool fromRear = false;
+        float frontAvgLux = -1.0f;  // -1 when the front window is empty
+        float rearAvgLux = -1.0f;   // -1 when the rear window is empty
+        size_t frontCount = 0;
+        size_t rearCount = 0;
+    };
+
     void reset();
     bool onFrontSample(float cct, float lux, Sample* outSelected);
     bool onRearSample(float cct, float lux, Sample* outSelected);
+    const Decision& lastDecision() const { return mLastDecision; }
 
     static float applyHbmOffset(float cct, float lux);
 
 private:
     static float averageLux(const std::deque<Sample>& q);
-    bool select(Sample* outSelected) const;
+    bool select(Sample* outSelected);
 
     std::deque<Sample> mFront;
     std::deque<Sample> mRear;
+    Decision mLastDecision;
 };
 
 }  // namespace vibeos::macan::sensors

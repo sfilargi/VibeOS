@@ -293,6 +293,31 @@ TEST(MacanSensorsHalTest, MedianFilterAndCompensatedCctAndDualSelector) {
     EXPECT_FLOAT_EQ(out.cct, 6000.0f + kHbmCctOffsetKelvin);
 }
 
+TEST(MacanSensorsHalTest, DualSelectorRecordsLastDecisionForLogging) {
+    DualAmbientCctSelector sel;
+    DualAmbientCctSelector::Sample out;
+    EXPECT_EQ(sel.lastDecision().frontCount, 0u);
+
+    ASSERT_TRUE(sel.onFrontSample(5500.0f, 200.0f, &out));
+    EXPECT_FALSE(sel.lastDecision().fromRear);
+    EXPECT_FLOAT_EQ(sel.lastDecision().selected.cct, 5500.0f);
+    EXPECT_FLOAT_EQ(sel.lastDecision().frontAvgLux, 200.0f);
+    EXPECT_FLOAT_EQ(sel.lastDecision().rearAvgLux, -1.0f);
+    EXPECT_EQ(sel.lastDecision().frontCount, 1u);
+    EXPECT_EQ(sel.lastDecision().rearCount, 0u);
+
+    ASSERT_TRUE(sel.onRearSample(3200.0f, 500.0f, &out));
+    EXPECT_TRUE(sel.lastDecision().fromRear);
+    EXPECT_FLOAT_EQ(sel.lastDecision().selected.cct, 3200.0f);
+    EXPECT_FLOAT_EQ(sel.lastDecision().frontAvgLux, 200.0f);
+    EXPECT_FLOAT_EQ(sel.lastDecision().rearAvgLux, 500.0f);
+    EXPECT_EQ(sel.lastDecision().rearCount, 1u);
+
+    sel.reset();
+    EXPECT_EQ(sel.lastDecision().frontCount, 0u);
+    EXPECT_EQ(sel.lastDecision().rearCount, 0u);
+}
+
 TEST(MacanSensorsHalTest, PluginSynthesizesLightAndRgbAndGatesCwbOnDoze) {
     FakeBackendState fake;
     fake.sensors = makeMacanVendorSensors();
