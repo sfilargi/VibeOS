@@ -23,6 +23,9 @@
 
     <!-- Notification & guts surfaces -->
     <color name="notification_divider_color">#59F4ECDB</color>
+    <color name="notification_gear_color">#FFF4ECDB</color>
+    <color name="notification_ripple_untinted_color">#00000000</color>
+    <color name="notification_ripple_tinted_color">#00000000</color>
     <color name="notification_primary_text_color">#FFF4ECDB</color>
     <color name="notification_guts_link_icon_tint">#FFF4ECDB</color>
     <color name="notification_guts_sub_text_color">#B3F4ECDB</color>

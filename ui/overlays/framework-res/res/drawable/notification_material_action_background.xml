@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!--
+    VibeOS v5 notification standard action Chip (Buttons.kt / NotifStates.dc.html):
+    36 dp visual pill inside 48 dp touch target (6 dp vertical inset), 18 dp radius,
+    pure black fill, 1.5 dp cream (#F4ECDB) outline, zero ripple.
+-->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="0dp"
+    android:insetTop="6dp"
+    android:insetRight="8dp"
+    android:insetBottom="6dp">
+    <shape android:shape="rectangle">
+        <corners android:radius="18dp" />
+        <solid android:color="#FF000000" />
+        <stroke android:width="1.5dp" android:color="#FFF4ECDB" />
+    </shape>
+</inset>

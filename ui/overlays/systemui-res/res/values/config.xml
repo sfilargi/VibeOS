@@ -34,4 +34,11 @@
          alarms, and full-screen intents (incoming calls, ringing alarms). PULSE and BUBBLE
          remain unchanged. -->
     <bool name="config_headsUpCallsAndAlarmsOnly">true</bool>
+
+    <!-- Owner decision (DECISION-4=A): expanded notification group stays inside one 24 dp
+         outlined outer card with 1 dp #59F4ECDB hairlines separating children (no doubled
+         borders). Uses AOSP's built-in ExpandableNotificationRow / NotificationChildrenContainer
+         switches. -->
+    <bool name="config_showGroupNotificationBgWhenExpanded">true</bool>
+    <bool name="config_showDividersWhenGroupNotificationExpanded">true</bool>
 </resources>

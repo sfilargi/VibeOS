@@ -17,7 +17,10 @@
     <dimen name="notification_side_paddings_dual">24dp</dimen>
     <dimen name="notification_side_paddings_single">24dp</dimen>
     <dimen name="notification_divider_height">12dp</dimen>
+    <dimen name="notification_children_container_divider_height">1dp</dimen>
     <dimen name="notification_section_header_height">42dp</dimen>
     <dimen name="notification_section_divider_height">0dp</dimen>
     <dimen name="notification_shadow_radius">0dp</dimen>
+    <dimen name="smart_reply_button_stroke_width">1.5dp</dimen>
+    <dimen name="notification_smart_reply_button_corner_radius">18dp</dimen>
 </resources>

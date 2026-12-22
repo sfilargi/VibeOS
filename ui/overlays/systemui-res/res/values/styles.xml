@@ -22,4 +22,10 @@
         <item name="android:paddingBottom">0dp</item>
         <item name="android:background">@null</item>
     </style>
+
+    <style name="TextAppearance.NotificationSmartReply">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/smart_reply_button_text</item>
+        <item name="android:fontFamily">inter-light</item>
+    </style>
 </resources>

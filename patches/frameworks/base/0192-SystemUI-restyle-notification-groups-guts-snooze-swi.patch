@@ -1,0 +1,295 @@
+From 49006ed72827d19e5f1e456e52571ad1f6c29ed7 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 18:33:27 -0800
+Subject: [PATCH] SystemUI: restyle notification groups, guts, snooze, swipe
+ menu, ripples, and heads-up halo
+
+- Inflate inline snooze guts in NotificationContentView with nightContextIfRams()
+  and remove hardcoded #9E9E9E / materialColorSurfaceContainerHigh from
+  notification_snooze.xml so it inherits notification_guts_bg (pure black with
+  1.5 dp cream outline and 24 dp radius).
+- Use notification_children_container_divider_height (1 dp) and
+  notification_divider_color (#59F4ECDB) inset 18 dp horizontally inside
+  NotificationChildrenContainer for expanded single-card groups (DECISION-4=A).
+- Render NotificationMenuRow slow-swipe icons inside 40 dp outlined cream circles.
+- Suppress Material tap ripples and stateful grey washes under VibeUiConfig, and
+  draw a 2 dp pure-black outer halo (HaloSize.Default) on pinned heads-up cards.
+
+Change-Id: I3856498014d0bcd1d2b3ab296a4f1e7e8a43b227
+---
+ .../layout/notification_children_divider.xml  |  4 +-
+ .../res/layout/notification_snooze.xml        |  6 +--
+ .../row/ActivatableNotificationView.java      | 10 ++--
+ .../row/ExpandableNotificationRow.java        |  3 ++
+ .../row/NotificationBackgroundView.java       | 49 ++++++++++++++++++-
+ .../row/NotificationContentView.java          |  8 +--
+ .../notification/row/NotificationMenuRow.java | 26 +++++++++-
+ .../stack/NotificationChildrenContainer.java  |  7 ++-
+ 8 files changed, 98 insertions(+), 15 deletions(-)
+
+diff --git a/packages/SystemUI/res/layout/notification_children_divider.xml b/packages/SystemUI/res/layout/notification_children_divider.xml
+index 082016773d7d..2059ff60b86b 100644
+--- a/packages/SystemUI/res/layout/notification_children_divider.xml
++++ b/packages/SystemUI/res/layout/notification_children_divider.xml
+@@ -20,5 +20,5 @@
+     xmlns:androidprv="http://schemas.android.com/apk/prv/res/android"
+     android:id="@+id/notification_more_divider"
+     android:layout_width="match_parent"
+-    android:layout_height="@dimen/notification_divider_height"
+-    android:background="@color/materialColorOnSurfaceVariant" />
++    android:layout_height="@dimen/notification_children_container_divider_height"
++    android:background="@color/notification_divider_color" />
+diff --git a/packages/SystemUI/res/layout/notification_snooze.xml b/packages/SystemUI/res/layout/notification_snooze.xml
+index a78a52c6bb7c..324153fde91d 100644
+--- a/packages/SystemUI/res/layout/notification_snooze.xml
++++ b/packages/SystemUI/res/layout/notification_snooze.xml
+@@ -23,7 +23,7 @@
+     android:orientation="vertical"
+     android:paddingTop="2dp"
+     android:paddingBottom="2dp"
+-    android:background="@color/materialColorSurfaceContainerHigh"
++    android:background="@android:color/transparent"
+     android:theme="@style/Theme.SystemUI">
+ 
+     <RelativeLayout
+@@ -67,8 +67,8 @@
+     <View
+         android:id="@+id/divider"
+         android:layout_width="match_parent"
+-        android:layout_height="0.5dp"
+-        android:background="#9E9E9E" />
++        android:layout_height="1dp"
++        android:background="@color/notification_divider_color" />
+ 
+     <LinearLayout
+         android:id="@+id/snooze_options"
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java
+index 16c898db3236..a2592b9b0e8a 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ActivatableNotificationView.java
+@@ -166,15 +166,17 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView
+                     .CARD_BACKGROUND_ARGB;
+             mOpaqueColor = org.vibeos.systemui.notifications.VibeNotificationsStyle
+                     .CARD_BACKGROUND_ARGB;
++            mTintedRippleColor = Color.TRANSPARENT;
++            mNormalRippleColor = Color.TRANSPARENT;
+         } else {
+             mNormalColor = SurfaceEffectColors.surfaceEffect1(getContext());
+             mOpaqueColor = mContext.getColor(
+                     com.android.internal.R.color.materialColorSurfaceContainer);
++            mTintedRippleColor = mContext.getColor(
++                    R.color.notification_ripple_tinted_color);
++            mNormalRippleColor = mContext.getColor(
++                    R.color.notification_ripple_untinted_color);
+         }
+-        mTintedRippleColor = mContext.getColor(
+-                R.color.notification_ripple_tinted_color);
+-        mNormalRippleColor = mContext.getColor(
+-                R.color.notification_ripple_untinted_color);
+         // Reset background color tint and override tint, as they are from an old theme
+         mBgTint = NO_COLOR;
+         mOverrideTint = NO_COLOR;
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java
+index 3ff411938842..3542a367aa62 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/ExpandableNotificationRow.java
+@@ -1548,6 +1548,9 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
+             setUserExpanded(true, ExpansionReason.DEFAULT_EXPANDED);
+         }
+ 
++        if (mBackgroundNormal != null) {
++            mBackgroundNormal.setShowPinnedHalo(pinnedStatus.isPinned());
++        }
+         updateBackgroundTint();
+         setChronometerRunning(mLastChronometerRunning);
+         if (isAboveShelf() != wasAboveShelf) {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
+index c2465e1e26ab..4fc47333ae26 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
+@@ -21,9 +21,13 @@ import static com.android.systemui.util.ColorUtilKt.hexColorString;
+ 
+ import android.content.Context;
+ import android.content.res.ColorStateList;
++import android.graphics.BlurMaskFilter;
+ import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Paint;
+ import android.graphics.Path;
+ import android.graphics.Rect;
++import android.graphics.RectF;
+ import android.graphics.drawable.Drawable;
+ import android.graphics.drawable.DrawableWrapper;
+ import android.graphics.drawable.GradientDrawable;
+@@ -73,6 +77,9 @@ public class NotificationBackgroundView extends View implements Dumpable,
+     private int mActualWidth = -1;
+     private boolean mExpandAnimationRunning;
+     private int mExpandAnimationWidth = -1;
++    private boolean mShowPinnedHalo;
++    @Nullable private Paint mPinnedHaloPaint;
++    private final RectF mPinnedHaloRect = new RectF();
+     private int mExpandAnimationHeight = -1;
+     private int mDrawableAlpha = 255;
+     private final ColorStateList mLightColoredStatefulColors;
+@@ -158,13 +165,44 @@ public class NotificationBackgroundView extends View implements Dumpable,
+         }
+     }
+ 
++    public void setShowPinnedHalo(boolean show) {
++        if (mShowPinnedHalo != show) {
++            mShowPinnedHalo = show;
++            invalidate();
++        }
++    }
++
++    private void drawPinnedHaloIfNeeded(Canvas canvas, Rect bounds) {
++        if (!mShowPinnedHalo || !com.android.systemui.vibe.VibeUiConfig.isEnabled(mContext)) {
++            return;
++        }
++        if (mPinnedHaloPaint == null) {
++            float blurPx = 2f * getResources().getDisplayMetrics().density;
++            mPinnedHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++            mPinnedHaloPaint.setStyle(Paint.Style.FILL);
++            mPinnedHaloPaint.setColor(Color.BLACK);
++            mPinnedHaloPaint.setMaskFilter(new BlurMaskFilter(blurPx, BlurMaskFilter.Blur.OUTER));
++        }
++        mPinnedHaloRect.set(bounds);
++        float radius = mCornerRadii[0] > 0f
++                ? mCornerRadii[0]
++                : org.vibeos.systemui.notifications.VibeNotificationsStyle.CARD_CORNER_RADIUS_DP
++                        * getResources().getDisplayMetrics().density;
++        canvas.drawRoundRect(mPinnedHaloRect, radius, radius, mPinnedHaloPaint);
++    }
++
+     @Override
+     protected void onDraw(Canvas canvas) {
+         float clipTop = Math.max(mClipTopAmount, mTopOverlap);
+         int clipBottomAmount = Math.max(mClipBottomAmount, mBottomOverlap);
+         if (clipTop + clipBottomAmount < getActualHeight() || mExpandAnimationRunning) {
++            final boolean allowHaloOutset = mShowPinnedHalo
++                    && com.android.systemui.vibe.VibeUiConfig.isEnabled(mContext)
++                    && clipTop == 0f
++                    && clipBottomAmount == 0
++                    && !mExpandAnimationRunning;
+             canvas.save();
+-            if (!mExpandAnimationRunning) {
++            if (!mExpandAnimationRunning && !allowHaloOutset) {
+                 canvas.clipRect(0, clipTop, getWidth(),
+                         getActualHeight() - clipBottomAmount);
+             }
+@@ -172,6 +210,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
+             if (!NotificationAddXOnHoverToDismiss.isEnabled()) {
+                 if (mBackground != null) {
+                     Rect bounds = calculateBackgroundBoundsInLegacyMode();
++                    drawPinnedHaloIfNeeded(canvas, bounds);
+                     if (isLockscreenBlurForNotificationsEnabled() && mBlurDrawable != null
+                             && mShouldBlurBehind) {
+                         mBlurDrawable.setBounds(bounds.left, bounds.top, bounds.right,
+@@ -192,6 +231,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
+                 backgroundBounds = calculateBackgroundBounds();
+             }
+ 
++            if (backgroundBounds != null) {
++                drawPinnedHaloIfNeeded(canvas, backgroundBounds);
++            }
++
+             if (mDrawDismissButtonCutout) {
+                 canvas.clipPath(calculateDismissButtonCutoutPath(backgroundBounds));
+             }
+@@ -384,6 +427,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
+         if (statefulLayer == null) {
+             return;
+         }
++        if (com.android.systemui.vibe.VibeUiConfig.isEnabled(mContext)) {
++            ((GradientDrawable) statefulLayer.mutate()).setColor(Color.TRANSPARENT);
++            return;
++        }
+         if (mTintColor != mNormalColor) {
+             ColorStateList newColor = ContrastColorUtil.isColorDark(mTintColor)
+                     ? mDarkColoredStatefulColors : mLightColoredStatefulColors;
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationContentView.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationContentView.java
+index ab8fd55c0eb7..6f29f762a2b3 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationContentView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationContentView.java
+@@ -1669,13 +1669,15 @@ public class NotificationContentView extends FrameLayout implements Notification
+         Drawable snoozeDrawable = mContext.getDrawable(R.drawable.ic_snooze);
+         snoozeButton.setImageDrawable(snoozeDrawable);
+ 
+-        final NotificationSnooze snoozeGuts = (NotificationSnooze) LayoutInflater.from(mContext)
+-                .inflate(R.layout.notification_snooze, null, false);
++        final Context snoozeContext =
++                com.android.systemui.vibe.VibeNotificationDarkMode.nightContextIfRams(mContext);
++        final NotificationSnooze snoozeGuts = (NotificationSnooze) LayoutInflater.from(
++                snoozeContext).inflate(R.layout.notification_snooze, null, false);
+         final String snoozeDescription = mContext.getString(
+                 R.string.notification_menu_snooze_description);
+         final NotificationMenuRowPlugin.MenuItem snoozeMenuItem =
+                 new NotificationMenuRow.NotificationMenuItem(
+-                        mContext, snoozeDescription, snoozeGuts, R.drawable.ic_snooze);
++                        snoozeContext, snoozeDescription, snoozeGuts, R.drawable.ic_snooze);
+         snoozeButton.setContentDescription(
+                 mContext.getResources().getString(R.string.notification_menu_snooze_description));
+         snoozeButton.setOnClickListener(
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationMenuRow.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationMenuRow.java
+index c053ae30f6f6..d65109f8d069 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationMenuRow.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationMenuRow.java
+@@ -971,7 +971,31 @@ public class NotificationMenuRow implements NotificationMenuRowPlugin, View.OnCl
+             int tint = mResources.getColor(R.color.notification_gear_color);
+             if (iconResId >= 0) {
+                 AlphaOptimizedImageView iv = new AlphaOptimizedImageView(context);
+-                iv.setPadding(padding, padding, padding, padding);
++                if (VibeUiConfig.isEnabled(context)) {
++                    float density = mResources.getDisplayMetrics().density;
++                    int circleInsetPx = Math.round(11f * density);
++                    android.graphics.drawable.GradientDrawable ring =
++                            new android.graphics.drawable.GradientDrawable();
++                    ring.setShape(android.graphics.drawable.GradientDrawable.OVAL);
++                    ring.setColor(org.vibeos.systemui.notifications.VibeNotificationsStyle
++                            .CARD_BACKGROUND_ARGB);
++                    ring.setStroke(
++                            org.vibeos.systemui.notifications.VibeNotificationsStyle
++                                    .snappedOutlinePx(density,
++                                            org.vibeos.systemui.notifications.VibeNotificationsStyle
++                                                    .CARD_OUTLINE_WIDTH_DP),
++                            org.vibeos.systemui.notifications.VibeNotificationsStyle
++                                    .CARD_OUTLINE_ARGB);
++                    int outerInset = Math.max(0,
++                            (mResources.getDimensionPixelSize(R.dimen.notification_menu_icon_size)
++                                    - Math.round(40f * density)) / 2);
++                    iv.setBackground(new android.graphics.drawable.InsetDrawable(
++                            ring, outerInset));
++                    int iconPad = outerInset + circleInsetPx;
++                    iv.setPadding(iconPad, iconPad, iconPad, iconPad);
++                } else {
++                    iv.setPadding(padding, padding, padding, padding);
++                }
+                 Drawable icon = context.getResources().getDrawable(iconResId);
+                 iv.setImageDrawable(icon);
+                 iv.setColorFilter(tint);
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationChildrenContainer.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationChildrenContainer.java
+index d6fb9a0b0a1d..65a725682c32 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationChildrenContainer.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationChildrenContainer.java
+@@ -252,12 +252,17 @@ public class NotificationChildrenContainer extends ViewGroup
+     protected void onLayout(boolean changed, int l, int t, int r, int b) {
+         int childCount =
+                 Math.min(mAttachedChildren.size(), getNumberOfChildrenWhenExpanded());
++        int dividerInset = com.android.systemui.vibe.VibeUiConfig.isEnabled(getContext())
++                ? getResources().getDimensionPixelOffset(
++                        com.android.internal.R.dimen.notification_margin)
++                : 0;
+         for (int i = 0; i < childCount; i++) {
+             View child = mAttachedChildren.get(i);
+             // We need to layout all children even the GONE ones, such that the heights are
+             // calculated correctly as they are used to calculate how many we can fit on the screen
+             child.layout(0, 0, child.getMeasuredWidth(), child.getMeasuredHeight());
+-            mDividers.get(i).layout(0, 0, getWidth(), mDividerHeight);
++            mDividers.get(i).layout(dividerInset, 0,
++                    Math.max(dividerInset, getWidth() - dividerInset), mDividerHeight);
+         }
+         if (mOverflowNumber != null) {
+             boolean isRtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+-- 
+2.47.3
+
