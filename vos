@@ -142,7 +142,7 @@ cmd_patch() {
           echo "== $p: $(basename "$f") already applied"
         else
           echo "== $p: $(basename "$f")"
-          git -C "$p" am --3way "/src/$f"
+          git -C "$p" am --3way --keep-cr "/src/$f"
         fi
       done
     done'
