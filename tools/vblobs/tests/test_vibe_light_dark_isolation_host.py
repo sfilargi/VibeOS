@@ -150,7 +150,7 @@ class VibeLightDarkIsolationHostTest(unittest.TestCase):
         assert m is not None
         self.assertIn(
             "VibeNotificationDarkMode.nightContextIfRams(mContext)",
-            m.group(1),
+            re.sub(r"\s+", "", m.group(1)),
             "RemoteInputView.inflate() must wrap mContext with VibeNotificationDarkMode.nightContextIfRams()",
         )
 
