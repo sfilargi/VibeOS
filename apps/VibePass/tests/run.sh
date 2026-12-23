@@ -22,6 +22,15 @@ org_json="$top/prebuilts/misc/common/json/json-prebuilt.jar"
 coroutines="$top/prebuilts/metalava/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.9.0/kotlinx-coroutines-core-jvm-1.9.0.jar"
 android_jar="$top/prebuilts/sdk/current/public/android.jar"
 guava="$top/prebuilts/metalava/com/google/guava/guava/33.4.0-android/guava-33.4.0-android.jar"
+# Conscrypt for the host (ML-DSA, as on the phone) and JDK 25, whose own ML-DSA checks the passkey signatures.
+conscrypt="$top/out/soong/.intermediates/external/conscrypt/conscrypt-unbundled/linux_glibc_common/javac/conscrypt-unbundled.jar"
+conscrypt_jni_dir="$top/out/host/linux-x86/lib64"
+jdk25="$top/prebuilts/jdk/jdk25/linux-x86"
+if [ ! -f "$conscrypt" ] || [ ! -f "$conscrypt_jni_dir/libconscrypt_openjdk_jni.so" ]; then
+    echo "host Conscrypt is not built yet. Run:" >&2
+    echo "  flock ~/.cache/vibeos/build.lock ./vos build conscrypt-unbundled libconscrypt_openjdk_jni" >&2
+    exit 1
+fi
 cred_aar="$top/prebuilts/sdk/current/androidx/m2repository/androidx/credentials/credentials/1.7.0-alpha03/credentials-1.7.0-alpha03.aar"
 
 # Extract classes.jar from androidx.credentials AAR for CallerVerifier's compile-time
@@ -42,7 +51,7 @@ EOF
 
 # Compile-time classpath: org.json before android.jar so real org.json classes
 # (not android.jar stubs) are resolved at both compile and run time.
-compile_cp="$org_json:$guava:$junit:$hamcrest:$coroutines:$out/classes.jar:$android_jar"
+compile_cp="$org_json:$guava:$junit:$hamcrest:$coroutines:$conscrypt:$out/classes.jar:$android_jar"
 # Runtime classpath: omit android.jar stubs so pure-JVM org.json and JDK APIs run cleanly.
 run_cp="$out/tests.jar:$kotlin_stdlib:$org_json:$guava:$junit:$hamcrest:$coroutines"
 
@@ -60,6 +69,9 @@ srcs=(
     "$app/src/org/vibeos/vibepass/util/Bytes.kt"
     "$app/src/org/vibeos/vibepass/webauthn/Cose.kt"
     "$app/src/org/vibeos/vibepass/webauthn/WebAuthn.kt"
+    "$app/src/org/vibeos/vibepass/webauthn/Authenticator.kt"
+    "$app/src/org/vibeos/vibepass/vault/Passkey.kt"
+    "$app/src/org/vibeos/vibepass/vault/SavePasskey.kt"
     "$app/src/org/vibeos/vibepass/otp/Base32.kt"
     "$app/src/org/vibeos/vibepass/otp/Otp.kt"
     "$app/src/org/vibeos/vibepass/otp/OtpMigration.kt"
@@ -73,6 +85,7 @@ srcs=(
     "$app/tests/src/org/vibeos/vibepass/UnitTests.kt"
     "$app/tests/src/org/vibeos/vibepass/EngineTest.kt"
     "$app/tests/src/org/vibeos/vibepass/VaultTests.kt"
+    "$app/tests/src/org/vibeos/vibepass/PasskeyTests.kt"
 )
 
 JAVA_HOME="$jdk" "$kotlinc" \
@@ -97,3 +110,9 @@ JAVA_HOME="$jdk" "$kotlinc" \
     org.vibeos.vibepass.MatchingTest \
     org.vibeos.vibepass.GeneratorTest \
     org.vibeos.vibepass.FieldParserTest
+
+# Passkeys: made with Conscrypt, verified with JDK 25's own ML-DSA and SunEC.
+"$jdk25/bin/java" -Djava.library.path="$conscrypt_jni_dir" -cp "$run_cp:$conscrypt" \
+    org.junit.runner.JUnitCore \
+    org.vibeos.vibepass.PasskeyTest \
+    org.vibeos.vibepass.PasskeyVaultTest

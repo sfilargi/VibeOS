@@ -5,7 +5,9 @@
 package org.vibeos.vibepass.ui
 
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -66,6 +68,27 @@ class VaultUiTest {
         assertEquals(0, deleted)
         compose.onNodeWithText("Tap again to delete").performScrollTo().performClick()
         assertEquals(1, deleted)
+    }
+
+    @Test
+    fun item_passkeysShowAlgorithm_andDeleteNeedsTwoTaps() {
+        val deleted = mutableListOf<String>()
+        compose.setContent {
+            VibeTheme { ItemScreen(Fixtures.itemWithPasskeys, {}, {}, {}, {}, {}, {}, {}, {}, onDeletePasskey = { deleted += it }) }
+        }
+        compose.onNodeWithText("ES256").assertIsDisplayed()
+        compose.onNodeWithText("pq.example.org · work@example.org").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Post-quantum (ML-DSA-65)").assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("Delete passkey")[1].performScrollTo().performClick()
+        assertTrue(deleted.isEmpty())
+        compose.onNodeWithContentDescription("Tap again to delete the passkey").performClick()
+        assertEquals(listOf("cred2"), deleted)
+    }
+
+    @Test
+    fun list_marksLoginsWithAPasskey() {
+        compose.setContent { VibeTheme { LoginList(Fixtures.logins, {}, "") } }
+        compose.onAllNodesWithContentDescription("Has a passkey").assertCountEquals(1)
     }
 
     @Test

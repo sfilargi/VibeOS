@@ -14,9 +14,10 @@ upstream repository is unchanged. DESIGN.md keeps stavfido2's design record (dec
 mapping, review rounds); `ref/` lists the reference sources (`ref/fetch.sh` downloads them, gitignored).
 
 Owner 2026-12-22/23: VibePass becomes VibeOS's password manager and replaces Bitwarden ("Bitwarden is far
-too fat"). Order: (1) vault, autofill, Credential Manager passwords and one-time codes — this stage, owner "Go
-go go on all" on 2026-12-23; (2) Bitwarden import; (3) phone passkeys in StrongBox with PRF; (4) the home
-sync server (VPN only, zero-knowledge, recovery by the phones and four YubiKey 5s); (5) remove Bitwarden.
+too fat"). Order: (1) vault, autofill, Credential Manager passwords and one-time codes (owner "Go go go on
+all", 2026-12-23); (2) passkeys in the vault, post-quantum where the site allows (owner "1B", "we should use PQC
+keys", 2026-12-23; moved ahead of the import); (3) Bitwarden import, passkeys included; (4) the home sync server
+(VPN only, zero-knowledge, recovery by the phones and four YubiKey 5s); (5) remove Bitwarden.
 Until (5) Bitwarden stays installed and stays the main provider; VibePass's autofill is switched on by hand.
 
 ## Vault
@@ -73,6 +74,32 @@ photos of a screen or paper work), otpauth:// links, or typing the key.
 - `ui/AutofillActivity`: the authentication screens (unlock, check the app, fresh code, pick, save).
 - Credential Manager (`provider/PasswordProvider.kt`, `ui/PasswordRequestActivity`): password entries next to
   "Security key (NFC)"; "VibePass" unlock action while locked; "Save the password in VibePass" for app saves.
+  Passkeys: see "Passkeys".
+
+## Passkeys
+
+Owner 2026-12-23 ("1B"): passkeys live in the vault, not one StrongBox key each, so they sync later and
+Bitwarden's passkeys can be imported; the vault key itself stays behind StrongBox and the fingerprint or PIN.
+References: KeePassDX (`credentialprovider/passkey`: authenticator data, attestation, PRF), Bitwarden Android
+(`CredentialProviderProcessorImpl`; its `Fido2Credential` fields), RFC 9964 (ML-DSA in COSE), WebAuthn L3.
+
+- Storage (`vault/Passkey.kt`): one vault field per passkey (`passkey:<credentialId>`), so passkeys merge one
+  by one in a sync; Bitwarden's fields plus the PRF secret. Private keys are PKCS#8 (ML-DSA: the 32-byte seed).
+  A passkey joins the login for the same account and site, else a new login (`vault/SavePasskey.kt`); an edit
+  never drops one, only Delete on the login screen (`Vault.removePasskey`).
+- Authenticator (`webauthn/Authenticator.kt`): algorithm = the first of the site's `pubKeyCredParams` that
+  VibePass makes: ML-DSA-44/65/87 (COSE -48/-49/-50, AKP keys, pure ML-DSA, Conscrypt) or ES256 (owner: "we
+  should use PQC keys"). Flags UP, UV, BE, BS; counter 0; attestation "none"; AAGUID
+  `217611df-7da0-431a-8720-2ae147108273` (VibePass's own); attachment "platform". Extensions: credProps,
+  PRF (`HMAC-SHA-256(secret, SHA-256("WebAuthn PRF" ‖ 0 ‖ input))`, eval and evalByCredential),
+  excludeCredentials (InvalidStateError).
+- Credential Manager (`provider/PasskeyProvider.kt`, `ui/PasskeyRequestActivity`): a "VibePass" create entry
+  next to "Security key (NFC)"; one entry per stored passkey for the site while unlocked, "Unlock" while locked.
+  After the choice the request goes through the same caller checks as security keys
+  (`provider/WebAuthnRequest.kt`: privileged browsers, Digital Asset Links for apps), then the fingerprint or
+  PIN prompt every time ("Create a passkey for site" / "Sign in to site").
+- Tested on macan 2026-12-23 in the Browser on webauthn.io: ES256 and ML-DSA-65 (`?regPubKeyAlgs=mldsa65`)
+  registration and sign-in.
 
 ## Layout
 
@@ -137,7 +164,7 @@ relying party by Digital Asset Links (`android:apk-key-hash`, fetched directly f
 
 ```sh
 ./vendor/vibeos/vos test                                    # includes tools/vblobs/tests/test_vibepass.py
-./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/tests/run.sh           # 96 unit tests
+./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/tests/run.sh           # 96 unit + 15 passkey tests
 ./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/tests/upgrade/run.sh   # upgrade + rename tests
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build VibePassRoboTests
 ./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/robotests/run.sh       # screens
@@ -147,7 +174,7 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./
 
 ```sh
 adb shell dumpsys package org.vibeos.vibepass | grep -E "codePath=|versionName=|stopped=|NFC: granted"
-#   codePath=/product/app/VibePass  versionName=0.3.0  stopped=false
+#   codePath=/product/app/VibePass  versionName=0.4.0  stopped=false
 adb shell pm list packages org.stavkey.fido2              # nothing: the old package is gone
 adb shell cmd overlay list android | grep vibepass        # [x] org.vibeos.overlay.vibepass.android
 adb shell settings get secure credential_service          # ...Bitwarden...:org.vibeos.vibepass/...VibePassCredentialService

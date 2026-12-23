@@ -21,6 +21,8 @@ data class VaultItem(
     /** package → SHA-256 of signing certificates confirmed for that app (lower-case hex), for anti-spoofing. */
     val appCerts: Map<String, Set<String>> = emptyMap(),
     val deleted: Boolean = false,
+    /** Passkeys of this login (Bitwarden keeps them in the login too). Removed only with [Vault.removePasskey]. */
+    val passkeys: List<Passkey> = emptyList(),
     /** Earliest and latest field timestamps (ms); 0 for an item not saved yet. */
     val created: Long = 0,
     val updated: Long = 0,
@@ -87,6 +89,20 @@ class Vault(private val store: RecordStore, private val key: SecretKey, private 
         cache = null
         return all().getValue(item.id)
     }
+
+    /** Deletes one passkey of [id]: its field becomes empty (a tombstone that syncs like an edit). */
+    @Synchronized
+    fun removePasskey(id: String, credentialId: ByteArray) {
+        val field = Passkey.fieldFor(credentialId)
+        if (values[id]?.get(field).isNullOrEmpty()) return
+        store.transaction { write(id, field, "", clock.tick()) }
+        cache = null
+    }
+
+    /** The live passkeys for [rpId], with their logins. */
+    @Synchronized
+    fun passkeys(rpId: String): List<Pair<VaultItem, Passkey>> =
+        items().flatMap { i -> i.passkeys.filter { it.rpId == rpId }.map { i to it } }
 
     @Synchronized
     fun delete(id: String) {
@@ -164,11 +180,14 @@ class Vault(private val store: RecordStore, private val key: SecretKey, private 
                 o.keys().asSequence().map { it as String }.associateWith { k -> o.getJSONArray(k).let { a -> List(a.length()) { a.getString(it) }.toSet() } }
             }.orEmpty(),
             deleted = f[F_DELETED] == "1",
+            passkeys = f.filter { (k, v) -> k.startsWith(Passkey.FIELD_PREFIX) && v.isNotEmpty() }.values
+                .map { Passkey.fromJson(it) }.sortedBy { it.created },
             created = times.minOrNull() ?: 0,
             updated = times.maxOrNull() ?: 0,
         )
     }
 
+    /** Fields of [i]. Passkeys not in [i] are left alone ([removePasskey] deletes one), so an edit never drops one. */
     private fun encode(i: VaultItem): Map<String, String> = linkedMapOf(
         F_NAME to i.name,
         F_USERNAME to i.username,
@@ -181,7 +200,7 @@ class Vault(private val store: RecordStore, private val key: SecretKey, private 
             for ((k, v) in i.appCerts.toSortedMap()) put(k, JSONArray(v.sorted()))
         }.toString(),
         F_DELETED to if (i.deleted) "1" else "",
-    )
+    ).apply { for (p in i.passkeys) put(p.field, p.toJson()) }
 
     companion object {
         const val F_NAME = "name"

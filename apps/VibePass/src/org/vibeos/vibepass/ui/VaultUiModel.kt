@@ -34,7 +34,7 @@ object VaultUiModel {
         val q = query.trim()
         return items.filter { i ->
             q.isEmpty() || i.title.contains(q, true) || i.username.contains(q, true) || i.uris.any { it.contains(q, true) }
-        }.map { LoginRow(it.id, it.title, it.username) }
+        }.map { LoginRow(it.id, it.title, it.username, hasPasskey = it.passkeys.isNotEmpty()) }
     }
 
     fun codeRow(item: VaultItem, nowSeconds: Long): CodeRow? {
@@ -65,8 +65,22 @@ object VaultUiModel {
             },
             notes = item.notes,
             history = history.filter { it.field == "password" }.map { HistoryRow(it.value, fmt.format(Date(it.millis))) },
+            passkeys = item.passkeys.map { p ->
+                PasskeyRow(
+                    credentialId = org.vibeos.vibepass.util.B64.enc(p.credentialId),
+                    site = p.rpId,
+                    // Shown only when it is not the login's own username.
+                    account = p.userName.ifEmpty { p.userDisplayName }.takeUnless { it.equals(item.username, ignoreCase = true) }.orEmpty(),
+                    algorithm = algorithmName(p.alg),
+                    postQuantum = p.alg != org.vibeos.vibepass.webauthn.Cose.ES256,
+                )
+            },
         )
     }
+
+    /** "ML-DSA-65", "ES256": the signature algorithm of a passkey. */
+    fun algorithmName(alg: Long): String =
+        if (alg == org.vibeos.vibepass.webauthn.Cose.ES256) "ES256" else org.vibeos.vibepass.webauthn.Authenticator.jcaName(alg)
 
     /** The next HOTP code: stores the counter after the one just shown (RFC 4226 §7.2, the counter only moves on use). */
     fun nextCounter(item: VaultItem): VaultItem {

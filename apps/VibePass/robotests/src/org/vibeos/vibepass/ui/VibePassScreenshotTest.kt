@@ -62,6 +62,7 @@ class VibePassScreenshotTest {
             "vibepass-generator" to home(HomeTab.GENERATOR),
             "vibepass-generator-passphrase" to home(HomeTab.GENERATOR, generator = Fixtures.passphrase),
             "vibepass-item" to { VibeTheme { ItemScreen(Fixtures.item, {}, {}, {}, {}, {}, {}, {}, {}) } },
+            "vibepass-item-passkeys" to { VibeTheme { ItemScreen(Fixtures.itemWithPasskeys, {}, {}, {}, {}, {}, {}, {}, {}) } },
             "vibepass-edit-new" to { VibeTheme { EditScreen(true, EditFields(), false, {}, {}, {}, {}) } },
             "vibepass-edit-code-error" to {
                 VibeTheme {

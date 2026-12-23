@@ -108,6 +108,7 @@ object ResponseJson {
         clientDataJson: ByteArray?,
         transports: List<String>,
         extensionResults: JSONObject,
+        attachment: String = "cross-platform",
     ): String {
         val key = authData.coseKey ?: throw IllegalArgumentException("no credential public key")
         val alg = Cose.algorithm(key) ?: throw IllegalArgumentException("no algorithm in credential public key")
@@ -122,7 +123,7 @@ object ResponseJson {
             .put("id", B64.enc(credentialId))
             .put("rawId", B64.enc(credentialId))
             .put("type", "public-key")
-            .put("authenticatorAttachment", "cross-platform")
+            .put("authenticatorAttachment", attachment)
             .put("response", response)
             .put("clientExtensionResults", extensionResults)
             .toString()
@@ -135,6 +136,7 @@ object ResponseJson {
         userHandle: ByteArray?,
         clientDataJson: ByteArray?,
         extensionResults: JSONObject,
+        attachment: String = "cross-platform",
     ): String {
         val response = JSONObject()
             .put("authenticatorData", B64.enc(authData))
@@ -146,7 +148,7 @@ object ResponseJson {
             .put("id", B64.enc(credentialId))
             .put("rawId", B64.enc(credentialId))
             .put("type", "public-key")
-            .put("authenticatorAttachment", "cross-platform")
+            .put("authenticatorAttachment", attachment)
             .put("response", response)
             .put("clientExtensionResults", extensionResults)
             .toString()

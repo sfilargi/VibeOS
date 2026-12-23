@@ -147,6 +147,14 @@
     <string name="autofill_search">Search VibePass</string>
     <string name="autofill_code_title">Code</string>
     <string name="entry_save_password">Save the password in VibePass</string>
+    <string name="entry_save_passkey">Save the passkey for %1$s in VibePass</string>
+    <string name="passkey_prompt_create">Create a passkey for %1$s</string>
+    <string name="passkey_prompt_get">Sign in to %1$s</string>
+    <string name="field_passkeys">Passkeys</string>
+    <string name="passkey_algorithm_pq">Post-quantum (%1$s)</string>
+    <string name="passkey_delete">Delete passkey</string>
+    <string name="passkey_delete_confirm">Tap again to delete the passkey</string>
+    <string name="login_has_passkey">Has a passkey</string>
     <string name="pick_title">Choose a login</string>
     <string name="pick_body">For %1$s. VibePass will fill it there from now on.</string>
     <string name="confirm_title">Check the app</string>

@@ -17,7 +17,9 @@ import androidx.credentials.provider.BeginGetCredentialResponse
 import androidx.credentials.provider.PendingIntentHandler
 import org.vibeos.vibepass.match.Matching
 import org.vibeos.vibepass.match.Trust
+import org.vibeos.vibepass.provider.PasskeyProvider
 import org.vibeos.vibepass.provider.PasswordProvider
+import org.vibeos.vibepass.provider.VibePassCredentialService
 import org.vibeos.vibepass.vault.SaveLogins
 import org.vibeos.vibepass.vault.UnlockFailure
 import org.vibeos.vibepass.vault.VaultSession
@@ -45,7 +47,9 @@ class PasswordRequestActivity : ComponentActivity() {
         when (intent.action) {
             ACTION_UNLOCK -> {
                 val req = PendingIntentHandler.retrieveBeginGetCredentialRequest(intent) ?: return fail(UnlockFailure.ERROR)
-                val entries = PasswordProvider.entries(this, vault, req)
+                // The unlocked answer replaces the locked one: security-key, passkey and password entries.
+                val entries = VibePassCredentialService.securityKeyEntries(this, req) +
+                    PasskeyProvider.entries(this, vault, req) + PasswordProvider.entries(this, vault, req)
                 PendingIntentHandler.setBeginGetCredentialResponse(result, BeginGetCredentialResponse.Builder().setCredentialEntries(entries).build())
             }
             ACTION_GET -> {

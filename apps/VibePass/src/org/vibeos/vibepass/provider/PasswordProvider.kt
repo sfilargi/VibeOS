@@ -62,8 +62,9 @@ object PasswordProvider {
         return out
     }
 
+    /** "Unlock VibePass" while locked, when [request] asks for passwords or passkeys (both live in the vault). */
     fun lockedResponse(context: Context, request: BeginGetCredentialRequest): BeginGetCredentialResponse? {
-        if (request.beginGetCredentialOptions.none { it is BeginGetPasswordOption }) return null
+        if (request.beginGetCredentialOptions.none { it is BeginGetPasswordOption } && !PasskeyProvider.wanted(request)) return null
         return BeginGetCredentialResponse.Builder()
             .addAuthenticationAction(
                 androidx.credentials.provider.AuthenticationAction(

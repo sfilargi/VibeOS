@@ -2,6 +2,7 @@
 package org.vibeos.vibepass.provider
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.CancellationSignal
@@ -31,9 +32,10 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Credential Manager provider (https://developer.android.com/identity/sign-in/credential-provider).
- * Query phase only. Passkeys: one "Security key (NFC)" entry per passkey option / create request; the work happens in
- * [NfcRequestActivity] and the credentials live on the key. Passwords: entries from the vault ([PasswordProvider]),
- * saved and returned by [PasswordRequestActivity].
+ * Query phase only. Passkeys in the vault: a "VibePass" create entry and one entry per stored passkey
+ * ([PasskeyProvider], answered by PasskeyRequestActivity). Passkeys on a security key: one "Security key (NFC)" entry
+ * per passkey option / create request; the work happens in [NfcRequestActivity] and the credentials live on the key.
+ * Passwords: entries from the vault ([PasswordProvider]), saved and returned by [PasswordRequestActivity].
  */
 class VibePassCredentialService : CredentialProviderService() {
 
@@ -54,10 +56,12 @@ class VibePassCredentialService : CredentialProviderService() {
             callback.onError(CreateCredentialUnknownException("unsupported credential type"))
             return
         }
-        val entry = CreateEntry.Builder(getString(R.string.entry_title), pendingIntent(NfcRequestActivity.ACTION_CREATE))
+        val response = BeginCreateCredentialResponse.Builder()
+        PasskeyProvider.createEntry(this, request)?.let { response.addCreateEntry(it) }
+        val nfcEntry = CreateEntry.Builder(getString(R.string.entry_title), pendingIntent(this, NfcRequestActivity.ACTION_CREATE))
             .setDescription(getString(R.string.entry_create_description))
             .build()
-        callback.onResult(BeginCreateCredentialResponse.Builder().addCreateEntry(entry).build())
+        callback.onResult(response.addCreateEntry(nfcEntry).build())
     }
 
     override fun onBeginGetCredentialRequest(
@@ -65,23 +69,12 @@ class VibePassCredentialService : CredentialProviderService() {
         cancellationSignal: CancellationSignal,
         callback: OutcomeReceiver<BeginGetCredentialResponse, GetCredentialException>,
     ) {
-        val entries = mutableListOf<CredentialEntry>()
-        for (option in request.beginGetCredentialOptions) {
-            if (option !is BeginGetPublicKeyCredentialOption) continue
-            try {
-                entries += PublicKeyCredentialEntry.Builder(
-                    this, getString(R.string.entry_title), pendingIntent(NfcRequestActivity.ACTION_GET), option,
-                )
-                    .setDisplayName(getString(R.string.entry_get_description))
-                    .setIcon(Icon.createWithResource(this, R.drawable.ic_key))
-                    .build()
-            } catch (e: IllegalArgumentException) {
-                Log.w(TAG, "skipping option", e)
-            }
-        }
-        // Passwords: real entries while unlocked; while locked, an "unlock" action next to the security-key entries.
+        val entries = securityKeyEntries(this, request).toMutableList()
+        // Vault passwords and passkeys: real entries while unlocked; while locked, an "unlock" action next to the
+        // security-key entries (PasswordRequestActivity.ACTION_UNLOCK answers with all of them).
         val vault = VaultSession.vault(this)
         if (vault != null) {
+            entries += PasskeyProvider.entries(this, vault, request)
             entries += PasswordProvider.entries(this, vault, request)
         } else if (VaultSession.isSetUp(this)) {
             PasswordProvider.lockedResponse(this, request)?.let { locked ->
@@ -105,16 +98,35 @@ class VibePassCredentialService : CredentialProviderService() {
         callback.onResult(null) // no state kept
     }
 
-    /** FLAG_MUTABLE (the framework attaches the request), unique request code per entry (Android provider docs). */
-    private fun pendingIntent(action: String): PendingIntent = PendingIntent.getActivity(
-        this,
-        requestCodes.incrementAndGet(),
-        Intent(this, NfcRequestActivity::class.java).setAction(action),
-        PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
-
     companion object {
         private const val TAG = "VibePassCredentialService"
         private val requestCodes = AtomicInteger((System.nanoTime() and 0xFFFF).toInt())
+
+        /** One "Security key (NFC)" entry per passkey option. */
+        fun securityKeyEntries(context: Context, request: BeginGetCredentialRequest): List<CredentialEntry> {
+            val entries = mutableListOf<CredentialEntry>()
+            for (option in request.beginGetCredentialOptions) {
+                if (option !is BeginGetPublicKeyCredentialOption) continue
+                try {
+                    entries += PublicKeyCredentialEntry.Builder(
+                        context, context.getString(R.string.entry_title), pendingIntent(context, NfcRequestActivity.ACTION_GET), option,
+                    )
+                        .setDisplayName(context.getString(R.string.entry_get_description))
+                        .setIcon(Icon.createWithResource(context, R.drawable.ic_key))
+                        .build()
+                } catch (e: IllegalArgumentException) {
+                    Log.w(TAG, "skipping option", e)
+                }
+            }
+            return entries
+        }
+
+        /** FLAG_MUTABLE (the framework attaches the request), unique request code per entry (Android provider docs). */
+        private fun pendingIntent(context: Context, action: String): PendingIntent = PendingIntent.getActivity(
+            context,
+            requestCodes.incrementAndGet(),
+            Intent(context, NfcRequestActivity::class.java).setAction(action),
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 }

@@ -24,6 +24,33 @@ object Cose {
         return mapOf(1 to 2, 3 to ES256, -1 to 1, -2 to point.copyOfRange(1, 33), -3 to point.copyOfRange(33, 65))
     }
 
+    /**
+     * SPKI prefixes of ML-DSA public keys: SEQ{ SEQ{ id-ml-dsa-44/65/87 (2.16.840.1.101.3.4.3.17/18/19) }, BIT STRING 00 ||
+     * key } (RFC 9881), 22 bytes each; as Conscrypt encodes them.
+     */
+    private val ML_DSA_SPKI_PREFIX = mapOf(
+        -48L to org.vibeos.vibepass.util.hex("30820532300b06096086480165030403110382052100"),
+        -49L to org.vibeos.vibepass.util.hex("308207b2300b0609608648016503040312038207a100"),
+        -50L to org.vibeos.vibepass.util.hex("30820a32300b060960864801650304031303820a2100"),
+    )
+    /** ML-DSA public key sizes (FIPS 204 Table 2; RFC 9964 Table 1). */
+    private val ML_DSA_PUB_SIZE = mapOf(-48L to 1312, -49L to 1952, -50L to 2592)
+
+    /** COSE AKP key (RFC 9964 §3): kty 7, alg, pub (-1) = the raw ML-DSA public key. */
+    fun akp(alg: Long, pub: ByteArray): Map<Int, Any> {
+        require(ML_DSA_PUB_SIZE[alg] == pub.size) { "not an ML-DSA public key for $alg" }
+        return mapOf(1 to 7, 3 to alg, -1 to pub)
+    }
+
+    /** The raw ML-DSA public key inside a Conscrypt SPKI encoding. */
+    fun rawMlDsaPublicKey(alg: Long, spki: ByteArray): ByteArray {
+        val prefix = ML_DSA_SPKI_PREFIX[alg] ?: throw IllegalArgumentException("not ML-DSA: $alg")
+        require(spki.size == prefix.size + ML_DSA_PUB_SIZE.getValue(alg) && spki.copyOf(prefix.size).contentEquals(prefix)) {
+            "unexpected ML-DSA SubjectPublicKeyInfo"
+        }
+        return spki.copyOfRange(prefix.size, spki.size)
+    }
+
     fun algorithm(key: Map<*, *>): Long? = key.int(3)
 
     /** SPKI DER of the COSE key, or null for algorithms not handled (the field is optional for those in Chromium). */
@@ -41,6 +68,11 @@ object Cose {
             if (key.int(1) == 3L && n != null && e != null) {
                 KeyFactory.getInstance("RSA").generatePublic(RSAPublicKeySpec(BigInteger(1, n), BigInteger(1, e))).encoded
             } else null
+        }
+        in ML_DSA_SPKI_PREFIX.keys -> {
+            val pub = key.bytes(-1)
+            val alg = algorithm(key)!!
+            if (key.int(1) == 7L && pub != null && pub.size == ML_DSA_PUB_SIZE[alg]) ML_DSA_SPKI_PREFIX.getValue(alg) + pub else null
         }
         else -> null
     }

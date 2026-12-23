@@ -368,6 +368,9 @@ class VibeLightDarkIsolationHostTest(unittest.TestCase):
             for src in sorted(own_dir.rglob("*.kt")):
                 if "test" in {p.lower() for p in src.parts} or "Test" in src.name:
                     continue
+                # Downloaded reference sources (apps/*/ref/src, gitignored) are other projects' code, not ours.
+                if "/ref/src/" in src.as_posix():
+                    continue
                 txt = src.read_text(encoding="utf-8", errors="replace")
                 self.assertNotIn("dynamicLightColorScheme", txt, f"{src} calls dynamicLightColorScheme")
                 self.assertNotRegex(txt, SYSTEM_LIGHT_RE, f"{src} reads system_*_light")

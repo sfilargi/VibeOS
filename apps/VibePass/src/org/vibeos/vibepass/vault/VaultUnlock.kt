@@ -35,7 +35,11 @@ enum class UnlockFailure {
 object VaultUnlock {
     private const val TAG = "VibePassUnlock"
 
-    fun start(activity: Activity, onResult: (UnlockFailure?) -> Unit) {
+    /**
+     * [title] / [subtitle] replace the unlock wording when the prompt also confirms something else, such as signing in
+     * with a passkey (each passkey use asks for the fingerprint or PIN: user verification).
+     */
+    fun start(activity: Activity, title: String? = null, subtitle: String? = null, onResult: (UnlockFailure?) -> Unit) {
         val setUp = VaultSession.isSetUp(activity)
         if (!activity.getSystemService(KeyguardManager::class.java).isDeviceSecure) {
             onResult(UnlockFailure.NO_SCREEN_LOCK)
@@ -57,8 +61,8 @@ object VaultUnlock {
             return
         }
         val prompt = BiometricPrompt.Builder(activity)
-            .setTitle(activity.getString(if (setUp) R.string.unlock_prompt_title else R.string.setup_prompt_title))
-            .setSubtitle(activity.getString(R.string.unlock_prompt_subtitle))
+            .setTitle(title ?: activity.getString(if (setUp) R.string.unlock_prompt_title else R.string.setup_prompt_title))
+            .setSubtitle(subtitle ?: activity.getString(R.string.unlock_prompt_subtitle))
             .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
             .build()
         prompt.authenticate(

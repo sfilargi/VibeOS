@@ -211,6 +211,10 @@ class MainActivity : ComponentActivity() {
                     onCopyCode = { ui.code?.let { VaultUiModel.copySecret(this, getString(R.string.field_code), it.code) } },
                     onNextCode = { nextCode(vault, item) },
                     onCopyHistory = { i -> VaultUiModel.copySecret(this, getString(R.string.field_password), ui.history[i].value) },
+                    onDeletePasskey = { id ->
+                        vault.removePasskey(item.id, org.vibeos.vibepass.util.B64.dec(id))
+                        VaultSession.changed()
+                    },
                 )
             }
             is Screen.Edit -> if (generatorForEdit) {

@@ -40,6 +40,7 @@ import com.vibeos.ui.components.FloatingCircleButton
 import com.vibeos.ui.components.FloatingSearchField
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
+import com.vibeos.ui.components.VibeIcon
 import com.vibeos.ui.components.InitialBadge
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
@@ -65,7 +66,7 @@ import org.vibeos.vibepass.R
 import org.vibeos.vibepass.vault.UnlockFailure
 
 /** A login in a list. */
-data class LoginRow(val id: String, val title: String, val username: String)
+data class LoginRow(val id: String, val title: String, val username: String, val hasPasskey: Boolean = false)
 
 /** A login's current code on the Codes tab and the item screen. */
 data class CodeRow(
@@ -88,6 +89,16 @@ data class ItemUi(
     val links: List<LinkRow>,
     val notes: String,
     val history: List<HistoryRow>,
+    val passkeys: List<PasskeyRow> = emptyList(),
+)
+
+/** A passkey of a login: read-only, as in Bitwarden; it can only be deleted. */
+data class PasskeyRow(
+    val credentialId: String,
+    val site: String,
+    val account: String,
+    val algorithm: String,
+    val postQuantum: Boolean,
 )
 
 data class LinkRow(val text: String, val kind: LinkKind)
@@ -241,6 +252,14 @@ fun LoginList(logins: List<LoginRow>, onOpen: (String) -> Unit, empty: String) {
             subtitle = l.username.ifEmpty { null },
             onClick = { onOpen(l.id) },
             leading = { InitialBadge(l.title.take(1).uppercase().ifEmpty { "?" }) },
+            trailing = if (l.hasPasskey) {
+                {
+                    VibeIcon(
+                        VibeIcons.Key, 18.dp, tint = VibeTheme.colors.content.copy(alpha = VibeAlpha.Quiet),
+                        contentDescription = stringResource(R.string.login_has_passkey),
+                    )
+                }
+            } else null,
         )
     }
 }
@@ -383,8 +402,10 @@ fun ItemScreen(
     onCopyCode: () -> Unit,
     onNextCode: () -> Unit,
     onCopyHistory: (Int) -> Unit,
+    onDeletePasskey: (String) -> Unit = {},
 ) {
     var reveal by remember(item.id) { mutableStateOf(false) }
+    var passkeyArmed by remember(item.id) { mutableStateOf<String?>(null) }
     var deleteArmed by remember(item.id) { mutableStateOf(false) }
     ListScreen(
         header = {
@@ -439,6 +460,27 @@ fun ItemScreen(
                             },
                         ),
                     )
+                }
+            }
+        }
+        if (item.passkeys.isNotEmpty()) {
+            SectionLabel(stringResource(R.string.field_passkeys))
+            for (p in item.passkeys) {
+                val armed = passkeyArmed == p.credentialId
+                ListRow(
+                    leading = { IconBadge(VibeIcons.Key) },
+                    trailing = {
+                        CircleIconButton(
+                            VibeIcons.Trash,
+                            stringResource(if (armed) R.string.passkey_delete_confirm else R.string.passkey_delete),
+                            { if (armed) onDeletePasskey(p.credentialId) else passkeyArmed = p.credentialId },
+                            size = 40.dp, iconSize = 18.dp, filled = armed,
+                        )
+                    },
+                ) {
+                    // The algorithm line never shares space, so "Post-quantum (ML-DSA-65)" is always whole.
+                    VibeTextLine(listOf(p.site, p.account).filter { it.isNotEmpty() }.joinToString(" · "), VibeTheme.type.body)
+                    RowSubtitle(if (p.postQuantum) stringResource(R.string.passkey_algorithm_pq, p.algorithm) else p.algorithm)
                 }
             }
         }

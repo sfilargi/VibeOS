@@ -33,7 +33,7 @@ internal object Fixtures {
     )
 
     val logins = listOf(
-        LoginRow("1", "Amazon", "alex@example.com"),
+        LoginRow("1", "Amazon", "alex@example.com", hasPasskey = true),
         LoginRow("2", "Bank", "alex"),
         LoginRow("3", "example.org", ""),
     )
@@ -57,6 +57,20 @@ internal object Fixtures {
         ),
         notes = "Prime renews in March.",
         history = listOf(HistoryRow("old-password-1", "Dec 1, 2026, 10:00 AM")),
+    )
+    val itemWithPasskeys = ItemUi(
+        id = "8",
+        title = "GitHub",
+        username = "alex",
+        password = "",
+        code = null,
+        links = listOf(LinkRow("https://github.com", LinkKind.WEBSITE)),
+        notes = "",
+        history = emptyList(),
+        passkeys = listOf(
+            PasskeyRow("cred1", "github.com", "", "ES256", postQuantum = false),
+            PasskeyRow("cred2", "pq.example.org", "work@example.org", "ML-DSA-65", postQuantum = true),
+        ),
     )
     val generator = GeneratorUi(value = "Xk7pQ2rW9mTz4bVn")
     val passphrase = GeneratorUi(passphrase = true, words = 4, value = "abacus-zoology-thimble-verdict")

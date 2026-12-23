@@ -19,10 +19,8 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
 import androidx.credentials.GetCredentialResponse
-import androidx.credentials.GetPublicKeyCredentialOption
 import androidx.credentials.PublicKeyCredential
 import androidx.credentials.exceptions.CreateCredentialCancellationException
 import androidx.credentials.exceptions.CreateCredentialException
@@ -46,7 +44,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import org.vibeos.vibepass.R
 import org.vibeos.vibepass.core.FidoEngine
 import org.vibeos.vibepass.core.FidoError
@@ -55,12 +52,9 @@ import org.vibeos.vibepass.core.Prompts
 import org.vibeos.vibepass.ctap.AssertionResult
 import org.vibeos.vibepass.ctap.CtapStatus
 import org.vibeos.vibepass.nfc.NfcTransport
-import org.vibeos.vibepass.provider.AssetLinks
 import org.vibeos.vibepass.provider.Caller
 import org.vibeos.vibepass.provider.CallerRejected
-import org.vibeos.vibepass.provider.CallerVerifier
-import org.vibeos.vibepass.util.B64
-import org.vibeos.vibepass.util.sha256
+import org.vibeos.vibepass.provider.WebAuthnRequest
 import org.vibeos.vibepass.webauthn.ClientData
 import org.vibeos.vibepass.webauthn.CreateOptions
 import org.vibeos.vibepass.webauthn.GetOptions
@@ -151,70 +145,21 @@ class NfcRequestActivity : ComponentActivity(), Prompts {
         }
     }
 
-    /** Reads the framework request, identifies the caller and prepares rpId / client data. */
+    /** Reads the framework request through [WebAuthnRequest]; a native app then needs its Digital Asset Link. */
     private fun parseRequest() {
-        val requestJson: String
-        val hash: ByteArray?
-        val callingAppInfo = if (isCreate) {
-            val req = PendingIntentHandler.retrieveProviderCreateCredentialRequest(intent) ?: throw IllegalArgumentException("no request")
-            val pk = req.callingRequest as? CreatePublicKeyCredentialRequest ?: throw IllegalArgumentException("not a passkey request")
-            requestJson = pk.requestJson
-            hash = pk.clientDataHash
-            req.callingAppInfo
-        } else {
-            val req = PendingIntentHandler.retrieveProviderGetCredentialRequest(intent) ?: throw IllegalArgumentException("no request")
-            val option = req.credentialOptions.filterIsInstance<GetPublicKeyCredentialOption>().firstOrNull()
-                ?: throw IllegalArgumentException("no passkey option")
-            requestJson = option.requestJson
-            hash = option.clientDataHash
-            req.callingAppInfo
-        }
-        val json = JSONObject(requestJson)
-        val caller = CallerVerifier.identify(this, callingAppInfo)
-        // The appid extension is honoured only when a browser that hashes clientDataJSON itself (Chromium) passed it:
-        // Chromium validates the AppID before calling Credential Manager (Fido2CredentialRequest.java L656–661). For
-        // native apps and browsers without clientDataHash it is dropped (review round 1, F2).
-        if (!(caller is Caller.Browser && hash != null)) json.optJSONObject("extensions")?.remove("appid")
-        val type = if (isCreate) "webauthn.create" else "webauthn.get"
-        val challenge: ByteArray
-        val requestedRpId: String?
-        if (isCreate) {
-            val o = CreateOptions(json); createOptions = o; challenge = o.challenge; requestedRpId = o.rpId
-        } else {
-            val o = GetOptions(json); getOptions = o; challenge = o.challenge; requestedRpId = o.rpId
-        }
-        when (caller) {
-            is Caller.Browser -> {
-                rpId = requestedRpId ?: CallerVerifier.hostOf(caller.origin) ?: throw IllegalArgumentException("no rpId")
-                // Browsers that hash clientDataJSON themselves (Chromium) pass the hash and have checked the rpId;
-                // otherwise we are the WebAuthn client: rpId must be the origin's host or a parent domain of it
-                // (WebAuthn L3 §5.1.3 step 8 / §5.1.4.1 step 7; review round 1, F1).
-                if (hash == null && !CallerVerifier.rpIdAllowedForOrigin(rpId, caller.origin)) {
-                    throw CallerRejected("rpId $rpId is not valid for ${caller.origin}")
-                }
-                clientData = if (hash != null) ClientData.fromBrowser(hash) else {
-                    val cdj = JSONObject().put("type", type).put("challenge", B64.enc(challenge))
-                        .put("origin", caller.origin).put("crossOrigin", false).toString().toByteArray()
-                    ClientData(sha256(cdj), cdj)
-                }
-                ready = true
-            }
-            is Caller.App -> {
-                rpId = requestedRpId ?: throw IllegalArgumentException("no rpId")
-                clientData = ClientData.forApp(type, challenge, caller.origin, caller.packageName)
-                verifyAppLink(caller)
-            }
-        }
+        val r = WebAuthnRequest.parse(this, intent, isCreate)
+        rpId = r.rpId
+        clientData = r.clientData
+        createOptions = r.createOptions
+        getOptions = r.getOptions
+        if (r.caller is Caller.App) verifyAppLink(r) else ready = true
     }
 
-    private fun verifyAppLink(caller: Caller.App) {
+    private fun verifyAppLink(r: WebAuthnRequest) {
+        val caller = r.caller as Caller.App
         status(R.string.status_checking_app)
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                try { AssetLinks.matches(AssetLinks.fetch(rpId), caller.packageName, caller.certSha256) } catch (e: IOException) {
-                    Log.w(TAG, "assetlinks fetch failed", e); false
-                }
-            }
+            val ok = withContext(Dispatchers.IO) { r.appLinked() }
             if (!ok) {
                 fail(FidoError.NotAllowed(getString(R.string.error_app_not_linked, caller.packageName, rpId)), security = true)
             } else {
