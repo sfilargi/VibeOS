@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -222,6 +223,7 @@ fun VibeImeKeyboard(
     allowSigned: Boolean = false,
     inputSessionId: Int = 0,
     onSwitchLanguage: (() -> Unit)? = null,
+    autofillStrip: (@Composable RowScope.() -> Unit)? = null,
 ) {
     // Lifecycle-gated one-shot clipboard expiry timer: runs ONLY while RESUMED (never polls
     // while the IME is hidden) and wakes at the exact next sensitive/fresh/1h expiry boundary.
@@ -391,6 +393,7 @@ fun VibeImeKeyboard(
     }
 
     VibeKeyboardTray(
+        autofillStrip = autofillStrip,
         language = language,
         multiLanguage = settings.languages.size > 1,
         nextLanguage = settings.next,
@@ -502,6 +505,7 @@ fun VibeKeyboardTray(
     bottomClearance: Dp? = null,
     showHomeBar: Boolean = false,
     formatClock: (Long) -> String = ::defaultClock,
+    autofillStrip: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val colors = VibeTheme.colors
     // Pad by all bottom system bars (navigationBars + IME captionBar) matching CTS MockIme
@@ -693,6 +697,9 @@ fun VibeKeyboardTray(
                             height = VibeStripButtonHeight,
                         )
                     }
+                    // Password manager logins for this field (InlineAutofill.kt) win over
+                    // word suggestions and the idle edit keys.
+                    autofillStrip != null -> autofillStrip()
                     words != null -> {
                         WordsStrip(words = words, onWord = onWord)
                     }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2026 The VibeOS Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Background of an autofill (password manager) chip in the keyboard strip, drawn by the
+  autofill service from the style the keyboard sends (AOSP development/samples/AutofillKeyboard
+  res/drawable/chip_background.xml). Same look as the strip's StripKey: black, 1 dp cream
+  outline, 10 dp corners (VibeKeyShape).
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FF000000" />
+    <stroke android:width="1dp" android:color="#FFF4ECDB" />
+    <corners android:radius="10dp" />
+</shape>

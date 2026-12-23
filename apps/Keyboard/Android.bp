@@ -28,8 +28,12 @@ android_library {
     srcs: ["src/**/*.kt"],
     manifest: "lib-manifest.xml",
     asset_dirs: [],
+    // Inline autofill chips (password manager logins in the strip), as in AOSP
+    // development/samples/AutofillKeyboard/Android.bp.
+    resource_dirs: ["lib-res"],
     static_libs: [
         "VibeDesignSystem",
+        "androidx.autofill_autofill",
         "kotlinx_coroutines_android",
     ],
     sdk_version: "current",

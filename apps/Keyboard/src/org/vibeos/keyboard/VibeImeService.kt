@@ -7,13 +7,17 @@ package org.vibeos.keyboard
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.inputmethodservice.InputMethodService
+import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InlineSuggestionsRequest
+import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
+import android.widget.inline.InlineContentView
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,7 +33,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.vibeos.ui.theme.VibeTheme
 import org.vibeos.design.ComposeViewOwner
 
 /**
@@ -71,6 +75,10 @@ class VibeImeService : InputMethodService() {
     /** Monotonic session counter incremented on non-restarting field switches to reset transient key state. */
     private var inputSessionId by mutableIntStateOf(0)
     private var words by mutableStateOf<WordStrip?>(null)
+
+    /** Password manager chips for the focused field ([InlineAutofill]). */
+    private var autofillChips by mutableStateOf<List<InlineContentView>>(emptyList())
+    private val inlineAutofill by lazy { InlineAutofill(this) { autofillChips = it } }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var suggesting: Job? = null
@@ -135,6 +143,9 @@ class VibeImeService : InputMethodService() {
                     allowSigned = allowSigned,
                     inputSessionId = inputSessionId,
                     onSwitchLanguage = { switchLanguage() },
+                    autofillStrip = autofillChips.takeIf { it.isNotEmpty() }?.let { chips ->
+                        { AutofillStrip(chips) }
+                    },
                 )
             }
         }.apply {
@@ -215,7 +226,19 @@ class VibeImeService : InputMethodService() {
         autoCaps = !hasSelection && capsAtCursor()
     }
 
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        inlineAutofill.onStartInput()
+    }
+
+    override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest =
+        inlineAutofill.createRequest()
+
+    override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean =
+        inlineAutofill.onResponse(response)
+
     override fun onFinishInputView(finishingInput: Boolean) {
+        inlineAutofill.onFinishInputView(finishingInput)
         controller.finishAsTyped(inputPort())
         clipboard.tick()
         super.onFinishInputView(finishingInput)
@@ -224,6 +247,7 @@ class VibeImeService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        inlineAutofill.destroy()
         scope.cancel()
         window?.window?.decorView?.let { decor -> viewOwner.detachFrom(decor) }
         viewOwner.onDestroy()

@@ -26,6 +26,7 @@ else
   test_classes=(
     org.vibeos.keyboard.VibeKeyboardScreenshotTest
     org.vibeos.keyboard.VibeKeyboardHitboxTest
+    org.vibeos.keyboard.InlineAutofillStripTest
   )
 fi
 
