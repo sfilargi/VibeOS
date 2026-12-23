@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <string name="app_name">VibePass</string>
+    <string name="provider_subtitle">FIDO2 security keys over NFC</string>
+    <string name="entry_title">Security key (NFC)</string>
+    <string name="entry_get_description">Sign in with a security key</string>
+    <string name="entry_create_description">Save the passkey on a security key</string>
+
+    <string name="request_title">Security key</string>
+    <string name="title_create">Create a passkey for %1$s</string>
+    <string name="title_get">Sign in to %1$s</string>
+    <string name="status_tap">Hold your security key against the back of the phone.</string>
+    <string name="status_tap_again">Connection lost. Hold the security key against the phone again.</string>
+    <string name="status_working">Talking to the security key… keep it in place.</string>
+    <string name="status_tap_after_pin">PIN entered. Hold the security key against the phone again to finish.</string>
+    <string name="status_touch">Touch the security key.</string>
+    <string name="status_not_fido">This NFC tag is not a FIDO security key.</string>
+    <string name="status_pin_auth_blocked">Too many wrong PINs. Take the key away, then hold it against the phone again.</string>
+    <string name="status_nfc_off">NFC is off. Turn it on to use a security key.</string>
+    <string name="status_checking_app">Checking the app…</string>
+    <string name="status_error">Error: %1$s</string>
+    <string name="open_nfc_settings">NFC settings</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+
+    <string name="pin_title">Security key PIN</string>
+    <string name="pin_prompt">Enter the PIN of your security key.</string>
+    <string name="pin_wrong">Wrong PIN. Try again.</string>
+    <plurals name="pin_too_short">
+        <item quantity="one">The PIN must be at least %1$d character.</item>
+        <item quantity="other">The PIN must be at least %1$d characters.</item>
+    </plurals>
+    <string name="pin_retries">Attempts left: %1$d.</string>
+    <string name="pin_keep_key">You can keep the key against the phone.</string>
+    <string name="pin_hint">PIN</string>
+    <string name="pin_continue">Continue</string>
+    <string name="account_title">Choose an account</string>
+    <string name="account_unnamed">(unnamed account)</string>
+
+    <string name="error_bad_request">The request could not be read.</string>
+    <string name="error_no_nfc">This phone has no NFC.</string>
+    <string name="error_app_not_linked">%1$s is not linked to %2$s (Digital Asset Links).</string>
+
+    <string name="main_intro">VibePass lets browsers and apps sign in with a FIDO2 security key over NFC. When a site asks for a passkey or security key, choose \"Security key (NFC)\" and hold the key against the back of the phone.</string>
+    <string name="main_nfc_section">NFC</string>
+    <string name="main_nfc_title">NFC</string>
+    <string name="main_nfc_on">On</string>
+    <string name="main_nfc_off">Off. Turn it on to use a security key.</string>
+    <string name="main_nfc_missing">Not available on this phone</string>
+    <string name="main_provider_section">Passkeys</string>
+    <string name="open_provider_settings">Passwords &amp; passkeys</string>
+    <string name="main_provider_subtitle">Turn VibePass on or off for sign-ins</string>
+</resources>

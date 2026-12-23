@@ -1,0 +1,8 @@
+# file	url	sha256 of the file with the per-request Cloudflare challenge <script> removed (downloaded 2026-12-05)
+ctap-2.3-ps-20260226.html	https://fidoalliance.org/specs/fido-v2.3-ps-20260226/fido-client-to-authenticator-protocol-v2.3-ps-20260226.html	bc23869f701edeae30dc0fb0dbfd3f97a19efcb31b36ce1622096bc08684757c
+ctap-2.2-ps-20250714.html	https://fidoalliance.org/specs/fido-v2.2-ps-20250714/fido-client-to-authenticator-protocol-v2.2-ps-20250714.html	fec7ff64a6de9576696c8a15bc2f7912faafe9a6f7d5dad9455e1df312e844c5
+ctap-2.1-ps-errata-20220621.html	https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-errata-20220621.html	7b427e63d01b61bb7cc9daaf405f86862f64d7161bf3dc8755d64618e282323f
+u2f-nfc-1.2-ps-20170411.html	https://fidoalliance.org/specs/fido-u2f-v1.2-ps-20170411/fido-u2f-nfc-protocol-v1.2-ps-20170411.html	1eac2654250f775a12807fb8327833a3c86a803486915d101721340aa87a54bd
+u2f-raw-message-formats-1.2-ps-20170411.html	https://fidoalliance.org/specs/fido-u2f-v1.2-ps-20170411/fido-u2f-raw-message-formats-v1.2-ps-20170411.html	e75a9d25b89d4a64eabed867e21f292d51bb75d6c37497915b67eeb247dbdde4
+webauthn-3-rec-20260825.html	https://www.w3.org/TR/2026/REC-webauthn-3-20260825/	157030c980d44a3ce4b1ec5bcfaa16790c7dfefac20709af6ed2b11c7120970b
+gpm-privileged-apps.json	https://www.gstatic.com/gpm-passkeys-privileged-apps/apps.json	0891ee2507894999ead3eb4f42e17936a2e8ed8f8fd95592535c9811ef319481

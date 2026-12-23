@@ -3,7 +3,7 @@
 #
 # Corresponding-source bundle for a release (owner decisions 2026-12-15):
 #   - manifest.xml with fetchable upstream revisions (before VibeOS patches)
-#     and all VibeOS-added projects (OpenEUICC, StavFido2, zxing-android-embedded);
+#     and all VibeOS-added projects (OpenEUICC, zxing-android-embedded);
 #   - patches/ holding every VibeOS change to upstream projects;
 #   - trees/ holding every shipped GPL/LGPL/CC-BY-SA source tree derived from the
 #     built partition NOTICE.xml.gz files, shipped APEX/CAPEX NOTICE.html.gz
@@ -147,7 +147,7 @@ done < "$w/prebuilts.tsv"
   fi
   echo "patches/ holds every VibeOS change to an upstream project, applied on top"
   echo "of the fetchable upstream revisions pinned in manifest.xml (AOSP,"
-  echo "OpenEUICC, StavFido2, and zxing-android-embedded)."
+  echo "OpenEUICC, and zxing-android-embedded)."
   echo
   dev_json="/src/vendor/vibeos/devices/$dev/device.json"
   if [ -f "$dev_json" ]; then

@@ -177,7 +177,7 @@ class SettingsSpeedLoadingRoboTest {
             mainPasswordsCalls.incrementAndGet()
             return MainPasswordsAccountSummary(
                 account = AccountBannerState(initial = "V", title = "Owner", subtitle = "No account configured"),
-                passwordManagerSummary = "stavfido2",
+                passwordManagerSummary = "VibePass",
             )
         }
 

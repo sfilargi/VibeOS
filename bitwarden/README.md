@@ -19,7 +19,7 @@ VibeOS builds the Bitwarden Android password manager (`com.x8bit.bitwarden`, GPL
 
 - `sdk-patches/0001-Build-GPL-3.0-only-workspace-and-publish-sdk-android.patch`: removes non-GPL `bitwarden_license` crates from workspace/PM Cargo manifests and publishes artifactId `sdk-android` from detached HEAD.
 - `patches/0001-Configure-F-Droid-build-without-Google-plugins-and-p.patch`: removes `google-services` and `crashlytics` plugins, removes GitHub Packages repo and `:authenticator`, pins `22118` / `2026.12.0`, filters ABIs to `arm64-v8a`, sets `jniLibs.useLegacyPackaging = false` (stored `.so` for AOSP `preprocessed: true`), and disables Google Play `dependenciesInfo`.
-- `patches/0002-Remove-Google-Digital-Asset-Links-API-and-disable-re.patch`: replaces `https://digitalassetlinks.googleapis.com/v1/assetlinks:check` with direct `https://<host>/.well-known/assetlinks.json` verification (no redirects, 512 KiB cap, mirroring `StavFido2` `CallerVerifier.kt`), disables periodic background organization event telemetry (`OrganizationEventManagerImpl`), and defaults website favicon loading (`isIconLoadingDisabled`) to `true` (opt-in in Settings > Appearance).
+- `patches/0002-Remove-Google-Digital-Asset-Links-API-and-disable-re.patch`: replaces `https://digitalassetlinks.googleapis.com/v1/assetlinks:check` with direct `https://<host>/.well-known/assetlinks.json` verification (no redirects, 512 KiB cap, mirroring VibePass `CallerVerifier.kt`), disables periodic background organization event telemetry (`OrganizationEventManagerImpl`), and defaults website favicon loading (`isIconLoadingDisabled`) to `true` (opt-in in Settings > Appearance).
 - `patches/0003-Rebrand-app-name-to-Passwords-apply-v5-Key-adaptive-.patch`: sets `@string/app_name` (single string resource, also used by `CredentialProviderService`) to `Passwords`, replaces launcher icons with the VibeOS v5 adaptive icon (`#FF000000` background, `#FFF4ECDB` `VibeIcons.Key` foreground/monochrome), and adds `Based on Bitwarden (GPL-3.0)` on the About screen alongside Bitwarden's copyright notice.
 - `patches/0004-Allowlist-VibeOS-Browser-for-FIDO2-passkeys-and-auto.patch`: adds `org.vibeos.browser` (with its pinned release certificate SHA-256 from `vendor/vibeos/prebuilts/browser.txt`) to `fido2_privileged_community.json`, `autofill_service_configuration.xml`, and `BrowserUtil.kt`.
 - `patches/0005-Apply-VibeOS-v5-theme-colors-Inter-typography-shapes.patch`: ports VibeOS v5 tokens (`VibePalette`, `VibeAlpha`, `VibeDimens`, `vibeOutline`, `blackHalo`, `floatingSurface`, `VibePressIndication`) from `vendor/vibeos/ui/design` into `:ui`, maps light/dark/dynamic `BitwardenColorScheme` onto `vibeBitwardenColorScheme` (`#000000` / `#F4ECDB` / `#F26B1F`), disables Material ripples, maps `BitwardenTypography` onto the bundled `inter_variable.ttf` (ExtraLight 200 titles, Light 300 body/controls, SemiBold 600 inline emphasis), and enforces dark edge-to-edge system bars and pure black window backgrounds.
@@ -52,14 +52,14 @@ VIBEOS_SCREENSHOTS_DIR=/home/builder/bitwarden/screenshots \
 
 ## Default password, passkey, and Autofill wiring
 
-- **Framework RRO (`VibeOSBitwardenFrameworkRes`, priority `956` > `VibeOSStavFido2FrameworkRes` `955`)**:
+- **Framework RRO (`VibeOSBitwardenFrameworkRes`, priority `956` > `VibeOSVibePassFrameworkRes` `955`)**:
   - `config_defaultAutofillService`: `com.x8bit.bitwarden/com.x8bit.bitwarden.Autofill.AutofillService`
   - `config_primaryCredentialProviderService`: `com.x8bit.bitwarden/com.x8bit.bitwarden.Autofill.CredentialProviderService`
-  - `config_enabledCredentialProviderService`: `com.x8bit.bitwarden/com.x8bit.bitwarden.Autofill.CredentialProviderService` and `org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService`
-  - `vendor_required_apps_managed_profile`: `org.stavkey.fido2`, `com.x8bit.bitwarden`
+  - `config_enabledCredentialProviderService`: `com.x8bit.bitwarden/com.x8bit.bitwarden.Autofill.CredentialProviderService` and `org.vibeos.vibepass/org.vibeos.vibepass.provider.VibePassCredentialService`
+  - `vendor_required_apps_managed_profile`: `org.vibeos.vibepass`, `com.x8bit.bitwarden`
   - Accessibility service (`com.x8bit.bitwarden.Accessibility.AccessibilityService`) is **not** enabled by default.
 - **Sysconfig (`sysconfig-com.x8bit.bitwarden.xml`)**: sets `initial-package-state stopped="false"` so Autofill and CredentialProviderService are active on first boot before the app is opened.
-- **OTA upgrade (`frameworks/base` patch 0093, `vibeos_credman_default_upgrade_v3`)**: runs once per user when `ro.vibeos.credman.default_upgrade=true`. Upgrades users still on the previous stavfido2-only default (or untouched `null`/`null`) to Passwords primary + Autofill with stavfido2 kept enabled. Never overrides explicit "None" (`""`), third-party providers, or any later user choice.
+- **OTA upgrade (`frameworks/base` patch 0093, `vibeos_credman_default_upgrade_v3`)**: runs once per user when `ro.vibeos.credman.default_upgrade=true`. Upgrades users still on the previous stavfido2-only default (or untouched `null`/`null`) to Passwords primary + Autofill with stavfido2 kept enabled. Never overrides explicit "None" (`""`), third-party providers, or any later user choice. stavfido2 is now VibePass: patch 0197 renames the stored component in `credential_service` / `credential_service_primary` on every boot (idempotent).
 
 ## Building, signing, updating upstream, and re-pinning
 
@@ -95,7 +95,7 @@ The built unsigned APK and deterministic GPL corresponding-source tarball (`sour
 
 1. **Defaults after OTA and fresh boot**:
    - Open VibeOS Settings > Passwords and accounts: **Password manager** shows `Passwords and 1 more` and **Autofill service** shows `Passwords`.
-   - Tap through to AOSP Settings > Passwords, passkeys & accounts: **Preferred service** is `Passwords`; under **Additional services**, `StavFido2` is enabled; Accessibility service for Passwords remains OFF.
+   - Tap through to AOSP Settings > Passwords, passkeys & accounts: **Preferred service** is `Passwords`; under **Additional services**, `VibePass` is enabled; Accessibility service for Passwords remains OFF.
    - Verify switching Preferred service to `None` (or another app) persists across a reboot without being reverted by the one-time upgrade.
 2. **Launcher, splash & onboarding / login**:
    - Launcher shows **Passwords** with the black-and-cream v5 Key adaptive icon; cold-launch splash screen renders the cream Key icon on pure black `#000000` with no white flash.
@@ -122,4 +122,4 @@ The built unsigned APK and deterministic GPL corresponding-source tarball (`sour
    - Tap "Go to my vault" / "Vault is locked" to open the Autofill selection screen: verify `Items for <domain>` renders in v5 with black canvas and `IconBadge` rows and fills username + password on tap.
 10. **Credential Manager passkeys & NFC fallback**:
     - On a WebAuthn/passkey test site (e.g. `https://webauthn.io`) in VibeOS Browser, create and authenticate with a passkey stored in **Passwords**: verify the Bitwarden passkey creation/selection screens render in v5 (`#000000`, cream outlines, `IconBadge` rows) and complete authentication cleanly.
-    - Verify the Credential Manager sheet still offers **StavFido2** for tapping an NFC FIDO2 security key alongside Passwords.
+    - Verify the Credential Manager sheet still offers **VibePass** for tapping an NFC FIDO2 security key alongside Passwords.

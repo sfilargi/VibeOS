@@ -743,7 +743,7 @@ fun SettingsLicencesScreen(
             onClick = {},
         )
         ListRow(
-            title = "StavFido2 and OpenEUICC",
+            title = "VibePass and OpenEUICC",
             subtitle = "GNU GPL-3.0 and LGPL-2.1 (see System notices)",
             onClick = {},
         )

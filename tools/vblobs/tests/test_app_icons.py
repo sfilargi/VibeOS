@@ -42,6 +42,7 @@ EXPECTED_APP_GLYPHS = {
     "Settings": "Sliders",
     "Setup": "Gear",
     "Updater": "Refresh",
+    "VibePass": "Key",
 }
 
 

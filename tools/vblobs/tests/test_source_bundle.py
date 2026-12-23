@@ -548,7 +548,7 @@ compatible with GNU General Public License</pre>
         self.assertIn("CC-BY-SA-4.0", gpl_sources["vendor/vibeos/apps/Keyboard"])
 
         bundle_sh = (RELEASE_TOOLS / "source-bundle.sh").read_text(encoding="utf-8")
-        self.assertIn("OpenEUICC, StavFido2, and zxing-android-embedded", bundle_sh)
+        self.assertIn("OpenEUICC, and zxing-android-embedded", bundle_sh)
 
         fetch_sh = (RELEASE_TOOLS / "fetch-browser-source.sh").read_text(encoding="utf-8")
         self.assertIn("VibeOSBrowser repo commit:", fetch_sh)

@@ -875,7 +875,7 @@ class NativeSecuritySettingsRoboTest {
                         hasFingerprintHardware = true,
                         fingerprintEnrolledCount = 2,
                         showFingerprintRow = true,
-                        credentialProviderSummary = "Passwords and StavFido2",
+                        credentialProviderSummary = "Passwords and VibePass",
                     ),
                 )
             },

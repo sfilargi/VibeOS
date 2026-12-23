@@ -3,9 +3,9 @@
 //
 // VibeOS integration for Passwords (com.x8bit.bitwarden, built from source via
 // `vos bitwarden build|stage` into vendor/vibeos-bitwarden):
-// - Static framework RRO (priority 956, above VibeOSStavFido2FrameworkRes 955)
+// - Static framework RRO (priority 956, above VibeOSVibePassFrameworkRes 955)
 //   setting Passwords as the primary Credential Manager provider and default
-//   Autofill service while keeping stavfido2 enabled as an additional provider
+//   Autofill service while keeping VibePass enabled as an additional provider
 //   on first boot and for new users (SettingsProvider v144 / v216 / v219).
 // - Sysconfig initial-package-state exempting com.x8bit.bitwarden from AOSP 17's
 //   config_stopSystemPackagesByDefault so Autofill and CredentialProviderService

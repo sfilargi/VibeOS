@@ -136,7 +136,7 @@ PRODUCT_PACKAGES += VibeOSMacanCharging
 PRODUCT_PACKAGES += VibeOSBrowser
 
 # Passwords (Bitwarden Android, GPL-3.0-only, prebuilts/bitwarden.txt): default
-# password manager, passkey manager (alongside stavfido2), and Autofill service.
+# password manager, passkey manager (alongside VibePass), and Autofill service.
 $(call inherit-product, vendor/vibeos/bitwarden/bitwarden.mk)
 
 # Lights behaviour on macan (lights/README): match stock by disabling BatteryService.Led.

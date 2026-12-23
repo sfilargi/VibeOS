@@ -331,7 +331,7 @@ class VibeSettingsHostTests(unittest.TestCase):
             "ODbL-1.0",
             "https://www.openstreetmap.org/copyright",
             "https://opendatacommons.org/licenses/odbl/1-0/",
-            "StavFido2 and OpenEUICC",
+            "VibePass and OpenEUICC",
         ):
             self.assertIn(want, screens_src)
 

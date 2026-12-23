@@ -1,0 +1,82 @@
+#!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
+# Host JVM runner for VibePass's Kotlin unit tests (vendor/vibeos/apps/VibePass):
+# compiles the pure-JVM / protocol / engine / caller-verifier sources and
+# upstream tests (UnitTests + EngineTest + FakeKey) using the AOSP tree's
+# kotlinc, JDK 21, JUnit 4, org.json, and kotlinx-coroutines-core-jvm.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+top=$(cd "$here/../../../../.." && pwd)
+app="$top/vendor/vibeos/apps/VibePass"
+
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+
+jdk="$top/prebuilts/jdk/jdk21/linux-x86"
+kotlinc="$top/external/kotlinc/bin/kotlinc"
+kotlin_stdlib="$top/external/kotlinc/lib/kotlin-stdlib.jar"
+junit="$top/prebuilts/metalava/junit/junit/4.13.2/junit-4.13.2.jar"
+hamcrest="$top/prebuilts/metalava/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar"
+org_json="$top/prebuilts/misc/common/json/json-prebuilt.jar"
+coroutines="$top/prebuilts/metalava/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.9.0/kotlinx-coroutines-core-jvm-1.9.0.jar"
+android_jar="$top/prebuilts/sdk/current/public/android.jar"
+cred_aar="$top/prebuilts/sdk/current/androidx/m2repository/androidx/credentials/credentials/1.7.0-alpha03/credentials-1.7.0-alpha03.aar"
+
+# Extract classes.jar from androidx.credentials AAR for CallerVerifier's compile-time
+# CallingAppInfo reference (UnitTests exercises pure-JVM CallerVerifier/AssetLinks methods).
+python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract("classes.jar", sys.argv[2])' \
+    "$cred_aar" "$out"
+
+# Minimal R stub so CallerVerifier.kt compiles without aapt2 resource generation.
+mkdir -p "$out/stub/org/vibeos/vibepass"
+cat > "$out/stub/org/vibeos/vibepass/R.kt" <<'EOF'
+package org.vibeos.vibepass
+object R {
+    object raw {
+        const val privileged_apps: Int = 0
+    }
+}
+EOF
+
+# Compile-time classpath: org.json before android.jar so real org.json classes
+# (not android.jar stubs) are resolved at both compile and run time.
+compile_cp="$org_json:$junit:$hamcrest:$coroutines:$out/classes.jar:$android_jar"
+# Runtime classpath: omit android.jar stubs so pure-JVM org.json and JDK APIs run cleanly.
+run_cp="$out/tests.jar:$kotlin_stdlib:$org_json:$junit:$hamcrest:$coroutines"
+
+# Compile pure-protocol + engine + caller-verifier main sources (everything except
+# Android UI activities, CredentialProviderService, and IsoDep NfcTransport) plus tests.
+srcs=(
+    "$out/stub/org/vibeos/vibepass/R.kt"
+    "$app/src/org/vibeos/vibepass/cbor/Cbor.kt"
+    "$app/src/org/vibeos/vibepass/core/FidoEngine.kt"
+    "$app/src/org/vibeos/vibepass/ctap/Ctap.kt"
+    "$app/src/org/vibeos/vibepass/ctap/PinUvAuth.kt"
+    "$app/src/org/vibeos/vibepass/ctap/U2f.kt"
+    "$app/src/org/vibeos/vibepass/nfc/NfcFramer.kt"
+    "$app/src/org/vibeos/vibepass/provider/CallerVerifier.kt"
+    "$app/src/org/vibeos/vibepass/util/Bytes.kt"
+    "$app/src/org/vibeos/vibepass/webauthn/Cose.kt"
+    "$app/src/org/vibeos/vibepass/webauthn/WebAuthn.kt"
+    "$app/tests/src/org/vibeos/vibepass/FakeKey.kt"
+    "$app/tests/src/org/vibeos/vibepass/UnitTests.kt"
+    "$app/tests/src/org/vibeos/vibepass/EngineTest.kt"
+)
+
+JAVA_HOME="$jdk" "$kotlinc" \
+    -jvm-target 17 \
+    -no-reflect \
+    -cp "$compile_cp" \
+    -d "$out/tests.jar" \
+    "${srcs[@]}"
+
+"$jdk/bin/java" -cp "$run_cp" \
+    org.junit.runner.JUnitCore \
+    org.vibeos.vibepass.CborTest \
+    org.vibeos.vibepass.AuthDataTest \
+    org.vibeos.vibepass.PinProtocolTest \
+    org.vibeos.vibepass.FramerTest \
+    org.vibeos.vibepass.OptionsTest \
+    org.vibeos.vibepass.AssetLinksTest \
+    org.vibeos.vibepass.EngineTest

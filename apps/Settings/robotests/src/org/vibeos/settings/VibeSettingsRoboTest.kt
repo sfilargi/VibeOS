@@ -125,7 +125,7 @@ class VibeSettingsRoboTest {
                         hasFingerprintHardware = true,
                         fingerprintEnrolledCount = 2,
                         showFingerprintRow = true,
-                        credentialProviderSummary = "stavfido2",
+                        credentialProviderSummary = "VibePass",
                         showPasswordsAndPasskeysRow = true,
                     ),
                     onPasswordsAndPasskeys = { passwordsOpened = true },

@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Host JVM runner for SettingsProvider's CredentialServiceDefaultUpgrade v3
-# (Passwords + stavfido2 + Autofill OTA upgrade) decision logic.
+# (Passwords + VibePass + Autofill OTA upgrade) decision logic.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

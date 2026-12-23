@@ -26,7 +26,7 @@ Privileged VibeOS v5 Settings app installed at `/system_ext/priv-app/VibeSetting
   - `Hardware` (dynamically discovered device-provided hardware activities via `org.vibeos.settings.action.DEVICE_HARDWARE_SETTINGS`)
   - `Device unlock` (`SettingsLockScreen`: PIN timeout chips `At once / 1 min / 5 min`, Change PIN -> Gatekeeper `ChooseLockGeneric`, Fingerprint -> `BiometricEnrollActivity`, Passwords and passkeys -> `AccountDashboardActivity`)
   - `Wi-Fi connect` (`SettingsWifiConnectScreen`: password field exposing `TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_PASSWORD` to `VibeKeyboard`)
-  - `Open-source licences` (`SettingsLicencesScreen`: VibeOS Browser / `chrome://credits`, OpenStreetMap `ODbL-1.0`, FrequencyWords `CC BY-SA 4.0`, Inter 4.1 `SIL OFL 1.1`, VibeOS / AOSP / StavFido2 / OpenEUICC, System notices)
+  - `Open-source licences` (`SettingsLicencesScreen`: VibeOS Browser / `chrome://credits`, OpenStreetMap `ODbL-1.0`, FrequencyWords `CC BY-SA 4.0`, Inter 4.1 `SIL OFL 1.1`, VibeOS / AOSP / VibePass / OpenEUICC, System notices)
   - `Erase phone` (`SettingsEraseScreen`: 2-step permanent reset enforcing `isAdminUser`, `DISALLOW_FACTORY_RESET`, and Gatekeeper credential confirmation before `Intent.ACTION_FACTORY_RESET`)
   - `Search settings` (`SettingsSearchScreen`: live filter across all Settings routes)
 - Added all **8 native VibeOS v5 notification settings sub-pages** (`SettingsV5NotificationScreens.kt`, `NotificationBackendRepository.kt`, `NotificationSettingsLogic.kt`, `v34-notifpages`) backed by `INotificationManager`, `IPeopleManager`, and `Settings.Secure`:
@@ -106,7 +106,7 @@ After flashing a build, verify on hardware:
 4. In `Internet`: toggle Wi-Fi, scan, tap a saved network (connects directly), tap a WPA3-SAE or OWE AP, tap an Enterprise (EAP) AP (hands off to AOSP Wi-Fi settings), and verify the Wi-Fi password screen hides `VibeKeyboard` suggestions & clipboard strip.
 5. In `Display` & `Sound`: drag Brightness (`linear`/HLG curve) and Media (`0..160` stepless) sliders, toggle Adaptive brightness, Night Light, Adaptive tone, Colors, Auto-rotate, Smooth display (120 Hz), and Do Not Disturb; confirm OS state via `dumpsys display`, `settings get global zen_mode`, and `settings get global airplane_mode_on`.
 6. In `System -> Keyboard`: toggle English/Greek (cannot disable last language), Show suggestions, and Clipboard history; confirm live sync in `VibeKeyboard`.
-7. In `Security and privacy -> Device unlock` and `Passwords and accounts`: verify Gatekeeper PIN enrollment, ultrasonic UDFPS enrollment, and `stavfido2` credential provider settings.
+7. In `Security and privacy -> Device unlock` and `Passwords and accounts`: verify Gatekeeper PIN enrollment, ultrasonic UDFPS enrollment, and `VibePass` credential provider settings.
 8. In `Hardware`: verify charging limit/bypass/OTG, Plus key, touch modes, touch haptics strength, audio companion toggles, Multi-SE NFC payment route, and SIM 2 / eSIM switch.
 9. In `About phone`: verify real device name, SIM phone number (`"No SIM"` / `"Number not stored on SIM"` / real number), real `OS version` (`ro.vibeos.version` · `ro.build.version.incremental`), real `Build number` (`ro.build.display.id`, never mockup sample `"5.1"` / `"CREAM.5.1.261218"`), storage, IPv4, uptime, and `Legal information` (including Inter 4.1 SIL OFL 1.1 notice).
 10. In `System -> Reset options -> Erase phone`: confirm non-admin users cannot see/invoke reset and admin users with a PIN are prompted for Gatekeeper credential confirmation before factory reset.

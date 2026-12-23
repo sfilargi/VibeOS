@@ -1,0 +1,152 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 00:28:18 -0800
+Subject: [PATCH] SettingsProvider: rename stored stavfido2 provider to
+ VibePass
+
+VibeOS folded its NFC security-key Credential Manager provider into
+vendor/vibeos as VibePass (org.stavkey.fido2/.provider.StavCredentialService
+-> org.vibeos.vibepass/.provider.VibePassCredentialService). Users who
+upgrade by OTA have the old component stored in credential_service and
+credential_service_primary; the old package is gone, so without a rewrite
+VibePass would come up switched off.
+
+After the existing gated v1..v3 default-provider steps (which still
+recognise the old component as the previous default), rewrite the old
+component in place in both settings: other entries are kept as stored,
+VibePass is never listed twice, and a value without the old component is
+not written. Idempotent and run on every boot under
+ro.vibeos.credman.default_upgrade, so no marker; a user who turned the
+provider off stays off.
+
+Follows the pattern of the earlier CredentialServiceDefaultUpgrade steps
+(pure decision logic, host-tested in vendor/vibeos/apps/VibePass/tests/upgrade).
+
+Change-Id: Ib3c845a16d25f5d061b7a36e22dcbbfca8970737
+---
+ .../CredentialServiceDefaultUpgrade.java      | 43 ++++++++++++++++++-
+ .../providers/settings/SettingsProvider.java  | 33 ++++++++++++++
+ 2 files changed, 75 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/CredentialServiceDefaultUpgrade.java b/packages/SettingsProvider/src/com/android/providers/settings/CredentialServiceDefaultUpgrade.java
+index de94cfd14..8945aa3d4 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/CredentialServiceDefaultUpgrade.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/CredentialServiceDefaultUpgrade.java
+@@ -22,7 +22,8 @@ import java.util.List;
+ /**
+  * Pure decision logic for VibeOS's gated one-time Credential Manager and Autofill
+  * default provider upgrade steps (v1 initial stavfido2 migration, v2 Autofill-only
+- * primary repair, and v3 Passwords primary + Autofill default upgrade).
++ * primary repair, and v3 Passwords primary + Autofill default upgrade), and the rename of the
++ * stored stavfido2 provider component to VibePass ({@link #renameLegacyProvider}).
+  *
+  * <p>On an OTA upgrade from a release that did not ship default Credential Manager
+  * or Autofill provider overlays, existing users' Settings databases are already past
+@@ -63,6 +64,9 @@ final class CredentialServiceDefaultUpgrade {
+             "credential-autofill-service";
+     static final String LEGACY_DEFAULT_CREDMAN_PROVIDER =
+             "org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService";
++    /** stavfido2 renamed: the same provider as {@link #LEGACY_DEFAULT_CREDMAN_PROVIDER}. */
++    static final String RENAMED_CREDMAN_PROVIDER =
++            "org.vibeos.vibepass/org.vibeos.vibepass.provider.VibePassCredentialService";
+ 
+     static final class Decision {
+         final boolean recordMarker;
+@@ -186,6 +190,43 @@ final class CredentialServiceDefaultUpgrade {
+         return defaultPrimary != null && !LEGACY_DEFAULT_CREDMAN_PROVIDER.equals(defaultPrimary);
+     }
+ 
++    /**
++     * Rewrites a stored colon-delimited provider list after stavfido2 was renamed VibePass:
++     * {@link #LEGACY_DEFAULT_CREDMAN_PROVIDER} becomes {@link #RENAMED_CREDMAN_PROVIDER} in place
++     * (once, if both were present), every other entry is kept as stored. Returns {@code null}
++     * when the value does not name the old component, so the caller writes nothing.
++     *
++     * <p>Runs on every boot (gated by {@link #GATE_PROPERTY}) after the v1..v3 steps, which still
++     * recognise the old name; it is idempotent, and the old package no longer exists to be
++     * chosen again, so no marker is needed.
++     */
++    static String renameLegacyProvider(String value) {
++        if (value == null) {
++            return null;
++        }
++        final String[] entries = value.split(":", -1);
++        boolean changed = false;
++        boolean renamedPresent = false;
++        for (String entry : entries) {
++            if (RENAMED_CREDMAN_PROVIDER.equals(entry.trim())) {
++                renamedPresent = true;
++            }
++        }
++        final List<String> out = new ArrayList<>();
++        for (String entry : entries) {
++            if (LEGACY_DEFAULT_CREDMAN_PROVIDER.equals(entry.trim())) {
++                changed = true;
++                if (!renamedPresent) {
++                    out.add(RENAMED_CREDMAN_PROVIDER);
++                    renamedPresent = true;
++                }
++            } else {
++                out.add(entry);
++            }
++        }
++        return changed ? String.join(":", out) : null;
++    }
++
+     /**
+      * Compatibility overload for callers/tests exercising v1/v2 only.
+      */
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index 25ff06fbe..f3a0acec2 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -4549,6 +4549,7 @@ public class SettingsProvider extends ContentProvider {
+                 final SettingsState updatedSecureSettings =
+                         getSettingsLocked(SETTINGS_TYPE_SECURE, mUserId, mDeviceId);
+                 maybeUpgradeDefaultCredentialServiceLocked(updatedSecureSettings);
++                maybeRenameLegacyCredentialProviderLocked(updatedSecureSettings);
+                 maybeUpgradeVibeDefaultImeLocked(updatedSecureSettings);
+                 maybeUpgradeVibeNotificationSnoozeLocked(updatedSecureSettings);
+                 if (mUserId == UserHandle.USER_SYSTEM) {
+@@ -4982,6 +4983,38 @@ public class SettingsProvider extends ContentProvider {
+                 }
+             }
+ 
++            /**
++             * VibeOS renamed its NFC security-key provider (org.stavkey.fido2 -> VibePass): rewrite
++             * the stored component in the enabled and primary Credential Manager provider lists so
++             * a user's choice carries over. Idempotent; see
++             * {@link CredentialServiceDefaultUpgrade#renameLegacyProvider}.
++             */
++            @SuppressWarnings("GuardedBy")
++            private void maybeRenameLegacyCredentialProviderLocked(
++                    @Nullable SettingsState secureSettings) {
++                if (secureSettings == null || !SystemProperties.getBoolean(
++                        CredentialServiceDefaultUpgrade.GATE_PROPERTY, false)) {
++                    return;
++                }
++                for (String name : new String[] {
++                        Settings.Secure.CREDENTIAL_SERVICE,
++                        Settings.Secure.CREDENTIAL_SERVICE_PRIMARY}) {
++                    final Setting setting = secureSettings.getSettingLocked(name);
++                    if (setting == null || setting.isNull()) {
++                        continue;
++                    }
++                    final String renamed =
++                            CredentialServiceDefaultUpgrade.renameLegacyProvider(setting.getValue());
++                    if (renamed == null) {
++                        continue;
++                    }
++                    Slog.i(LOG_TAG, "VibeOS upgrade: renaming stavfido2 to VibePass in " + name
++                            + " for user " + mUserId);
++                    secureSettings.insertSettingOverrideableByRestoreLocked(
++                            name, renamed, null, true, SettingsState.SYSTEM_PACKAGE_NAME);
++                }
++            }
++
+             @Nullable
+             private static String[] readStringArrayOrNull(Resources resources, int resId) {
+                 try {
+-- 
+2.47.3
+

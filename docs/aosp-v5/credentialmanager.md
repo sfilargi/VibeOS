@@ -1,6 +1,6 @@
 # CredentialManager — VibeOS v5
 
-AOSP `frameworks/base/packages/CredentialManager` (`com.android.credentialmanager`) renders the system bottom sheets for choosing and creating passwords, passkeys, and federated sign-ins, working with VibeOS's default **Passwords** (Bitwarden) and **stavfido2** (NFC FIDO2 security key) credential providers.
+AOSP `frameworks/base/packages/CredentialManager` (`com.android.credentialmanager`) renders the system bottom sheets for choosing and creating passwords, passkeys, and federated sign-ins, working with VibeOS's default **Passwords** (Bitwarden) and **VibePass** (NFC FIDO2 security key) credential providers.
 
 ## Screens covered
 1. **Theme & Window Chrome** (`VibeCredentialTheme.kt`, `res/values/themes.xml`):
@@ -17,10 +17,10 @@ AOSP `frameworks/base/packages/CredentialManager` (`com.android.credentialmanage
 
 ## How to reach on the phone
 - **Sign in with passkey/password**: open Browser (`webauthn.io` or any site with saved credentials) or an app using AndroidX `CredentialManager.getCredential()`.
-- **Create passkey / save password**: register a new passkey or save a password (`CredentialManager.createCredential()`), and tap **More options** to switch between **Passwords** (Bitwarden) and **stavfido2** (Security key NFC).
+- **Create passkey / save password**: register a new passkey or save a password (`CredentialManager.createCredential()`), and tap **More options** to switch between **Passwords** (Bitwarden) and **VibePass** (Security key NFC).
 
 ## On-phone checks
-1. Trigger a passkey sign-in in Browser with both **Passwords** (Bitwarden) and **stavfido2** enabled: verify pure black sheet with `1.5 dp` cream outline, circular cream-outlined provider icons, locked-vault orange lock icon when Bitwarden is locked, and zero Material ripples.
+1. Trigger a passkey sign-in in Browser with both **Passwords** (Bitwarden) and **VibePass** enabled: verify pure black sheet with `1.5 dp` cream outline, circular cream-outlined provider icons, locked-vault orange lock icon when Bitwarden is locked, and zero Material ripples.
 2. Tap **Sign-in options** (`AllSignInOptionCard`) and confirm the `48 dp` circular back button and grouped sections.
-3. Register a new passkey (`CreationSelectionCard`) and tap **More options** (`MoreOptionsSelectionCard`) to verify both **Passwords** and **stavfido2** appear cleanly and are selectable.
+3. Register a new passkey (`CreationSelectionCard`) and tap **More options** (`MoreOptionsSelectionCard`) to verify both **Passwords** and **VibePass** appear cleanly and are selectable.
 4. Test with a password entry and toggle password visibility to confirm crisp `#F4ECDB` eye icon.

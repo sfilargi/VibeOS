@@ -180,20 +180,20 @@ class SettingsLogicTest {
     fun credentialProviderSummariesAndTargets() {
 
         assertEquals(
-            "org.stavkey.fido2",
+            "org.vibeos.vibepass",
             AospSettingsTargets.parsePrimaryCredentialProviderPackage(
-                "org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService",
+                "org.vibeos.vibepass/org.vibeos.vibepass.provider.VibePassCredentialService",
             ),
         )
         assertEquals(
-            listOf("org.stavkey.fido2", "com.example.vault"),
+            listOf("org.vibeos.vibepass", "com.example.vault"),
             AospSettingsTargets.parseCredentialProviderPackages(
-                "org.stavkey.fido2/.StavCredentialService:com.example.vault/.CredService",
+                "org.vibeos.vibepass/.provider.VibePassCredentialService:com.example.vault/.CredService",
             ),
         )
         assertEquals(
-            "stavfido2",
-            AospSettingsTargets.credentialProviderSummary("stavfido2", 1),
+            "VibePass",
+            AospSettingsTargets.credentialProviderSummary("VibePass", 1),
         )
         assertEquals(
             "Bitwarden and 1 more",

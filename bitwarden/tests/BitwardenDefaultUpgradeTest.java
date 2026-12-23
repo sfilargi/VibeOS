@@ -15,11 +15,16 @@ import java.util.Map;
 
 /**
  * Host JVM unit tests for {@link CredentialServiceDefaultUpgrade} v3
- * (Passwords primary Credential Manager + Autofill service alongside stavfido2).
+ * (Passwords primary Credential Manager + Autofill service alongside VibePass).
+ *
+ * <p>{@code LEGACY_STAVFIDO2} is the stored provider component from before stavfido2 was renamed
+ * VibePass; the framework defaults ({@code DEFAULT_ENABLED}) now name {@code VIBEPASS}.
  */
 public class BitwardenDefaultUpgradeTest {
-    private static final String STAVFIDO2 =
+    private static final String LEGACY_STAVFIDO2 =
             "org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService";
+    private static final String VIBEPASS =
+            "org.vibeos.vibepass/org.vibeos.vibepass.provider.VibePassCredentialService";
     private static final String PASSWORDS_CREDMAN =
             "com.x8bit.bitwarden/com.x8bit.bitwarden.Autofill.CredentialProviderService";
     private static final String PASSWORDS_AUTOFILL =
@@ -32,12 +37,12 @@ public class BitwardenDefaultUpgradeTest {
             "com.android.credentialmanager/com.android.credentialmanager.autofill.CredentialAutofillService";
 
     private static final String[] DEFAULT_ENABLED =
-            new String[] {PASSWORDS_CREDMAN, STAVFIDO2};
+            new String[] {PASSWORDS_CREDMAN, VIBEPASS};
     private static final String[] DEFAULT_PRIMARY =
             new String[] {PASSWORDS_CREDMAN};
 
     @Test
-    public void otaFromR35DefaultStavfido2_promotesPasswordsPrimaryAndAutofillAndKeepsStavfido2() {
+    public void otaFromR35DefaultStavfido2_promotesPasswordsPrimaryAndAutofillWithVibePass() {
         for (String autofillBefore : new String[] {
                 null,
                 "",
@@ -50,8 +55,8 @@ public class BitwardenDefaultUpgradeTest {
                     CredentialServiceDefaultUpgrade.MARKER_DONE,
                     CredentialServiceDefaultUpgrade.MARKER_DONE,
                     null,
-                    STAVFIDO2,
-                    STAVFIDO2,
+                    LEGACY_STAVFIDO2,
+                    LEGACY_STAVFIDO2,
                     autofillBefore,
                     CREDMAN_AUTOFILL_PLACEHOLDER,
                     DEFAULT_ENABLED,
@@ -64,7 +69,7 @@ public class BitwardenDefaultUpgradeTest {
             assertTrue(d.shouldWriteEnabled());
             assertTrue(d.shouldWritePrimary());
             assertTrue(d.shouldWriteAutofill());
-            assertEquals(PASSWORDS_CREDMAN + ":" + STAVFIDO2, d.enabledServices);
+            assertEquals(PASSWORDS_CREDMAN + ":" + VIBEPASS, d.enabledServices);
             assertEquals(PASSWORDS_CREDMAN, d.primaryServices);
             assertEquals(PASSWORDS_AUTOFILL, d.autofillService);
         }
@@ -103,7 +108,7 @@ public class BitwardenDefaultUpgradeTest {
                 CredentialServiceDefaultUpgrade.MARKER_DONE,
                 CredentialServiceDefaultUpgrade.MARKER_DONE,
                 null,
-                STAVFIDO2,
+                LEGACY_STAVFIDO2,
                 "",
                 KEEPASS_AUTOFILL,
                 CREDMAN_AUTOFILL_PLACEHOLDER,
@@ -121,7 +126,7 @@ public class BitwardenDefaultUpgradeTest {
                 CredentialServiceDefaultUpgrade.MARKER_DONE,
                 CredentialServiceDefaultUpgrade.MARKER_DONE,
                 null,
-                KEEPASS_CREDMAN + ":" + STAVFIDO2,
+                KEEPASS_CREDMAN + ":" + LEGACY_STAVFIDO2,
                 KEEPASS_CREDMAN,
                 "",
                 CREDMAN_AUTOFILL_PLACEHOLDER,
@@ -139,8 +144,8 @@ public class BitwardenDefaultUpgradeTest {
                 CredentialServiceDefaultUpgrade.MARKER_DONE,
                 CredentialServiceDefaultUpgrade.MARKER_DONE,
                 null,
-                STAVFIDO2 + ":" + KEEPASS_CREDMAN,
-                STAVFIDO2,
+                LEGACY_STAVFIDO2 + ":" + KEEPASS_CREDMAN,
+                LEGACY_STAVFIDO2,
                 "",
                 CREDMAN_AUTOFILL_PLACEHOLDER,
                 DEFAULT_ENABLED,
@@ -170,7 +175,7 @@ public class BitwardenDefaultUpgradeTest {
         assertTrue(d.recordMarker);
         assertTrue(d.recordMarkerV2);
         assertTrue(d.recordMarkerV3);
-        assertEquals(PASSWORDS_CREDMAN + ":" + STAVFIDO2, d.enabledServices);
+        assertEquals(PASSWORDS_CREDMAN + ":" + VIBEPASS, d.enabledServices);
         assertEquals(PASSWORDS_CREDMAN, d.primaryServices);
         assertEquals(PASSWORDS_AUTOFILL, d.autofillService);
     }
@@ -182,7 +187,7 @@ public class BitwardenDefaultUpgradeTest {
                 null,
                 null,
                 null,
-                PASSWORDS_CREDMAN + ":" + STAVFIDO2,
+                PASSWORDS_CREDMAN + ":" + LEGACY_STAVFIDO2,
                 PASSWORDS_CREDMAN,
                 PASSWORDS_AUTOFILL,
                 CREDMAN_AUTOFILL_PLACEHOLDER,
@@ -205,8 +210,8 @@ public class BitwardenDefaultUpgradeTest {
                 CredentialServiceDefaultUpgrade.MARKER_DONE,
                 null,
                 null,
-                STAVFIDO2,
-                STAVFIDO2,
+                LEGACY_STAVFIDO2,
+                LEGACY_STAVFIDO2,
                 KEEPASS_AUTOFILL,
                 CREDMAN_AUTOFILL_PLACEHOLDER,
                 DEFAULT_ENABLED,
@@ -229,12 +234,12 @@ public class BitwardenDefaultUpgradeTest {
                 CredentialServiceDefaultUpgrade.MARKER_DONE,
                 CredentialServiceDefaultUpgrade.MARKER_DONE,
                 null,
-                STAVFIDO2,
-                STAVFIDO2,
+                LEGACY_STAVFIDO2,
+                LEGACY_STAVFIDO2,
                 "",
                 CREDMAN_AUTOFILL_PLACEHOLDER,
-                new String[] {STAVFIDO2},
-                new String[] {STAVFIDO2},
+                new String[] {LEGACY_STAVFIDO2},
+                new String[] {LEGACY_STAVFIDO2},
                 "");
 
         assertFalse(d.recordMarker);
@@ -250,13 +255,13 @@ public class BitwardenDefaultUpgradeTest {
         Map<String, String> settings = new HashMap<>();
         settings.put(CredentialServiceDefaultUpgrade.MARKER_SETTING, "1");
         settings.put(CredentialServiceDefaultUpgrade.MARKER_SETTING_V2, "1");
-        settings.put("credential_service", STAVFIDO2);
-        settings.put("credential_service_primary", STAVFIDO2);
+        settings.put("credential_service", LEGACY_STAVFIDO2);
+        settings.put("credential_service_primary", LEGACY_STAVFIDO2);
         settings.put("autofill_service", "");
 
-        // First boot on R36: upgrades from stavfido2-only default to Passwords + stavfido2.
+        // First boot after the OTA: upgrades from the stavfido2-only default to Passwords + VibePass.
         apply(settings);
-        assertEquals(PASSWORDS_CREDMAN + ":" + STAVFIDO2, settings.get("credential_service"));
+        assertEquals(PASSWORDS_CREDMAN + ":" + VIBEPASS, settings.get("credential_service"));
         assertEquals(PASSWORDS_CREDMAN, settings.get("credential_service_primary"));
         assertEquals(PASSWORDS_AUTOFILL, settings.get("autofill_service"));
         assertEquals("1", settings.get(CredentialServiceDefaultUpgrade.MARKER_SETTING_V3));

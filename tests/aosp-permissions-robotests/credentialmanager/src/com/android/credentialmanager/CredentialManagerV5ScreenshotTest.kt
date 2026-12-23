@@ -111,7 +111,7 @@ class CredentialManagerV5ScreenshotTest {
     }
 
     @Test
-    fun captureCredentialManagerBitwardenAndStavFido2Sheets() {
+    fun captureCredentialManagerBitwardenAndVibePassSheets() {
         val bitwardenIcon = makeProviderIcon("P")
         val stavIcon = makeProviderIcon("S")
 
@@ -156,7 +156,7 @@ class CredentialManagerV5ScreenshotTest {
             affiliatedDomain = null,
         )
         val stavPasskey = CredentialEntryInfo(
-            providerId = "org.stavkey.fido2",
+            providerId = "org.vibeos.vibepass",
             entryKey = "stav-1",
             entrySubkey = "sub-3",
             pendingIntent = null,
@@ -164,7 +164,7 @@ class CredentialManagerV5ScreenshotTest {
             credentialType = CredentialType.PASSKEY,
             rawCredentialType = "androidx.credentials.TYPE_PUBLIC_KEY_CREDENTIAL",
             credentialTypeDisplayName = "Passkey",
-            providerDisplayName = "stavfido2",
+            providerDisplayName = "VibePass",
             userName = "Security key (NFC)",
             displayName = "Sign in with a security key",
             icon = stavIcon,
@@ -199,9 +199,9 @@ class CredentialManagerV5ScreenshotTest {
                 actionEntryList = emptyList(),
             ),
             ProviderInfo(
-                id = "org.stavkey.fido2",
+                id = "org.vibeos.vibepass",
                 icon = stavIcon,
-                displayName = "stavfido2",
+                displayName = "VibePass",
                 credentialEntryList = listOf(stavPasskey),
                 authenticationEntryList = emptyList(),
                 remoteEntry = null,
@@ -217,8 +217,8 @@ class CredentialManagerV5ScreenshotTest {
         )
         val displayInfo = toProviderDisplayInfo(providers, emptyMap())
 
-        // 1. Primary Get sheet with both Bitwarden ("Passwords") + stavfido2
-        val bmp1 = screenshotRule.captureScreen("01_get_primary_bitwarden_stavfido2") {
+        // 1. Primary Get sheet with both Bitwarden ("Passwords") + VibePass
+        val bmp1 = screenshotRule.captureScreen("01_get_primary_bitwarden_vibepass") {
             SheetHost {
                 PrimarySelectionCardVImpl(
                     requestDisplayInfo = getReq,
@@ -232,9 +232,9 @@ class CredentialManagerV5ScreenshotTest {
                 )
             }
         }
-        save("01_get_primary_bitwarden_stavfido2", bmp1)
+        save("01_get_primary_bitwarden_vibepass", bmp1)
 
-        // 2. All sign-in options sheet (shows grouped Passwords + stavfido2 + Locked vault)
+        // 2. All sign-in options sheet (shows grouped Passwords + VibePass + Locked vault)
         val bmp2 = screenshotRule.captureScreen("02_get_all_options") {
             SheetHost {
                 AllSignInOptionCard(
@@ -249,7 +249,7 @@ class CredentialManagerV5ScreenshotTest {
         }
         save("02_get_all_options", bmp2)
 
-        // 3. Create Passkey sheet (Passwords default + stavfido2 in More options)
+        // 3. Create Passkey sheet (Passwords default + VibePass in More options)
         val bwCreateOpt = CreateOptionInfo(
             providerId = "com.x8bit.bitwarden",
             entryKey = "create-bw",
@@ -266,7 +266,7 @@ class CredentialManagerV5ScreenshotTest {
             allowAutoSelect = false,
         )
         val stavCreateOpt = CreateOptionInfo(
-            providerId = "org.stavkey.fido2",
+            providerId = "org.vibeos.vibepass",
             entryKey = "create-stav",
             entrySubkey = "sub-c2",
             pendingIntent = null,
@@ -289,8 +289,8 @@ class CredentialManagerV5ScreenshotTest {
         )
         val stavEnabled = EnabledProviderInfo(
             icon = stavIcon,
-            id = "org.stavkey.fido2",
-            displayName = "stavfido2",
+            id = "org.vibeos.vibepass",
+            displayName = "VibePass",
             sortedCreateOptions = listOf(stavCreateOpt),
             remoteEntry = null,
         )
@@ -322,8 +322,8 @@ class CredentialManagerV5ScreenshotTest {
         }
         save("03_create_passkey_passwords", bmp3)
 
-        // 4. Create More Options sheet (choose between Passwords and stavfido2!)
-        val bmp4 = screenshotRule.captureScreen("04_create_more_options_bitwarden_stavfido2") {
+        // 4. Create More Options sheet (choose between Passwords and VibePass!)
+        val bmp4 = screenshotRule.captureScreen("04_create_more_options_bitwarden_vibepass") {
             SheetHost {
                 MoreOptionsSelectionCard(
                     requestDisplayInfo = createReq,
@@ -341,6 +341,6 @@ class CredentialManagerV5ScreenshotTest {
                 )
             }
         }
-        save("04_create_more_options_bitwarden_stavfido2", bmp4)
+        save("04_create_more_options_bitwarden_vibepass", bmp4)
     }
 }

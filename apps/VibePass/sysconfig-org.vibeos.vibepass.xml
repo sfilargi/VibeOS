@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0
+     Exempt VibePass from AOSP 17's config_stopSystemPackagesByDefault so
+     VibePassCredentialService is ready to answer Credential Manager requests on
+     first boot (VibePass has no launcher icon to open first). -->
+<config>
+    <initial-package-state package="org.vibeos.vibepass" stopped="false" />
+</config>

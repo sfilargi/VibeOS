@@ -67,7 +67,7 @@ PINNED_SDK_COMMIT = "569e77563934bc7ad4a2d685c5bce2ed0e95c398"
 
 EXPECTED_AUTOFILL = "com.x8bit.bitwarden/com.x8bit.bitwarden.Autofill.AutofillService"
 EXPECTED_CREDMAN = "com.x8bit.bitwarden/com.x8bit.bitwarden.Autofill.CredentialProviderService"
-EXPECTED_STAVFIDO2 = "org.stavkey.fido2/org.stavkey.fido2.provider.StavCredentialService"
+EXPECTED_VIBEPASS = "org.vibeos.vibepass/org.vibeos.vibepass.provider.VibePassCredentialService"
 
 
 def _extract_vibe_icon_paths(icon_name: str) -> list[str]:
@@ -173,11 +173,11 @@ class TestBitwarden(unittest.TestCase):
         self.assertEqual(arrays.get("config_primaryCredentialProviderService"), [EXPECTED_CREDMAN])
         self.assertEqual(
             arrays.get("config_enabledCredentialProviderService"),
-            [EXPECTED_CREDMAN, EXPECTED_STAVFIDO2],
+            [EXPECTED_CREDMAN, EXPECTED_VIBEPASS],
         )
         self.assertEqual(
             arrays.get("vendor_required_apps_managed_profile"),
-            ["org.stavkey.fido2", PACKAGE],
+            ["org.vibeos.vibepass", PACKAGE],
         )
 
         sysconfig_root = ET.parse(BITWARDEN_DIR / "sysconfig-com.x8bit.bitwarden.xml").getroot()

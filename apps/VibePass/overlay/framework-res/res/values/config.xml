@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Enable VibePass by default as a Credential Manager provider on first
+         boot and for new users (read by SettingsProvider during DB upgrades
+         v216 and v219 when Secure.CREDENTIAL_SERVICE /
+         CREDENTIAL_SERVICE_PRIMARY are null; never overwrites existing user
+         choices on upgrade from release 17).
+
+         Setting both enabled and primary ensures Settings > Passwords,
+         passkeys & accounts shows VibePass as the active preferred service
+         out of the box (AOSP 17 hides the Additional services list whenever
+         topProvider is null). Users can still switch to "None" or any
+         installed password manager and toggle VibePass independently. -->
+    <string-array name="config_enabledCredentialProviderService" translatable="false">
+        <item>org.vibeos.vibepass/org.vibeos.vibepass.provider.VibePassCredentialService</item>
+    </string-array>
+    <string-array name="config_primaryCredentialProviderService" translatable="false">
+        <item>org.vibeos.vibepass/org.vibeos.vibepass.provider.VibePassCredentialService</item>
+    </string-array>
+
+    <!-- Retain VibePass inside Work Profiles (OverlayPackagesProvider removes
+         launchable system apps absent from required_apps_managed_profile /
+         vendor_required_apps_managed_profile), keeping NFC security keys
+         available consistently with the default provider settings above. -->
+    <string-array name="vendor_required_apps_managed_profile" translatable="false">
+        <item>org.vibeos.vibepass</item>
+    </string-array>
+</resources>

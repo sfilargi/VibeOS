@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.vibeos.vibepass"
+    android:versionCode="4"
+    android:versionName="0.2.0">
+
+    <uses-permission android:name="android.permission.NFC" />
+    <!-- Digital Asset Links check for native-app requests only (README "Caller verification"). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Required on purpose: the app does nothing without NFC. -->
+    <uses-feature android:name="android.hardware.nfc" android:required="true" />
+
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.VibeOS">
+
+        <!-- No launcher icon: the provider settings screen, opened from the system's
+             Passwords & passkeys settings (android:settingsActivity in xml/provider.xml,
+             as AOSP Settings' CredentialManagerPreferenceController links providers).
+             Exported so Settings can start it by component. -->
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:configChanges="mcc|mnc|fontScale|uiMode|density|screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|navigation" />
+
+        <!-- Started only through the provider's PendingIntents. -->
+        <activity
+            android:name=".ui.NfcRequestActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=".request"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="mcc|mnc|fontScale|uiMode|density|screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|navigation" />
+
+        <service
+            android:name=".provider.VibePassCredentialService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:icon="@drawable/ic_key"
+            android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.credentials.CredentialProviderService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.credentials.provider"
+                android:resource="@xml/provider" />
+        </service>
+    </application>
+</manifest>

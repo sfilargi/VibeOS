@@ -1,0 +1,83 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// VibePass (org.vibeos.vibepass, GPL-3.0-only): VibeOS's Credential Manager provider
+// for FIDO2 / U2F security keys over NFC, with v5 screens. Imported from stavfido2
+// (github.com/sfilargi/stavfido2 @ 418d68d, plus its two VibeOS patches); see README.md.
+//
+// - VibePassLib / VibePass: the app (sources and resources GPL-3.0-only).
+// - VibeOSVibePassFrameworkRes: static framework RRO enabling VibePass as a Credential
+//   Manager provider on first boot and for new users (SettingsProvider v216 / v219).
+// - sysconfig-org.vibeos.vibepass.xml: exempts VibePass from AOSP 17's
+//   config_stopSystemPackagesByDefault so the provider answers on first boot.
+
+package {
+    default_applicable_licenses: ["vendor_vibeos_apps_VibePass_license"],
+}
+
+license {
+    name: "vendor_vibeos_apps_VibePass_license",
+    visibility: [":__subpackages__"],
+    license_kinds: [
+        "SPDX-license-identifier-GPL-3.0-only",
+    ],
+    license_text: [
+        "LICENSE",
+    ],
+}
+
+// The app's code and resources, linked by the shipped APK and the host Robolectric tests.
+android_library {
+    name: "VibePassLib",
+    defaults: ["VibeCompose-defaults"],
+    manifest: "lib-manifest.xml",
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    static_libs: [
+        "VibeDesignSystem",
+        "androidx.activity_activity",
+        "androidx.activity_activity-compose",
+        "androidx.core_core-ktx",
+        "androidx.credentials_credentials",
+        "kotlinx_coroutines",
+        "kotlinx_coroutines_android",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+}
+
+android_app {
+    name: "VibePass",
+    defaults: ["VibeCompose-defaults"],
+    manifest: "AndroidManifest.xml",
+    srcs: [],
+    static_libs: [
+        "VibeDesignSystem",
+        "VibePassLib",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "35",
+    product_specific: true,
+    // No certificate: unsigned builds use testkey and `vos release sign` re-signs with
+    // VibeOS releasekey. Not platform-signed, not privileged.
+    optimize: {
+        proguard_flags_files: ["proguard.flags"],
+    },
+}
+
+runtime_resource_overlay {
+    name: "VibeOSVibePassFrameworkRes",
+    licenses: ["Android-Apache-2.0"],
+    manifest: "overlay/framework-res/AndroidManifest.xml",
+    resource_dirs: ["overlay/framework-res/res"],
+    product_specific: true,
+    certificate: "platform",
+}
+
+prebuilt_etc {
+    name: "sysconfig-org.vibeos.vibepass.xml",
+    licenses: ["Android-Apache-2.0"],
+    src: "sysconfig-org.vibeos.vibepass.xml",
+    sub_dir: "sysconfig",
+    product_specific: true,
+}
