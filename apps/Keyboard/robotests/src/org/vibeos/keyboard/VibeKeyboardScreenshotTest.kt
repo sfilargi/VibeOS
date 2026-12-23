@@ -294,11 +294,11 @@ class VibeKeyboardScreenshotTest {
         val r = screenshotRule.composeRule
         r.onNodeWithContentDescription("p").performClick()
         r.onNodeWithContentDescription("Numbers and symbols").performClick()
-        for (ch in listOf("@", "#", "€", "_", "&", "-", "+", "(", ")", "/", "*", "\"", "'", ":", ";", "!", "?")) {
+        for (ch in listOf("@", "#", "\$", "_", "&", "-", "+", "(", ")", "/", "*", "\"", "'", ":", ";", "!", "?")) {
             r.onNodeWithContentDescription(ch).performClick()
         }
         r.onNodeWithContentDescription("More symbols").performClick()
-        for (ch in listOf("~", "`", "|", "<", ">", "£", "\$", "^", "=", "{", "}", "\\", "%", "[", "]")) {
+        for (ch in listOf("~", "`", "|", "<", ">", "£", "€", "^", "=", "{", "}", "\\", "%", "[", "]")) {
             r.onNodeWithContentDescription(ch).performClick()
         }
         // Return to ?123 page via row 3 col 1, type a digit, then return to ABC letters.
@@ -308,7 +308,7 @@ class VibeKeyboardScreenshotTest {
         r.onNodeWithContentDescription("z").performClick()
 
         assertEquals(
-            "p@#€_&-+()/*\"':;!?~`|<>£\$^={}\\%[]7z",
+            "p@#\$_&-+()/*\"':;!?~`|<>£€^={}\\%[]7z",
             typed.joinToString(""),
         )
     }
@@ -362,7 +362,7 @@ class VibeKeyboardScreenshotTest {
         assertEquals(2800, bitmap.height)
         screenshotRule.composeRule.onNodeWithContentDescription("Letters").assertIsDisplayed()
         screenshotRule.composeRule.onNodeWithContentDescription("More symbols").assertIsDisplayed()
-        screenshotRule.composeRule.onNodeWithContentDescription("€").assertIsDisplayed()
+        screenshotRule.composeRule.onNodeWithContentDescription("\$").assertIsDisplayed()
 
         val bitmapMore = screenshotRule.captureScreen("v5-keyboard-greek-symbols-more") {
             V5ImePreviewFrame("Ελληνικά · Περισσότερα") {

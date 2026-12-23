@@ -310,6 +310,19 @@ class VibeKeyboardEngineTest {
     }
 
     @Test
+    fun emailAndWebAddressFieldsSwapTheKeyLeftOfSpace() {
+        val text = InputPolicy.TYPE_CLASS_TEXT
+        assertEquals("@", InputPolicy.commaKeyFor(text or InputPolicy.TYPE_TEXT_VARIATION_EMAIL_ADDRESS))
+        assertEquals("@", InputPolicy.commaKeyFor(text or InputPolicy.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS))
+        assertEquals("/", InputPolicy.commaKeyFor(text or InputPolicy.TYPE_TEXT_VARIATION_URI))
+        assertEquals(",", InputPolicy.commaKeyFor(text))
+        assertEquals(",", InputPolicy.commaKeyFor(text or InputPolicy.TYPE_TEXT_VARIATION_PASSWORD))
+        assertEquals(",", InputPolicy.commaKeyFor(text or InputPolicy.TYPE_TEXT_FLAG_CAP_SENTENCES))
+        // 0x10 is TYPE_NUMBER_VARIATION_PASSWORD in the number class, not a web address.
+        assertEquals(",", InputPolicy.commaKeyFor(InputPolicy.TYPE_CLASS_NUMBER or InputPolicy.TYPE_NUMBER_VARIATION_PASSWORD))
+    }
+
+    @Test
     fun inputPolicyBitConstantsMatchAndroidSdk() {
         assertEquals(android.text.InputType.TYPE_MASK_CLASS, InputPolicy.TYPE_MASK_CLASS)
         assertEquals(android.text.InputType.TYPE_MASK_VARIATION, InputPolicy.TYPE_MASK_VARIATION)
@@ -358,6 +371,11 @@ class VibeKeyboardEngineTest {
         assertEquals("Every printable ASCII char (0x20..0x7E) must be reachable", emptyList<Char>(), missingAscii)
         assertTrue("Euro sign (€) must be reachable", '€' in reachableEn)
         assertTrue("Pound sign (£) must be reachable", '£' in reachableEn)
+        // Owner 2026-12-22: the dollar is the currency key on the first symbols page, the euro
+        // moves to the second (AOSP LatinIME key_styles_currency_dollar.xml).
+        assertTrue("Dollar on ?123", KeyboardLayouts.SYMBOLS_ROWS.any { '$' in it })
+        assertFalse("Euro not on ?123", KeyboardLayouts.SYMBOLS_ROWS.any { '€' in it })
+        assertTrue("Euro on =\\<", KeyboardLayouts.SYMBOLS_MORE_ROWS.any { "£¢€¥" in it })
 
         // 10-column tray geometry invariants for both symbols pages (row 3 has 1 command + 7 keys + 2 Erase).
         for (page in listOf(KeyboardLayouts.SYMBOLS_ROWS, KeyboardLayouts.SYMBOLS_MORE_ROWS)) {

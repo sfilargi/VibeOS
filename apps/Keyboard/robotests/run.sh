@@ -27,6 +27,7 @@ else
     org.vibeos.keyboard.VibeKeyboardScreenshotTest
     org.vibeos.keyboard.VibeKeyboardHitboxTest
     org.vibeos.keyboard.InlineAutofillStripTest
+    org.vibeos.keyboard.FieldLayoutTest
   )
 fi
 

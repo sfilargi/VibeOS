@@ -70,6 +70,7 @@ class VibeImeService : InputMethodService() {
     private var inputMode by mutableStateOf(InputMode.Text)
     /** Whether numeric keypad offers `.` (`TYPE_NUMBER_FLAG_DECIMAL`). */
     private var allowDecimal by mutableStateOf(false)
+    private var commaKey by mutableStateOf(",")
     /** Whether numeric keypad offers `-` (`TYPE_NUMBER_FLAG_SIGNED`). */
     private var allowSigned by mutableStateOf(false)
     /** Monotonic session counter incremented on non-restarting field switches to reset transient key state. */
@@ -140,6 +141,7 @@ class VibeImeService : InputMethodService() {
                     onWord = { pick(it) },
                     inputMode = inputMode,
                     allowDecimal = allowDecimal,
+                    commaKey = commaKey,
                     allowSigned = allowSigned,
                     inputSessionId = inputSessionId,
                     onSwitchLanguage = { switchLanguage() },
@@ -175,6 +177,7 @@ class VibeImeService : InputMethodService() {
         clipboardAllowed = InputPolicy.allowsClipboard(inputType) && settings.clipboardHistoryEnabled
         inputMode = InputPolicy.inputModeFor(inputType)
         allowDecimal = InputPolicy.allowsDecimal(inputType)
+        commaKey = InputPolicy.commaKeyFor(inputType)
         allowSigned = InputPolicy.allowsSigned(inputType)
 
         val allowWords = InputPolicy.allowsWords(inputType) && settings.wordSuggestionsEnabled

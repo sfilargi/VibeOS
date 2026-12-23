@@ -221,6 +221,7 @@ fun VibeImeKeyboard(
     inputMode: InputMode = InputMode.Text,
     allowDecimal: Boolean = false,
     allowSigned: Boolean = false,
+    commaKey: String = ",",
     inputSessionId: Int = 0,
     onSwitchLanguage: (() -> Unit)? = null,
     autofillStrip: (@Composable RowScope.() -> Unit)? = null,
@@ -394,6 +395,7 @@ fun VibeImeKeyboard(
 
     VibeKeyboardTray(
         autofillStrip = autofillStrip,
+        commaKey = commaKey,
         language = language,
         multiLanguage = settings.languages.size > 1,
         nextLanguage = settings.next,
@@ -506,6 +508,7 @@ fun VibeKeyboardTray(
     showHomeBar: Boolean = false,
     formatClock: (Long) -> String = ::defaultClock,
     autofillStrip: (@Composable RowScope.() -> Unit)? = null,
+    commaKey: String = ",",
 ) {
     val colors = VibeTheme.colors
     // Pad by all bottom system bars (navigationBars + IME captionBar) matching CTS MockIme
@@ -601,14 +604,17 @@ fun VibeKeyboardTray(
                 },
             ),
         )
+        // `@` in email fields and `/` in web address fields on the letter pages; see
+        // InputPolicy.commaKeyFor.
+        val leftOfSpace = if (isSymbols) "," else commaKey
         add(
             KeySpec(
                 look = KeyLook.Plain,
-                description = ",",
+                description = leftOfSpace,
                 weight = 1f,
-                previewLabel = ",",
-                onTap = { onType(",") },
-                content = { ink -> KeyText(",", 21.sp, ink) },
+                previewLabel = leftOfSpace,
+                onTap = { onType(leftOfSpace) },
+                content = { ink -> KeyText(leftOfSpace, 21.sp, ink) },
             ),
         )
         if (multiLanguage) {

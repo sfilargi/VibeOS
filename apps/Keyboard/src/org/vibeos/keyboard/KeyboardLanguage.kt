@@ -233,11 +233,13 @@ enum class AccentState { Off, Tonos, Dialytika, DialytikaTonos }
 object KeyboardLayouts {
     /**
      * Page 1 (`?123`): matches VibeOS v5 mockup `KeyboardSymbols.dc.html` (10 digits, 10 common
-     * symbols, 7 punctuation keys flanked by `=\<` and Backspace).
+     * symbols, 7 punctuation keys flanked by `=\<` and Backspace). The currency key is the
+     * dollar (owner 2026-12-22: "the default currency is the euro. make it the dollar"), as in
+     * AOSP LatinIME res/xml/key_styles_currency_dollar.xml (`$` here, `£ ¢ € ¥` on page 2).
      */
     val SYMBOLS_ROWS: List<String> = listOf(
         "1234567890",
-        "@#€_&-+()/",
+        "@#\$_&-+()/",
         "*\"':;!?",
     )
 
@@ -248,7 +250,7 @@ object KeyboardLayouts {
      */
     val SYMBOLS_MORE_ROWS: List<String> = listOf(
         "~`|•√π÷×<>",
-        "£¢\$¥^°={}\\",
+        "£¢€¥^°={}\\",
         "%©®™✓[]",
     )
 

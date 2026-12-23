@@ -98,6 +98,24 @@ object InputPolicy {
         }
     }
 
+    /**
+     * The key left of space on the letter pages: `@` in email fields, `/` in web address fields,
+     * `,` elsewhere (owner 2026-12-22; Gboard does the same, without a `.com` key). As AOSP
+     * LatinIME: KeyboardLayoutSet.getKeyboardMode (MODE_EMAIL for EMAIL_ADDRESS and
+     * WEB_EMAIL_ADDRESS, MODE_URL for URI) and res/xml/key_comma.xml. The symbol pages keep the
+     * comma, as LatinIME's row_symbols4.xml does.
+     */
+    fun commaKeyFor(inputType: Int): String {
+        if ((inputType and TYPE_MASK_CLASS) != TYPE_CLASS_TEXT) return ","
+        return when (inputType and TYPE_MASK_VARIATION) {
+            TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            -> "@"
+            TYPE_TEXT_VARIATION_URI -> "/"
+            else -> ","
+        }
+    }
+
     /** Determines whether to show letters, numeric Keypad, or phone Keypad. */
     fun inputModeFor(inputType: Int): InputMode = when (inputType and TYPE_MASK_CLASS) {
         TYPE_CLASS_PHONE -> InputMode.Phone
