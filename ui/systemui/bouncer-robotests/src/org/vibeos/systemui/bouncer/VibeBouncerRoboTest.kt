@@ -12,6 +12,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -103,6 +105,46 @@ class VibeBouncerRoboTest {
         )
     }
 
+    /**
+     * Owner 2026-12-22: "numpad, on the left of 0 backspace, on the right of 0 'ok'/'enter'/'=>'
+     * ... top left the 'back' button"; the emergency swipe track stays.
+     */
+    @Test
+    fun pinBouncerBottomRowIsBackspaceZeroEnterWithBackTopLeft() {
+        val rule = screenshotRule.composeRule
+        rule.setContent {
+            VibeBouncerFrame(statusInputs = previewStatus, showStatusLine = false) {
+                VibePinBouncerContent(
+                    enteredDigitsCount = 0,
+                    displayMessage = null,
+                    isInputEnabled = true,
+                    canSubmit = false,
+                    onBack = {},
+                    onDigit = {},
+                    onErase = {},
+                    onEmergencyCall = {},
+                    onReturnToCall = {},
+                    onSubmit = {},
+                )
+            }
+        }
+        val backspace = rule.onNodeWithContentDescription("Backspace").getUnclippedBoundsInRoot()
+        val zero = rule.onNodeWithText("0").getUnclippedBoundsInRoot()
+        val enter = rule.onNodeWithTag(VibeBouncerTags.SUBMIT_BUTTON).getUnclippedBoundsInRoot()
+        val back = rule.onNodeWithContentDescription("Back").getUnclippedBoundsInRoot()
+        val eight = rule.onNodeWithText("8").getUnclippedBoundsInRoot()
+
+        assertTrue("Backspace left of 0", backspace.right <= zero.left)
+        assertTrue("Enter right of 0", enter.left >= zero.right)
+        assertEquals("Backspace, 0 and Enter share one row", zero.top, backspace.top)
+        assertEquals("Backspace, 0 and Enter share one row", zero.top, enter.top)
+        assertTrue("0 is under 8", zero.top > eight.bottom)
+        assertTrue("Back button above the keypad", back.bottom < eight.top)
+        rule.onNodeWithContentDescription("Unlock").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Reset").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Swipe right to make an emergency call").assertIsDisplayed()
+    }
+
     @Test
     fun pinBouncerUnlockIdleUntilFourDigitsZeroizesCredentialAndEmergencySwipeWorks() {
         val backend = FakeLockCredentialBackend(expectedPin = "2580")
@@ -127,8 +169,8 @@ class VibeBouncerRoboTest {
 
         val rule = screenshotRule.composeRule
 
-        // Idle until 4 digits are entered: Unlock pill absent, 0 digits entered.
-        rule.onNodeWithTag(VibeBouncerTags.SUBMIT_BUTTON).assertDoesNotExist()
+        // Idle until 4 digits are entered: the Enter key (right of 0) is dimmed, 0 digits entered.
+        rule.onNodeWithTag(VibeBouncerTags.SUBMIT_BUTTON).assertIsNotEnabled()
         rule.onNodeWithContentDescription("0 digits entered").assertIsDisplayed()
 
         rule.onNodeWithText("2").performClick()
@@ -139,9 +181,9 @@ class VibeBouncerRoboTest {
         // Each key press is reported before the key consumes it, so falsing skips it
         // (AOSP PinBouncerViewModel.onDigitButtonDown -> BouncerInteractor.onDown).
         assertEquals(3, controller.pointerDowns)
-        rule.onNodeWithTag(VibeBouncerTags.SUBMIT_BUTTON).assertDoesNotExist()
+        rule.onNodeWithTag(VibeBouncerTags.SUBMIT_BUTTON).assertIsNotEnabled()
 
-        // Wrong 4th digit -> shows Unlock pill, fails, clears buffer, zeroizes LockscreenCredential.
+        // Wrong 4th digit -> Enter goes live, fails, clears buffer, zeroizes LockscreenCredential.
         rule.onNodeWithText("9").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(VibeBouncerTags.SUBMIT_BUTTON).assertIsDisplayed().performClick()
@@ -263,7 +305,7 @@ class VibeBouncerRoboTest {
 
         val rule = screenshotRule.composeRule
         rule.onNodeWithText("Too many tries. Try again in 29 seconds.").assertIsDisplayed()
-        rule.onNodeWithTag(VibeBouncerTags.SUBMIT_BUTTON).assertDoesNotExist()
+        rule.onNodeWithTag(VibeBouncerTags.SUBMIT_BUTTON).assertIsNotEnabled()
 
         listOf("2", "5", "8", "0").forEach { rule.onNodeWithText(it).performClick() }
         rule.waitForIdle()

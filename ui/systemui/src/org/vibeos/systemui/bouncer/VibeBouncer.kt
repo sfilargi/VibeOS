@@ -5,26 +5,16 @@
 package org.vibeos.systemui.bouncer
 
 import android.content.Context
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,8 +27,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -50,28 +38,20 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vibeos.ui.components.PinMessage
 import com.vibeos.ui.components.SwipeDirection
 import com.vibeos.ui.components.SwipeTrack
 import com.vibeos.ui.components.VibeScreen
-import com.vibeos.ui.components.VibeText
 import com.vibeos.ui.components.rememberSwipeKnobState
-import com.vibeos.ui.components.vibeOutline
 import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
-import com.vibeos.ui.theme.vibeTextStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.vibeos.systemui.statusbar.VibeStatusLine
@@ -91,9 +71,6 @@ object VibeBouncerTags {
     const val DISABLE_ESIM_BUTTON = "vibe_bouncer_disable_esim"
     const val SIM_CONTEXT_LABEL = "vibe_bouncer_sim_context"
 }
-
-/** Digit on a v5 PIN / SIM key: 28 sp, Light (300), line-height 1 (`Pin.dc.html:33`). */
-internal val VibePinKeyDigitStyle = vibeTextStyle(28.sp, FontWeight.Light, 1.em)
 
 /**
  * Production VibeOS v5 bouncer root (`Overlays.Bouncer` replacement in SystemUI Flexiglass).
@@ -295,38 +272,6 @@ fun VibeBouncerFrame(
 }
 
 /**
- * Centred `14 dp` cream PIN dots (`20 dp` apart), matching `Pin.dc.html:25-29`.
- * Digits themselves are never rendered or exposed via accessibility text.
- */
-@Composable
-internal fun VibePinDots(
-    count: Int,
-    modifier: Modifier = Modifier,
-) {
-    val spoken = if (count == 1) "1 digit entered" else "$count digits entered"
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(14.dp)
-            .semantics {
-                testTag = VibeBouncerTags.PIN_DOTS
-                contentDescription = spoken
-                liveRegion = LiveRegionMode.Polite
-            },
-        horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        repeat(count) {
-            Box(
-                Modifier
-                    .size(14.dp)
-                    .background(VibeTheme.colors.content, CircleShape),
-            )
-        }
-    }
-}
-
-/**
  * Single centred `15 sp` status/error readout: orange accent (`VibeTheme.colors.accent`) for
  * errors, lockout countdown, and wipe warnings; muted cream (`VibeAlpha.Muted`) for StrongAuth
  * boot/lockdown prompts.
@@ -336,58 +281,10 @@ internal fun VibeBouncerMessage(
     message: BouncerDisplayMessage?,
     modifier: Modifier = Modifier,
 ) {
-    val text = message?.text.orEmpty()
-    if (text.isEmpty()) return
-    val isAlert = message?.tone == BouncerMessageTone.Alert
-    VibeText(
-        text = text,
-        style = VibeTheme.type.bodySmall,
-        color = if (isAlert) VibeTheme.colors.accent else VibeTheme.colors.content,
-        alpha = if (isAlert) 1f else VibeAlpha.Muted,
-        textAlign = TextAlign.Center,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = VibeTheme.dimens.pageMargin)
-            .semantics {
-                testTag = VibeBouncerTags.MESSAGE
-                liveRegion = LiveRegionMode.Polite
-            },
-    )
-}
-
-/**
- * `72 dp` outlined round key matching `Pin.dc.html:33`. While pressed it takes the quiet
- * cream tint (`VibeAlpha.Tint`). Disabled keys dim cleanly during hardware lockout.
- */
-@Composable
-internal fun VibePinKeyButton(
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    Box(
-        modifier = Modifier
-            .size(72.dp)
-            .alpha(if (enabled) 1f else VibeAlpha.Muted)
-            .clip(CircleShape)
-            .then(
-                if (pressed && enabled) Modifier.background(VibeTheme.colors.content.copy(alpha = VibeAlpha.Tint))
-                else Modifier,
-            )
-            .vibeOutline(CircleShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = LocalIndication.current,
-                enabled = enabled,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-        content = content,
+    PinMessage(
+        text = message?.text.orEmpty(),
+        isAlert = message?.tone == BouncerMessageTone.Alert,
+        modifier = modifier.semantics { testTag = VibeBouncerTags.MESSAGE },
     )
 }
 

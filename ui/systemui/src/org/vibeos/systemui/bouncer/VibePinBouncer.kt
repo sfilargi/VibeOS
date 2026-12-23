@@ -5,15 +5,7 @@
 package org.vibeos.systemui.bouncer
 
 import android.view.KeyEvent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -22,44 +14,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTag
-import androidx.compose.ui.unit.dp
-import com.vibeos.ui.components.CircleIconButton
-import com.vibeos.ui.components.PillButton
-import com.vibeos.ui.components.VibeIcon
-import com.vibeos.ui.components.VibeText
-import com.vibeos.ui.icons.VibeIcons
-import com.vibeos.ui.theme.VibeTheme
-import com.vibeos.ui.theme.vibeTopExtraInsets
+import com.vibeos.ui.components.PinEntryLayout
 import kotlinx.coroutines.launch
 import org.vibeos.design.Haptics
 import org.vibeos.systemui.statusbar.VibeStatusLineInputs
-
-/** One key of the v5 PIN pad (`Pin.dc.html:30-39`). */
-private sealed interface VibePinKey {
-    data class Digit(val digit: String) : VibePinKey
-    data object Reset : VibePinKey
-    data object Delete : VibePinKey
-}
-
-/** 1–9, then Reset, 0, Delete: four rows of three. */
-private val VibePinKeys: List<VibePinKey> =
-    (1..9).map { VibePinKey.Digit(it.toString()) } +
-        listOf(VibePinKey.Reset, VibePinKey.Digit("0"), VibePinKey.Delete)
 
 /**
  * Production VibeOS v5 PIN bouncer matching mockup `Pin` (`Pin.dc.html`, `PinScreen.kt`):
  *  - Top-left `48 dp` circular back button (`top = 40.dp, start = 24.dp`, `22 dp` ArrowLeft)
  *  - Centred `14 dp` cream PIN dots (`20 dp` apart, `top = 250.dp`, digits never exposed)
- *  - Error/lockout/wipe/StrongAuth readout above dots (`top = 196.dp`) and filled `Unlock`
- *    confirmation pill (`top = 276.dp`, shown only once `>= minPinLength` digits entered)
+ *  - Error/lockout/wipe/StrongAuth readout above dots (`top = 196.dp`)
  *  - `280 dp` wide keypad centred at `top = 328.dp` (`72 dp` circular outlined keys, `32 dp`
- *    column gap, `20 dp` row gap; `RotateCcw` reset, `0`, `Backspace` delete)
+ *    column gap, `20 dp` row gap); bottom row Backspace · 0 · Enter, Enter live once
+ *    `>= minPinLength` digits are in (shared [PinEntryLayout], owner 2026-12-22)
  *  - Full-width `"Swipe right to make an emergency call"` `SwipeTrack` (`bottom = 48.dp`)
  *    wired to `BouncerActionButtonInteractor` (real emergency dialer / return to call)
  *  - Hardware keyboard input, lockout enforcement, and 20-second idle auto-clear
@@ -255,13 +225,6 @@ fun VibePinBouncer(
                     }
                 }
             },
-            onReset = {
-                idleTracker.recordInteraction()
-                bridge.onUserInteraction()
-                if (isInputEnabled && digits.isNotEmpty()) {
-                    clearBuffer()
-                }
-            },
             onErase = {
                 idleTracker.recordInteraction()
                 bridge.onUserInteraction()
@@ -288,7 +251,9 @@ fun VibePinBouncer(
 }
 
 /**
- * Pure v5 body of the PIN bouncer (mockup `Pin.dc.html`), composable inside [VibeBouncerFrame].
+ * Pure v5 body of the PIN bouncer, composable inside [VibeBouncerFrame]: the shared VibeOS PIN
+ * screen ([PinEntryLayout]: back top left, dots, keypad with Backspace · 0 · Enter) plus the
+ * full-width emergency swipe track at the bottom (owner 2026-12-22: keep the track).
  */
 @Composable
 fun BoxScope.VibePinBouncerContent(
@@ -300,101 +265,29 @@ fun BoxScope.VibePinBouncerContent(
     actionButton: BouncerActionButtonState = BouncerActionButtonState.EmergencyCall,
     onBack: () -> Unit,
     onDigit: (String) -> Unit,
-    onReset: () -> Unit = {},
     onErase: () -> Unit,
     onEmergencyCall: () -> Unit,
     onReturnToCall: () -> Unit,
     onSubmit: () -> Unit,
 ) {
-    val d = VibeTheme.dimens
-
-    if (canDismissToLock) {
-        CircleIconButton(
-            icon = VibeIcons.ArrowLeft,
-            contentDescription = "Back",
-            onClick = onBack,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .windowInsetsPadding(vibeTopExtraInsets())
-                .padding(top = d.headerTop, start = d.pageMargin),
-            iconSize = 22.dp,
-        )
-    }
-
-    if (displayMessage != null) {
-        VibeBouncerMessage(
-            message = displayMessage,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(top = 196.dp),
-        )
-    }
-
-    // Entered digits: 14 dp dots, 20 dp apart, centred at top 250 dp (`Pin.dc.html:25`).
-    VibePinDots(
-        count = enteredDigitsCount,
-        modifier = Modifier
-            .align(Alignment.TopStart)
-            .padding(top = 250.dp),
+    PinEntryLayout(
+        digitCount = enteredDigitsCount,
+        enabled = isInputEnabled,
+        canEnter = canSubmit,
+        onDigit = { onDigit(it.toString()) },
+        onBackspace = onErase,
+        onEnter = onSubmit,
+        onBack = if (canDismissToLock) onBack else null,
+        enterLabel = "Unlock",
+        enterTestTag = VibeBouncerTags.SUBMIT_BUTTON,
+        dotsTestTag = VibeBouncerTags.PIN_DOTS,
+        message = if (displayMessage != null) {
+            { m -> VibeBouncerMessage(message = displayMessage, modifier = m) }
+        } else {
+            null
+        },
     )
 
-    if (canSubmit) {
-        PillButton(
-            text = "Unlock",
-            onClick = onSubmit,
-            filled = true,
-            height = 40.dp,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 276.dp)
-                .semantics { testTag = VibeBouncerTags.SUBMIT_BUTTON },
-        )
-    }
-
-    // Keypad: 280 dp wide at top 328 dp, centred; 3 columns 32 dp apart, rows 20 dp apart.
-    Column(
-        modifier = Modifier
-            .align(Alignment.TopCenter)
-            .padding(top = 328.dp)
-            .width(280.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        VibePinKeys.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                row.forEach { key ->
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        when (key) {
-                            is VibePinKey.Digit -> VibePinKeyButton(
-                                label = key.digit,
-                                enabled = isInputEnabled,
-                                onClick = { onDigit(key.digit) },
-                            ) {
-                                VibeText(key.digit, VibePinKeyDigitStyle)
-                            }
-
-                            VibePinKey.Reset -> VibePinKeyButton(
-                                label = "Reset",
-                                enabled = isInputEnabled,
-                                onClick = onReset,
-                            ) {
-                                VibeIcon(VibeIcons.RotateCcw, 24.dp)
-                            }
-
-                            VibePinKey.Delete -> VibePinKeyButton(
-                                label = "Delete",
-                                enabled = isInputEnabled,
-                                onClick = onErase,
-                            ) {
-                                VibeIcon(VibeIcons.Backspace, 24.dp)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Emergency call: full-width groove (left 24, right 24), 48 above the bottom (`Pin.dc.html:40`).
     VibeBouncerEmergencyTrack(
         actionButton = actionButton,
         onEmergencyCall = onEmergencyCall,

@@ -4,6 +4,7 @@
  */
 package org.vibeos.settings
 
+import android.view.View
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -27,6 +28,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -43,6 +45,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -65,6 +68,8 @@ import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.ListRow
 import com.vibeos.ui.components.ListScreen
 import com.vibeos.ui.components.PillButton
+import com.vibeos.ui.components.PinEntryLayout
+import com.vibeos.ui.components.PinMessage
 import com.vibeos.ui.components.ScreenHeader
 import com.vibeos.ui.components.SectionLabel
 import com.vibeos.ui.components.VibeIcon
@@ -80,9 +85,9 @@ import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
 import com.vibeos.ui.theme.vibeTextStyle
 import com.vibeos.ui.theme.vibeTopExtraInsets
-import kotlinx.coroutines.delay
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /**
  * Native VibeOS v5 Screen lock and Fingerprint Settings screens (`v36-native-security`):
@@ -129,6 +134,18 @@ private fun SecretUnderlineField(
     enabled: Boolean,
     onSubmit: () -> Unit,
 ) {
+    // Keep the screen-lock PIN/password out of autofill, so a password manager doesn't offer to
+    // save it. Same as AOSP: SystemUI PasswordBouncer.kt (importantForAutofill =
+    // NO_EXCLUDE_DESCENDANTS on its view, restored on dispose) and Settings
+    // choose_lock_password.xml / confirm_lock_password_normal.xml (android:importantForAutofill=
+    // "noExcludeDescendants"). Owner 2026-12-22: setting or entering the PIN popped up a
+    // "save password" offer.
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val previousImportantForAutofill = view.importantForAutofill
+        view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        onDispose { view.importantForAutofill = previousImportantForAutofill }
+    }
     val outline = VibeTheme.dimens.outline
     val colors = VibeTheme.colors
     BasicTextField(
@@ -454,6 +471,47 @@ fun SetConfirmCredentialScreen(
     val isPin = state.currentKind == SecuritySettingsLogic.ScreenLockKind.PIN
     val inputEnabled = !state.verifying && !isLockedOut
 
+    if (isPin) {
+        // The shared VibeOS PIN screen, same as the lock screen (owner 2026-12-22: "all screens
+        // should reuse that screen"). No text field, so nothing is offered to autofill.
+        val canEnter = inputEnabled && secretText.isNotEmpty()
+        val alert = when {
+            isLockedOut -> SecuritySettingsLogic.formatLockoutCountdown(remainingLockoutMs)
+            !state.errorMessage.isNullOrBlank() -> state.errorMessage
+            else -> null
+        }
+        VibeScreen {
+            PinEntryLayout(
+                digitCount = secretText.length,
+                enabled = inputEnabled,
+                canEnter = canEnter,
+                onDigit = { digit ->
+                    if (secretText.length < SecuritySettingsLogic.MAX_PASSWORD_LENGTH) {
+                        secretText += digit
+                    }
+                },
+                onBackspace = { secretText = secretText.dropLast(1) },
+                onEnter = {
+                    if (canEnter) {
+                        val chars = secretText.toCharArray()
+                        secretText = ""
+                        onSubmitPinOrPassword(chars)
+                    }
+                },
+                onBack = {
+                    secretText = ""
+                    onCancel()
+                },
+                title = state.title,
+                enterLabel = if (state.verifying) "Checking" else "Next",
+                message = { m ->
+                    PinMessage(text = alert ?: state.subtitle, isAlert = alert != null, modifier = m)
+                },
+            )
+        }
+        return
+    }
+
     VibeScreen {
         Column(
             modifier = Modifier
@@ -758,6 +816,74 @@ fun SetChoosePinPasswordScreen(
         } else {
             onSubmitConfirm(chars)
         }
+    }
+
+    fun updateInput(next: String) {
+        inputText = next
+        if (state.stage == ChooseSecretStage.ENTER) {
+            val copy = next.toCharArray()
+            onInputChanged(copy)
+            copy.fill('\u0000')
+        }
+    }
+
+    if (!state.isAlphaMode) {
+        // The shared VibeOS PIN screen, same as the lock screen (owner 2026-12-22: "all screens
+        // should reuse that screen"). No text field, so nothing is offered to autofill.
+        val alert = when {
+            state.stage == ChooseSecretStage.CONFIRM_MISMATCH -> "PINs don’t match"
+            !state.errorMessage.isNullOrBlank() -> state.errorMessage
+            state.stage == ChooseSecretStage.ENTER && inputText.isNotEmpty() &&
+                state.validationMessages.isNotEmpty() -> state.validationMessages.joinToString("\n")
+            else -> null
+        }
+        val prompt = when {
+            state.stage != ChooseSecretStage.ENTER -> "Enter the same PIN again"
+            state.forFingerprintSetup -> "For security, set a screen lock before adding a fingerprint."
+            state.validationMessages.isNotEmpty() -> state.validationMessages.joinToString("\n")
+            else -> "Enter a new PIN"
+        }
+        VibeScreen {
+            PinEntryLayout(
+                digitCount = inputText.length,
+                enabled = !state.saving,
+                canEnter = canSubmit,
+                onDigit = { digit ->
+                    if (inputText.length < SecuritySettingsLogic.MAX_PASSWORD_LENGTH) {
+                        updateInput(inputText + digit)
+                    }
+                },
+                onBackspace = { if (inputText.isNotEmpty()) updateInput(inputText.dropLast(1)) },
+                onEnter = { triggerSubmit() },
+                onBack = {
+                    inputText = ""
+                    onCancel()
+                },
+                title = title,
+                enterLabel = submitLabel,
+                message = { m -> PinMessage(text = alert ?: prompt, isAlert = alert != null, modifier = m) },
+            )
+            if (state.stage == ChooseSecretStage.ENTER && state.showAutoPinConfirmOption) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(
+                            start = VibeTheme.dimens.pageMargin,
+                            end = VibeTheme.dimens.pageMargin,
+                            bottom = VibeTheme.dimens.floatingBottom,
+                        ),
+                ) {
+                    SettingsSwitchRow(
+                        title = "Auto-confirm unlock",
+                        subtitle = "Unlock without tapping Enter",
+                        checked = state.autoPinConfirmChecked,
+                        onCheckedChange = onToggleAutoPinConfirm,
+                    )
+                }
+            }
+        }
+        return
     }
 
     VibeScreen {

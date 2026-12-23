@@ -5,15 +5,7 @@
 package org.vibeos.systemui.bouncer
 
 import android.view.KeyEvent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,7 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.platform.LocalView
@@ -31,27 +22,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.vibeos.ui.components.CircleIconButton
 import com.vibeos.ui.components.PillButton
-import com.vibeos.ui.components.VibeIcon
+import com.vibeos.ui.components.PinEntryLayout
 import com.vibeos.ui.components.VibeText
-import com.vibeos.ui.icons.VibeIcons
 import com.vibeos.ui.theme.VibeAlpha
 import com.vibeos.ui.theme.VibeTheme
-import com.vibeos.ui.theme.vibeTopExtraInsets
 import kotlinx.coroutines.launch
 import org.vibeos.design.Haptics
 import org.vibeos.systemui.statusbar.VibeStatusLineInputs
-
-private sealed interface SimPinKey {
-    data class Digit(val digit: String) : SimPinKey
-    data object Reset : SimPinKey
-    data object Delete : SimPinKey
-}
-
-private val SimPinKeys: List<SimPinKey> =
-    (1..9).map { SimPinKey.Digit(it.toString()) } +
-        listOf(SimPinKey.Reset, SimPinKey.Digit("0"), SimPinKey.Delete)
 
 /**
  * Production VibeOS v5 SIM PIN and 3-step SIM PUK bouncer wired to `SimBouncerInteractor`:
@@ -150,13 +128,6 @@ fun VibeSimBouncer(
         bridge.onUserInteraction()
         if (!isInputEnabled || digits.isEmpty()) return
         digits.removeAt(digits.lastIndex)
-    }
-
-    fun resetAll() {
-        idleTracker.recordInteraction()
-        bridge.onUserInteraction()
-        if (!isInputEnabled || digits.isEmpty()) return
-        clearDigits()
     }
 
     fun submit() {
@@ -281,11 +252,6 @@ fun VibeSimBouncer(
                     appendDigit(digit)
                 }
             },
-            onReset = {
-                if (!simFlow.isVerifying) {
-                    resetAll()
-                }
-            },
             onErase = {
                 if (!simFlow.isVerifying) {
                     eraseLast()
@@ -312,7 +278,11 @@ fun VibeSimBouncer(
     }
 }
 
-/** Pure VibeOS v5 body of the SIM PIN / PUK bouncer for production and host RNG tests. */
+/**
+ * Pure VibeOS v5 body of the SIM PIN / PUK bouncer for production and host RNG tests: the shared
+ * VibeOS PIN screen ([PinEntryLayout], owner 2026-12-22 "all screens should reuse that screen")
+ * with the stage title, SIM card line, optional "Disable eSIM", and the emergency swipe track.
+ */
 @Composable
 fun BoxScope.VibeSimBouncerContent(
     simFlow: SimFlowState,
@@ -323,137 +293,59 @@ fun BoxScope.VibeSimBouncerContent(
     actionButton: BouncerActionButtonState = BouncerActionButtonState.EmergencyCall,
     onBack: () -> Unit,
     onDigit: (String) -> Unit,
-    onReset: () -> Unit = {},
     onErase: () -> Unit,
     onDisableEsim: () -> Unit = {},
     onEmergencyCall: () -> Unit,
     onReturnToCall: () -> Unit,
     onSubmit: () -> Unit,
 ) {
-    val d = VibeTheme.dimens
     val isInputEnabled = !simFlow.isVerifying
-    val (footerLabel, _) = VibeBouncerLogic.simFooterActionLabel(simFlow.stage)
+    val (enterLabel, _) = VibeBouncerLogic.simFooterActionLabel(simFlow.stage)
     val contextLabel = VibeBouncerLogic.simContextLabel(simFlow)
 
-    Row(
-        modifier = Modifier
-            .align(Alignment.TopStart)
-            .fillMaxWidth()
-            .windowInsetsPadding(vibeTopExtraInsets())
-            .padding(top = d.headerTop, start = d.pageMargin, end = d.pageMargin),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (canDismissToLock) {
-            CircleIconButton(
-                icon = VibeIcons.ArrowLeft,
-                contentDescription = "Back",
-                onClick = onBack,
-                iconSize = 22.dp,
-            )
-        }
-        VibeText(
-            text = VibeBouncerLogic.simHeaderTitle(simFlow.stage),
-            style = VibeTheme.type.titleMedium,
-            maxLines = 1,
-        )
-    }
-
-    if (contextLabel != null) {
-        VibeText(
-            text = contextLabel,
-            style = VibeTheme.type.supporting,
-            alpha = VibeAlpha.Muted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                .padding(top = 128.dp, start = d.pageMargin, end = d.pageMargin)
-                .semantics { testTag = VibeBouncerTags.SIM_CONTEXT_LABEL },
-        )
-    }
-
-    VibeBouncerMessage(
-        message = displayMessage,
-        modifier = Modifier
-            .align(Alignment.TopStart)
-            .padding(top = 186.dp),
-    )
-
-    VibePinDots(
-        count = enteredDigitsCount,
-        modifier = Modifier
-            .align(Alignment.TopStart)
-            .padding(top = 240.dp),
-    )
-
-    Row(
-        modifier = Modifier
-            .align(Alignment.TopCenter)
-            .padding(top = 272.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (simFlow.isLockedEsim) {
-            PillButton(
-                text = "Disable eSIM",
-                onClick = if (isInputEnabled) onDisableEsim else null,
-                height = 40.dp,
-                modifier = Modifier.semantics { testTag = VibeBouncerTags.DISABLE_ESIM_BUTTON },
-            )
-        }
-        if (canSubmit) {
-            PillButton(
-                text = footerLabel,
-                onClick = onSubmit,
-                filled = true,
-                height = 40.dp,
-                modifier = Modifier.semantics { testTag = VibeBouncerTags.SUBMIT_BUTTON },
-            )
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .align(Alignment.TopCenter)
-            .padding(top = 328.dp)
-            .width(280.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        SimPinKeys.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                row.forEach { key ->
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        when (key) {
-                            is SimPinKey.Digit -> VibePinKeyButton(
-                                label = key.digit,
-                                enabled = isInputEnabled,
-                                onClick = { onDigit(key.digit) },
-                            ) {
-                                VibeText(key.digit, VibePinKeyDigitStyle)
-                            }
-
-                            SimPinKey.Reset -> VibePinKeyButton(
-                                label = "Reset",
-                                enabled = isInputEnabled,
-                                onClick = onReset,
-                            ) {
-                                VibeIcon(VibeIcons.RotateCcw, 24.dp)
-                            }
-
-                            SimPinKey.Delete -> VibePinKeyButton(
-                                label = "Delete",
-                                enabled = isInputEnabled,
-                                onClick = onErase,
-                            ) {
-                                VibeIcon(VibeIcons.Backspace, 24.dp)
-                            }
-                        }
-                    }
-                }
+    PinEntryLayout(
+        digitCount = enteredDigitsCount,
+        enabled = isInputEnabled,
+        canEnter = canSubmit,
+        onDigit = { onDigit(it.toString()) },
+        onBackspace = onErase,
+        onEnter = onSubmit,
+        onBack = if (canDismissToLock) onBack else null,
+        title = VibeBouncerLogic.simHeaderTitle(simFlow.stage),
+        enterLabel = enterLabel,
+        enterTestTag = VibeBouncerTags.SUBMIT_BUTTON,
+        dotsTestTag = VibeBouncerTags.PIN_DOTS,
+        context = if (contextLabel != null) {
+            { m ->
+                VibeText(
+                    text = contextLabel,
+                    style = VibeTheme.type.supporting,
+                    alpha = VibeAlpha.Muted,
+                    textAlign = TextAlign.Center,
+                    modifier = m.semantics { testTag = VibeBouncerTags.SIM_CONTEXT_LABEL },
+                )
             }
-        }
-    }
+        } else {
+            null
+        },
+        message = if (displayMessage != null) {
+            { m -> VibeBouncerMessage(message = displayMessage, modifier = m) }
+        } else {
+            null
+        },
+        action = if (simFlow.isLockedEsim) {
+            { m ->
+                PillButton(
+                    text = "Disable eSIM",
+                    onClick = if (isInputEnabled) onDisableEsim else null,
+                    height = 40.dp,
+                    modifier = m.semantics { testTag = VibeBouncerTags.DISABLE_ESIM_BUTTON },
+                )
+            }
+        } else {
+            null
+        },
+    )
 
     VibeBouncerEmergencyTrack(
         actionButton = actionButton,

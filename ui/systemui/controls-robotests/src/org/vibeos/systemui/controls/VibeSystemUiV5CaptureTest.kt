@@ -172,7 +172,6 @@ class VibeSystemUiV5CaptureTest {
                         actionButton = BouncerActionButtonState.EmergencyCall,
                         onBack = {},
                         onDigit = {},
-                        onReset = {},
                         onErase = {},
                         onEmergencyCall = {},
                         onReturnToCall = {},

@@ -16,7 +16,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -433,15 +432,16 @@ class NativeSecuritySettingsRoboTest {
         }
 
         val rule = screenshotRule.composeRule
-        rule.onNodeWithContentDescription("Current PIN").performTextInput("0000")
-        rule.onNodeWithText("Next").performClick()
+        // The shared PIN pad (no text field): tap the keys, then Enter ("Next").
+        rule.tapPin("0000")
+        rule.onNodeWithContentDescription("Next").performClick()
         rule.waitForIdle()
 
         assertFalse(repo.hasVerifiedSession())
         assertEquals(1, bridge.failedAttempts)
         assertEquals("2580", bridge.storedSecret)
         rule.onNodeWithText("Try again in 30 seconds").assertIsDisplayed()
-        rule.onNodeWithText("Next").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Next").assertIsNotEnabled()
     }
 
     @Test
@@ -507,30 +507,31 @@ class NativeSecuritySettingsRoboTest {
 
         val rule = screenshotRule.composeRule
         // 1. Sequential PIN "1234" rejected under PASSWORD_COMPLEXITY_MEDIUM
-        rule.onNodeWithContentDescription("Set a PIN").performTextInput("1234")
+        rule.tapPin("1234")
         rule.waitForIdle()
-        rule.onNodeWithText("Ascending, descending, or repeated sequence of digits isn’t allowed")
+        rule.onNodeWithText("Ascending, descending, or repeated sequence of digits isn’t allowed", substring = true)
             .assertIsDisplayed()
-        rule.onNodeWithText("Next").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Next").assertIsNotEnabled()
 
-        // 2. Clear and enter valid PIN "3691" -> advance to Confirm
-        rule.onNodeWithText("Clear").performClick()
+        // 2. Backspace it all and enter valid PIN "3691" -> advance to Confirm
+        repeat(4) { rule.onNodeWithContentDescription("Backspace").performClick() }
         rule.waitForIdle()
-        rule.onNodeWithContentDescription("Set a PIN").performTextInput("3691")
+        rule.tapPin("3691")
         rule.waitForIdle()
-        rule.onNodeWithText("Next").assertIsEnabled().performClick()
+        rule.onNodeWithContentDescription("Next").assertIsEnabled().performClick()
         rule.waitForIdle()
 
         // 3. Mismatch on confirm ("9999") shows "PINs don’t match" and leaves old PIN untouched
-        rule.onNodeWithContentDescription("Re-enter your PIN").performTextInput("9999")
-        rule.onNodeWithText("Confirm").performClick()
+        rule.onNodeWithText("Re-enter your PIN").assertIsDisplayed()
+        rule.tapPin("9999")
+        rule.onNodeWithContentDescription("Confirm").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("PINs don’t match").assertIsDisplayed()
         assertEquals("2580", bridge.storedSecret)
         assertEquals(0, bridge.setLockCallCount)
 
-        // 4. Cancel leaves old credential untouched
-        rule.onNodeWithText("Cancel").performClick()
+        // 4. Back (top left) leaves old credential untouched
+        rule.onNodeWithContentDescription("Back").performClick()
         rule.waitForIdle()
         assertTrue(canceled)
         assertEquals("2580", bridge.storedSecret)
@@ -1004,5 +1005,10 @@ class NativeSecuritySettingsRoboTest {
             assertEquals(Color.BLACK, bmp.getPixel(12, 1400))
             bmp.recycle()
         }
+    }
+
+    /** Taps [pin] on the shared VibeOS PIN pad (`PinPad.kt`), one key per digit. */
+    private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.tapPin(pin: String) {
+        pin.forEach { onNodeWithText(it.toString()).performClick() }
     }
 }
