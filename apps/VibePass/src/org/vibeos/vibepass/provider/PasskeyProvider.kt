@@ -18,6 +18,7 @@ import org.vibeos.vibepass.ui.PasskeyRequestActivity
 import org.vibeos.vibepass.util.B64
 import org.vibeos.vibepass.vault.Vault
 import org.vibeos.vibepass.vault.VaultSession
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -39,8 +40,13 @@ object PasskeyProvider {
             Log.w(TAG, "bad create request", e)
             return null
         }
-        return CreateEntry.Builder(context.getString(R.string.app_name), pendingIntent(context, PasskeyRequestActivity.ACTION_CREATE) {})
+        // Named after the vault it saves to, as Bitwarden (the account) and KeePassDX (the database name) do.
+        // Last used "now", as Bitwarden's CredentialProviderProcessorImpl does, so the system sheet preselects the
+        // vault rather than the security key (CredentialManager DataConverter.toActiveEntry: the default provider's
+        // most recently used create entry).
+        return CreateEntry.Builder(context.getString(R.string.entry_vault), pendingIntent(context, PasskeyRequestActivity.ACTION_CREATE) {})
             .setDescription(context.getString(R.string.entry_save_passkey, user))
+            .setLastUsedTime(Instant.now())
             .build()
     }
 

@@ -4,6 +4,8 @@
     <string name="app_name">VibePass</string>
     <string name="provider_subtitle">Passwords, codes and security keys</string>
     <string name="entry_title">Security key (NFC)</string>
+    <!-- The vault in the "Save to" list of the system sheet (shown under "VibePass"). -->
+    <string name="entry_vault">Vault</string>
     <string name="entry_get_description">Sign in with a security key</string>
     <string name="entry_create_description">Save the passkey on a security key</string>
 

@@ -46,7 +46,7 @@ class VibePassCredentialService : CredentialProviderService() {
     ) {
         if (request is BeginCreatePasswordCredentialRequest) {
             val entry = CreateEntry.Builder(
-                getString(R.string.app_name),
+                getString(R.string.entry_vault),
                 PasswordProvider.pendingIntent(this, PasswordRequestActivity.ACTION_CREATE),
             ).setDescription(getString(R.string.entry_save_password)).build()
             callback.onResult(BeginCreateCredentialResponse.Builder().addCreateEntry(entry).build())
