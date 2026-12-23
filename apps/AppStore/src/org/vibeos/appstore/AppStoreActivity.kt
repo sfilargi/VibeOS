@@ -179,7 +179,9 @@ fun AppStoreRoot(
             }
 
             is AppStoreRoute.AppDetail -> {
-                val detail = repository.buildDetailState(r.packageName)
+                // Built from the collected uiState (not the repository's current value), so
+                // this branch recomposes when a reach toggle or install progress changes it.
+                val detail = repository.buildDetailState(r.packageName, uiState)
                 if (detail == null) {
                     LaunchedEffect(r.packageName) { navigateBack() }
                 } else {

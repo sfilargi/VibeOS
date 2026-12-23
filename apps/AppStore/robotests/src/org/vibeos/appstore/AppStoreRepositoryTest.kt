@@ -8,13 +8,21 @@ import android.content.Intent
 import android.content.pm.Signature
 import android.content.pm.SigningInfo
 import android.net.Uri
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -31,6 +39,9 @@ import java.nio.file.Files
  */
 @RunWith(RobolectricTestRunner::class)
 class AppStoreRepositoryTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
 
     private lateinit var cacheDir: File
     private lateinit var db: AppStoreDatabaseHelper
@@ -397,6 +408,39 @@ class AppStoreRepositoryTest {
         assertTrue(ReachKind.Internet in unknownMap)
         assertEquals(null, unknownMap[ReachKind.Internet])
         assertEquals("Unknown.", AppStoreFormatting.formatDefaultReachStateLine(ReachKind.Internet, null))
+    }
+
+    /**
+     * Owner 2026-12-22 on macan: "toggles not working". The toggle applied, but the installed
+     * app's page kept showing the old value because it never recomposed.
+     */
+    @Test
+    fun installedAppPageRedrawsWhenAReachSwitchIsTapped() {
+        fakePkg.installed["org.example.bank"] = InstalledSystemPackage(
+            packageName = "org.example.bank",
+            label = "Bank",
+            versionName = "6.2",
+            versionCode = 62L,
+            apkSizeBytes = 50_000_000L,
+            dataSizeBytes = 12_000_000L,
+            signerSha256 = BANK_SIGNER,
+            requestedPermissions = listOf("android.permission.INTERNET"),
+        )
+        fakeReach.states["org.example.bank"] = linkedMapOf(ReachKind.Internet to false)
+        repo.loadInitialState()
+
+        composeRule.setContent {
+            VibeTheme {
+                AppStoreRoot(repository = repo, onFinish = {}, autoRefreshOnOpen = false)
+            }
+        }
+        composeRule.onNodeWithText("Bank").performClick()
+        composeRule.onNodeWithContentDescription("Internet").assertIsOff()
+
+        composeRule.onNodeWithContentDescription("Internet").performClick()
+        composeRule.waitUntil(5_000) { fakeReach.states["org.example.bank"]?.get(ReachKind.Internet) == true }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Internet").assertIsOn()
     }
 
     @Test

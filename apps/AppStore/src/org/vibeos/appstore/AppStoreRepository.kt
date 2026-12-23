@@ -282,9 +282,13 @@ class AppStoreRepository(
     fun getCatalogPackage(packageName: String): FDroidPackage? =
         buildMergedCatalog()[packageName]?.pkg
 
-    /** Builds the detail screen state for either a store package or an installed app. */
-    fun buildDetailState(packageName: String): AppDetailState? {
-        val cur = _state.value
+    /**
+     * Builds the detail screen state for either a store package or an installed app. The
+     * screen passes the [state] it collected, so a reach toggle (which publishes a new state)
+     * redraws the page.
+     */
+    fun buildDetailState(packageName: String, state: AppStoreUiState = _state.value): AppDetailState? {
+        val cur = state
         val installed = cur.installedApps.firstOrNull { it.packageName == packageName }
         val progress = cur.activeProgress[packageName]
         val error = cur.errorByPackage[packageName]
