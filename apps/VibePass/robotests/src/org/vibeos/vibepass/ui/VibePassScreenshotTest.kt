@@ -80,6 +80,14 @@ class VibePassScreenshotTest {
             "vibepass-request-accounts" to request(Fixtures.accounts),
             "vibepass-request-nfc-off" to request(Fixtures.nfcOff),
             "vibepass-request-error" to request(Fixtures.error),
+            "vibepass-import-password" to { VibeTheme { ImportScreen(ImportUi.Password(false), TextFieldState("hunter2"), {}, {}, {}, {}) } },
+            "vibepass-import-password-wrong" to { VibeTheme { ImportScreen(ImportUi.Password(true), TextFieldState(), {}, {}, {}, {}) } },
+            "vibepass-import-review" to { VibeTheme { ImportScreen(Fixtures.importReview, TextFieldState(), {}, {}, {}, {}) } },
+            "vibepass-import-done" to { VibeTheme { ImportScreen(ImportUi.Done(212, 3, 1, null), TextFieldState(), {}, {}, {}, {}) } },
+            "vibepass-import-done-deleted" to { VibeTheme { ImportScreen(ImportUi.Done(212, 0, 0, true), TextFieldState(), {}, {}, {}, {}) } },
+            "vibepass-import-account-restricted" to {
+                VibeTheme { ImportScreen(ImportUi.Problem(ImportProblem.ACCOUNT_RESTRICTED), TextFieldState(), {}, {}, {}, {}) }
+            },
         )
         for ((name, content) in captures) {
             val bmp = screenshotRule.captureV5Screen(name = name) { content() }

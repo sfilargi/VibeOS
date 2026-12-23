@@ -5,6 +5,9 @@
 package org.vibeos.vibepass.ui
 
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -83,6 +86,43 @@ class VaultUiTest {
         assertTrue(deleted.isEmpty())
         compose.onNodeWithContentDescription("Tap again to delete the passkey").performClick()
         assertEquals(listOf("cred2"), deleted)
+    }
+
+    @Test
+    fun import_reviewListsWhatComesAndWhatNot_andImports() {
+        var imported = 0
+        compose.setContent { VibeTheme { ImportScreen(Fixtures.importReview, TextFieldState(), {}, { imported++ }, {}, {}) } }
+        compose.onNodeWithText("212 logins").assertIsDisplayed()
+        compose.onNodeWithText("18 with one-time codes").assertIsDisplayed()
+        compose.onNodeWithText("3 passkeys").assertIsDisplayed()
+        compose.onNodeWithText("4 secure notes").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("1 passkey VibePass can't use").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Import").performClick()
+        assertEquals(1, imported)
+    }
+
+    @Test
+    fun import_passwordIsTypedAndSubmitted() {
+        val pw = TextFieldState()
+        var opened = 0
+        compose.setContent { VibeTheme { ImportScreen(ImportUi.Password(false), pw, { opened++ }, {}, {}, {}) } }
+        compose.onNodeWithContentDescription("File password").performTextInput("a")
+        compose.onNodeWithText("Open").performClick()
+        assertEquals("a", pw.text.toString())
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun import_doneOffersToDeleteTheFileOnce() {
+        var deletes = 0
+        var ui by mutableStateOf<ImportUi>(ImportUi.Done(2, 1, 0, null))
+        compose.setContent { VibeTheme { ImportScreen(ui, TextFieldState(), {}, {}, { deletes++; ui = ImportUi.Done(2, 1, 0, true) }, {}) } }
+        compose.onNodeWithText("2 new logins").assertIsDisplayed()
+        compose.onNodeWithText("1 login updated").assertIsDisplayed()
+        compose.onNodeWithText("Delete the export file").performClick()
+        assertEquals(1, deletes)
+        compose.onNodeWithText("Delete the export file").assertDoesNotExist()
+        compose.onNodeWithText("The export file is deleted.").assertIsDisplayed()
     }
 
     @Test

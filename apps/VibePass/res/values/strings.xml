@@ -163,4 +163,82 @@
     <string name="confirm_body">VibePass hasn\'t filled this login in %1$s before. Continue only if you opened %1$s yourself.</string>
     <string name="confirm_cert">Signing certificate</string>
     <string name="confirm_fill">Fill in %1$s</string>
+
+    <!-- Bitwarden import (ui/ImportScreens.kt). -->
+    <string name="settings_import_section">Import</string>
+    <string name="settings_import">Import from Bitwarden</string>
+    <string name="settings_import_subtitle">A .json or .csv export from Bitwarden</string>
+    <string name="import_title">Import</string>
+    <string name="done">Done</string>
+    <string name="import_working">Reading the export…</string>
+    <string name="import_password_body">This export is password protected. Enter the file password you chose in Bitwarden.</string>
+    <string name="import_password_wrong">That password doesn\'t open this export. Check it and try again.</string>
+    <string name="import_file_password">File password</string>
+    <string name="import_open">Open</string>
+    <string name="import_review_body">Nothing is saved yet. Logins already imported from this export are updated; anything changed in VibePass since the export was made stays as it is.</string>
+    <string name="import_found">In this export</string>
+    <string name="import_skipped">Not imported</string>
+    <string name="import_go">Import</string>
+    <string name="import_result">Imported</string>
+    <string name="import_done_body">The export file holds all these passwords unencrypted or behind one file password. Delete it now unless you need it.</string>
+    <string name="import_delete_file">Delete the export file</string>
+    <string name="import_file_deleted">The export file is deleted.</string>
+    <string name="import_file_not_deleted">The export file couldn\'t be deleted here. Delete it in Files.</string>
+    <string name="import_not_bitwarden">This isn\'t a Bitwarden export. In Bitwarden, use Settings, Vault, Export vault, and choose .json (Encrypted) with a file password, .json, or .csv.</string>
+    <string name="import_account_restricted">This export is locked to your Bitwarden account, so only Bitwarden can open it. Export again and choose "Password protected" instead of "Account restricted".</string>
+    <string name="import_unsupported_kdf">This export\'s password settings are outside what Bitwarden itself accepts, so it isn\'t opened.</string>
+    <string name="import_not_enough_memory">Opening this export needs more memory than VibePass has. Export again as a plain .json, import it, and delete it afterwards.</string>
+    <string name="import_unreadable">This file couldn\'t be read. Export again from Bitwarden and choose the new file.</string>
+    <plurals name="import_logins">
+        <item quantity="one">%d login</item>
+        <item quantity="other">%d logins</item>
+    </plurals>
+    <plurals name="import_codes">
+        <item quantity="one">%d with a one-time code</item>
+        <item quantity="other">%d with one-time codes</item>
+    </plurals>
+    <plurals name="import_passkeys">
+        <item quantity="one">%d passkey</item>
+        <item quantity="other">%d passkeys</item>
+    </plurals>
+    <plurals name="import_skip_notes">
+        <item quantity="one">%d secure note</item>
+        <item quantity="other">%d secure notes</item>
+    </plurals>
+    <plurals name="import_skip_cards">
+        <item quantity="one">%d card</item>
+        <item quantity="other">%d cards</item>
+    </plurals>
+    <plurals name="import_skip_identities">
+        <item quantity="one">%d identity</item>
+        <item quantity="other">%d identities</item>
+    </plurals>
+    <plurals name="import_skip_ssh">
+        <item quantity="one">%d SSH key</item>
+        <item quantity="other">%d SSH keys</item>
+    </plurals>
+    <plurals name="import_skip_other">
+        <item quantity="one">%d other item</item>
+        <item quantity="other">%d other items</item>
+    </plurals>
+    <plurals name="import_skip_trash">
+        <item quantity="one">%d item in the trash</item>
+        <item quantity="other">%d items in the trash</item>
+    </plurals>
+    <plurals name="import_skip_passkeys">
+        <item quantity="one">%d passkey VibePass can\'t use</item>
+        <item quantity="other">%d passkeys VibePass can\'t use</item>
+    </plurals>
+    <plurals name="import_added">
+        <item quantity="one">%d new login</item>
+        <item quantity="other">%d new logins</item>
+    </plurals>
+    <plurals name="import_updated">
+        <item quantity="one">%d login updated</item>
+        <item quantity="other">%d logins updated</item>
+    </plurals>
+    <plurals name="import_unchanged">
+        <item quantity="one">%d login already up to date</item>
+        <item quantity="other">%d logins already up to date</item>
+    </plurals>
 </resources>

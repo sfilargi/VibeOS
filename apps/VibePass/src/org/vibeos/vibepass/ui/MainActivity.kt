@@ -21,6 +21,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +54,8 @@ import org.vibeos.vibepass.vault.VaultKeys
 import org.vibeos.vibepass.vault.VaultSession
 import org.vibeos.vibepass.vault.VaultSettings
 import org.vibeos.vibepass.vault.VaultUnlock
+import org.vibeos.vibepass.importer.BitwardenImport
+import org.vibeos.vibepass.importer.BitwardenCrypto
 import java.security.KeyStore
 
 /**
@@ -68,6 +71,7 @@ class MainActivity : ComponentActivity() {
         data class Edit(val id: String?) : Screen
         data object Settings : Screen
         data object Scan : Screen
+        data object Import : Screen
     }
 
     private val stack = mutableStateListOf<Screen>(Screen.Home)
@@ -93,6 +97,16 @@ class MainActivity : ComponentActivity() {
     }
     private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) handleImage(uri)
+    }
+
+    // Bitwarden import (README "Bitwarden import"): the chosen file, what it is, and what it holds once read.
+    private var importUi by mutableStateOf<ImportUi>(ImportUi.Working)
+    private val importPassword = TextFieldState()
+    private var importUri: Uri? = null
+    private var importProtected: BitwardenImport.Kind.PasswordProtected? = null
+    private var importExport: BitwardenImport.Export? = null
+    private val pickExport = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) readImport(uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -156,6 +170,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onLockOnScreenOff = { settings.lockOnScreenOff = it; refreshSettings() },
                 onNfcSettings = { startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) },
+                onImport = ::chooseImport,
             )
             return
         }
@@ -255,6 +270,10 @@ class MainActivity : ComponentActivity() {
               )
             }
             Screen.Settings -> Unit
+            Screen.Import -> {
+                BackHandler { closeImport() }
+                ImportScreen(importUi, importPassword, ::openImport, { runImport(vault) }, ::deleteImportFile, ::closeImport)
+            }
         }
     }
 
@@ -372,6 +391,142 @@ class MainActivity : ComponentActivity() {
         push(Screen.Scan)
     }
 
+    /** Settings → Import from Bitwarden: the vault must be open, then the export file is chosen. */
+    private fun chooseImport() {
+        val launch = { pickExport.launch(arrayOf("application/json", "text/csv", "text/comma-separated-values")) }
+        if (VaultSession.unlocked.value) {
+            launch()
+        } else {
+            VaultUnlock.start(this) { f -> if (f == null) launch() else failure = f.takeIf { it != UnlockFailure.CANCELLED } }
+        }
+    }
+
+    private fun readImport(uri: Uri) {
+        importUri = uri
+        importProtected = null
+        importExport = null
+        importPassword.clearText()
+        importUi = ImportUi.Working
+        push(Screen.Import)
+        lifecycleScope.launch {
+            importUi = withContext(Dispatchers.IO) {
+                val text = try {
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        val bytes = input.readNBytes(MAX_IMPORT_BYTES + 1)
+                        if (bytes.size > MAX_IMPORT_BYTES) null else String(bytes, Charsets.UTF_8)
+                    }
+                } catch (e: java.io.IOException) {
+                    Log.w(TAG, "export unreadable", e)
+                    null
+                } ?: return@withContext ImportUi.Problem(ImportProblem.UNREADABLE)
+                when (val k = BitwardenImport.kind(text)) {
+                    is BitwardenImport.Kind.Plain -> review { BitwardenImport.readJson(k.json, System.currentTimeMillis()) }
+                    is BitwardenImport.Kind.Csv -> review { BitwardenImport.readCsv(k.text, System.currentTimeMillis()) }
+                    is BitwardenImport.Kind.PasswordProtected -> {
+                        if (!heapFor(k.kdf)) {
+                            ImportUi.Problem(ImportProblem.NOT_ENOUGH_MEMORY)
+                        } else {
+                            importProtected = k
+                            ImportUi.Password(wrong = false)
+                        }
+                    }
+                    BitwardenImport.Kind.AccountRestricted -> ImportUi.Problem(ImportProblem.ACCOUNT_RESTRICTED)
+                    BitwardenImport.Kind.UnsupportedKdf -> ImportUi.Problem(ImportProblem.UNSUPPORTED_KDF)
+                    BitwardenImport.Kind.NotBitwarden -> ImportUi.Problem(ImportProblem.NOT_BITWARDEN)
+                }
+            }
+        }
+    }
+
+    /** Argon2 keeps its whole memory on the Java heap: check it fits before starting (the file chooses the size). */
+    private fun heapFor(kdf: BitwardenCrypto.Kdf): Boolean {
+        val r = Runtime.getRuntime()
+        val free = r.maxMemory() - (r.totalMemory() - r.freeMemory())
+        return BitwardenCrypto.memoryNeeded(kdf) + IMPORT_HEAP_MARGIN <= free
+    }
+
+    private fun review(read: () -> BitwardenImport.Export): ImportUi = try {
+        read().also { importExport = it }.let(::importReview)
+    } catch (e: org.json.JSONException) {
+        Log.w(TAG, "export unreadable", e)
+        ImportUi.Problem(ImportProblem.UNREADABLE)
+    } catch (e: BitwardenImport.FormatException) {
+        Log.w(TAG, "export unreadable", e)
+        ImportUi.Problem(ImportProblem.UNREADABLE)
+    }
+
+    /** The file password of a password-protected export. */
+    private fun openImport() {
+        val k = importProtected ?: return
+        if (importUi !is ImportUi.Password) return
+        val password = importPassword.text.toString()
+        importPassword.clearText()
+        importUi = ImportUi.Working
+        lifecycleScope.launch {
+            importUi = withContext(Dispatchers.Default) {
+                try {
+                    val plain = BitwardenCrypto.open(k.json, k.kdf, password)
+                    when (val inner = BitwardenImport.kind(plain)) {
+                        is BitwardenImport.Kind.Plain -> review { BitwardenImport.readJson(inner.json, System.currentTimeMillis()) }
+                        else -> ImportUi.Problem(ImportProblem.UNREADABLE)
+                    }
+                } catch (e: BitwardenCrypto.WrongPassword) {
+                    ImportUi.Password(wrong = true)
+                } catch (e: java.security.GeneralSecurityException) {
+                    Log.w(TAG, "export does not decrypt", e)
+                    ImportUi.Problem(ImportProblem.UNREADABLE)
+                } catch (e: OutOfMemoryError) {
+                    ImportUi.Problem(ImportProblem.NOT_ENOUGH_MEMORY)
+                }
+            }
+        }
+    }
+
+    private fun runImport(vault: org.vibeos.vibepass.vault.Vault) {
+        val export = importExport ?: return
+        if (importUi !is ImportUi.Review) return
+        importUi = ImportUi.Working
+        lifecycleScope.launch {
+            importUi = withContext(Dispatchers.Default) {
+                var added = 0
+                var updated = 0
+                var unchanged = 0
+                for (l in export.logins) {
+                    when (vault.import(l.item, l.created, l.revised, l.history)) {
+                        org.vibeos.vibepass.vault.Vault.Imported.NEW -> added++
+                        org.vibeos.vibepass.vault.Vault.Imported.UPDATED -> updated++
+                        org.vibeos.vibepass.vault.Vault.Imported.UNCHANGED -> unchanged++
+                    }
+                }
+                ImportUi.Done(added, updated, unchanged, fileDeleted = null)
+            }
+            importExport = null
+            VaultSession.changed()
+        }
+    }
+
+    /** The export holds every password: offered for deletion once imported (DocumentsContract, as the picker granted). */
+    private fun deleteImportFile() {
+        val done = importUi as? ImportUi.Done ?: return
+        val uri = importUri ?: return
+        val deleted = try {
+            android.provider.DocumentsContract.deleteDocument(contentResolver, uri)
+        } catch (e: Exception) {
+            Log.w(TAG, "export not deleted", e)
+            false
+        }
+        importUi = done.copy(fileDeleted = deleted)
+    }
+
+    private fun closeImport() {
+        importPassword.clearText()
+        importProtected = null
+        importExport = null
+        importUri = null
+        importUi = ImportUi.Working
+        if (stack.lastOrNull() == Screen.Import) pop()
+    }
+
     private fun handleImage(uri: Uri) {
         lifecycleScope.launch {
             val text = withContext(Dispatchers.Default) {
@@ -464,6 +619,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        /** Bitwarden exports are text; 64 MiB is far beyond any vault and keeps a wrong file from filling memory. */
+        const val MAX_IMPORT_BYTES = 64 shl 20
+        /** Heap left free beside Argon2's memory for the export text and the rest of the app. */
+        const val IMPORT_HEAP_MARGIN = 48L shl 20
         const val TAG = "VibePass"
         /** InactivityTimer.INACTIVITY_DELAY_MS in zxing-android-embedded. */
         const val SCAN_INACTIVITY_MS = 5 * 60 * 1000L

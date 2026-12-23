@@ -36,6 +36,9 @@ class HlcClock(private val device: String, last: Hlc? = null, private val now: (
         return last
     }
 
+    /** A timestamp of this device at [millis] (an imported change, dated by its source). */
+    fun at(millis: Long): Hlc = Hlc(millis, 0, device)
+
     /** Merges a timestamp seen from another device, so later local writes order after it. */
     @Synchronized
     fun observe(remote: Hlc) {

@@ -17,7 +17,7 @@ Owner 2026-12-22/23: VibePass becomes VibeOS's password manager and replaces Bit
 too fat"). Order: (1) vault, autofill, Credential Manager passwords and one-time codes (owner "Go go go on
 all", 2026-12-23); (2) passkeys in the vault, post-quantum where the site allows (owner "1B", "we should use PQC
 keys", 2026-12-23; moved ahead of the import); (3) Bitwarden import, passkeys included; (4) the home sync server
-(VPN only, zero-knowledge, recovery by the phones and four YubiKey 5s); (5) remove Bitwarden.
+(VPN only, zero-knowledge, recovery by the phones and four YubiKey 5s); (5) remove Bitwarden. (1)-(3) are done.
 Until (5) Bitwarden stays installed and stays the main provider; VibePass's autofill is switched on by hand.
 
 ## Vault
@@ -100,6 +100,37 @@ References: KeePassDX (`credentialprovider/passkey`: authenticator data, attesta
   PIN prompt every time ("Create a passkey for site" / "Sign in to site").
 - Tested on macan 2026-12-23 in the Browser on webauthn.io: ES256 and ML-DSA-65 (`?regPubKeyAlgs=mldsa65`)
   registration and sign-in.
+- The system sheet preselects the vault ("VibePass / Vault"): its create entry is "last used now", as Bitwarden's
+  `CredentialProviderProcessorImpl` does (CredentialManager `DataConverter.toActiveEntry` picks the default
+  provider's most recently used entry). On macan VibePass is the main provider (owner 2026-12-23, "1 yes").
+
+## Bitwarden import
+
+Owner 2026-12-23 ("2 yes", then "Add Argon2", "Test export first"): Settings → Import from Bitwarden → choose the
+export → file password if it has one → what it holds → Import → offer to delete the file.
+References: Bitwarden sdk-internal (`bitwarden-exporters` json.rs / encrypted_json.rs, `bitwarden-crypto` kdf.rs /
+pin_key.rs, `bitwarden-fido` string_to_guid_bytes), Bitwarden clients importers (bitwarden-json, -csv,
+-password-protected, password-protected-kdf-config.ts), KeePassXC `BitwardenReader.cpp`.
+
+- Files (`importer/BitwardenImport.kt`): .json (plain), .json password protected, .csv. "Account restricted"
+  exports are encrypted with the Bitwarden account key, which only Bitwarden has: VibePass says so and asks for a
+  password-protected export instead.
+- Password protected (`importer/BitwardenCrypto.kt`): PBKDF2-SHA256 or Argon2id (the account's KDF), HKDF-Expand
+  "enc"/"mac", EncString type 2 (AES-256-CBC + HMAC-SHA256, MAC checked first); the password is checked against
+  `encKeyValidation_DO_NOT_EDIT` first. KDF parameters outside Bitwarden's own import bounds are refused before
+  anything is derived; Argon2's memory must fit the heap. Argon2id is Bouncy Castle's
+  (`third_party/bouncycastle-argon2`: five unchanged files of 1.77 on top of AOSP's Bouncy Castle 1.77).
+- Mapping: logins only (secure notes, cards, identities, SSH keys and the trash are counted, not imported); name,
+  username, password, code (otpauth, steam, bare key), websites, apps (androidapp://, confirmed once on first fill),
+  notes, custom fields as "name: value" lines in the notes (Bitwarden's own importers do this), favourite, password
+  history, created and changed dates, ES256 passkeys (counter kept, no PRF secret: Bitwarden has none).
+- Vault (`Vault.import`): item id = "bitwarden-" + Bitwarden's id (.csv: a hash of name, username and websites),
+  every field stamped with the item's Bitwarden revision date and kept only where it is newer than what VibePass
+  has, the same rule as sync. Importing again updates logins changed in Bitwarden, keeps changes made in VibePass
+  after the export, keeps deleted logins deleted, and adds nothing twice.
+- Tested on macan 2026-12-23 with a made-up export (PBKDF2 600 000, Bitwarden's default; opened in about 3 s) and
+  KeePassXC's Argon2id sample (64 MiB; about 3 s): wrong password refused, logins, codes (TOTP and Steam), history,
+  app links, custom fields, passkey, skipped items, file deleted.
 
 ## Layout
 
@@ -164,7 +195,7 @@ relying party by Digital Asset Links (`android:apk-key-hash`, fetched directly f
 
 ```sh
 ./vendor/vibeos/vos test                                    # includes tools/vblobs/tests/test_vibepass.py
-./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/tests/run.sh           # 96 unit + 15 passkey tests
+./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/tests/run.sh           # 96 unit + 38 passkey/import tests
 ./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/tests/upgrade/run.sh   # upgrade + rename tests
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build VibePassRoboTests
 ./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/robotests/run.sh       # screens
@@ -174,7 +205,7 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./
 
 ```sh
 adb shell dumpsys package org.vibeos.vibepass | grep -E "codePath=|versionName=|stopped=|NFC: granted"
-#   codePath=/product/app/VibePass  versionName=0.4.0  stopped=false
+#   codePath=/product/app/VibePass  versionName=0.5.0  stopped=false
 adb shell pm list packages org.stavkey.fido2              # nothing: the old package is gone
 adb shell cmd overlay list android | grep vibepass        # [x] org.vibeos.overlay.vibepass.android
 adb shell settings get secure credential_service          # ...Bitwarden...:org.vibeos.vibepass/...VibePassCredentialService

@@ -23,3 +23,7 @@ fido2applet	https://github.com/BryanJacobs/FIDO2Applet	dfcad19083cf7fe5281bcd187
 opensk	https://github.com/google/OpenSK	94b464f12d27429b7b788f222b99c14474e825ea	-
 solo1	https://github.com/solokeys/solo1	fc8d2867c5ba8161302b809c80fa1fd6a4df94a2	-
 aegis	https://github.com/beemdevelopment/Aegis	d6f4e5925a97e4e91593f1542085eae03432a759	app/src/main/java/com/beemdevelopment/aegis/otp,app/src/main/java/com/beemdevelopment/aegis/importers,app/src/main/java/com/beemdevelopment/aegis/encoding,app/src/main/java/com/beemdevelopment/aegis/crypto,app/src/main/proto,app/src/main/java/com/beemdevelopment/aegis/helpers,app/src/main/java/com/beemdevelopment/aegis/ui/tasks,app/src/test,docs,LICENSE
+bitwarden-sdk-internal	https://github.com/bitwarden/sdk-internal	e5d44db24d3a9f49ada86a60b374036a38903b76	crates/bitwarden-exporters,crates/bitwarden-crypto/src,crates/bitwarden-fido/src,crates/bitwarden-vault/src/cipher,LICENSE
+bitwarden-clients	https://github.com/bitwarden/clients	ea437a3f39b3677fc1cf3f5fec6b974b867cb09e	libs/importer/src,libs/common/src/key-management/crypto,libs/legacy-crypto/src/models,libs/tools/export,LICENSE.txt,LICENSE_GPL.txt
+keepassxc	https://github.com/keepassxreboot/keepassxc	2413eacab4915fedc98ea90e58400374bcb70429	src/format,tests/data,tests/TestImports.cpp,LICENSE.GPL-3,COPYING
+bouncycastle	https://github.com/bcgit/bc-java	f1367f0b89962b29460eea381a12063fa7cd2428	core/src/main/java,core/src/test/java/org/bouncycastle/crypto/test/Argon2Test.java,LICENSE.html

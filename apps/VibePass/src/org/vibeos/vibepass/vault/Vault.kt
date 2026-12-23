@@ -90,6 +90,49 @@ class Vault(private val store: RecordStore, private val key: SecretKey, private 
         return all().getValue(item.id)
     }
 
+    enum class Imported { NEW, UPDATED, UNCHANGED }
+
+    /**
+     * Stores an imported [item] as of [revised] (ms, the source's last change), the way [merge] takes a record from
+     * another copy: each field is stamped [revised] and replaces the stored value only when that value is older, so
+     * a change made here after the export was written stays. [created] is kept as the item's creation time;
+     * [history] (password, ms replaced) goes to the password history. Importing the same export again changes nothing.
+     */
+    @Synchronized
+    fun import(item: VaultItem, created: Long, revised: Long, history: List<Pair<String, Long>>): Imported {
+        val hlc = clock.at(revised)
+        clock.observe(hlc)
+        val existed = values.containsKey(item.id)
+        val now = values[item.id].orEmpty()
+        val wanted = encode(item).apply { put(F_CREATED, created.toString()) }
+        var changed = false
+        store.transaction {
+            for ((field, value) in wanted) {
+                val old = now[field]
+                if (old == value || (old == null && value.isEmpty())) continue
+                val mine = stamps[item.id]?.get(field)
+                if (mine != null && mine >= hlc) continue
+                if (mine != null && field in HISTORY_FIELDS && !old.isNullOrEmpty()) {
+                    val h = mine.encode()
+                    store.addHistory(Record(item.id, field, h, FieldCrypto.seal(key, item.id, field, h, old)))
+                }
+                write(item.id, field, value, hlc)
+                changed = true
+            }
+            for ((password, millis) in history) {
+                if (password.isEmpty()) continue
+                val h = clock.at(millis).encode()
+                store.addHistory(Record(item.id, F_PASSWORD, h, FieldCrypto.seal(key, item.id, F_PASSWORD, h, password)))
+            }
+        }
+        cache = null
+        return when {
+            !existed -> Imported.NEW
+            changed -> Imported.UPDATED
+            else -> Imported.UNCHANGED
+        }
+    }
+
     /** Deletes one passkey of [id]: its field becomes empty (a tombstone that syncs like an edit). */
     @Synchronized
     fun removePasskey(id: String, credentialId: ByteArray) {
@@ -182,13 +225,13 @@ class Vault(private val store: RecordStore, private val key: SecretKey, private 
             deleted = f[F_DELETED] == "1",
             passkeys = f.filter { (k, v) -> k.startsWith(Passkey.FIELD_PREFIX) && v.isNotEmpty() }.values
                 .map { Passkey.fromJson(it) }.sortedBy { it.created },
-            created = times.minOrNull() ?: 0,
+            created = f[F_CREATED]?.toLongOrNull()?.takeIf { it > 0 } ?: times.minOrNull() ?: 0,
             updated = times.maxOrNull() ?: 0,
         )
     }
 
     /** Fields of [i]. Passkeys not in [i] are left alone ([removePasskey] deletes one), so an edit never drops one. */
-    private fun encode(i: VaultItem): Map<String, String> = linkedMapOf(
+    private fun encode(i: VaultItem): LinkedHashMap<String, String> = linkedMapOf(
         F_NAME to i.name,
         F_USERNAME to i.username,
         F_PASSWORD to i.password,
@@ -212,6 +255,8 @@ class Vault(private val store: RecordStore, private val key: SecretKey, private 
         const val F_FAVORITE = "favorite"
         const val F_APPCERTS = "appcerts"
         const val F_DELETED = "deleted"
+        /** Creation time (ms) kept from an import; otherwise the earliest field timestamp is the creation time. */
+        const val F_CREATED = "created"
 
         /** Fields whose replaced values are kept (Bitwarden keeps password history; codes are secrets too). */
         val HISTORY_FIELDS = setOf(F_PASSWORD, F_TOTP)

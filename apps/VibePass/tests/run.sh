@@ -31,6 +31,13 @@ if [ ! -f "$conscrypt" ] || [ ! -f "$conscrypt_jni_dir/libconscrypt_openjdk_jni.
     echo "  flock ~/.cache/vibeos/build.lock ./vos build conscrypt-unbundled libconscrypt_openjdk_jni" >&2
     exit 1
 fi
+# Bitwarden import: AOSP's Bouncy Castle (host build of bouncycastle-unbundled) plus VibePass's five Argon2 files.
+bouncycastle="$top/out/soong/.intermediates/external/bouncycastle/bouncycastle-unbundled/linux_glibc_common/javac/bouncycastle-unbundled.jar"
+if [ ! -f "$bouncycastle" ]; then
+    echo "host Bouncy Castle is not built yet. Run:" >&2
+    echo "  flock ~/.cache/vibeos/build.lock ./vos build out/soong/.intermediates/external/bouncycastle/bouncycastle-unbundled/linux_glibc_common/javac/bouncycastle-unbundled.jar" >&2
+    exit 1
+fi
 cred_aar="$top/prebuilts/sdk/current/androidx/m2repository/androidx/credentials/credentials/1.7.0-alpha03/credentials-1.7.0-alpha03.aar"
 
 # Extract classes.jar from androidx.credentials AAR for CallerVerifier's compile-time
@@ -49,11 +56,15 @@ object R {
 }
 EOF
 
+mkdir -p "$out/argon2"
+"$jdk/bin/javac" -nowarn -cp "$bouncycastle" -d "$out/argon2" \
+    $(find "$app/third_party/bouncycastle-argon2/src" -name '*.java' | sort)
+
 # Compile-time classpath: org.json before android.jar so real org.json classes
 # (not android.jar stubs) are resolved at both compile and run time.
-compile_cp="$org_json:$guava:$junit:$hamcrest:$coroutines:$conscrypt:$out/classes.jar:$android_jar"
+compile_cp="$org_json:$guava:$junit:$hamcrest:$coroutines:$conscrypt:$bouncycastle:$out/argon2:$out/classes.jar:$android_jar"
 # Runtime classpath: omit android.jar stubs so pure-JVM org.json and JDK APIs run cleanly.
-run_cp="$out/tests.jar:$kotlin_stdlib:$org_json:$guava:$junit:$hamcrest:$coroutines"
+run_cp="$out/tests.jar:$kotlin_stdlib:$org_json:$guava:$junit:$hamcrest:$coroutines:$bouncycastle:$out/argon2"
 
 # Compile pure-protocol + engine + caller-verifier main sources (everything except
 # Android UI activities, CredentialProviderService, and IsoDep NfcTransport) plus tests.
@@ -81,11 +92,14 @@ srcs=(
     "$app/src/org/vibeos/vibepass/match/Matching.kt"
     "$app/src/org/vibeos/vibepass/gen/Generator.kt"
     "$app/src/org/vibeos/vibepass/autofill/FieldParser.kt"
+    "$app/src/org/vibeos/vibepass/importer/BitwardenCrypto.kt"
+    "$app/src/org/vibeos/vibepass/importer/BitwardenImport.kt"
     "$app/tests/src/org/vibeos/vibepass/FakeKey.kt"
     "$app/tests/src/org/vibeos/vibepass/UnitTests.kt"
     "$app/tests/src/org/vibeos/vibepass/EngineTest.kt"
     "$app/tests/src/org/vibeos/vibepass/VaultTests.kt"
     "$app/tests/src/org/vibeos/vibepass/PasskeyTests.kt"
+    "$app/tests/src/org/vibeos/vibepass/ImportTests.kt"
 )
 
 JAVA_HOME="$jdk" "$kotlinc" \
@@ -111,8 +125,12 @@ JAVA_HOME="$jdk" "$kotlinc" \
     org.vibeos.vibepass.GeneratorTest \
     org.vibeos.vibepass.FieldParserTest
 
-# Passkeys: made with Conscrypt, verified with JDK 25's own ML-DSA and SunEC.
-"$jdk25/bin/java" -Djava.library.path="$conscrypt_jni_dir" -cp "$run_cp:$conscrypt" \
+# Passkeys: made with Conscrypt, verified with JDK 25's own ML-DSA and SunEC. The Bitwarden import's
+# passkeys are signed the same way, so its tests run here too.
+"$jdk25/bin/java" -Djava.library.path="$conscrypt_jni_dir" -Dvibepass.testdata="$app/tests/data" -cp "$run_cp:$conscrypt" \
     org.junit.runner.JUnitCore \
     org.vibeos.vibepass.PasskeyTest \
-    org.vibeos.vibepass.PasskeyVaultTest
+    org.vibeos.vibepass.PasskeyVaultTest \
+    org.vibeos.vibepass.BitwardenCryptoTest \
+    org.vibeos.vibepass.BitwardenImportTest \
+    org.vibeos.vibepass.ImportVaultTest

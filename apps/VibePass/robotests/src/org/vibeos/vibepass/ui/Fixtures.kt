@@ -75,4 +75,13 @@ internal object Fixtures {
     val generator = GeneratorUi(value = "Xk7pQ2rW9mTz4bVn")
     val passphrase = GeneratorUi(passphrase = true, words = 4, value = "abacus-zoology-thimble-verdict")
     val settings = VaultSettingsUi(autofillOn = true, lockMinutes = 15, lockOnScreenOff = true, nfc = NfcState.ON)
+
+    val importReview = ImportUi.Review(
+        logins = 212, codes = 18, passkeys = 3,
+        skipped = listOf(
+            SkippedRow(org.vibeos.vibepass.R.plurals.import_skip_notes, 4),
+            SkippedRow(org.vibeos.vibepass.R.plurals.import_skip_cards, 2),
+            SkippedRow(org.vibeos.vibepass.R.plurals.import_skip_passkeys, 1),
+        ),
+    )
 }

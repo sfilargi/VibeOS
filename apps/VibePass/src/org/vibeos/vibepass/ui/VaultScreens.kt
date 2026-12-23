@@ -608,6 +608,7 @@ fun SettingsScreen(
     onLockMinutes: () -> Unit,
     onLockOnScreenOff: (Boolean) -> Unit,
     onNfcSettings: () -> Unit,
+    onImport: () -> Unit = {},
 ) {
     ListScreen(header = { ScreenHeader(title = stringResource(R.string.settings_title), nav = HeaderNav.back(onBack)) }) {
         SectionLabel(stringResource(R.string.settings_filling))
@@ -643,6 +644,13 @@ fun SettingsScreen(
             ),
             onClick = if (s.nfc == NfcState.MISSING) null else onNfcSettings,
             leading = { IconBadge(VibeIcons.Nfc) },
+        )
+        SectionLabel(stringResource(R.string.settings_import_section))
+        ListRow(
+            title = stringResource(R.string.settings_import),
+            subtitle = stringResource(R.string.settings_import_subtitle),
+            onClick = onImport,
+            leading = { IconBadge(VibeIcons.Download) },
         )
     }
 }
@@ -698,7 +706,7 @@ fun ScanScreen(status: String?, onClose: () -> Unit, onPickImage: () -> Unit, ca
 
 /** UnderlineTextField's line for fields it cannot wrap (secure, multi-line): 1.5 dp, cream at rest, orange focused. */
 @Composable
-private fun Modifier.formUnderline(focus: MutableInteractionSource): Modifier {
+internal fun Modifier.formUnderline(focus: MutableInteractionSource): Modifier {
     val focused by focus.collectIsFocusedAsState()
     return bottomDivider(color = if (focused) VibeTheme.colors.accent else VibeTheme.colors.content, width = VibeTheme.dimens.outline)
 }

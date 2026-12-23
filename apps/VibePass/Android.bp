@@ -48,6 +48,10 @@ android_library {
         "zxing-core",
         "kotlinx_coroutines",
         "kotlinx_coroutines_android",
+        // Bitwarden import: PBKDF2 / HKDF from AOSP's Bouncy Castle 1.77, Argon2id from the same release
+        // (third_party/bouncycastle-argon2).
+        "bouncycastle-unbundled",
+        "vibepass-bouncycastle-argon2",
     ],
     sdk_version: "current",
     min_sdk_version: "35",

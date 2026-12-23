@@ -1,0 +1,31 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Argon2id for VibePass's Bitwarden import (password-protected exports from accounts that use Argon2id;
+// owner 2026-12-23: "Add Argon2"). Five files from upstream Bouncy Castle 1.77 (README.md), byte-identical,
+// on top of AOSP's own Bouncy Castle 1.77 (external/bouncycastle, bouncycastle-unbundled), which has
+// everything else they need but not Argon2.
+
+package {
+    default_applicable_licenses: ["vendor_vibeos_apps_VibePass_bouncycastle_argon2_license"],
+}
+
+license {
+    name: "vendor_vibeos_apps_VibePass_bouncycastle_argon2_license",
+    visibility: [":__subpackages__"],
+    license_kinds: ["SPDX-license-identifier-MIT"],
+    license_text: ["LICENSE.html"],
+}
+
+java_library {
+    name: "vibepass-bouncycastle-argon2",
+    visibility: ["//vendor/vibeos/apps/VibePass:__subpackages__"],
+    srcs: ["src/**/*.java"],
+    libs: ["bouncycastle-unbundled"],
+    sdk_version: "core_current",
+    min_sdk_version: "35",
+    host_supported: true,
+    errorprone: {
+        enabled: false,
+    },
+}
