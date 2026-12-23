@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.vibeos.ui.components.CircleIconButton
 import com.vibeos.ui.components.FloatingSearchPill
+import com.vibeos.ui.components.HaloSize
 import com.vibeos.ui.components.HeaderNav
 import com.vibeos.ui.components.IconBadge
 import com.vibeos.ui.components.InitialBadge
@@ -309,6 +310,7 @@ fun AllAppsDrawerBody(
         },
         modifier = modifier,
         pinnedBottomGap = 20.dp,
+        backdropHalo = HaloSize.AllAppsHeader,
         headerModifier = headerDragModifier,
         pinnedModifier = headerDragModifier,
     ) { topPadding ->

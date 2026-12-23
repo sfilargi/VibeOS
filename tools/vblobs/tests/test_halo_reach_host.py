@@ -7,7 +7,7 @@ mockups' 20 dp / 14 dp halo, a drop target pill's halo dimmed the outline of the
 beside it on Home.
 
 Every literal size given to a halo or a drop shadow in VibeOS Kotlin, the platform patches and
-the Passwords patches must keep blur + spread <= 2 dp. (Browser's bars live in the Browser repo on
+the Passwords patches must keep blur + spread <= 2 dp, except the named sizes in EXCEPTIONS. (Browser's bars live in the Browser repo on
 dev1; owner 2026-12-20: "Just make it no halo at all for browser", so Browser has none since
 APK #15.) Sizes passed as HaloSize constants are checked through
 HaloSize itself.
@@ -20,6 +20,14 @@ import unittest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 MAX_REACH_DP = 2.0
+
+# Halos the owner asked for one screen at a time, matched on the exact declaration.
+# Owner 2026-12-22: "let's add 12dp halo to it" (the All apps title + search block),
+# "we will do it one by one, as we need to be careful".
+EXCEPTIONS = {
+    ("ui/design/src/com/vibeos/ui/components/Halo.kt",
+     "val AllAppsHeader = HaloSize(blur = 12.dp, spread = 0.dp)"): 12.0,
+}
 
 CALL_RE = re.compile(r"\b(blackHalo|floatingSurface|HaloSize|Shadow|dropShadow)\(")
 SIZE_RE = re.compile(r"\b(blur|radius|spread)\s*=\s*(\d+(?:\.\d+)?)\.dp")
@@ -63,7 +71,10 @@ class HaloReachTest(unittest.TestCase):
                     key = "blur" if name in ("blur", "radius") else "spread"
                     sizes.setdefault(key, float(value))
                 reach = sizes.get("blur", 0.0) + sizes.get("spread", 0.0)
-                if reach > MAX_REACH_DP:
+                rel_path = str(path.relative_to(REPO_ROOT))
+                line_text = text[text.rfind("\n", 0, match.start()) + 1 : text.find("\n", match.start())]
+                allowed = EXCEPTIONS.get((rel_path, line_text.strip()), MAX_REACH_DP)
+                if reach > allowed:
                     line = text.count("\n", 0, match.start()) + 1
                     rel = path.relative_to(REPO_ROOT)
                     offenders.append(f"{rel}:{line}: {match.group(1)} reaches {reach:g} dp")
@@ -88,3 +99,18 @@ class HaloReachTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HaloExceptionsTest(unittest.TestCase):
+    def test_each_exception_exists_exactly_once(self) -> None:
+        for (rel, decl), reach in EXCEPTIONS.items():
+            text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+            self.assertEqual(1, text.count(decl), f"{rel}: {decl}")
+
+    def test_all_apps_drawer_alone_uses_the_12dp_halo(self) -> None:
+        users = [
+            str(p.relative_to(REPO_ROOT))
+            for p in _sources()
+            if p.suffix == ".kt" and "HaloSize.AllAppsHeader" in p.read_text(encoding="utf-8")
+        ]
+        self.assertEqual(["apps/Launcher/src/org/vibeos/launcher/AllAppsDrawer.kt"], users)

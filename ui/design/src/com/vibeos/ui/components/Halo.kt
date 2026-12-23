@@ -47,6 +47,14 @@ data class HaloSize(val blur: Dp, val spread: Dp) {
 
         /** Headers and pinned search blocks (was 8 dp / 4 dp); same as [Default] since 2026-12-20. */
         val Header = Default
+
+        /**
+         * The All apps drawer's title + search block (one backdrop in [PinnedHeaderScaffold]).
+         * Owner 2026-12-22: "let's add 12dp halo to it", applied screen by screen ("we will do
+         * it one by one, as we need to be careful"), so this is the one named exception to
+         * [MAX_REACH] (host test `test_halo_reach_host.py`); every other halo stays at 2 dp.
+         */
+        val AllAppsHeader = HaloSize(blur = 12.dp, spread = 0.dp)
     }
 }
 

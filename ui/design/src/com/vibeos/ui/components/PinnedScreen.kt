@@ -44,9 +44,11 @@ private enum class PinnedScaffoldSlot {
  *    below the pinned controls. [pinnedTop] defaults to [VibeDimens.headerHeight] (16 dp below
  *    the title row via the header's bottom padding, shifting automatically with the status bar),
  *    so the header and pinned controls form a single block with no extra gap.
- * 2. A solid black [floatingSurface] backdrop ([HaloSize.Header]) from the top of the screen down
- *    to 8 dp above the bottom of the pinned bar, hiding scrolled rows behind the header-to-control
- *    gap, inter-chip gaps, and rounded corners while feathering smoothly below the entire bar.
+ * 2. A solid black [floatingSurface] backdrop ([backdropHalo], default [HaloSize.Header]) from the top of the screen down
+ *    to the bottom edge of the pinned bar, hiding scrolled rows behind the header-to-control
+ *    gap, inter-chip gaps, and rounded corners; the whole halo fades out below the bar.
+ *    Owner 2026-12-22: the backdrop no longer stops 8 dp above the bar's bottom ("Remove this
+ *    everywhere"), so the halo is not hidden behind the bar.
  * 3. Drawing order (bottom to top): [content] → backdrop → [pinned] (with
  *    [LocalFloatingOverlay] = `false` so adjacent chips and stacked search/chip rows paint crisp
  *    opaque fills without casting halos onto each other) → [header] (invoked with `halo = false`
@@ -60,6 +62,7 @@ fun PinnedHeaderScaffold(
     pinnedTop: Dp = VibeTheme.dimens.headerHeight,
     pinnedBottomGap: Dp = 12.dp,
     pinnedHorizontalPadding: Dp = VibeTheme.dimens.pageMargin,
+    backdropHalo: HaloSize = HaloSize.Header,
     headerModifier: Modifier = Modifier,
     pinnedModifier: Modifier = Modifier,
     overlay: @Composable BoxScope.() -> Unit = {},
@@ -108,15 +111,14 @@ fun PinnedHeaderScaffold(
         }
 
         val backdropPlaceables = if (hasPinned) {
-            val tailInset = minOf(pinnedHeightDp / 2, 8.dp)
-            val backdropHeight = (effectivePinnedTop + pinnedHeightDp - tailInset)
+            val backdropHeight = (effectivePinnedTop + pinnedHeightDp)
                 .coerceAtLeast(d.headerHeight + extraTopDp)
             subcompose(PinnedScaffoldSlot.Backdrop) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(backdropHeight)
-                        .floatingSurface(blur = HaloSize.Header.blur, spread = HaloSize.Header.spread)
+                        .floatingSurface(blur = backdropHalo.blur, spread = backdropHalo.spread)
                         .then(headerModifier),
                 )
             }.map { it.measure(looseConstraints) }
