@@ -37,6 +37,10 @@ import com.journeyapps.barcodescanner.BarcodeView
 import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import com.vibeos.ui.theme.VibeTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.lifecycleScope
 import org.vibeos.vibepass.R
 import org.vibeos.vibepass.autofill.VibePassAutofillService
 import org.vibeos.vibepass.gen.Generator
@@ -54,7 +58,7 @@ import java.security.KeyStore
 /**
  * The VibePass app: lock screen, then Logins / Codes / Generator, a login's screen, add and edit, settings, and
  * the QR scanner. Also the provider's settings screen (android:settingsActivity in res/xml/provider.xml) and the
- * handler for otpauth:// links and shared QR screenshots. FLAG_SECURE keeps secrets out of screenshots and Recents.
+ * handler for otpauth:// links and shared QR pictures. FLAG_SECURE keeps secrets out of screenshots and Recents.
  */
 class MainActivity : ComponentActivity() {
 
@@ -365,13 +369,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleImage(uri: Uri) {
-        val text = try {
-            CodeImport.decodeImage(this, uri)
-        } catch (e: java.io.IOException) {
-            Log.w(TAG, "image unreadable", e)
-            null
+        lifecycleScope.launch {
+            val text = withContext(Dispatchers.Default) {
+                try {
+                    CodeImport.decodeImage(this@MainActivity, uri)
+                } catch (e: java.io.IOException) {
+                    Log.w(TAG, "image unreadable", e)
+                    null
+                }
+            }
+            if (text == null) scanStatus = getString(R.string.scan_none_in_image) else handleScanned(text)
         }
-        if (text == null) scanStatus = getString(R.string.scan_none_in_image) else handleScanned(text)
     }
 
     /** A QR or link with a code: into the open edit screen, or as new logins. */
@@ -413,7 +421,7 @@ class MainActivity : ComponentActivity() {
 
     private var pendingCodes: List<VaultItem> = emptyList()
 
-    /** otpauth:// links (VIEW) and QR screenshots shared to VibePass (SEND image). */
+    /** otpauth:// links (VIEW) and QR pictures (screenshots, photos) shared to VibePass (SEND image). */
     private fun handleIntent(intent: Intent?) {
         intent ?: return
         when (intent.action) {

@@ -59,8 +59,9 @@ Authenticator transfer QRs) and Bitwarden (the field holds `otpauth://…`, `ste
 base32 and parameters, so imported codes give the codes Bitwarden gave). Codes are filled into fields marked
 `one-time-code` / `2faAppOTPCode` / `smsOTPCode` (or named otp/2fa/mfa…), computed when the chip is tapped;
 never copied to the clipboard by autofill. Counter-based codes move their counter when used. Adding: camera QR
-(zxing-android-embedded, as OpenEUICC), a screenshot (photo picker or Share → "Add code to VibePass"),
-otpauth:// links, or typing the key.
+(zxing-android-embedded, as OpenEUICC), a photo or screenshot (photo picker or Share → "Add code to
+VibePass"; decoded at full, 1/2 and 1/4 size with both zxing binarizers, as Aegis and Proton Pass, so phone
+photos of a screen or paper work), otpauth:// links, or typing the key.
 
 ## Autofill and Credential Manager
 

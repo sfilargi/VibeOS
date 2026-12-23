@@ -22,4 +22,4 @@ libfido2	https://github.com/Yubico/libfido2	18810eb91d4fa8e60fe9a706478074d56294
 fido2applet	https://github.com/BryanJacobs/FIDO2Applet	dfcad19083cf7fe5281bcd1874b29cbcefbb98a4	-
 opensk	https://github.com/google/OpenSK	94b464f12d27429b7b788f222b99c14474e825ea	-
 solo1	https://github.com/solokeys/solo1	fc8d2867c5ba8161302b809c80fa1fd6a4df94a2	-
-aegis	https://github.com/beemdevelopment/Aegis	d6f4e5925a97e4e91593f1542085eae03432a759	app/src/main/java/com/beemdevelopment/aegis/otp,app/src/main/java/com/beemdevelopment/aegis/importers,app/src/main/java/com/beemdevelopment/aegis/encoding,app/src/main/java/com/beemdevelopment/aegis/crypto,app/src/main/proto,app/src/test,docs,LICENSE
+aegis	https://github.com/beemdevelopment/Aegis	d6f4e5925a97e4e91593f1542085eae03432a759	app/src/main/java/com/beemdevelopment/aegis/otp,app/src/main/java/com/beemdevelopment/aegis/importers,app/src/main/java/com/beemdevelopment/aegis/encoding,app/src/main/java/com/beemdevelopment/aegis/crypto,app/src/main/proto,app/src/main/java/com/beemdevelopment/aegis/helpers,app/src/main/java/com/beemdevelopment/aegis/ui/tasks,app/src/test,docs,LICENSE

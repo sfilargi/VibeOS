@@ -127,9 +127,9 @@
     <string name="generator_no_set">Turn on at least one set of characters.</string>
     <string name="scan_qr">Scan QR code</string>
     <string name="scan_title">Scan QR code</string>
-    <string name="scan_body">Point the camera at the site\'s setup QR code. You can also choose a screenshot of it.</string>
-    <string name="scan_from_image">Choose a screenshot</string>
-    <string name="scan_no_camera">Camera access is off. You can still choose a screenshot.</string>
+    <string name="scan_body">Point the camera at the site\'s setup QR code. You can also choose a photo or screenshot of it.</string>
+    <string name="scan_from_image">Choose a photo</string>
+    <string name="scan_no_camera">Camera access is off. You can still choose a photo or screenshot.</string>
     <string name="scan_none_in_image">No QR code found in that picture.</string>
     <string name="scan_not_a_code">That QR code is not a code setup.</string>
     <string name="settings_filling">Filling</string>

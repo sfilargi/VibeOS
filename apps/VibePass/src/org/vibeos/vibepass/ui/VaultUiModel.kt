@@ -13,8 +13,9 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
-import com.google.zxing.NotFoundException
+import com.google.zxing.ReaderException
 import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import org.vibeos.vibepass.match.Matching
 import org.vibeos.vibepass.otp.OtpFormatException
@@ -100,21 +101,39 @@ object CodeImport {
     fun itemFor(p: OtpParams, uri: String = p.toUri()): VaultItem =
         VaultItem(name = p.issuer ?: p.account.orEmpty(), username = p.account.orEmpty(), totp = uri)
 
-    /** QR in a picture (a screenshot of the setup page), decoded with zxing-core as Aegis' QrCodeHelper does. */
+    /** QR in a picture (a screenshot, or a photo of a screen or paper), decoded with zxing-core. */
+    /**
+     * Reads a QR code from a picture: a screenshot or a photo of a screen or paper. As Aegis (QrCodeHelper
+     * .decodeFromStream: the full image, then 1/2 and 1/4 size, inverted codes too) and Proton Pass (ZxingWrapper:
+     * TRY_HARDER, HybridBinarizer first for photos, then GlobalHistogramBinarizer for screens / low contrast).
+     * ImageDecoder applies the photo's EXIF rotation. Slow on big photos: call it off the main thread.
+     */
     fun decodeImage(context: Context, uri: Uri): String? {
         val src = ImageDecoder.createSource(context.contentResolver, uri)
-        val bmp = ImageDecoder.decodeBitmap(src) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
+        var bmp = ImageDecoder.decodeBitmap(src) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
             .copy(Bitmap.Config.ARGB_8888, false)
-        val px = IntArray(bmp.width * bmp.height)
-        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-        val bitmap = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(bmp.width, bmp.height, px)))
-        return try {
-            MultiFormatReader().decode(
-                bitmap,
-                mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE), DecodeHintType.TRY_HARDER to true),
-            ).text
-        } catch (e: NotFoundException) {
-            null
+        val reader = MultiFormatReader().apply { setHints(QR_HINTS) }
+        for (i in 0..2) {
+            if (i != 0) bmp = Bitmap.createScaledBitmap(bmp, bmp.width / (i * 2), bmp.height / (i * 2), true)
+            val px = IntArray(bmp.width * bmp.height)
+            bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+            val source = RGBLuminanceSource(bmp.width, bmp.height, px)
+            for (binarizer in listOf(HybridBinarizer(source), GlobalHistogramBinarizer(source))) {
+                try {
+                    return reader.decodeWithState(BinaryBitmap(binarizer)).text
+                } catch (e: ReaderException) {
+                    // not found at this size / binarizer: try the next
+                } finally {
+                    reader.reset()
+                }
+            }
         }
+        return null
     }
+
+    private val QR_HINTS = mapOf(
+        DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+        DecodeHintType.TRY_HARDER to true,
+        DecodeHintType.ALSO_INVERTED to true,
+    )
 }
