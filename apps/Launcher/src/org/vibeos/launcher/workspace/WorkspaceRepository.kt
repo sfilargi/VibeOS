@@ -60,8 +60,10 @@ class WorkspaceRepository(
      * Reconciles the workspace against the latest [installedApps] catalog:
      * - On first run (`!seeded`), seeds the default layout from today's 4 home rows (minus
      *   the Communication entry) once [installedApps] is non-empty.
-     * - On subsequent runs, removes any app items whose package is no longer installed in that
-     *   profile (matching Launcher3's `PackageUpdatedTask` cleanup).
+     * - On subsequent runs, points items whose activity moved at the package's current launcher
+     *   activity ([WorkspaceGridEngine.repointMovedActivities]) and removes any app items whose
+     *   package is no longer installed in that profile (matching Launcher3's
+     *   `PackageUpdatedTask` cleanup).
      */
     fun syncWithInstalledApps(installedApps: List<InstalledApp>) {
         val removedWidgets = mutableListOf<Int>()
@@ -85,7 +87,8 @@ class WorkspaceRepository(
                 if (installedApps.isEmpty()) return
                 val installedKeys = installedApps.mapTo(HashSet()) { it.packageName to it.userSerialNumber }
                 val installedPkgs = installedApps.mapTo(HashSet()) { it.packageName }
-                var current = _state.value
+                val before = _state.value
+                var current = WorkspaceGridEngine.repointMovedActivities(before, installedApps.map { it.toSpec() })
                 val missing = linkedSetOf<Pair<String, Long>>()
                 fun inspectApp(app: WorkspaceItem.App) {
                     if (app.intentAction != null) {
@@ -103,7 +106,7 @@ class WorkspaceRepository(
                         is WorkspaceItem.Widget -> Unit
                     }
                 }
-                if (missing.isEmpty()) return
+                if (missing.isEmpty() && current == before) return
                 for ((pkg, serial) in missing) {
                     val res = WorkspaceGridEngine.removePackage(current, pkg, serial)
                     current = res.state

@@ -713,6 +713,42 @@ object WorkspaceGridEngine {
     }
 
     /**
+     * Points app items whose activity is no longer a launcher activity at their package's current
+     * one, as AOSP Launcher3 does: `PackageUpdatedTask` (when a package changes: "First activity is
+     * considered the default activity", the item's intent becomes that activity's and its title
+     * follows) and `WorkspaceItemProcessor` (on load: "Activity not enabled ... find fallback
+     * Activity", `getAppLaunchIntent`). An app that switches its launcher entry, such as StavMail
+     * enabling its `VibeLauncher` alias and disabling `MainActivity`, would otherwise keep a
+     * dead entry on the home screen, drawn as a monogram.
+     *
+     * [installed] is the launcher-activity catalog in LauncherApps order, so the first entry of a
+     * package in a profile is Launcher3's default activity. Items with an intent action (settings
+     * shortcuts), items whose activity still exists, and items whose package has no launcher
+     * activity left in that profile (removed by [removePackage]) are returned unchanged.
+     */
+    fun repointMovedActivities(state: WorkspaceState, installed: List<AppEntrySpec>): WorkspaceState {
+        val components = installed.mapTo(HashSet()) { Triple(it.packageName, it.className, it.userSerialNumber) }
+        val firstOfPackage = LinkedHashMap<Pair<String, Long>, AppEntrySpec>()
+        installed.forEach { firstOfPackage.putIfAbsent(it.packageName to it.userSerialNumber, it) }
+
+        fun repoint(app: WorkspaceItem.App): WorkspaceItem.App {
+            if (app.intentAction != null) return app
+            if (Triple(app.packageName, app.className, app.userSerialNumber) in components) return app
+            val target = firstOfPackage[app.packageName to app.userSerialNumber] ?: return app
+            return app.copy(className = target.className, title = target.label)
+        }
+
+        val items = state.items.map { item ->
+            when (item) {
+                is WorkspaceItem.App -> repoint(item)
+                is WorkspaceItem.Folder -> item.copy(items = item.items.map(::repoint))
+                is WorkspaceItem.Widget -> item
+            }
+        }
+        return if (items == state.items) state else state.copy(items = items)
+    }
+
+    /**
      * Removes all items belonging to uninstalled [packageName] (and optional [userSerialNumber]),
      * dissolving any folders left with <= 1 app and returning any deleted widget IDs.
      */

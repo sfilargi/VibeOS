@@ -218,4 +218,64 @@ class WorkspaceSpecTest {
         assertNotNull(survivor)
         assertEquals(WorkspaceConstants.CONTAINER_DESKTOP, survivor!!.container)
     }
+
+    // Owner 2026-12-22: StavMail showed as "S" in the dock. It enables its VibeLauncher alias
+    // (with its own monochrome icon) and disables MainActivity; the dock kept MainActivity.
+    // Launcher3 PackageUpdatedTask / WorkspaceItemProcessor repoint such items.
+    private val stavMailNow = AppEntrySpec("com.stavmail.mail.play", "com.stavmail.mail.VibeLauncher", 0L, "StavMail", false)
+
+    private fun stavMailItem(id: Long, container: Int, cellX: Int, serial: Long = 0L) = WorkspaceItem.App(
+        id = id,
+        container = container,
+        screen = 0,
+        cellX = cellX,
+        cellY = 0,
+        packageName = "com.stavmail.mail.play",
+        className = "com.stavmail.mail.MainActivity",
+        userSerialNumber = serial,
+        title = "StavMail (old)",
+    )
+
+    @Test
+    fun itemsWhoseActivityMovedPointAtThePackagesLauncherActivity() {
+        val folder = WorkspaceItem.Folder(
+            id = 20,
+            container = WorkspaceConstants.CONTAINER_DESKTOP,
+            screen = 0,
+            cellX = 0,
+            cellY = 0,
+            title = "Mail",
+            items = listOf(
+                stavMailItem(21, 20, 0),
+                WorkspaceItem.App(22, 20, 0, 0, 0, packageName = "org.vibeos.mail", className = ".MailActivity", title = "Mail"),
+            ),
+        )
+        val state = WorkspaceState(items = listOf(stavMailItem(11, WorkspaceConstants.CONTAINER_HOTSEAT, 2), folder))
+
+        val result = WorkspaceGridEngine.repointMovedActivities(state, sampleInstalledApps() + stavMailNow)
+
+        val dock = result.items.filterIsInstance<WorkspaceItem.App>().single()
+        assertEquals("com.stavmail.mail.VibeLauncher", dock.className)
+        assertEquals("StavMail", dock.title)
+        assertEquals(WorkspaceConstants.CONTAINER_HOTSEAT, dock.container)
+        assertEquals(2, dock.cellX)
+        val children = result.items.filterIsInstance<WorkspaceItem.Folder>().single().items
+        assertEquals(listOf("com.stavmail.mail.VibeLauncher", ".MailActivity"), children.map { it.className })
+    }
+
+    @Test
+    fun validItemsOtherProfilesAndShortcutsStayAsTheyAre() {
+        val valid = WorkspaceItem.App(1, WorkspaceConstants.CONTAINER_HOTSEAT, 0, 0, 0, packageName = "org.vibeos.mail", className = ".MailActivity", title = "Mail")
+        val workCopy = stavMailItem(2, WorkspaceConstants.CONTAINER_HOTSEAT, 1, serial = 10L)
+        val shortcut = WorkspaceItem.App(
+            3, WorkspaceConstants.CONTAINER_HOTSEAT, 0, 2, 0,
+            packageName = "org.vibeos.settings", className = "", title = "Battery",
+            intentAction = "android.intent.action.POWER_USAGE_SUMMARY",
+        )
+        val state = WorkspaceState(items = listOf(valid, workCopy, shortcut))
+
+        val result = WorkspaceGridEngine.repointMovedActivities(state, sampleInstalledApps() + stavMailNow)
+
+        assertTrue("Nothing to repoint returns the same state", result === state)
+    }
 }
