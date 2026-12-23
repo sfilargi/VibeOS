@@ -222,13 +222,21 @@ class MainActivity : ComponentActivity() {
                     onScan = { openScanner() },
                 )
             }
-            Screen.Scan -> ScanScreen(
+            Screen.Scan -> {
+              // As zxing-android-embedded's CaptureManager / InactivityTimer: the screen stays on while scanning,
+              // and the scanner closes itself after 5 minutes without a code.
+              LaunchedEffect(Unit) {
+                  delay(SCAN_INACTIVITY_MS)
+                  if (stack.lastOrNull() == Screen.Scan) pop()
+              }
+              ScanScreen(
                 status = scanStatus,
                 onClose = ::pop,
                 onPickImage = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 camera = {
                     AndroidView(factory = { ctx ->
                         BarcodeView(ctx).also { v ->
+                            v.keepScreenOn = true
                             v.decoderFactory = DefaultDecoderFactory(listOf(BarcodeFormat.QR_CODE))
                             v.decodeSingle { r -> handleScanned(r.text) }
                             v.resume()
@@ -236,7 +244,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }, onRelease = { it.pause(); scanView = null })
                 },
-            )
+              )
+            }
             Screen.Settings -> Unit
         }
     }
@@ -444,5 +453,7 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "VibePass"
+        /** InactivityTimer.INACTIVITY_DELAY_MS in zxing-android-embedded. */
+        const val SCAN_INACTIVITY_MS = 5 * 60 * 1000L
     }
 }
