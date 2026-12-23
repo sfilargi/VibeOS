@@ -26,6 +26,8 @@ else
   classes=(
     "org.vibeos.vibepass.ui.VibePassScreenshotTest"
     "org.vibeos.vibepass.ui.VibePassUiTest"
+    "org.vibeos.vibepass.ui.VaultUiTest"
+    "org.vibeos.vibepass.ui.VaultDbTest"
   )
 fi
 

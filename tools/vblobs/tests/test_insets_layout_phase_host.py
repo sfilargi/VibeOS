@@ -250,6 +250,9 @@ def _production_kotlin_sources() -> list[pathlib.Path]:
             s = str(path)
             if "/robotests/" in s or "/tests/" in s or "Test.kt" in path.name:
                 continue
+            # Downloaded third-party reference sources (ref/fetch.sh, gitignored): read, never built.
+            if "/ref/src/" in s:
+                continue
             files.append(path)
     return files
 

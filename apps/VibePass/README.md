@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
-# VibePass — Credential Manager provider for security keys over NFC
+# VibePass — VibeOS's password manager and security-key provider
 
-VibePass (`org.vibeos.vibepass`, **GPL-3.0-only**) lets browsers and apps use a FIDO2 / CTAP1 (U2F)
-security key over NFC through Android's Credential Manager, without Google Play Services. AOSP has no
+VibePass (`org.vibeos.vibepass`, **GPL-3.0-only**) keeps passwords and one-time codes in an encrypted vault,
+fills them through autofill (chips in the VibeOS keyboard) and Credential Manager, and lets browsers and apps
+use a FIDO2 / CTAP1 (U2F) security key over NFC through Credential Manager, without Google Play Services. AOSP has no
 FIDO client of its own (`packages/modules/Nfc` only exposes `IsoDep`), so VibePass speaks CTAP itself.
 
 It was **stavfido2** (`org.stavkey.fido2`, github.com/sfilargi/stavfido2 @
@@ -12,27 +13,85 @@ It was **stavfido2** (`org.stavkey.fido2`, github.com/sfilargi/stavfido2 @
 upstream repository is unchanged. DESIGN.md keeps stavfido2's design record (decisions, CTAP / WebAuthn
 mapping, review rounds); `ref/` lists the reference sources (`ref/fetch.sh` downloads them, gitignored).
 
-Next, per the owner: VibePass becomes VibeOS's password manager (vault, autofill, phone passkeys in
-StrongBox, own sync server) and replaces Bitwarden. Not started.
+Owner 2026-12-22/23: VibePass becomes VibeOS's password manager and replaces Bitwarden ("Bitwarden is far
+too fat"). Order: (1) vault, autofill, Credential Manager passwords and one-time codes — this stage, owner "Go
+go go on all" on 2026-12-23; (2) Bitwarden import; (3) phone passkeys in StrongBox with PRF; (4) the home
+sync server (VPN only, zero-knowledge, recovery by the phones and four YubiKey 5s); (5) remove Bitwarden.
+Until (5) Bitwarden stays installed and stays the main provider; VibePass's autofill is switched on by hand.
+
+## Vault
+
+- **Format** (`vault/Vault.kt`): each login is a set of fields (`name`, `username`, `password`, `uris`,
+  `totp`, `notes`, `favorite`, `appcerts`, `deleted`). Every field value is its own record, stamped with a
+  hybrid logical clock (`vault/Hlc.kt`: ms, counter, device id) and sealed with AES-256-GCM
+  (`vault/FieldCrypto.kt`; the associated data binds item, field and timestamp, so records cannot be moved or
+  replayed). Writes store only changed fields; replaced passwords and codes go to an append-only history.
+  Deletion is a tombstone field. Merging two copies is per-field last-writer-wins with the losing password
+  kept in history (`Vault.merge`): the CRDT the owner chose, ready for the sync server, which will only ever
+  see sealed records. Item ids are random UUIDs; field names are visible to the server.
+- **Storage** (`vault/VaultDb.kt`): one SQLite file in app-private storage; no backup or device transfer.
+- **Key** (`vault/VaultKeys.kt`, `VaultSession.kt`, `VaultUnlock.kt`): a random 256-bit vault key, wrapped by an
+  AES-256-GCM key in **StrongBox** that needs the fingerprint or screen-lock PIN for each use (BiometricPrompt
+  CryptoObject), only while the phone is unlocked; no fallback to a non-StrongBox key. The unwrapped key stays
+  in this process's memory until the vault locks: after 1/5/15/30/60 minutes without use (default 15, as
+  Bitwarden) or when the screen turns off (default on). Same scheme as Bitwarden's biometric unlock and
+  KeePassDX's advanced unlock. Removing the screen lock makes Android delete the wrapping key; the vault then
+  cannot be opened and the app offers to erase it (recovery comes with the sync stage).
+
+## Matching and spoofing
+
+`match/Matching.kt`, `autofill/AutofillParse.kt`:
+- Websites match on the registrable domain ("base domain", Bitwarden's default), from the Public Suffix List in
+  Guava's `InternetDomainName`; IPs and hosts under no public suffix match exactly. A page address is believed
+  only from browsers on `res/raw/privileged_apps.json`, checked by signing certificate. A page inside any other
+  app's WebView counts as that app.
+- Apps match by `androidapp://<package>` **and** a signing certificate the owner confirmed for that login
+  (`appcerts`). A login that names the package without a confirmed certificate (e.g. imported) is offered only
+  behind a "Check the app" screen showing the app and its certificate; confirming pins the certificate. If the
+  pinned certificates all differ from the caller's, the login is not offered at all.
+- Credential Manager passwords use `CallerVerifier` (same browser list; apps by package + certificate) and list
+  only confirmed logins.
+
+## Codes
+
+`otp/`: TOTP (RFC 6238), HOTP (RFC 4226) and Steam, following Aegis (algorithms, otpauth:// parsing, Google
+Authenticator transfer QRs) and Bitwarden (the field holds `otpauth://…`, `steam://…` or a bare secret; lenient
+base32 and parameters, so imported codes give the codes Bitwarden gave). Codes are filled into fields marked
+`one-time-code` / `2faAppOTPCode` / `smsOTPCode` (or named otp/2fa/mfa…), computed when the chip is tapped;
+never copied to the clipboard by autofill. Counter-based codes move their counter when used. Adding: camera QR
+(zxing-android-embedded, as OpenEUICC), a screenshot (photo picker or Share → "Add code to VibePass"),
+otpauth:// links, or typing the key.
+
+## Autofill and Credential Manager
+
+- `autofill/VibePassAutofillService`: field rules from Bitwarden's parser (`FieldParser.kt`) plus code fields;
+  answers with InlineSuggestionUi v1 chips (the VibeOS keyboard's strip) or a dropdown. Locked: one "Unlock
+  VibePass" chip. Always a "Search VibePass" entry: pick any login, which is then remembered for that app/site.
+  Save: SaveInfo on password fields; same username → password updated (old one in history), else a new login.
+  While locked the typed values wait in memory (`SaveLogins.hold`) until the unlock prompt, never in an Intent.
+- `ui/AutofillActivity`: the authentication screens (unlock, check the app, fresh code, pick, save).
+- Credential Manager (`provider/PasswordProvider.kt`, `ui/PasswordRequestActivity`): password entries next to
+  "Security key (NFC)"; "VibePass" unlock action while locked; "Save the password in VibePass" for app saves.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `src/org/vibeos/vibepass/` | `cbor/`, `ctap/` (CTAP2, PIN/UV auth, U2F), `nfc/` (ISO 7816 framing over `IsoDep`), `webauthn/`, `core/FidoEngine.kt`, `provider/` (`VibePassCredentialService`, `CallerVerifier`), `ui/` |
-| `res/` | strings, `raw/privileged_apps.json` (browser allowlist), `xml/provider.xml`, icons (`VibeIcons.Key`) |
+| `src/org/vibeos/vibepass/` | `vault/` (records, crypto, StrongBox key, session), `otp/`, `match/`, `gen/` (generator), `autofill/`, `cbor/`, `ctap/` (CTAP2, PIN/UV auth, U2F), `nfc/` (ISO 7816 framing over `IsoDep`), `webauthn/`, `core/FidoEngine.kt`, `provider/` (`VibePassCredentialService`, `CallerVerifier`, `PasswordProvider`), `ui/` |
+| `res/` | strings, `raw/privileged_apps.json` (browser allowlist), `raw/eff_large_wordlist.txt` (EFF, CC BY 3.0 US, via Bitwarden's sdk wordlist.rs), `xml/provider.xml`, `xml/autofill_service.xml`, icons (`VibeIcons.Key`) |
 | `overlay/framework-res/` | static RRO `org.vibeos.overlay.vibepass.android` (priority 955): default enabled + primary provider, Work Profile retention |
-| `sysconfig-org.vibeos.vibepass.xml` | not stopped at first boot (no launcher icon to open first) |
+| `sysconfig-org.vibeos.vibepass.xml` | not stopped at first boot, so the providers answer before the app is first opened |
 | `vibepass.mk` | included from `config/common.mk`: every VibeOS product ships VibePass |
-| `tests/` | `run.sh`: the 67 protocol / engine / caller-verifier unit tests on the host JVM; `upgrade/`: SettingsProvider default-provider and rename tests |
+| `tests/` | `run.sh`: 96 unit tests on the host JVM (protocol, engine, caller verifier; codes against RFC 4226/6238 and Bitwarden's vectors; vault records, tamper and merge; matching and spoofing; generator; field rules); `upgrade/`: SettingsProvider default-provider and rename tests |
 | `robotests/` | v5 screen screenshots and taps (`VibePassRoboTests`) |
 
 ## Screens (v5)
 
-- **Settings** (`ui/MainActivity`, `VibePassSettingsScreen`): no launcher icon; opened from Settings >
-  Passwords & passkeys through `android:settingsActivity` in `res/xml/provider.xml`. Shows what VibePass
-  does, the NFC state (row opens NFC settings) and a row to the system provider settings
-  (`CredentialManager.createSettingsPendingIntent`).
+- **App** (`ui/MainActivity`, `ui/VaultScreens.kt`; launcher icon, also the provider and autofill
+  `settingsActivity`): set up / locked, then Logins (search, add), Codes (live, tap to copy), Generator; a
+  login's screen (copy, reveal, code, websites and apps, notes, password history, delete with a second tap);
+  add / edit (generator, QR scan); Settings (autofill service, Passwords & passkeys, lock timeout, lock on
+  screen off, NFC). `FLAG_SECURE`; copies are flagged sensitive (`ClipDescription.EXTRA_IS_SENSITIVE`).
 - **Security key request** (`ui/NfcRequestActivity`, `SecurityKeyRequestScreen`): started only by the
   provider's PendingIntents. Verifies the caller, waits for a tap in reader mode, runs `FidoEngine`, and
   returns the WebAuthn JSON. The PIN entry and the account choice are part of the screen (stavfido2 used
@@ -52,7 +111,9 @@ relying party by Digital Asset Links (`android:apk-key-hash`, fetched directly f
 - `VibePass` → `/product/app/VibePass/VibePass.apk`; not privileged, not platform-signed (testkey, then VibeOS
   `releasekey` at `vos release sign`), `sdk_version: "current"`, min SDK 35. Links `VibeDesignSystem` (Apache-2.0)
   and AOSP prebuilts (androidx.credentials, activity-compose, core-ktx, kotlinx.coroutines). No Material or AppCompat.
-- Permissions: `NFC` and `INTERNET` (Digital Asset Links only); no SELinux changes (`untrusted_app`).
+- Also links `androidx.autofill`, Guava (Public Suffix List), zxing-core and zxing-android-embedded.
+- Permissions: `NFC`, `INTERNET` (Digital Asset Links only), `USE_BIOMETRIC`, `CAMERA` (QR), `QUERY_ALL_PACKAGES`
+  (the signing certificate of the app being filled); no SELinux changes (`untrusted_app`).
 - GPL corresponding source: listed in `tools/release/gpl-sources.txt` and carries Soong `license` metadata.
 
 ## Default provider and the rename on upgrade
@@ -75,7 +136,7 @@ relying party by Digital Asset Links (`android:apk-key-hash`, fetched directly f
 
 ```sh
 ./vendor/vibeos/vos test                                    # includes tools/vblobs/tests/test_vibepass.py
-./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/tests/run.sh           # 67 unit tests
+./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/tests/run.sh           # 96 unit tests
 ./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/tests/upgrade/run.sh   # upgrade + rename tests
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build VibePassRoboTests
 ./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/robotests/run.sh       # screens
@@ -85,7 +146,7 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./
 
 ```sh
 adb shell dumpsys package org.vibeos.vibepass | grep -E "codePath=|versionName=|stopped=|NFC: granted"
-#   codePath=/product/app/VibePass  versionName=0.2.0  stopped=false
+#   codePath=/product/app/VibePass  versionName=0.3.0  stopped=false
 adb shell pm list packages org.stavkey.fido2              # nothing: the old package is gone
 adb shell cmd overlay list android | grep vibepass        # [x] org.vibeos.overlay.vibepass.android
 adb shell settings get secure credential_service          # ...Bitwarden...:org.vibeos.vibepass/...VibePassCredentialService
@@ -95,3 +156,8 @@ adb logcat -d | grep "renaming stavfido2 to VibePass"     # once per user, first
 
 Then Settings > Passwords & passkeys shows VibePass under Additional services (its settings screen opens from
 there), and a passkey sign-in on webauthn.io offers "Security key (NFC)": hold the key, PIN if asked, done.
+
+Vault (stage 1), with the owner: open VibePass from the launcher → Set up (fingerprint) → add a login with a code;
+Codes tab counts down. Settings → Autofill → choose VibePass; in the Browser, a site's sign-in shows the login as
+a keyboard chip; a site's 2-step page offers "Code"; typing a new login offers to save it. An app login first
+shows "Check the app". Switch autofill back to Bitwarden afterwards if the owner wants it until the import.

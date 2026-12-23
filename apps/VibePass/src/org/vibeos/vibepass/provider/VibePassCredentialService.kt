@@ -13,6 +13,7 @@ import androidx.credentials.exceptions.CreateCredentialUnknownException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.provider.BeginCreateCredentialRequest
 import androidx.credentials.provider.BeginCreateCredentialResponse
+import androidx.credentials.provider.BeginCreatePasswordCredentialRequest
 import androidx.credentials.provider.BeginCreatePublicKeyCredentialRequest
 import androidx.credentials.provider.BeginGetCredentialRequest
 import androidx.credentials.provider.BeginGetCredentialResponse
@@ -24,12 +25,15 @@ import androidx.credentials.provider.ProviderClearCredentialStateRequest
 import androidx.credentials.provider.PublicKeyCredentialEntry
 import org.vibeos.vibepass.R
 import org.vibeos.vibepass.ui.NfcRequestActivity
+import org.vibeos.vibepass.ui.PasswordRequestActivity
+import org.vibeos.vibepass.vault.VaultSession
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Credential Manager provider (https://developer.android.com/identity/sign-in/credential-provider).
- * Query phase only: offers one "Security key (NFC)" entry per passkey option / create request. All work happens in
- * [NfcRequestActivity] after the user picks the entry. Credentials live on the key; nothing is stored here.
+ * Query phase only. Passkeys: one "Security key (NFC)" entry per passkey option / create request; the work happens in
+ * [NfcRequestActivity] and the credentials live on the key. Passwords: entries from the vault ([PasswordProvider]),
+ * saved and returned by [PasswordRequestActivity].
  */
 class VibePassCredentialService : CredentialProviderService() {
 
@@ -38,6 +42,14 @@ class VibePassCredentialService : CredentialProviderService() {
         cancellationSignal: CancellationSignal,
         callback: OutcomeReceiver<BeginCreateCredentialResponse, CreateCredentialException>,
     ) {
+        if (request is BeginCreatePasswordCredentialRequest) {
+            val entry = CreateEntry.Builder(
+                getString(R.string.app_name),
+                PasswordProvider.pendingIntent(this, PasswordRequestActivity.ACTION_CREATE),
+            ).setDescription(getString(R.string.entry_save_password)).build()
+            callback.onResult(BeginCreateCredentialResponse.Builder().addCreateEntry(entry).build())
+            return
+        }
         if (request !is BeginCreatePublicKeyCredentialRequest) {
             callback.onError(CreateCredentialUnknownException("unsupported credential type"))
             return
@@ -65,6 +77,21 @@ class VibePassCredentialService : CredentialProviderService() {
                     .build()
             } catch (e: IllegalArgumentException) {
                 Log.w(TAG, "skipping option", e)
+            }
+        }
+        // Passwords: real entries while unlocked; while locked, an "unlock" action next to the security-key entries.
+        val vault = VaultSession.vault(this)
+        if (vault != null) {
+            entries += PasswordProvider.entries(this, vault, request)
+        } else if (VaultSession.isSetUp(this)) {
+            PasswordProvider.lockedResponse(this, request)?.let { locked ->
+                callback.onResult(
+                    BeginGetCredentialResponse.Builder()
+                        .setCredentialEntries(entries)
+                        .setAuthenticationActions(locked.authenticationActions)
+                        .build(),
+                )
+                return
             }
         }
         callback.onResult(BeginGetCredentialResponse.Builder().setCredentialEntries(entries).build())

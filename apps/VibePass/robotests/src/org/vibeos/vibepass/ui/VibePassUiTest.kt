@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.vibeos.ui.theme.VibeTheme
 import org.junit.Assert.assertEquals
@@ -81,21 +82,24 @@ class VibePassUiTest {
     }
 
     @Test
-    fun settings_rowsOpenNfcAndProviderSettings() {
+    fun settings_rowsOpenNfcAutofillAndProviderSettings() {
         var nfc = 0
         var provider = 0
+        var autofill = 0
+        var lock = 0
         compose.setContent {
             VibeTheme {
-                VibePassSettingsScreen(
-                    Fixtures.settings, NfcState.OFF,
-                    onOpenNfcSettings = { nfc++ }, onOpenProviderSettings = { provider++ },
+                SettingsScreen(
+                    Fixtures.settings.copy(nfc = NfcState.OFF, autofillOn = false),
+                    onBack = {}, onAutofill = { autofill++ }, onProviderSettings = { provider++ },
+                    onLockMinutes = { lock++ }, onLockOnScreenOff = {}, onNfcSettings = { nfc++ },
                 )
             }
         }
-        compose.onNodeWithText("Off. Turn it on to use a security key.").assertIsDisplayed()
-        compose.onNodeWithText("Off. Turn it on to use a security key.").performClick()
-        compose.onNodeWithText("Passwords & passkeys").performClick()
-        assertEquals(1, nfc)
-        assertEquals(1, provider)
+        compose.onNodeWithText("Off. Turn it on to use a security key.").performScrollTo().performClick()
+        compose.onNodeWithText("Passwords & passkeys").performScrollTo().performClick()
+        compose.onNodeWithText("Off. Choose VibePass as the autofill service.").performScrollTo().performClick()
+        compose.onNodeWithText("15 minutes without use").performScrollTo().performClick()
+        assertEquals(listOf(1, 1, 1, 1), listOf(nfc, provider, autofill, lock))
     }
 }

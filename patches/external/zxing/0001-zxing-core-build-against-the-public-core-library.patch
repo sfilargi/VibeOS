@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 10:17:11 -0800
+Subject: [PATCH] zxing-core: build against the public core library
+
+zxing-core is pure Java (java.* only). Give it sdk_version "core_current", as
+external/guava does, so SDK apps (sdk_version "current", e.g. VibeOS VibePass for
+QR codes of two-step setups) can link it. Platform apps that already use it
+(Dialer, Settings) are unaffected: they may link SDK-built libraries.
+
+Change-Id: I4a3d933860686c67d5aa09c9e94bcd1a0ee0d15e
+---
+ Android.bp | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/Android.bp b/Android.bp
+index 021b742..ea19d3c 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -19,6 +19,9 @@ java_library {
+     name: "zxing-core",
+     host_supported: true,
+     installable: false,
++    // Pure Java (java.* only): build against the public core library, as guava does, so
++    // SDK apps (sdk_version: "current") can link it too.
++    sdk_version: "core_current",
+     srcs: [
+         "core/src/main/**/*.java",
+     ],
+-- 
+2.47.3
+

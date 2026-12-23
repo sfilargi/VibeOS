@@ -1,3 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # androidx.credentials provider classes are referenced from the framework by name.
 -keep class org.vibeos.vibepass.provider.VibePassCredentialService { *; }
+# Autofill service, application class and activities started by the framework by name.
+-keep class org.vibeos.vibepass.autofill.VibePassAutofillService { *; }
+-keep class org.vibeos.vibepass.VibePassApp { *; }

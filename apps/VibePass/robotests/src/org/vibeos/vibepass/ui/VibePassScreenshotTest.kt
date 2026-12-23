@@ -14,6 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.vibeos.screenshot.VibeScreenshotRule
+import org.vibeos.vibepass.vault.UnlockFailure
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w424dp-h933dp-xxhdpi")
@@ -26,11 +27,53 @@ class VibePassScreenshotTest {
         VibeTheme { SecurityKeyRequestScreen(state, Fixtures.request, TextFieldState(pin)) }
     }
 
+    private fun home(
+        tab: HomeTab,
+        logins: List<LoginRow> = Fixtures.logins,
+        searchOpen: Boolean = false,
+        query: String = "",
+        generator: GeneratorUi = Fixtures.generator,
+    ): @Composable () -> Unit = {
+        VibeTheme {
+            HomeScreen(
+                tab = tab, onTab = {}, onClose = {}, onSettings = {}, onLock = {},
+                logins = logins, search = TextFieldState(query), searchOpen = searchOpen, onToggleSearch = {},
+                onOpenLogin = {}, onAddLogin = {}, codes = Fixtures.codes, onCopyCode = {}, onNextCode = {},
+                generator = generator, onGenerator = {}, onRegenerate = {}, onCopyGenerated = {},
+            )
+        }
+    }
+
     @Test
     fun captureScreensAtMacanResolution() {
         val captures = listOf<Pair<String, @Composable () -> Unit>>(
-            "vibepass-settings" to { VibeTheme { VibePassSettingsScreen(Fixtures.settings, NfcState.ON) } },
-            "vibepass-settings-nfc-off" to { VibeTheme { VibePassSettingsScreen(Fixtures.settings, NfcState.OFF) } },
+            "vibepass-settings" to { VibeTheme { SettingsScreen(Fixtures.settings, {}, {}, {}, {}, {}, {}) } },
+            "vibepass-settings-off" to {
+                VibeTheme { SettingsScreen(Fixtures.settings.copy(autofillOn = false, lockMinutes = 60, lockOnScreenOff = false, nfc = NfcState.OFF), {}, {}, {}, {}, {}, {}) }
+            },
+            "vibepass-setup" to { VibeTheme { LockedScreen(false, null, {}, {}, {}, {}) } },
+            "vibepass-locked" to { VibeTheme { LockedScreen(true, null, {}, {}, {}, {}) } },
+            "vibepass-locked-no-screen-lock" to { VibeTheme { LockedScreen(false, UnlockFailure.NO_SCREEN_LOCK, {}, {}, {}, {}) } },
+            "vibepass-locked-key-lost" to { VibeTheme { LockedScreen(true, UnlockFailure.KEY_LOST, {}, {}, {}, {}) } },
+            "vibepass-logins" to home(HomeTab.LOGINS),
+            "vibepass-logins-search" to home(HomeTab.LOGINS, searchOpen = true, query = "am"),
+            "vibepass-logins-empty" to home(HomeTab.LOGINS, logins = emptyList()),
+            "vibepass-codes" to home(HomeTab.CODES),
+            "vibepass-generator" to home(HomeTab.GENERATOR),
+            "vibepass-generator-passphrase" to home(HomeTab.GENERATOR, generator = Fixtures.passphrase),
+            "vibepass-item" to { VibeTheme { ItemScreen(Fixtures.item, {}, {}, {}, {}, {}, {}, {}, {}) } },
+            "vibepass-edit-new" to { VibeTheme { EditScreen(true, EditFields(), false, {}, {}, {}, {}) } },
+            "vibepass-edit-code-error" to {
+                VibeTheme {
+                    EditScreen(false, EditFields(TextFieldState("Bank"), TextFieldState("alex"), TextFieldState("hunter2"), TextFieldState("not a key!"),
+                        TextFieldState("bank.example\nandroidapp://com.bank.app"), TextFieldState("")), true, {}, {}, {}, {})
+                }
+            },
+            "vibepass-pick" to { VibeTheme { PickScreen("example.org", Fixtures.logins, TextFieldState(), {}, {}) } },
+            "vibepass-confirm-app" to {
+                VibeTheme { ConfirmAppScreen("Bank", "com.bank.app", "AB:CD:EF:01:23:45:67:89…", Fixtures.logins[1], {}, {}) }
+            },
+            "vibepass-scan" to { VibeTheme { ScanScreen(null, {}, {}) { } } },
             "vibepass-request-tap" to request(Fixtures.waiting),
             "vibepass-request-pin" to request(Fixtures.pin, pin = "1234"),
             "vibepass-request-accounts" to request(Fixtures.accounts),

@@ -46,65 +46,6 @@ import com.vibeos.ui.theme.VibeTheme
 /** NFC state shown on the settings screen. */
 enum class NfcState { ON, OFF, MISSING }
 
-/** Text of the settings screen (resolved from resources by the activity, so the screen stays a pure function). */
-data class SettingsText(
-    val title: String,
-    val intro: String,
-    val nfcSection: String,
-    val nfcTitle: String,
-    val nfcOn: String,
-    val nfcOff: String,
-    val nfcMissing: String,
-    val providerSection: String,
-    val providerTitle: String,
-    val providerSubtitle: String,
-)
-
-/**
- * Provider settings screen (`android:settingsActivity` in res/xml/provider.xml, opened from
- * Settings > Passwords & passkeys): what VibePass does, the NFC state and the provider settings.
- */
-@Composable
-fun VibePassSettingsScreen(
-    text: SettingsText,
-    nfc: NfcState,
-    onBack: () -> Unit = {},
-    onOpenNfcSettings: () -> Unit = {},
-    onOpenProviderSettings: () -> Unit = {},
-) {
-    ListScreen(
-        header = { ScreenHeader(title = text.title, nav = HeaderNav.back(onBack)) },
-    ) {
-        VibeText(
-            text = text.intro,
-            style = VibeTheme.type.body,
-            alpha = VibeAlpha.Quiet,
-            modifier = Modifier
-                .fillMaxWidth()
-                .bottomDivider()
-                .padding(top = 4.dp, bottom = 24.dp),
-        )
-        SectionLabel(text.nfcSection)
-        ListRow(
-            title = text.nfcTitle,
-            subtitle = when (nfc) {
-                NfcState.ON -> text.nfcOn
-                NfcState.OFF -> text.nfcOff
-                NfcState.MISSING -> text.nfcMissing
-            },
-            onClick = if (nfc == NfcState.MISSING) null else onOpenNfcSettings,
-            leading = { IconBadge(VibeIcons.Nfc) },
-        )
-        SectionLabel(text.providerSection)
-        ListRow(
-            title = text.providerTitle,
-            subtitle = text.providerSubtitle,
-            onClick = onOpenProviderSettings,
-            leading = { IconBadge(VibeIcons.Key) },
-        )
-    }
-}
-
 /** What the request screen is asking the user, besides holding the key against the phone. */
 sealed interface RequestPrompt {
     /** Security-key PIN entry; [message] says why (first ask, wrong PIN, too short, attempts left). */

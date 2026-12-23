@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- AutofillService metadata: settings screen and inline suggestions in the keyboard strip. -->
+<autofill-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="org.vibeos.vibepass.ui.MainActivity"
+    android:supportsInlineSuggestions="true" />

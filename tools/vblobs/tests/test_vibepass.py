@@ -165,14 +165,24 @@ class VibePassIntegrationTest(unittest.TestCase):
         ns = "{http://schemas.android.com/apk/res/android}"
         self.assertEqual(manifest.get("package"), PACKAGE)
         services = [el.get(ns + "name") for el in manifest.find("application").findall("service")]
-        self.assertEqual(services, [".provider.VibePassCredentialService"])
+        self.assertEqual(services, [".provider.VibePassCredentialService", ".autofill.VibePassAutofillService"])
         perms = {
             el.get(ns + "name") for el in manifest.findall("uses-permission")
         }
+        # NFC keys, Digital Asset Links, vault unlock, QR scanning, and the signing certificate of the app being
+        # filled (anti-spoofing). Nothing else: no storage, no accounts, no network beyond the DAL check.
         self.assertEqual(
             perms,
-            {"android.permission.NFC", "android.permission.INTERNET"},
+            {
+                "android.permission.NFC",
+                "android.permission.INTERNET",
+                "android.permission.USE_BIOMETRIC",
+                "android.permission.CAMERA",
+                "android.permission.QUERY_ALL_PACKAGES",
+            },
         )
+        app = manifest.find("application")
+        self.assertEqual(app.get(ns + "allowBackup"), "false")
 
         allowlist_path = os.path.join(APP_DIR, "res", "raw", "privileged_apps.json")
         data = json.loads(_read(allowlist_path))
@@ -222,7 +232,7 @@ class VibePassIntegrationTest(unittest.TestCase):
             check=False,
         )
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertRegex(r.stdout, r"OK \(6[7-9] tests\)|OK \([7-9]\d tests\)")
+        self.assertRegex(r.stdout, r"OK \((9[6-9]|1\d\d) tests\)")
 
 
     @unittest.skipUnless(

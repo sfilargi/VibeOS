@@ -6,19 +6,6 @@ package org.vibeos.vibepass.ui
 
 /** The app's English strings (res/values/strings.xml), as the activities resolve them. */
 internal object Fixtures {
-    val settings = SettingsText(
-        title = "VibePass",
-        intro = "VibePass lets browsers and apps sign in with a FIDO2 security key over NFC. When a site asks " +
-            "for a passkey or security key, choose \"Security key (NFC)\" and hold the key against the back of the phone.",
-        nfcSection = "NFC",
-        nfcTitle = "NFC",
-        nfcOn = "On",
-        nfcOff = "Off. Turn it on to use a security key.",
-        nfcMissing = "Not available on this phone",
-        providerSection = "Passkeys",
-        providerTitle = "Passwords & passkeys",
-        providerSubtitle = "Turn VibePass on or off for sign-ins",
-    )
     val request = RequestText(
         title = "Security key",
         cancel = "Cancel",
@@ -44,4 +31,34 @@ internal object Fixtures {
         status = "Error: com.example.app is not linked to example.com (Digital Asset Links).",
         isError = true,
     )
+
+    val logins = listOf(
+        LoginRow("1", "Amazon", "alex@example.com"),
+        LoginRow("2", "Bank", "alex"),
+        LoginRow("3", "example.org", ""),
+    )
+    val codes = listOf(
+        CodeRow("1", "Amazon", "alex@example.com", "287082", 21, counterBased = false),
+        CodeRow("4", "GitHub", "alex", "94287082", 4, counterBased = false),
+        CodeRow("5", "Steam", "alex", "7W6CJ", 12, counterBased = false),
+        CodeRow("6", "VPN", "alex", "359152", 0, counterBased = true),
+        CodeRow("7", "Old setup", "", "", 0, counterBased = false, unreadable = true),
+    )
+    val item = ItemUi(
+        id = "1",
+        title = "Amazon",
+        username = "alex@example.com",
+        password = "correct-horse-battery",
+        code = codes[0],
+        links = listOf(
+            LinkRow("https://www.amazon.com", LinkKind.WEBSITE),
+            LinkRow("com.amazon.mShop.android.shopping", LinkKind.APP_CONFIRMED),
+            LinkRow("com.amazon.avod.thirdpartyclient", LinkKind.APP_UNCONFIRMED),
+        ),
+        notes = "Prime renews in March.",
+        history = listOf(HistoryRow("old-password-1", "Dec 1, 2026, 10:00 AM")),
+    )
+    val generator = GeneratorUi(value = "Xk7pQ2rW9mTz4bVn")
+    val passphrase = GeneratorUi(passphrase = true, words = 4, value = "abacus-zoology-thimble-verdict")
+    val settings = VaultSettingsUi(autofillOn = true, lockMinutes = 15, lockOnScreenOff = true, nfc = NfcState.ON)
 }

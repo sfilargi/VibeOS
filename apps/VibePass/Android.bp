@@ -1,8 +1,9 @@
 // Copyright (C) 2026 The VibeOS Project
 // SPDX-License-Identifier: Apache-2.0
 //
-// VibePass (org.vibeos.vibepass, GPL-3.0-only): VibeOS's Credential Manager provider
-// for FIDO2 / U2F security keys over NFC, with v5 screens. Imported from stavfido2
+// VibePass (org.vibeos.vibepass, GPL-3.0-only): VibeOS's password manager (encrypted vault,
+// autofill, Credential Manager passwords, one-time codes) and Credential Manager provider for
+// FIDO2 / U2F security keys over NFC, with v5 screens. The security-key part is imported from stavfido2
 // (github.com/sfilargi/stavfido2 @ 418d68d, plus its two VibeOS patches); see README.md.
 //
 // - VibePassLib / VibePass: the app (sources and resources GPL-3.0-only).
@@ -37,8 +38,14 @@ android_library {
         "VibeDesignSystem",
         "androidx.activity_activity",
         "androidx.activity_activity-compose",
+        "androidx.autofill_autofill",
         "androidx.core_core-ktx",
         "androidx.credentials_credentials",
+        // Public Suffix List (InternetDomainName) for base-domain matching, and base32 encoding.
+        "guava",
+        // QR scanning: the camera view (as OpenEUICC uses it) and zxing-core for screenshots.
+        "OpenEUICC_com.journeyapps_zxing-android-embedded",
+        "zxing-core",
         "kotlinx_coroutines",
         "kotlinx_coroutines_android",
     ],

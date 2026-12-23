@@ -21,6 +21,7 @@ hamcrest="$top/prebuilts/metalava/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1
 org_json="$top/prebuilts/misc/common/json/json-prebuilt.jar"
 coroutines="$top/prebuilts/metalava/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.9.0/kotlinx-coroutines-core-jvm-1.9.0.jar"
 android_jar="$top/prebuilts/sdk/current/public/android.jar"
+guava="$top/prebuilts/metalava/com/google/guava/guava/33.4.0-android/guava-33.4.0-android.jar"
 cred_aar="$top/prebuilts/sdk/current/androidx/m2repository/androidx/credentials/credentials/1.7.0-alpha03/credentials-1.7.0-alpha03.aar"
 
 # Extract classes.jar from androidx.credentials AAR for CallerVerifier's compile-time
@@ -41,9 +42,9 @@ EOF
 
 # Compile-time classpath: org.json before android.jar so real org.json classes
 # (not android.jar stubs) are resolved at both compile and run time.
-compile_cp="$org_json:$junit:$hamcrest:$coroutines:$out/classes.jar:$android_jar"
+compile_cp="$org_json:$guava:$junit:$hamcrest:$coroutines:$out/classes.jar:$android_jar"
 # Runtime classpath: omit android.jar stubs so pure-JVM org.json and JDK APIs run cleanly.
-run_cp="$out/tests.jar:$kotlin_stdlib:$org_json:$junit:$hamcrest:$coroutines"
+run_cp="$out/tests.jar:$kotlin_stdlib:$org_json:$guava:$junit:$hamcrest:$coroutines"
 
 # Compile pure-protocol + engine + caller-verifier main sources (everything except
 # Android UI activities, CredentialProviderService, and IsoDep NfcTransport) plus tests.
@@ -59,9 +60,19 @@ srcs=(
     "$app/src/org/vibeos/vibepass/util/Bytes.kt"
     "$app/src/org/vibeos/vibepass/webauthn/Cose.kt"
     "$app/src/org/vibeos/vibepass/webauthn/WebAuthn.kt"
+    "$app/src/org/vibeos/vibepass/otp/Base32.kt"
+    "$app/src/org/vibeos/vibepass/otp/Otp.kt"
+    "$app/src/org/vibeos/vibepass/otp/OtpMigration.kt"
+    "$app/src/org/vibeos/vibepass/vault/Hlc.kt"
+    "$app/src/org/vibeos/vibepass/vault/FieldCrypto.kt"
+    "$app/src/org/vibeos/vibepass/vault/Vault.kt"
+    "$app/src/org/vibeos/vibepass/match/Matching.kt"
+    "$app/src/org/vibeos/vibepass/gen/Generator.kt"
+    "$app/src/org/vibeos/vibepass/autofill/FieldParser.kt"
     "$app/tests/src/org/vibeos/vibepass/FakeKey.kt"
     "$app/tests/src/org/vibeos/vibepass/UnitTests.kt"
     "$app/tests/src/org/vibeos/vibepass/EngineTest.kt"
+    "$app/tests/src/org/vibeos/vibepass/VaultTests.kt"
 )
 
 JAVA_HOME="$jdk" "$kotlinc" \
@@ -79,4 +90,10 @@ JAVA_HOME="$jdk" "$kotlinc" \
     org.vibeos.vibepass.FramerTest \
     org.vibeos.vibepass.OptionsTest \
     org.vibeos.vibepass.AssetLinksTest \
-    org.vibeos.vibepass.EngineTest
+    org.vibeos.vibepass.EngineTest \
+    org.vibeos.vibepass.OtpTest \
+    org.vibeos.vibepass.MigrationTest \
+    org.vibeos.vibepass.VaultTest \
+    org.vibeos.vibepass.MatchingTest \
+    org.vibeos.vibepass.GeneratorTest \
+    org.vibeos.vibepass.FieldParserTest

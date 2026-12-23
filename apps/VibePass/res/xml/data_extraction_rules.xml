@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
-<!-- Nothing to back up or transfer: the app keeps no data (credentials live on the security key). -->
+<!-- Nothing is backed up or transferred: the vault's key lives in this phone's StrongBox, so a copy of the
+     database would be unreadable elsewhere. Moving the vault between phones is the sync step's job. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" />
