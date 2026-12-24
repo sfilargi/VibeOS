@@ -600,6 +600,9 @@ class QuickStepController private constructor(private val appContext: Context) {
         private val touchSlopPx = ViewConfiguration.get(appContext).scaledTouchSlop.toFloat()
         private val pauseClassifier = MotionPauseClassifier(density = density)
         private val velocityTracker: VelocityTracker = VelocityTracker.obtain()
+        // AOSP MotionPauseDetector.SystemVelocityProvider: its own tracker, fed the moves after slop.
+        private val pauseVelocityTracker: VelocityTracker = VelocityTracker.obtain()
+        private val forcePause = Runnable { onPauseChanged(pauseClassifier.onForcePauseTimeout()) }
 
         private var downX = 0f
         private var downY = 0f
@@ -611,7 +614,7 @@ class QuickStepController private constructor(private val appContext: Context) {
         fun onDown(event: MotionEvent) {
             downX = event.rawX
             downY = event.rawY
-            pauseClassifier.reset(downY, event.eventTime)
+            pauseClassifier.reset()
             velocityTracker.addMovement(event)
             if (origin == GestureOrigin.APP) {
                 initialTopTaskId = recentsRepository.getTopRunningTask()?.taskId ?: -1
@@ -645,12 +648,34 @@ class QuickStepController private constructor(private val appContext: Context) {
 
             val isHorizontal = GestureClassifier.isHorizontalQuickSwitchAngle(dx, dy, touchSlopPx)
             val overviewAllowed = SystemUiGesturePolicy.isOverviewAllowed(sysuiStateFlags)
-            val paused = pauseClassifier.addSample(
-                y = event.rawY,
-                timeMs = event.eventTime,
-                disallowPause = isHorizontal || !overviewAllowed || origin == GestureOrigin.LOCKED_OCCLUDED,
+            // AOSP OtherActivityInputConsumer: pauses count only once the finger is far enough up.
+            val minSwipeMet = -dy >= MotionPauseClassifier.MIN_DISPLACEMENT_DP * density
+            pauseVelocityTracker.addMovement(event)
+            pauseVelocityTracker.computeCurrentVelocity(1)
+            mainHandler.removeCallbacks(forcePause)
+            mainHandler.postDelayed(forcePause, MotionPauseClassifier.FORCE_PAUSE_TIMEOUT_MS)
+            onPauseChanged(
+                pauseClassifier.addVelocity(
+                    velocityYPxPerMs = pauseVelocityTracker.yVelocity,
+                    disallowPause = !minSwipeMet || isHorizontal || !overviewAllowed ||
+                        origin == GestureOrigin.LOCKED_OCCLUDED,
+                ),
             )
 
+            if (origin == GestureOrigin.APP) {
+                val transform = AppWindowTransformSpec.computeDragTransform(
+                    dxPx = dx,
+                    dyPx = dy,
+                    displayWidthPx = displayWidth,
+                    displayHeightPx = displayHeight,
+                    startCornerRadiusPx = startCornerRadiusPx,
+                    cardCornerRadiusPx = cardCornerRadiusPx,
+                )
+                transition?.applyLiveDragTransform(transform)
+            }
+        }
+
+        private fun onPauseChanged(paused: Boolean) {
             if (paused && !pauseNotified) {
                 pauseNotified = true
                 performPauseHaptic()
@@ -669,27 +694,18 @@ class QuickStepController private constructor(private val appContext: Context) {
                     notifyOverviewShown(true)
                 }
             } else if (!paused && pauseNotified && origin == GestureOrigin.APP) {
-                // User accelerated sharply upward after pausing -> returning to Home, hide Recents preview.
+                // User moved fast after pausing (AOSP: faster than motion_pause_detector_speed_fast)
+                // -> returning to Home, hide Recents preview.
                 pauseNotified = false
                 if (isOwnPackageDefaultHome()) {
                     homeHost?.closeRecents()
                 }
             }
-
-            if (origin == GestureOrigin.APP) {
-                val transform = AppWindowTransformSpec.computeDragTransform(
-                    dxPx = dx,
-                    dyPx = dy,
-                    displayWidthPx = displayWidth,
-                    displayHeightPx = displayHeight,
-                    startCornerRadiusPx = startCornerRadiusPx,
-                    cardCornerRadiusPx = cardCornerRadiusPx,
-                )
-                transition?.applyLiveDragTransform(transform)
-            }
         }
 
         fun onUp(event: MotionEvent, canceled: Boolean) {
+            mainHandler.removeCallbacks(forcePause)
+            pauseVelocityTracker.recycle()
             velocityTracker.addMovement(event)
             velocityTracker.computeCurrentVelocity(1000)
             val vx = velocityTracker.xVelocity
@@ -724,7 +740,7 @@ class QuickStepController private constructor(private val appContext: Context) {
                     dyPx = dy,
                     velocityXPxPerSec = vx,
                     velocityYPxPerSec = vy,
-                    isPaused = pauseClassifier.isPaused || pauseNotified,
+                    isPaused = pauseClassifier.isPaused,
                     isCanceled = canceled,
                     overviewAllowed = SystemUiGesturePolicy.isOverviewAllowed(sysuiStateFlags),
                     hasNextTask = hasNext,
@@ -766,6 +782,8 @@ class QuickStepController private constructor(private val appContext: Context) {
         }
 
         fun cancel() {
+            mainHandler.removeCallbacks(forcePause)
+            pauseVelocityTracker.recycle()
             velocityTracker.recycle()
             transition?.forceFinish(toHome = false, sendUserLeaveHint = false)
             transition = null

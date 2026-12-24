@@ -113,90 +113,88 @@ object HitRegionSpec {
 }
 
 /**
- * Detects a swipe-up-and-hold motion pause (matching AOSP `MotionPauseDetector` thresholds).
+ * Detects a swipe-up-and-hold motion pause: a Kotlin port of AOSP Launcher3
+ * `quickstep/src/com/android/quickstep/util/MotionPauseDetector.java` (phone, not trackpad, and
+ * not `makePauseHarderToTrigger`, as `OtherActivityInputConsumer` creates it), with the speeds of
+ * Launcher3 `quickstep/res/values/dimens.xml` (`motion_pause_detector_speed_*`).
  *
- * Units: positions in pixels, time in milliseconds, density in px/dp.
+ * The caller feeds the Y velocity of every move after the touch slop, from a [android.view.VelocityTracker]
+ * with `computeCurrentVelocity(1)` (AOSP `SystemVelocityProvider`), and calls [onForcePauseTimeout]
+ * when [FORCE_PAUSE_TIMEOUT_MS] pass without a new move (AOSP `mForcePauseTimeout`): a finger held
+ * still sends no moves. Pauses are disallowed until the finger is [MIN_DISPLACEMENT_DP] up
+ * (`motion_pause_detector_min_displacement_from_app`; `OtherActivityInputConsumer`).
+ *
+ * Units: velocities in px/ms, density in px/dp.
  */
-class MotionPauseClassifier(
-    density: Float,
-    private val minDisplacementDp: Float = 36f,
-    private val verySlowSpeedDpPerMs: Float = 0.035f,
-    private val slowSpeedDpPerMs: Float = 0.14f,
-    private val pauseHoldMs: Long = 100L,
-    private val cancelUpwardSpeedDpPerMs: Float = 0.45f,
-) {
-    private val minDisplacementPx = minDisplacementDp * density
-    private val verySlowSpeedPxPerMs = verySlowSpeedDpPerMs * density
-    private val slowSpeedPxPerMs = slowSpeedDpPerMs * density
-    private val cancelUpwardSpeedPxPerMs = cancelUpwardSpeedDpPerMs * density
+class MotionPauseClassifier(density: Float) {
+    private val speedVerySlow = SPEED_VERY_SLOW_DP_PER_MS * density
+    private val speedSomewhatFast = SPEED_SOMEWHAT_FAST_DP_PER_MS * density
+    private val speedFast = SPEED_FAST_DP_PER_MS * density
 
-    private var downY: Float = 0f
-    private var lastY: Float = 0f
-    private var lastTimeMs: Long = 0L
-    private var smoothedVelocityYPxPerMs: Float = 0f
-    private var slowSinceMs: Long = -1L
-    private var initialized: Boolean = false
+    private var previousVelocity: Float? = null
+    private var disallowPause = false
+    private var hasEverBeenPaused = false
 
     var isPaused: Boolean = false
         private set
 
-    fun reset(startY: Float, startTimeMs: Long) {
-        downY = startY
-        lastY = startY
-        lastTimeMs = startTimeMs
-        smoothedVelocityYPxPerMs = 0f
-        slowSinceMs = -1L
+    fun reset() {
+        previousVelocity = null
+        disallowPause = false
+        hasEverBeenPaused = false
         isPaused = false
-        initialized = true
     }
 
-    /** Feed a pointer sample; returns true if the gesture is currently in the paused/hold state. */
-    fun addSample(y: Float, timeMs: Long, disallowPause: Boolean = false): Boolean {
-        if (!initialized) {
-            reset(y, timeMs)
-            return false
-        }
-        val dt = (timeMs - lastTimeMs).coerceAtLeast(1L)
-        val instantVelocityY = (y - lastY) / dt.toFloat()
-        // Time-aware low-pass filter (~25 ms time constant): smooths 120 Hz touch jitter while
-        // decaying promptly when the pointer stops moving and samples become sparse.
-        val alpha = (dt.toFloat() / 25f).coerceIn(0.2f, 1f)
-        smoothedVelocityYPxPerMs =
-            if (lastTimeMs == timeMs) smoothedVelocityYPxPerMs
-            else (1f - alpha) * smoothedVelocityYPxPerMs + alpha * instantVelocityY
-        lastY = y
-        lastTimeMs = timeMs
-
-        val upwardDisp = downY - y
-        if (disallowPause || upwardDisp < minDisplacementPx) {
-            slowSinceMs = -1L
-            isPaused = false
-            return false
-        }
-
-        val speed = abs(smoothedVelocityYPxPerMs)
-        if (isPaused) {
-            // Leave paused state only if user accelerates sharply upward (flick to Home) or drags down.
-            if (smoothedVelocityYPxPerMs < -cancelUpwardSpeedPxPerMs) {
-                isPaused = false
-                slowSinceMs = -1L
-            }
+    /**
+     * AOSP `setDisallowPause` + `addPosition`: [velocityYPxPerMs] is the tracker's Y velocity
+     * (negative = up). Returns whether the motion is paused now.
+     */
+    fun addVelocity(velocityYPxPerMs: Float, disallowPause: Boolean): Boolean {
+        this.disallowPause = disallowPause
+        val previous = previousVelocity
+        previousVelocity = velocityYPxPerMs
+        if (previous == null) {
+            updatePaused(isPaused)
             return isPaused
         }
-
-        if (speed <= slowSpeedPxPerMs) {
-            if (slowSinceMs < 0L) {
-                slowSinceMs = timeMs
-            }
-            val elapsed = timeMs - slowSinceMs
-            val requiredHold = if (speed <= verySlowSpeedPxPerMs) pauseHoldMs / 2L else pauseHoldMs
-            if (elapsed >= requiredHold) {
-                isPaused = true
-            }
+        val speed = abs(velocityYPxPerMs)
+        val previousSpeed = abs(previous)
+        val paused = if (isPaused) {
+            // Continue to be paused until moving at a fast speed.
+            speed < speedFast || previousSpeed < speedFast
+        } else if ((velocityYPxPerMs < 0) != (previous < 0)) {
+            // Just changing directions, not necessarily stopping.
+            false
         } else {
-            slowSinceMs = -1L
+            var p = speed < speedVerySlow && previousSpeed < speedVerySlow
+            if (!p && !hasEverBeenPaused) {
+                // The first pause also counts on a rapid deceleration, so it feels responsive.
+                p = speed < previousSpeed * RAPID_DECELERATION_FACTOR && speed < speedSomewhatFast
+            }
+            p
         }
+        updatePaused(paused)
         return isPaused
+    }
+
+    /** AOSP `mForcePauseTimeout`: no move for [FORCE_PAUSE_TIMEOUT_MS] means the finger is held. */
+    fun onForcePauseTimeout(): Boolean {
+        updatePaused(true)
+        return isPaused
+    }
+
+    private fun updatePaused(paused: Boolean) {
+        isPaused = paused && !disallowPause
+        if (isPaused) hasEverBeenPaused = true
+    }
+
+    companion object {
+        const val SPEED_VERY_SLOW_DP_PER_MS = 0.0285f
+        const val SPEED_SOMEWHAT_FAST_DP_PER_MS = 0.285f
+        const val SPEED_FAST_DP_PER_MS = 1.4f
+        const val RAPID_DECELERATION_FACTOR = 0.6f
+        const val FORCE_PAUSE_TIMEOUT_MS = 300L
+        const val MIN_DISPLACEMENT_DP = 40f
     }
 }
 
@@ -331,7 +329,9 @@ object GestureClassifier {
                         return GestureTarget.QUICK_SWITCH_NEXT
                     }
                 }
-                if (input.isPaused && input.overviewAllowed && !isVerticalUpFling && !isVerticalDownFling) {
+                // AOSP AbsSwipeUpHandler: a release after a pause is never a fling
+                // (`isFling = mGestureStarted && !mIsMotionPaused`), so it goes to Recents.
+                if (input.isPaused && input.overviewAllowed) {
                     GestureTarget.RECENTS
                 } else {
                     // Quick swipe up on Home stays on Home (or closes open Home layer), never
@@ -352,11 +352,13 @@ object GestureClassifier {
                         GestureTarget.CANCEL_RETURN_TO_APP
                     }
                 }
+                // AOSP AbsSwipeUpHandler: a release after a pause is never a fling
+                // (`isFling = mGestureStarted && !mIsMotionPaused`), so it goes to Recents.
+                if (input.isPaused && input.overviewAllowed) {
+                    return GestureTarget.RECENTS
+                }
                 if (isVerticalDownFling) {
                     return GestureTarget.CANCEL_RETURN_TO_APP
-                }
-                if (input.isPaused && input.overviewAllowed && !isVerticalUpFling) {
-                    return GestureTarget.RECENTS
                 }
                 if (isVerticalUpFling || upDisp >= homeCommitMinUpPx) {
                     return GestureTarget.HOME

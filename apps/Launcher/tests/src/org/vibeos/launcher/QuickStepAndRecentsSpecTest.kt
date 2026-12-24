@@ -96,39 +96,79 @@ class QuickStepAndRecentsSpecTest {
 
     // --- MotionPauseClassifier ---
 
+    // MotionPauseClassifier = AOSP Launcher3 MotionPauseDetector. Velocities in dp/ms (negative = up)
+    // at 480 dpi, fed as px/ms; sequences taken from swipes recorded on macan on 2026-12-23.
+    private fun MotionPauseClassifier.feed(vararg dpPerMs: Float, disallow: Boolean = false): Boolean {
+        var paused = false
+        for (v in dpPerMs) paused = addVelocity(v * 3.0f, disallowPause = disallow)
+        return paused
+    }
+
     @Test
-    fun motionPauseTriggersAfterUpwardDragAndHoldAndCancelsOnFastFlick() {
-        val density = 3.0f // 480 dpi
-        val detector = MotionPauseClassifier(density = density)
-        detector.reset(startY = 2760f, startTimeMs = 0L)
+    fun motionPauseOnRapidDecelerationOfASlowCreep() {
+        // macan 23:06:23: the finger creeps up at 0.2-0.3 dp/ms, then nearly stops (0.18 -> 0.05).
+        val detector = MotionPauseClassifier(density = 3.0f)
+        assertFalse(detector.feed(-0.958f, -0.661f, -0.584f, -0.694f, -0.778f, -0.722f, -0.544f))
+        assertFalse(detector.feed(-0.304f, -0.264f, -0.319f, -0.330f, -0.234f, -0.174f, -0.196f, -0.289f, -0.337f))
+        // 0.183 < 0.6 x 0.337 and < 0.285 dp/ms: the first pause.
+        assertTrue(detector.feed(-0.183f))
+        assertTrue(detector.feed(-0.050f))
+        // Stays paused while moving slower than 1.4 dp/ms (motion_pause_detector_speed_fast).
+        assertTrue(detector.feed(-0.110f, -0.6f, -1.2f))
+    }
 
-        // Rapid drag upward past min displacement (36dp = 108px) -> not paused yet.
-        assertFalse(detector.addSample(2600f, 30L))
-        assertFalse(detector.addSample(2450f, 60L))
-
-        // Hold steady -> triggers pause after hold threshold.
-        detector.addSample(2448f, 110L)
-        detector.addSample(2447f, 160L)
-        assertTrue(detector.addSample(2447f, 230L))
-        assertTrue(detector.isPaused)
-
-        // Sharp upward flick cancels pause so user can still flick to Home.
-        assertFalse(detector.addSample(2300f, 250L))
+    @Test
+    fun motionPauseNotTriggeredByAQuickSwipe() {
+        val detector = MotionPauseClassifier(density = 3.0f)
+        assertFalse(detector.feed(-0.725f, -0.755f, -0.881f, -0.932f, -1.025f, -1.059f, -0.958f, -0.8f, -0.7f))
         assertFalse(detector.isPaused)
     }
 
     @Test
-    fun motionPauseSuppressedWhenBelowDisplacementOrDisallowed() {
+    fun motionPauseOnTwoVerySlowSpeedsAfterTheFirstPauseAndEndsOnlyWhenFast() {
         val detector = MotionPauseClassifier(density = 3.0f)
-        detector.reset(startY = 2760f, startTimeMs = 0L)
+        assertTrue(detector.feed(-0.5f, -0.1f)) // first pause: rapid deceleration
+        assertFalse(detector.feed(-1.5f, -1.6f)) // faster than 1.4 dp/ms: no longer paused
+        // Later pauses need two speeds below 0.0285 dp/ms back to back.
+        assertFalse(detector.feed(-0.5f, -0.1f))
+        assertFalse(detector.feed(-0.02f))
+        assertTrue(detector.feed(-0.01f))
+    }
 
-        // Only 20px upward (< 108px threshold) -> never pauses even if held.
-        assertFalse(detector.addSample(2740f, 200L))
-        assertFalse(detector.addSample(2740f, 400L))
+    @Test
+    fun motionPauseNotTriggeredByAChangeOfDirection() {
+        val detector = MotionPauseClassifier(density = 3.0f)
+        assertFalse(detector.feed(-0.5f, 0.01f))
+    }
 
-        // Past displacement but disallowPause=true (e.g. horizontal quick switch or overview disabled).
-        assertFalse(detector.addSample(2500f, 500L, disallowPause = true))
-        assertFalse(detector.addSample(2500f, 800L, disallowPause = true))
+    @Test
+    fun motionPauseForcedWhenTheFingerHoldsStillUnlessDisallowed() {
+        val detector = MotionPauseClassifier(density = 3.0f)
+        assertFalse(detector.feed(-0.9f, -0.9f))
+        // No move for FORCE_PAUSE_TIMEOUT_MS (a still finger sends no moves).
+        assertTrue(detector.onForcePauseTimeout())
+
+        val early = MotionPauseClassifier(density = 3.0f)
+        // Below the 40 dp minimum swipe (or horizontal / overview disabled): pauses are disallowed.
+        assertFalse(early.feed(-0.5f, -0.05f, -0.01f, -0.01f, disallow = true))
+        assertFalse(early.onForcePauseTimeout())
+        assertEquals(300L, MotionPauseClassifier.FORCE_PAUSE_TIMEOUT_MS)
+        assertEquals(40f, MotionPauseClassifier.MIN_DISPLACEMENT_DP, 0f)
+    }
+
+    @Test
+    fun releaseAfterAPauseGoesToRecentsEvenWhenTheFingerFlicksUp() {
+        // AOSP AbsSwipeUpHandler: isFling = mGestureStarted && !mIsMotionPaused.
+        assertEquals(
+            GestureTarget.RECENTS,
+            GestureClassifier.classifyRelease(releaseInput(vy = -2400f, isPaused = true)),
+        )
+        assertEquals(
+            GestureTarget.RECENTS,
+            GestureClassifier.classifyRelease(
+                releaseInput(origin = GestureOrigin.HOME_IDLE, vy = -2400f, isPaused = true),
+            ),
+        )
     }
 
     // --- GestureClassifier ---
