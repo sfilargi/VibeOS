@@ -142,8 +142,9 @@ References: Bitwarden `RotateableKeySet` and PRF unlock, python-fido2 `HmacSecre
 CTAP 2.1 §12.5, WebAuthn L3 §10.1.4.
 
 - Settings → Sync (`ui/SyncScreens.kt`): Set up sync (first phone, the setup code from the server's log), Join with a
-  YubiKey (any other phone), the phones and keys with Add a YubiKey and tap-to-remove, Sync now, Turn off sync on
-  this phone. Every step asks for the fingerprint or PIN first.
+  YubiKey (any other phone), the phones and keys (tap one to rename or remove it; owner 2026-12-23 "give me an
+  option to rename the YubiKeys"), Add a YubiKey (named first), Sync now, Turn off sync on this phone. Flows that
+  touch keys ask for the fingerprint or PIN first; renaming asks only if this phone's session has ended.
 - When: while the vault is unlocked (the vault key is only in memory then): on unlock, 3 s after a change, every
   5 minutes. A locked vault does not sync.
 - Keys (`sync/SyncKeys.kt`): the sign-in key and U_c (seals this phone's slot private key) in StrongBox, usable for
@@ -236,7 +237,7 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./
 
 ```sh
 adb shell dumpsys package org.vibeos.vibepass | grep -E "codePath=|versionName=|stopped=|NFC: granted"
-#   codePath=/product/app/VibePass  versionName=0.6.0  stopped=false
+#   codePath=/product/app/VibePass  versionName=0.6.1  stopped=false
 adb shell pm list packages org.stavkey.fido2              # nothing: the old package is gone
 adb shell cmd overlay list android | grep vibepass        # [x] org.vibeos.overlay.vibepass.android
 adb shell settings get secure credential_service          # ...Bitwarden...:org.vibeos.vibepass/...VibePassCredentialService

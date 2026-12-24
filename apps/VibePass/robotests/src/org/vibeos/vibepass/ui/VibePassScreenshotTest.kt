@@ -14,6 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.vibeos.screenshot.VibeScreenshotRule
+import org.vibeos.vibepass.sync.SyncStatus
 import org.vibeos.vibepass.vault.UnlockFailure
 
 @RunWith(RobolectricTestRunner::class)
@@ -89,7 +90,20 @@ class VibePassScreenshotTest {
                 VibeTheme { ImportScreen(ImportUi.Problem(ImportProblem.ACCOUNT_RESTRICTED), TextFieldState(), {}, {}, {}, {}) }
             },
         )
-        for ((name, content) in captures) {
+        val synced = SyncStatus(on = true, state = SyncStatus.State.IDLE, lastSync = System.currentTimeMillis() - 120_000)
+        fun sync(ui: SyncUi, status: SyncStatus = synced, problem: String? = null, name: String = ""): @Composable () -> Unit = {
+            VibeTheme { SyncScreen(ui, problem, status, SyncFields(name = TextFieldState(name)), Fixtures.SyncCalls(), {}) }
+        }
+        val syncCaptures = listOf<Pair<String, @Composable () -> Unit>>(
+            "vibepass-sync-off" to sync(SyncUi.Off, SyncStatus()),
+            "vibepass-sync-on" to sync(SyncUi.On(Fixtures.devices)),
+            "vibepass-sync-new-vault-key" to sync(SyncUi.On(Fixtures.devices), synced.copy(state = SyncStatus.State.NEW_VAULT_KEY)),
+            "vibepass-sync-key" to sync(SyncUi.Device(Fixtures.devices[2]), name = "YubiKey blue"),
+            "vibepass-sync-this-phone" to sync(SyncUi.Device(Fixtures.devices[0]), name = "macan"),
+            "vibepass-sync-key-name" to sync(SyncUi.KeyName(2), name = "YubiKey 3"),
+            "vibepass-sync-name-problem" to sync(SyncUi.Device(Fixtures.devices[2]), problem = "A name is 1 to 64 characters, letters, numbers, spaces and punctuation."),
+        )
+        for ((name, content) in captures + syncCaptures) {
             val bmp = screenshotRule.captureV5Screen(name = name) { content() }
             assertEquals(VibeScreenshotRule.MACAN_WIDTH_PX, bmp.width)
             assertEquals(VibeScreenshotRule.MACAN_HEIGHT_PX, bmp.height)

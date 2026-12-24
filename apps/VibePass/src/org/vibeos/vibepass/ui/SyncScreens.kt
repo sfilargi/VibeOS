@@ -5,6 +5,7 @@ import android.security.keystore.UserNotAuthenticatedException
 import android.text.format.DateUtils
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -76,6 +77,12 @@ sealed interface SyncUi {
 
     /** Sync is on. [devices]: null until this phone is signed in. */
     data class On(val devices: List<DeviceRow>?) : SyncUi
+
+    /** One phone or key: its name (editable) and Remove. */
+    data class Device(val row: DeviceRow) : SyncUi
+
+    /** Adding a YubiKey: its name first. [count]: keys already there. */
+    data class KeyName(val count: Int) : SyncUi
 }
 
 data class DeviceRow(val id: ByteArray, val name: String, val key: Boolean, val thisPhone: Boolean, val lastUsed: String?)
@@ -85,14 +92,85 @@ data class DeviceRow(val id: ByteArray, val name: String, val key: Boolean, val 
  * phone, join with a YubiKey, add a YubiKey, remove a phone or key (then a new vault key), take a vault key replaced
  * elsewhere, sync now, turn sync off here.
  */
-class SyncController(private val activity: ComponentActivity) {
+/** What Settings → Sync can ask for ([SyncController] does it; screen tests pass their own). */
+interface SyncActions {
+    /** Back inside Sync; false when already on the main page. */
+    fun back(): Boolean
+    fun setUp()
+    fun submitCode()
+    fun join()
+    fun openDevice(d: DeviceRow)
+    fun saveName(d: DeviceRow)
+    fun nameNewKey(count: Int)
+    fun addKey()
+    fun remove(d: DeviceRow)
+    fun replaceKey()
+    fun takeNewKey()
+    fun syncNow()
+    fun turnOff()
+}
+
+/** The text fields of Settings → Sync. */
+class SyncFields(
+    val url: TextFieldState = TextFieldState(SyncApi.DEFAULT_URL),
+    val code: TextFieldState = TextFieldState(),
+    /** The name being edited ([SyncUi.Device], [SyncUi.KeyName]). */
+    val name: TextFieldState = TextFieldState(),
+)
+
+class SyncController(private val activity: ComponentActivity) : SyncActions {
     var ui by mutableStateOf<SyncUi>(SyncUi.Off)
         private set
     /** The last problem, shown above everything else; null when there is none. */
     var problem by mutableStateOf<String?>(null)
         private set
-    val url = TextFieldState(SyncApi.DEFAULT_URL)
-    val code = TextFieldState()
+    val fields = SyncFields()
+    private val url get() = fields.url
+    private val code get() = fields.code
+    private val name get() = fields.name
+
+    /** Back inside Sync: from a phone, a key or a set-up step to the main page; false when already there. */
+    override fun back(): Boolean = when (ui) {
+        is SyncUi.Device, is SyncUi.KeyName, SyncUi.SetupCode -> { open(); true }
+        else -> false
+    }
+
+    override fun openDevice(d: DeviceRow) {
+        problem = null
+        name.setTextAndPlaceCursorAtEnd(d.name)
+        ui = SyncUi.Device(d)
+    }
+
+    /** Saves the edited name; needs this phone signed in (a fingerprint or PIN first if its session ended). */
+    override fun saveName(d: DeviceRow) = launch {
+        problem = null
+        val n = name.text.toString().trim()
+        if (n == d.name) { open(); return@launch }
+        if (!validName(n)) { problem = activity.getString(R.string.sync_problem_name); return@launch }
+        val before = ui
+        ui = SyncUi.Working(R.string.sync_working_rename)
+        try {
+            try {
+                SyncManager.rename(d.id, n)
+            } catch (e: UserNotAuthenticatedException) {
+                ui = before
+                confirm(R.string.sync_prompt_rename, encrypt = false) ?: return@launch
+                ui = SyncUi.Working(R.string.sync_working_rename)
+                SyncManager.rename(d.id, n)
+            }
+            open()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ui = before
+            report(e)
+        }
+    }
+
+    override fun nameNewKey(count: Int) {
+        problem = null
+        name.setTextAndPlaceCursorAtEnd(activity.getString(R.string.sync_key_name, count + 1))
+        ui = SyncUi.KeyName(count)
+    }
 
     fun open() {
         problem = null
@@ -122,15 +200,15 @@ class SyncController(private val activity: ComponentActivity) {
         }
     }
 
-    fun setUp() { code.clearText(); problem = null; ui = SyncUi.SetupCode }
+    override fun setUp() { code.clearText(); problem = null; ui = SyncUi.SetupCode }
 
-    fun submitCode() = flow(R.string.sync_working_setup, encrypt = false, R.string.sync_prompt_setup) {
+    override fun submitCode() = flow(R.string.sync_working_setup, encrypt = false, R.string.sync_prompt_setup) {
         val c = code.text.toString().trim()
         code.clearText()
         SyncManager.setUpFirstPhone(url.text.toString().trim(), c)
     }
 
-    fun join() = launch {
+    override fun join() = launch {
         problem = null
         val address = url.text.toString().trim()
         val task = JoinKeyTask(address, activity.getString(R.string.sync_tap_join), SyncManager.origin(activity), activity.packageName)
@@ -140,31 +218,32 @@ class SyncController(private val activity: ComponentActivity) {
         work(R.string.sync_working_join) { SyncManager.join(address, key, ok.cipher!!) }
     }
 
-    fun addKey(count: Int) = launch {
+    override fun addKey() = launch {
         problem = null
+        val keyName = name.text.toString().trim()
+        if (!validName(keyName)) { problem = activity.getString(R.string.sync_problem_name); return@launch }
         confirm(R.string.sync_prompt_add_key, encrypt = false) ?: return@launch
-        val name = activity.getString(R.string.sync_key_name, count + 1)
-        val task = EnrolKeyTask(name, activity.getString(R.string.sync_tap_add_key), SyncManager.origin(activity), activity.packageName)
+        val task = EnrolKeyTask(keyName, activity.getString(R.string.sync_tap_add_key), SyncManager.origin(activity), activity.packageName)
         if (!runKeyTask(task)) return@launch
         val key = task.result ?: return@launch
         work(R.string.sync_working_add_key) { SyncManager.addKeySlot(key) }
     }
 
-    fun remove(d: DeviceRow) = flow(R.string.sync_working_remove, encrypt = true, R.string.sync_prompt_remove, d.name) {
+    override fun remove(d: DeviceRow) = flow(R.string.sync_working_remove, encrypt = true, R.string.sync_prompt_remove, d.name) {
         SyncManager.removeAndReplaceKey(d.id, it!!)
     }
 
-    fun replaceKey() = flow(R.string.sync_working_replace, encrypt = true, R.string.sync_prompt_replace) {
+    override fun replaceKey() = flow(R.string.sync_working_replace, encrypt = true, R.string.sync_prompt_replace) {
         SyncManager.removeAndReplaceKey(null, it!!)
     }
 
-    fun takeNewKey() = flow(R.string.sync_working_new_key, encrypt = true, R.string.sync_prompt_new_key) {
+    override fun takeNewKey() = flow(R.string.sync_working_new_key, encrypt = true, R.string.sync_prompt_new_key) {
         SyncManager.takeNewVaultKey(it!!)
     }
 
-    fun syncNow() = flow(R.string.sync_working_sync, encrypt = false, R.string.sync_prompt_sync) { SyncManager.syncNow() }
+    override fun syncNow() = flow(R.string.sync_working_sync, encrypt = false, R.string.sync_prompt_sync) { SyncManager.syncNow() }
 
-    fun turnOff() = flow(R.string.sync_working_off, encrypt = false, R.string.sync_prompt_off) { SyncManager.turnOff() }
+    override fun turnOff() = flow(R.string.sync_working_off, encrypt = false, R.string.sync_prompt_off) { SyncManager.turnOff() }
 
     /** Prompt, then [block] with the screen showing [what]; then the screen as it is now. */
     private fun flow(what: Int, encrypt: Boolean, prompt: Int, arg: String? = null, block: suspend (Cipher?) -> Unit) =
@@ -217,6 +296,7 @@ class SyncController(private val activity: ComponentActivity) {
                 "unauthorized" -> activity.getString(R.string.sync_problem_unauthorized)
                 "last_credential" -> activity.getString(R.string.sync_problem_last)
                 "stale" -> activity.getString(R.string.sync_problem_stale)
+                "bad_request" -> activity.getString(R.string.sync_problem_name)
                 else -> activity.getString(R.string.sync_problem_server, e.message)
             }
             is UserNotAuthenticatedException -> activity.getString(R.string.sync_problem_prompt)
@@ -233,29 +313,41 @@ class SyncController(private val activity: ComponentActivity) {
 
     private companion object {
         const val TAG = "VibePassSync"
+
+        /** The server's rule (PROTOCOL.md: 1 to 64 printable characters), checked here first. */
+        fun validName(n: String) = n.isNotEmpty() && n.codePointCount(0, n.length) <= 64 &&
+            n.codePoints().allMatch { !Character.isISOControl(it) }
     }
 }
 
 @Composable
-fun SyncScreen(c: SyncController, status: SyncStatus, onBack: () -> Unit) {
-    val ui = c.ui
+fun SyncScreen(ui: SyncUi, problem: String?, status: SyncStatus, fields: SyncFields, c: SyncActions, onBack: () -> Unit) {
+    val back = { if (!c.back()) onBack() }
+    BackHandler(enabled = ui is SyncUi.Device || ui is SyncUi.KeyName || ui == SyncUi.SetupCode) { c.back() }
+    val title = when (ui) {
+        is SyncUi.Device -> stringResource(if (ui.row.key) R.string.sync_device_key else R.string.sync_device_phone)
+        is SyncUi.KeyName -> stringResource(R.string.sync_add_key)
+        else -> stringResource(R.string.sync_title)
+    }
     ListScreen(
-        header = { ScreenHeader(title = stringResource(R.string.sync_title), nav = HeaderNav.back(onBack)) },
+        header = { ScreenHeader(title = title, nav = HeaderNav.back(back)) },
         overlay = {
             when (ui) {
                 SyncUi.SetupCode -> BottomFloating { PillButton(stringResource(R.string.sync_continue), c::submitCode, filled = true, icon = VibeIcons.Check) }
+                is SyncUi.Device -> BottomFloating { PillButton(stringResource(R.string.sync_save_name), { c.saveName(ui.row) }, filled = true, icon = VibeIcons.Check) }
+                is SyncUi.KeyName -> BottomFloating { PillButton(stringResource(R.string.sync_continue), { c.addKey() }, filled = true, icon = VibeIcons.Nfc) }
                 is SyncUi.On -> BottomFloating { PillButton(stringResource(R.string.sync_now), c::syncNow, filled = true, icon = VibeIcons.RotateCw) }
                 else -> Unit
             }
         },
     ) {
-        c.problem?.let { Body(it, accent = true) }
+        problem?.let { Body(it, accent = true) }
         when (ui) {
             is SyncUi.Working -> Body(stringResource(ui.what))
             SyncUi.Off -> {
                 Body(stringResource(R.string.sync_off_body))
                 SectionLabel(stringResource(R.string.sync_server))
-                Field(c.url, stringResource(R.string.sync_server), KeyboardType.Uri)
+                Field(fields.url, stringResource(R.string.sync_server), KeyboardType.Uri)
                 SectionLabel(stringResource(R.string.sync_start))
                 ListRow(
                     title = stringResource(R.string.sync_setup),
@@ -273,7 +365,26 @@ fun SyncScreen(c: SyncController, status: SyncStatus, onBack: () -> Unit) {
             SyncUi.SetupCode -> {
                 Body(stringResource(R.string.sync_code_body))
                 SectionLabel(stringResource(R.string.sync_code))
-                Field(c.code, stringResource(R.string.sync_code), KeyboardType.Ascii, onDone = c::submitCode)
+                Field(fields.code, stringResource(R.string.sync_code), KeyboardType.Ascii, onDone = c::submitCode)
+            }
+            is SyncUi.Device -> {
+                if (ui.row.thisPhone) Body(stringResource(R.string.sync_this_phone_body))
+                SectionLabel(stringResource(R.string.sync_name))
+                Field(fields.name, stringResource(R.string.sync_name), KeyboardType.Text, onDone = { c.saveName(ui.row) })
+                if (!ui.row.thisPhone) {
+                    SectionLabel(stringResource(R.string.sync_remove_section))
+                    ListRow(
+                        title = stringResource(if (ui.row.key) R.string.sync_remove_key else R.string.sync_remove_phone),
+                        subtitle = stringResource(if (ui.row.key) R.string.sync_remove_key_subtitle else R.string.sync_remove_phone_subtitle),
+                        onClick = { c.remove(ui.row) },
+                        leading = { IconBadge(VibeIcons.Trash) },
+                    )
+                }
+            }
+            is SyncUi.KeyName -> {
+                Body(stringResource(R.string.sync_key_name_body))
+                SectionLabel(stringResource(R.string.sync_name))
+                Field(fields.name, stringResource(R.string.sync_name), KeyboardType.Text, onDone = { c.addKey() })
             }
             is SyncUi.On -> {
                 StatusRow(status, c)
@@ -292,14 +403,14 @@ fun SyncScreen(c: SyncController, status: SyncStatus, onBack: () -> Unit) {
                                     else -> R.string.sync_kind_phone
                                 },
                             ),
-                            onClick = if (d.thisPhone) null else ({ c.remove(d) }),
+                            onClick = { c.openDevice(d) },
                             leading = { IconBadge(if (d.key) VibeIcons.Key else VibeIcons.Phone) },
                         )
                     }
                     ListRow(
                         title = stringResource(R.string.sync_add_key),
                         subtitle = stringResource(R.string.sync_add_key_subtitle),
-                        onClick = { c.addKey(devices.count { it.key }) },
+                        onClick = { c.nameNewKey(devices.count { it.key }) },
                         leading = { IconBadge(VibeIcons.Plus) },
                     )
                 }
@@ -316,7 +427,7 @@ fun SyncScreen(c: SyncController, status: SyncStatus, onBack: () -> Unit) {
 }
 
 @Composable
-private fun StatusRow(s: SyncStatus, c: SyncController) {
+private fun StatusRow(s: SyncStatus, c: SyncActions) {
     val last = if (s.lastSync > 0) DateUtils.getRelativeTimeSpanString(s.lastSync).toString() else stringResource(R.string.sync_never)
     val (title, action) = when (s.state) {
         SyncStatus.State.IDLE -> stringResource(R.string.sync_state_idle, last) to null
@@ -356,7 +467,11 @@ private fun Field(state: TextFieldState, hint: String, type: KeyboardType, onDon
         cursorBrush = SolidColor(VibeTheme.colors.accent),
         keyboardOptions = KeyboardOptions(
             keyboardType = type, autoCorrectEnabled = false, imeAction = ImeAction.Done,
-            capitalization = if (type == KeyboardType.Ascii) KeyboardCapitalization.Characters else KeyboardCapitalization.None,
+            capitalization = when (type) {
+                KeyboardType.Ascii -> KeyboardCapitalization.Characters
+                KeyboardType.Text -> KeyboardCapitalization.Sentences
+                else -> KeyboardCapitalization.None
+            },
         ),
         onKeyboardAction = { onDone() },
         lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,

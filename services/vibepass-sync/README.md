@@ -19,7 +19,7 @@ apps1's new-service guide). `compose.yaml` here is that deployment: container `v
 Caddy in front with its own certificate (TLS 1.3, X25519MLKEM768). The image is loaded from the tarball
 (`docker load`), so the stack opts out of apps1's nightly image pulls (`.no-auto-update`).
 
-    docker load -i vibepass-sync-0.1.2.tar.gz
+    docker load -i vibepass-sync-0.1.3.tar.gz
     sudo docker compose up -d
     sudo docker logs vault      # shows the setup code until the first phone registers
 

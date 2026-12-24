@@ -252,7 +252,7 @@
     <string name="sync_server">Server</string>
     <string name="sync_start">Start</string>
     <string name="sync_setup">Set up sync</string>
-    <string name="sync_setup_subtitle">The first phone: needs the setup code from the server</string>
+    <string name="sync_setup_subtitle">First phone, with the server\'s setup code</string>
     <string name="sync_join">Join with a YubiKey</string>
     <string name="sync_join_subtitle">The vault is already synced on another phone</string>
     <string name="sync_code">Setup code</string>
@@ -262,13 +262,13 @@
     <string name="sync_devices">Phones and keys</string>
     <string name="sync_devices_after_sync">Sync now to see the phones and keys.</string>
     <string name="sync_this_phone">This phone</string>
-    <string name="sync_kind_phone">Phone · tap to remove</string>
-    <string name="sync_kind_key">YubiKey · tap to remove</string>
+    <string name="sync_kind_phone">Phone</string>
+    <string name="sync_kind_key">YubiKey</string>
     <string name="sync_add_key">Add a YubiKey</string>
     <string name="sync_add_key_subtitle">It can bring a new or replaced phone into sync</string>
     <string name="sync_key_name">YubiKey %d</string>
     <string name="sync_turn_off">Turn off sync on this phone</string>
-    <string name="sync_turn_off_subtitle">The vault stays on this phone. Remove this phone on another phone too.</string>
+    <string name="sync_turn_off_subtitle">The vault stays on this phone</string>
     <string name="sync_never">never</string>
     <string name="sync_state_idle">Synced %s</string>
     <string name="sync_state_syncing">Syncing…</string>
@@ -307,4 +307,18 @@
     <string name="sync_problem_server">The server refused: %s</string>
     <string name="sync_problem_offline">The server cannot be reached. Sync works at home or over the VPN.</string>
     <string name="sync_problem_crypto">Data from the server did not open with this vault\'s key.</string>
+    <string name="sync_name">Name</string>
+    <string name="sync_save_name">Save</string>
+    <string name="sync_device_key">YubiKey</string>
+    <string name="sync_device_phone">Phone</string>
+    <string name="sync_remove_section">Remove</string>
+    <string name="sync_remove_key">Remove this YubiKey</string>
+    <string name="sync_remove_key_subtitle">Then the vault key is replaced</string>
+    <string name="sync_remove_phone">Remove this phone</string>
+    <string name="sync_remove_phone_subtitle">Then the vault key is replaced</string>
+    <string name="sync_this_phone_body">To stop syncing on this phone, use Turn off sync on the Sync page.</string>
+    <string name="sync_key_name_body">A name you will recognise, such as its colour or where you keep it. Then hold the key to the back of the phone until the screen closes.</string>
+    <string name="sync_working_rename">Saving the name…</string>
+    <string name="sync_prompt_rename">Rename</string>
+    <string name="sync_problem_name">A name is 1 to 64 characters, letters, numbers, spaces and punctuation.</string>
 </resources>

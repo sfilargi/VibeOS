@@ -82,6 +82,11 @@ class SyncApi(baseUrl: String, private val timeoutMs: Int = 30_000) {
 
     fun deleteCredential(id: ByteArray) { call("DELETE", "/v1/credentials/${B64.enc(id)}") }
 
+    /** A new name for a phone or key (1 to 64 printable characters, checked by the server). */
+    fun renameCredential(id: ByteArray, name: String) {
+        call("PUT", "/v1/credentials/${B64.enc(id)}/name", JSONObject().put("name", name))
+    }
+
     fun slots(): Pair<Long, List<Slot>> {
         val r = call("GET", "/v1/slots")
         val a = r.getJSONArray("slots")

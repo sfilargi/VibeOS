@@ -328,6 +328,27 @@ func (s *Store) DeleteCredential(id []byte) error {
 	})
 }
 
+// RenameCredential changes the name the owner gave a credential; nothing else about it changes.
+func (s *Store) RenameCredential(id []byte, name string) error {
+	return s.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket(bCredentials)
+		v := b.Get(id)
+		if v == nil {
+			return ErrNotFound
+		}
+		var c Credential
+		if err := json.Unmarshal(v, &c); err != nil {
+			return err
+		}
+		c.Name = name
+		out, err := json.Marshal(c)
+		if err != nil {
+			return err
+		}
+		return b.Put(id, out)
+	})
+}
+
 func (s *Store) Slots() (epoch uint64, out []Slot, err error) {
 	err = s.db.View(func(tx *bolt.Tx) error {
 		epoch = getU64(tx.Bucket(bMeta), kEpoch)

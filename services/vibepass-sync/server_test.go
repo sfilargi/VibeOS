@@ -249,6 +249,22 @@ func TestSignInAndSessions(t *testing.T) {
 	if n := len(e.must(200, "GET", "/v1/credentials", token, nil)["credentials"].([]any)); n != 2 {
 		t.Fatal(n)
 	}
+	// Renaming: any signed-in credential may rename any; same name rules as registration; nothing else changes.
+	e.must(204, "PUT", "/v1/credentials/"+b64(key.id)+"/name", token, map[string]any{"name": "YubiKey blue"})
+	e.must(204, "PUT", "/v1/credentials/"+b64(phone.id)+"/name", token, map[string]any{"name": "macan"})
+	for _, c := range e.must(200, "GET", "/v1/credentials", token, nil)["credentials"].([]any) {
+		m := c.(map[string]any)
+		if want := map[string]string{"key": "YubiKey blue", "phone": "macan"}[m["kind"].(string)]; m["name"] != want {
+			t.Fatal(m)
+		}
+	}
+	if out := e.must(400, "PUT", "/v1/credentials/"+b64(key.id)+"/name", token, map[string]any{"name": ""}); out["error"] != "bad_request" {
+		t.Fatal(out)
+	}
+	e.must(400, "PUT", "/v1/credentials/"+b64(key.id)+"/name", token, map[string]any{"name": "tab\there"})
+	e.must(404, "PUT", "/v1/credentials/"+b64([]byte("no such credential"))+"/name", token, map[string]any{"name": "x"})
+	e.must(401, "PUT", "/v1/credentials/"+b64(key.id)+"/name", "", map[string]any{"name": "x"})
+
 	// Sign-in by kind lists all keys.
 	begin := e.must(200, "POST", "/v1/signin/begin", "", map[string]any{"kind": "key"})
 	allow := begin["publicKey"].(map[string]any)["allowCredentials"].([]any)

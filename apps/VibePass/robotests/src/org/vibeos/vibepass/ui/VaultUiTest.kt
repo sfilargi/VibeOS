@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -31,6 +32,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.vibeos.vibepass.match.Origin
+import org.vibeos.vibepass.sync.SyncStatus
 import org.vibeos.vibepass.vault.HlcClock
 import org.vibeos.vibepass.vault.SaveLogins
 import org.vibeos.vibepass.vault.Vault
@@ -184,6 +186,32 @@ class VaultUiTest {
         assertEquals("287 082", spacedCode("287082"))
         assertEquals("9428 7082", spacedCode("94287082"))
         assertEquals("7W6CJ", spacedCode("7W6CJ"))
+    }
+    @Test
+    fun sync_rowsOpenAPage_namesAreSaved_newKeysAreNamedFirst() {
+        val calls = Fixtures.SyncCalls()
+        val fields = SyncFields()
+        var ui by mutableStateOf<SyncUi>(SyncUi.On(Fixtures.devices))
+        compose.setContent { VibeTheme { SyncScreen(ui, null, SyncStatus(on = true), fields, calls, {}) } }
+        compose.onNodeWithText("YubiKey blue").performScrollTo().performClick()
+        compose.onNodeWithText("Add a YubiKey").performScrollTo().performClick()
+        assertEquals(listOf("open YubiKey blue", "nameNewKey 2"), calls.calls)
+
+        calls.calls.clear()
+        ui = SyncUi.Device(Fixtures.devices[2])
+        compose.onNodeWithContentDescription("Name").performTextInput("x")
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Remove this YubiKey").performScrollTo().performClick()
+        assertEquals(listOf("save YubiKey blue", "remove YubiKey blue"), calls.calls)
+
+        // This phone: rename only (sync is turned off on the main page).
+        ui = SyncUi.Device(Fixtures.devices[0])
+        compose.onAllNodesWithText("Remove this phone").assertCountEquals(0)
+
+        calls.calls.clear()
+        ui = SyncUi.KeyName(2)
+        compose.onNodeWithText("Continue").performClick()
+        assertEquals(listOf("addKey"), calls.calls)
     }
 }
 

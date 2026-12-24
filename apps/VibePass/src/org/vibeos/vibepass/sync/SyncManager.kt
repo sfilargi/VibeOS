@@ -300,6 +300,13 @@ object SyncManager : VaultSession.Listener {
         afterFlow()
     }
 
+    /** Renames a phone or key on the server (the name only lives there). */
+    suspend fun rename(credential: ByteArray, name: String) = withContext(Dispatchers.IO) {
+        val c = client()
+        if (c.api.token == null) c.signInPhone(phone(credentialId()!!), credentialId()!!)
+        c.api.renameCredential(credential, name)
+    }
+
     suspend fun credentials(): CredentialList = withContext(Dispatchers.IO) {
         val c = client()
         if (c.api.token == null) c.signInPhone(phone(credentialId()!!), credentialId()!!)

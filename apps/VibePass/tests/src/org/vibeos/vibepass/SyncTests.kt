@@ -312,6 +312,12 @@ class SyncFlowTest {
         enrol(a, yk, "YubiKey 1")
         val creds = a.client.api.credentials().credentials
         assertEquals(listOf("key" to true, "phone" to true), creds.map { it.kind to it.hasSlot }.sortedBy { it.first })
+        // Renaming (the name only lives on the server); a bad name is refused there too.
+        val keyId = creds.single { it.kind == "key" }.id
+        a.client.api.renameCredential(keyId, "YubiKey blue")
+        a.client.api.renameCredential(a.signer.credentialId, "macan")
+        assertEquals(setOf("YubiKey blue", "macan"), a.client.api.credentials().credentials.map { it.name }.toSet())
+        try { a.client.api.renameCredential(keyId, ""); fail("empty name accepted") } catch (e: SyncApiException) { assertEquals("bad_request", e.code) }
 
         // Phone B, with an item of its own, joins with the YubiKey: it gets the vault key and both vaults merge.
         val b = Phone("bbbb")

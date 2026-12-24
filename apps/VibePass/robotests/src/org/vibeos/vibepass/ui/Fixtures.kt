@@ -84,4 +84,29 @@ internal object Fixtures {
             SkippedRow(org.vibeos.vibepass.R.plurals.import_skip_passkeys, 1),
         ),
     )
+
+    val devices = listOf(
+        DeviceRow(byteArrayOf(1), "macan", key = false, thisPhone = true, lastUsed = null),
+        DeviceRow(byteArrayOf(2), "grizzly", key = false, thisPhone = false, lastUsed = null),
+        DeviceRow(byteArrayOf(3), "YubiKey blue", key = true, thisPhone = false, lastUsed = null),
+        DeviceRow(byteArrayOf(4), "YubiKey drawer", key = true, thisPhone = false, lastUsed = null),
+    )
+
+    /** Records what the Sync screen asked for. */
+    class SyncCalls : org.vibeos.vibepass.ui.SyncActions {
+        val calls = mutableListOf<String>()
+        override fun back(): Boolean { calls += "back"; return false }
+        override fun setUp() { calls += "setUp" }
+        override fun submitCode() { calls += "submitCode" }
+        override fun join() { calls += "join" }
+        override fun openDevice(d: DeviceRow) { calls += "open ${d.name}" }
+        override fun saveName(d: DeviceRow) { calls += "save ${d.name}" }
+        override fun nameNewKey(count: Int) { calls += "nameNewKey $count" }
+        override fun addKey() { calls += "addKey" }
+        override fun remove(d: DeviceRow) { calls += "remove ${d.name}" }
+        override fun replaceKey() { calls += "replaceKey" }
+        override fun takeNewKey() { calls += "takeNewKey" }
+        override fun syncNow() { calls += "syncNow" }
+        override fun turnOff() { calls += "turnOff" }
+    }
 }

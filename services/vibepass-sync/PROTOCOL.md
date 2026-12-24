@@ -125,6 +125,7 @@ JSON; binary as unpadded base64url; errors `{"error": code, "message": text}`.
 | `POST /v1/signin/finish {ceremony, credential}` | — | `{token, expires, credential, kind}` |
 | `POST /v1/signout` | session | 204 |
 | `GET /v1/credentials` | session | `{credentials: [{id, kind, name, created, last_used, has_slot}], epoch, rotate}` |
+| `PUT /v1/credentials/{id}/name {name}` | session | 204 (renames a phone or key; the same name rules as registration) |
 | `DELETE /v1/credentials/{id}` | session | 204; 409 `last_credential` |
 | `GET /v1/slots` | session | `{epoch, slots}` |
 | `PUT /v1/slots/{id} {credential, epoch, encapsulated_key, encrypted_public_key, encrypted_private_key}` | session | 204; 409 `epoch` |

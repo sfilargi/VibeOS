@@ -162,7 +162,7 @@ class MainActivity : ComponentActivity() {
         BackHandler(enabled = stack.size > 1) { pop() }
         if (top == Screen.Sync) {
             val syncStatus by SyncManager.status.collectAsState()
-            SyncScreen(sync, syncStatus, onBack = { pop(); refreshSettings() })
+            SyncScreen(sync.ui, sync.problem, syncStatus, sync.fields, sync, onBack = { pop(); refreshSettings() })
             return
         }
         if (top == Screen.Settings) {

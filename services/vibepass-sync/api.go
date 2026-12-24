@@ -45,6 +45,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/signin/finish", a.signinFinish)
 	mux.HandleFunc("POST /v1/signout", a.authed(a.signout))
 	mux.HandleFunc("GET /v1/credentials", a.authed(a.credentials))
+	mux.HandleFunc("PUT /v1/credentials/{id}/name", a.authed(a.renameCredential))
 	mux.HandleFunc("DELETE /v1/credentials/{id}", a.authed(a.deleteCredential))
 	mux.HandleFunc("GET /v1/slots", a.authed(a.slots))
 	mux.HandleFunc("PUT /v1/slots/{id}", a.authed(a.putSlot))
@@ -333,6 +334,26 @@ func pathID(r *http.Request) ([]byte, error) {
 		return nil, invalid("credential id must be unpadded base64url")
 	}
 	return id, nil
+}
+
+func (a *API) renameCredential(w http.ResponseWriter, r *http.Request, _ *Session) {
+	id, err := pathID(r)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := decode(w, r, smallBody, &req); err != nil {
+		a.fail(w, err)
+		return
+	}
+	if err := a.auth.RenameCredential(id, req.Name); err != nil {
+		a.fail(w, err)
+		return
+	}
+	w.WriteHeader(204)
 }
 
 func (a *API) deleteCredential(w http.ResponseWriter, r *http.Request, _ *Session) {

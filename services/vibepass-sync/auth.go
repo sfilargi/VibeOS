@@ -389,6 +389,18 @@ func (a *Auth) SignOut(token string) {
 }
 
 // RemoveCredential deletes a credential and ends its sessions.
+// RenameCredential gives a phone or key a new name (the same rules as at registration).
+func (a *Auth) RenameCredential(id []byte, name string) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	if err := a.store.RenameCredential(id, name); err != nil {
+		return err
+	}
+	a.log.Info("renamed a credential")
+	return nil
+}
+
 func (a *Auth) RemoveCredential(id []byte) error {
 	if err := a.store.DeleteCredential(id); err != nil {
 		return err
