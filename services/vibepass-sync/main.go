@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -20,12 +22,15 @@ import (
 var version = "dev" // set with -ldflags "-X main.version=…"
 
 type Config struct {
-	RPID       string
-	RPOrigin   string
-	AppOrigins []string
-	Listen     string
-	DB         string
-	SessionTTL time.Duration
+	RPID        string
+	RPOrigin    string
+	AppOrigins  []string
+	Listen      string
+	DB          string
+	SessionTTL  time.Duration
+	BackupDir   string
+	BackupEvery time.Duration
+	BackupKeep  int
 }
 
 func configFromEnv() (Config, error) {
@@ -54,6 +59,20 @@ func configFromEnv() (Config, error) {
 		return c, fmt.Errorf("VAULT_SESSION_TTL: %q is not a positive duration", os.Getenv("VAULT_SESSION_TTL"))
 	}
 	c.SessionTTL = ttl
+	c.BackupDir = envOr("VAULT_BACKUP_DIR", "/data/backups")
+	if !filepath.IsAbs(c.BackupDir) {
+		return c, fmt.Errorf("VAULT_BACKUP_DIR: %q is not an absolute path", c.BackupDir)
+	}
+	every, err := time.ParseDuration(envOr("VAULT_BACKUP_INTERVAL", "24h"))
+	if err != nil || every < time.Minute {
+		return c, fmt.Errorf("VAULT_BACKUP_INTERVAL: %q is not a duration of at least 1m", os.Getenv("VAULT_BACKUP_INTERVAL"))
+	}
+	c.BackupEvery = every
+	keep, err := strconv.Atoi(envOr("VAULT_BACKUP_KEEP", "7"))
+	if err != nil || keep < 1 {
+		return c, fmt.Errorf("VAULT_BACKUP_KEEP: %q is not a number of at least 1", os.Getenv("VAULT_BACKUP_KEEP"))
+	}
+	c.BackupKeep = keep
 	return c, nil
 }
 
@@ -134,6 +153,11 @@ func run(log *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	backups := &Backups{dir: cfg.BackupDir, every: cfg.BackupEvery, keep: cfg.BackupKeep, store: store, log: log, now: time.Now}
+	log.Info("backups", "dir", cfg.BackupDir, "every", cfg.BackupEvery.String(), "keep", cfg.BackupKeep, "next_in", backups.due().Round(time.Second).String())
+	backupsDone := make(chan struct{})
+	go func() { backups.Run(ctx); close(backupsDone) }()
+	defer func() { stop(); <-backupsDone }()
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	select {

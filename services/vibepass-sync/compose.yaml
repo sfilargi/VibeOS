@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # VibePass sync server on apps1 (README.md "Running it"). Load the image first:
-#   docker load -i vibepass-sync-0.1.0.tar.gz
+#   docker load -i vibepass-sync-0.1.1.tar.gz
 # Put it behind the HTTPS front for vault.lan.stavros.fi (VPN only); it speaks plain HTTP on 8080.
 services:
   vault:
-    image: vibepass-sync:0.1.0
+    image: vibepass-sync:0.1.1
     restart: unless-stopped
     environment:
       VAULT_RP_ID: vault.lan.stavros.fi
@@ -13,6 +13,12 @@ services:
       VAULT_APP_ORIGINS: >-
         android:apk-key-hash:AF1uPGG5KmjjeXLrDCpjCmm6lk66EctkVLJ6iqsLfqY,
         android:apk-key-hash:EOYQnwP3b69b_ZNqrK56yZKPcqLrZgF7R70FvYeQnZc
+      # Snapshots of the database (README.md "Backups"). /data/backups is inside the vault-data volume; to keep
+      # them elsewhere, mount a directory owned by uid 65532 (e.g. "- /srv/backups/vibepass:/backups" under
+      # volumes) and set VAULT_BACKUP_DIR: /backups.
+      VAULT_BACKUP_DIR: /data/backups
+      VAULT_BACKUP_INTERVAL: 24h
+      VAULT_BACKUP_KEEP: "7"
     volumes:
       - vault-data:/data
     ports:

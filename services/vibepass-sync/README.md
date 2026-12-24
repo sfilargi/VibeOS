@@ -13,14 +13,14 @@ image the owner runs on apps1 as `vault.lan.stavros.fi`).
 
 ## Running it
 
-    docker load -i vibepass-sync-0.1.0.tar.gz
+    docker load -i vibepass-sync-0.1.1.tar.gz
     docker compose -f compose.yaml up -d
     docker compose -f compose.yaml logs vault      # shows the setup code until the first phone registers
 
 It listens on plain HTTP (8080) and expects the HTTPS front for `vault.lan.stavros.fi` before it; the phones talk
 HTTPS to that name. The image is the static binary only (`FROM scratch`), runs as uid 65532, read-only, no
-capabilities; the data is one file, `/data/vault.db`, in the `vault-data` volume. Back that file up like any other
-(it is sealed). The vault itself is also on every phone; losing the file means registering the phones and YubiKeys again.
+capabilities; the data is one file, `/data/vault.db`, in the `vault-data` volume. It takes its own snapshots (below);
+the live file cannot be copied safely while the server runs.
 
 | Variable | Meaning |
 | --- | --- |
@@ -30,9 +30,28 @@ capabilities; the data is one file, `/data/vault.db`, in the `vault-data` volume
 | `VAULT_LISTEN` | default `:8080` |
 | `VAULT_DB` | default `/data/vault.db` |
 | `VAULT_SESSION_TTL` | sign-in lifetime, default `1h` |
+| `VAULT_BACKUP_DIR` | where snapshots go, default `/data/backups` (absolute path, writable by uid 65532) |
+| `VAULT_BACKUP_INTERVAL` | time between snapshots, default `24h` (at least `1m`) |
+| `VAULT_BACKUP_KEEP` | how many snapshots to keep, default `7` |
 
 The app origins are the SHA-256 of each phone's release certificate (VibePass is signed with the phone's
 `releasekey`): macan `005d6e3c…7ea6`, grizzly `10e6109f…`. A phone with a new release key needs its origin added.
+
+## Backups
+
+bbolt keeps the database file locked while the server runs, so the server copies it itself: every
+`VAULT_BACKUP_INTERVAL` it writes `vault-<UTC time>.db` into `VAULT_BACKUP_DIR` (owner 2026-12-23: scheduled
+snapshots, configurable path). Each copy is one consistent moment (a bbolt read transaction, `Tx.WriteTo`; requests
+go on meanwhile), written to a temporary file, synced, checked page by page (`Tx.Check`) and only then renamed into
+place. Then the oldest beyond `VAULT_BACKUP_KEEP` are removed; nothing else in the directory is ever touched. The
+schedule follows the newest snapshot on disk, so restarts do not add extra ones. Each snapshot is logged
+(`backup written`, path, size) and a failure too (`backup failed`, retried within the hour). Snapshots are as sealed
+as the live file.
+
+Restore: stop the container, copy a snapshot over `/data/vault.db` in the volume, start it. Phones then push back
+anything newer they have. Phones or YubiKeys registered after that snapshot must be registered again. A snapshot from
+before the last vault-key replacement (a removed phone) holds the old key slots: then set sync up again from a
+phone instead (the vault is on the phones).
 
 Logs: one line per request (route, status, time); never bodies, tokens or query strings.
 
