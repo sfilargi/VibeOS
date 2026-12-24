@@ -37,11 +37,16 @@ class VibeSystemUiKillSwitchHostTests(unittest.TestCase):
         self.assertIn("VibeUiGate.shouldEnable(", config_kt)
         self.assertIn("Log.w(", config_kt)
 
-        # Ensure every config_vibeosVibeUiEnabled lookup in SystemUI source goes through
-        # VibeUiConfig so no hook bypasses the runtime kill switch.
+        # Ensure every config_vibeosVibeUiEnabled lookup in shipped SystemUI source goes through
+        # VibeUiConfig so no hook bypasses the runtime kill switch. Test sources are not shipped
+        # and must be able to switch the gate on (overrideResource) to cover VibeOS paths.
+        test_roots = {"multivalentTests", "multivalentTestsForDevice",
+                      "multivalentTestsForDeviceless", "tests"}
         direct_lookups: list[str] = []
         for path in SYSUI_ROOT.rglob("*"):
             if path.suffix not in (".kt", ".java") or not path.is_file():
+                continue
+            if path.relative_to(SYSUI_ROOT).parts[0] in test_roots:
                 continue
             if path.name == "VibeUiConfig.kt":
                 continue

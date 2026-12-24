@@ -288,10 +288,12 @@ class TestBitwarden(unittest.TestCase):
             self.assertIn(needle, text_0009)
 
     def test_framework_v3_upgrade_patch_and_product_wiring(self) -> None:
+        # The patch that introduces the v3 marker (later patches may show it as context).
         v3_patches = sorted(
             p
             for p in FW_PATCH_DIR.glob("*.patch")
-            if "vibeos_credman_default_upgrade_v3" in p.read_text(encoding="utf-8")
+            if '+    static final String MARKER_SETTING_V3 = "vibeos_credman_default_upgrade_v3";'
+            in p.read_text(encoding="utf-8")
         )
         self.assertEqual(len(v3_patches), 1, f"expected 1 v3 upgrade patch in {FW_PATCH_DIR}")
         text = v3_patches[0].read_text(encoding="utf-8")
@@ -313,11 +315,30 @@ class TestBitwarden(unittest.TestCase):
         ):
             self.assertIn(mod, bw_mk)
 
+        # Not shipped since 2026-12-24 (owner): no product inherits it, VibePass holds the defaults
+        # and the upgrade gate, and patch v4 moves phones' Bitwarden settings to VibePass.
         for mk_path in (
             VIBEOS_ROOT / "devices" / "macan" / "device.mk",
+            VIBEOS_ROOT / "devices" / "grizzly" / "device.mk",
             VIBEOS_ROOT / "products" / "vibeos_gsi_arm64.mk",
         ):
-            self.assertIn("vendor/vibeos/bitwarden/bitwarden.mk", mk_path.read_text(encoding="utf-8"))
+            self.assertNotIn(
+                "$(call inherit-product, vendor/vibeos/bitwarden/bitwarden.mk)",
+                mk_path.read_text(encoding="utf-8"),
+            )
+        vibepass_mk = (VIBEOS_ROOT / "apps" / "VibePass" / "vibepass.mk").read_text(encoding="utf-8")
+        self.assertIn("ro.vibeos.credman.default_upgrade=true", vibepass_mk)
+        vibepass_overlay = (
+            VIBEOS_ROOT / "apps" / "VibePass" / "overlay" / "framework-res" / "res" / "values" / "config.xml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("org.vibeos.vibepass/org.vibeos.vibepass.autofill.VibePassAutofillService",
+                      vibepass_overlay)
+        v4_patches = [
+            p for p in FW_PATCH_DIR.glob("*.patch")
+            if '+    static final String MARKER_SETTING_V4 = "vibeos_credman_default_upgrade_v4";'
+            in p.read_text(encoding="utf-8")
+        ]
+        self.assertEqual(len(v4_patches), 1, "expected 1 v4 (Bitwarden removed) upgrade patch")
 
     def test_source_bundle_integration(self) -> None:
         gpl_sources = sb.parse_gpl_sources(
