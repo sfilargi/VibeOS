@@ -153,6 +153,45 @@ func TestACorruptSnapshotIsRefused(t *testing.T) {
 	}
 }
 
+func TestHealthReportsAFailingBackupUntilOneSucceeds(t *testing.T) {
+	e := newEnv(t)
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "backups")
+	os.WriteFile(dir, []byte("a file where the directory should be"), 0o600) // MkdirAll fails
+	b := newBackups(t, e.store, dir, e.clock)
+	b.every = 50 * time.Millisecond // retries after the same, in this test
+	e.srv.Config.Handler = (&API{auth: e.auth, store: e.store, log: b.log, cfg: Config{RPID: testRPID}, backups: b}).Handler()
+	if out := e.must(200, "GET", "/healthz", "", nil); out["status"] != "ok" {
+		t.Fatal(out)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { b.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	waitFor(t, func() bool { return b.Failing() != nil })
+	if out := e.must(503, "GET", "/healthz", "", nil); out["status"] != "backup failing" {
+		t.Fatal(out)
+	}
+	// Fixed: the next attempt works and the server is healthy again.
+	os.Remove(dir)
+	waitFor(t, func() bool { return b.Failing() == nil })
+	e.must(200, "GET", "/healthz", "", nil)
+	if len(listDir(t, dir)) == 0 {
+		t.Fatal("no snapshot after recovery")
+	}
+}
+
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestRunTakesASnapshotAndStops(t *testing.T) {
 	e := newEnv(t)
 	dir := t.TempDir()

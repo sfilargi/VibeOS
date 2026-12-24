@@ -136,7 +136,8 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	api := &API{auth: auth, store: store, log: log, cfg: cfg}
+	backups := &Backups{dir: cfg.BackupDir, every: cfg.BackupEvery, keep: cfg.BackupKeep, store: store, log: log, now: time.Now}
+	api := &API{auth: auth, store: store, log: log, cfg: cfg, backups: backups}
 	srv := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           api.Handler(),
@@ -153,7 +154,6 @@ func run(log *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	backups := &Backups{dir: cfg.BackupDir, every: cfg.BackupEvery, keep: cfg.BackupKeep, store: store, log: log, now: time.Now}
 	log.Info("backups", "dir", cfg.BackupDir, "every", cfg.BackupEvery.String(), "keep", cfg.BackupKeep, "next_in", backups.due().Round(time.Second).String())
 	backupsDone := make(chan struct{})
 	go func() { backups.Run(ctx); close(backupsDone) }()

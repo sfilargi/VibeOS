@@ -31,11 +31,13 @@ type API struct {
 	store *Store
 	log   *slog.Logger
 	cfg   Config
+	// backups, when set, is reported by /healthz (503 while the latest snapshot attempt failed).
+	backups *Backups
 }
 
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
+	mux.HandleFunc("GET /healthz", a.healthz)
 	mux.HandleFunc("GET /v1/status", a.status)
 	mux.HandleFunc("POST /v1/register/begin", a.registerBegin)
 	mux.HandleFunc("POST /v1/register/finish", a.registerFinish)
@@ -177,6 +179,14 @@ func (a *API) authed(h func(http.ResponseWriter, *http.Request, *Session)) http.
 		}
 		h(w, r, s)
 	}
+}
+
+func (a *API) healthz(w http.ResponseWriter, r *http.Request) {
+	if a.backups != nil && a.backups.Failing() != nil {
+		writeJSON(w, 503, map[string]string{"status": "backup failing"})
+		return
+	}
+	writeJSON(w, 200, map[string]string{"status": "ok"})
 }
 
 func (a *API) status(w http.ResponseWriter, r *http.Request) {

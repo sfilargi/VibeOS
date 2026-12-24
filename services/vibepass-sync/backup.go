@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sync"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -34,6 +35,23 @@ type Backups struct {
 	store *Store
 	log   *slog.Logger
 	now   func() time.Time
+
+	mu      sync.Mutex
+	failing error // the latest attempt's error; nil once one succeeds
+}
+
+// Failing returns the error of the latest backup attempt, or nil if it succeeded (or none was made yet). /healthz
+// reports it, so a failing backup shows in the container health and the monitoring watching it.
+func (b *Backups) Failing() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.failing
+}
+
+func (b *Backups) setFailing(err error) {
+	b.mu.Lock()
+	b.failing = err
+	b.mu.Unlock()
 }
 
 // snapshots lists the snapshot files, oldest first, with their times.
@@ -174,9 +192,11 @@ func (b *Backups) Run(ctx context.Context) {
 		path, err := b.Take()
 		if err != nil {
 			b.log.Error("backup failed", "dir", b.dir, "err", err)
+			b.setFailing(err)
 			wait = retry
 			continue
 		}
+		b.setFailing(nil)
 		size := int64(-1)
 		if fi, err := os.Stat(path); err == nil {
 			size = fi.Size()

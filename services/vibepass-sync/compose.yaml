@@ -1,30 +1,36 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# VibePass sync server on apps1 (README.md "Running it"). Load the image first:
-#   docker load -i vibepass-sync-0.1.1.tar.gz
-# Put it behind the HTTPS front for vault.lan.stavros.fi (VPN only); it speaks plain HTTP on 8080.
+# VibePass sync server as deployed on apps1 (network repo phase23/vault; apps1 /tank/apps/apps1/vault/), following
+# the apps1 new-service guide: user 1000:1000, database on local NVMe, published on loopback only (apps1 Caddy serves
+# https://vault.lan.stavros.fi), read-only, no capabilities. The image is loaded locally, so the stack has
+# .no-auto-update:
+#   docker load -i images/vibepass-sync-0.1.2.tar.gz && sudo docker compose up -d
 services:
   vault:
-    image: vibepass-sync:0.1.1
+    image: vibepass-sync:0.1.2
+    container_name: vault
     restart: unless-stopped
-    environment:
+    user: "1000:1000"
+    environment: # nothing secret
       VAULT_RP_ID: vault.lan.stavros.fi
       # VibePass on each phone: android:apk-key-hash: + base64url(SHA-256 of the release signing certificate).
       # macan releasekey 005d6e3c…, grizzly releasekey 10e6109f…
       VAULT_APP_ORIGINS: >-
         android:apk-key-hash:AF1uPGG5KmjjeXLrDCpjCmm6lk66EctkVLJ6iqsLfqY,
         android:apk-key-hash:EOYQnwP3b69b_ZNqrK56yZKPcqLrZgF7R70FvYeQnZc
-      # Snapshots of the database (README.md "Backups"). /data/backups is inside the vault-data volume; to keep
-      # them elsewhere, mount a directory owned by uid 65532 (e.g. "- /srv/backups/vibepass:/backups" under
-      # volumes) and set VAULT_BACKUP_DIR: /backups.
-      VAULT_BACKUP_DIR: /data/backups
+      # Verified daily snapshots (README.md "Backups"), kept 14 days like apps1's db-dumps.
+      VAULT_BACKUP_DIR: /backups
       VAULT_BACKUP_INTERVAL: 24h
-      VAULT_BACKUP_KEEP: "7"
+      VAULT_BACKUP_KEEP: "14"
+    ports: ["127.0.0.1:8095:8080"]
     volumes:
-      - vault-data:/data
-    ports:
-      - "127.0.0.1:8080:8080"
+      - /srv/apps1/vault:/data # bbolt database: local NVMe, never NFS
+      - /tank/backups/vault:/backups # snapshots: nas1 (NAS snapshots + off-site copy)
     read_only: true
+    tmpfs: ["/tmp"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-volumes:
-  vault-data:
+    healthcheck:
+      test: ["CMD", "/vibepass-sync", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

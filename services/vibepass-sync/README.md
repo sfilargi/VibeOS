@@ -13,14 +13,19 @@ image the owner runs on apps1 as `vault.lan.stavros.fi`).
 
 ## Running it
 
-    docker load -i vibepass-sync-0.1.1.tar.gz
-    docker compose -f compose.yaml up -d
-    docker compose -f compose.yaml logs vault      # shows the setup code until the first phone registers
+Deployed on apps1 as `https://vault.lan.stavros.fi` (owner 2026-12-23; network repo `phase23/vault`, which follows
+apps1's new-service guide). `compose.yaml` here is that deployment: container `vault`, user 1000:1000, database in
+`/srv/apps1/vault` (local NVMe), snapshots to `/tank/backups/vault` (NAS), published on `127.0.0.1:8095` only, apps1's
+Caddy in front with its own certificate (TLS 1.3, X25519MLKEM768). The image is loaded from the tarball
+(`docker load`), so the stack opts out of apps1's nightly image pulls (`.no-auto-update`).
 
-It listens on plain HTTP (8080) and expects the HTTPS front for `vault.lan.stavros.fi` before it; the phones talk
-HTTPS to that name. The image is the static binary only (`FROM scratch`), runs as uid 65532, read-only, no
-capabilities; the data is one file, `/data/vault.db`, in the `vault-data` volume. It takes its own snapshots (below);
-the live file cannot be copied safely while the server runs.
+    docker load -i vibepass-sync-0.1.2.tar.gz
+    sudo docker compose up -d
+    sudo docker logs vault      # shows the setup code until the first phone registers
+
+The image is the static binary only (`FROM scratch`), read-only, no capabilities; it runs as whatever user compose
+gives it (65532 by default, 1000:1000 on apps1). `/healthz` answers 503 while the latest backup attempt failed, so the
+container turns unhealthy and apps1's monitoring reports it.
 
 | Variable | Meaning |
 | --- | --- |
