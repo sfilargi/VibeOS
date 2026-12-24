@@ -86,6 +86,8 @@ class CreateOptions(val json: JSONObject) {
     /** Chromium's names for the credProtect extension (value_conversions.cc L418–420); W3C names accepted too. */
     val credProtectPolicy: String? = (ext?.optString("credentialProtectionPolicy") ?: "").ifEmpty { null }
     val enforceCredProtect: Boolean = ext?.optBoolean("enforceCredentialProtectionPolicy", false) == true
+    /** PRF extension requested (WebAuthn L3 §10.1.4); on a security key it becomes CTAP hmac-secret. */
+    val prf: Boolean = ext?.has("prf") == true
 }
 
 /** PublicKeyCredentialRequestOptionsJSON (WebAuthn L3 `#dictdef-publickeycredentialrequestoptionsjson`). */
@@ -96,6 +98,8 @@ class GetOptions(val json: JSONObject) {
     val allowCredentials = json.optJSONArray("allowCredentials").descriptors()
     val userVerification = UserVerification.of(json.optString("userVerification"))
     val appId: String? = (ext?.optString("appid") ?: "").ifEmpty { null }
+    /** PRF extension inputs (`eval`, `evalByCredential`), WebAuthn L3 §10.1.4. */
+    val prf: JSONObject? = ext?.optJSONObject("prf")
 }
 
 /** Response JSON per WebAuthn L3 `#dictdef-registrationresponsejson` / `#dictdef-authenticationresponsejson`. */

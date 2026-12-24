@@ -120,7 +120,8 @@ class ClientPin(private val ctap: CtapClient, private val info: AuthenticatorInf
     fun getRetries(): Int =
         ctap.clientPin(mapOf(0x01 to protocol.version, 0x02 to SUB_GET_RETRIES)).int(0x03)?.toInt() ?: -1
 
-    private fun keyAgreement(): Pair<Map<Int, Any>, ByteArray> {
+    /** Platform COSE key and shared secret from getKeyAgreement: for PIN tokens and the hmac-secret extension. */
+    fun keyAgreement(): Pair<Map<Int, Any>, ByteArray> {
         val r = ctap.clientPin(mapOf(0x01 to protocol.version, 0x02 to SUB_GET_KEY_AGREEMENT))
         val peer = r.map(0x01) ?: throw CtapException(CtapStatus.MISSING_PARAMETER)
         return protocol.encapsulate(peer)

@@ -7,6 +7,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -118,6 +119,70 @@ class EngineTest {
         }
         assertTrue("assertion signature verifies", ok)
         return o
+    }
+
+    private fun withPrf(o: CreateOptions) = CreateOptions(JSONObject(o.json.toString()).put("extensions", JSONObject().put("prf", JSONObject())))
+
+    private fun prfGet(allow: ByteArray, first: String, second: String? = null, byCredential: Boolean = false, uv: String? = null): GetOptions {
+        val values = JSONObject().put("first", B64.enc(first.toByteArray()))
+        second?.let { values.put("second", B64.enc(it.toByteArray())) }
+        val prf = if (byCredential) JSONObject().put("evalByCredential", JSONObject().put(B64.enc(allow), values)) else JSONObject().put("eval", values)
+        return GetOptions(JSONObject(getJson(listOf(allow), uv = uv).json.toString()).put("extensions", JSONObject().put("prf", prf)))
+    }
+
+    private fun prfFirst(json: String): ByteArray =
+        B64.dec(JSONObject(json).getJSONObject("clientExtensionResults").getJSONObject("prf").getJSONObject("results").getString("first"))
+
+    /** PRF over hmac-secret (WebAuthn L3 §10.1.4, CTAP 2.1 §12.5): stable per input, different per input, both protocols. */
+    @Test fun prf_hmacSecret_protocols() = runBlocking<Unit> {
+        for (protocols in listOf(listOf(2, 1), listOf(1))) {
+            val key = FakeKey(protocols = protocols)
+            val engine = FidoEngine(ScriptedPrompts())
+            val reg = engine.create(connect(key), withPrf(createJson()), rpId, cdCreate)
+            assertTrue(JSONObject(reg).getJSONObject("clientExtensionResults").getJSONObject("prf").getBoolean("enabled"))
+            val (id, pub) = checkRegistration(reg)
+            val a = engine.get(connect(key), prfGet(id, "vault"), rpId, cdGet)
+            checkAssertion(a, pub, cdGet)
+            val b = engine.get(connect(key), prfGet(id, "vault", byCredential = true), rpId, cdGet)
+            val c = engine.get(connect(key), prfGet(id, "other"), rpId, cdGet)
+            assertEquals(32, prfFirst(a).size)
+            assertArrayEquals(prfFirst(a), prfFirst(b))
+            assertFalse(prfFirst(a).contentEquals(prfFirst(c)))
+            val two = JSONObject(engine.get(connect(key), prfGet(id, "vault", second = "other"), rpId, cdGet))
+                .getJSONObject("clientExtensionResults").getJSONObject("prf").getJSONObject("results")
+            assertArrayEquals(prfFirst(a), B64.dec(two.getString("first")))
+            assertArrayEquals(prfFirst(c), B64.dec(two.getString("second")))
+            // The salt is SHA-256("WebAuthn PRF" 0 input): independent check against the key's own secret.
+            val salt = sha256("WebAuthn PRF".toByteArray() + byteArrayOf(0) + "vault".toByteArray())
+            val want = javax.crypto.Mac.getInstance("HmacSHA256").run {
+                init(javax.crypto.spec.SecretKeySpec(key.creds.single().credRandom!!.second, "HmacSHA256")); doFinal(salt)
+            }
+            assertArrayEquals(want, prfFirst(a))
+        }
+    }
+
+    /** With the PIN (UV) the key uses its other secret: PRF outputs with and without UV differ (CTAP 2.1 §12.5). */
+    @Test fun prf_withPin_usesUvSecret() = runBlocking<Unit> {
+        val key = FakeKey(pin = "1234")
+        val engine = FidoEngine(ScriptedPrompts("1234"))
+        val (id, _) = checkRegistration(engine.create(connect(key), withPrf(createJson(uv = "required")), rpId, cdCreate))
+        val withUv = prfFirst(engine.get(connect(key), prfGet(id, "vault", uv = "required"), rpId, cdGet))
+        val salt = sha256("WebAuthn PRF".toByteArray() + byteArrayOf(0) + "vault".toByteArray())
+        val want = javax.crypto.Mac.getInstance("HmacSHA256").run {
+            init(javax.crypto.spec.SecretKeySpec(key.creds.single().credRandom!!.first, "HmacSHA256")); doFinal(salt)
+        }
+        assertArrayEquals(want, withUv)
+    }
+
+    /** A key without hmac-secret: the registration says prf enabled = false and an assertion has no PRF results. */
+    @Test fun prf_keyWithoutHmacSecret() = runBlocking<Unit> {
+        val key = FakeKey(hmacSecret = false)
+        val engine = FidoEngine(ScriptedPrompts())
+        val reg = engine.create(connect(key), withPrf(createJson()), rpId, cdCreate)
+        assertFalse(JSONObject(reg).getJSONObject("clientExtensionResults").getJSONObject("prf").getBoolean("enabled"))
+        assertNull(key.lastExtensions?.get("hmac-secret"))
+        val (id, _) = checkRegistration(reg)
+        assertFalse(JSONObject(engine.get(connect(key), prfGet(id, "vault"), rpId, cdGet)).getJSONObject("clientExtensionResults").has("prf"))
     }
 
     @Test fun noPin_nonDiscoverable_createThenGet() = runBlocking<Unit> {

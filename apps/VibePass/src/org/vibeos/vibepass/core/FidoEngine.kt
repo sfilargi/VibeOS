@@ -23,6 +23,7 @@ import org.vibeos.vibepass.webauthn.GetOptions
 import org.vibeos.vibepass.webauthn.ResidentKey
 import org.vibeos.vibepass.webauthn.ResponseJson
 import org.vibeos.vibepass.webauthn.UserVerification
+import org.vibeos.vibepass.util.B64
 import org.vibeos.vibepass.util.sha256
 import java.io.IOException
 
@@ -126,6 +127,9 @@ class FidoEngine(private val prompts: Prompts) {
                 else if (o.enforceCredProtect && level > 1) throw FidoError.NotAllowed("this security key does not support credential protection")
             }
         }
+        // PRF at registration = hmac-secret: true (python-fido2 ctap2/extensions.py HmacSecretExtension.make_credential).
+        val hmacSecret = o.prf && HMAC_SECRET in info.extensions
+        if (hmacSecret) extensions[HMAC_SECRET] = true
 
         val result = runWithUv(ctap, info, uv, permissions, rpId) { token, protocol, mode ->
             // Exclude list checked by pre-flight (up = false, with the token so credProtect-3 credentials are seen);
@@ -153,6 +157,7 @@ class FidoEngine(private val prompts: Prompts) {
         val attObj = attestationObject(o.attestation, result.fmt, result.attStmt, result.authData)
         val ext = JSONObject()
         if (o.credProps) ext.put("credProps", JSONObject().put("rk", rk))
+        if (o.prf) ext.put("prf", JSONObject().put("enabled", hmacSecret && authData.extensions?.get(HMAC_SECRET) == true))
         return ResponseJson.registration(credentialId, attObj, authData, cd.json, transports(info), ext)
     }
 
@@ -190,6 +195,8 @@ class FidoEngine(private val prompts: Prompts) {
             return u2fAppIdFallback(conn, o, rpId, cd) ?: throw FidoError.NoCredentials()
         }
         var allow = usableAllow
+        // PRF over hmac-secret: shared secret of this tap's key agreement, to decrypt the outputs.
+        var prfShared: Pair<PinUvAuthProtocol, ByteArray>? = null
 
         val first: AssertionResult = try {
             runWithUv(ctap, info, uvMode(o.userVerification, info), ClientPin.PERMISSION_GA, rpId) { token, protocol, mode ->
@@ -198,11 +205,15 @@ class FidoEngine(private val prompts: Prompts) {
                 if (usableAllow.size > 1) {
                     allow = listOf(preflight(ctap, info, rpId, usableAllow, token, protocol) ?: throw FidoError.NoCredentials())
                 }
+                val extensions = prfInput(ctap, info, protocol, o, allow)?.let { (input, shared) ->
+                    prfShared = protocol to shared
+                    mapOf(HMAC_SECRET to input)
+                }
                 ctap.getAssertion(
                     rpId = rpId,
                     clientDataHash = cd.hash,
                     allowList = allow.map { it.toCtap() },
-                    extensions = null,
+                    extensions = extensions,
                     options = if (mode == Uv.BUILTIN) mapOf("uv" to true) else null,
                     pinUvAuthParam = token?.let { protocol.authenticate(it, cd.hash) },
                     pinUvAuthProtocol = token?.let { protocol.version },
@@ -225,6 +236,14 @@ class FidoEngine(private val prompts: Prompts) {
         val credentialId = chosen.credentialId ?: allow.singleOrNull()?.id ?: throw FidoError.KeyError(CtapStatus.MISSING_PARAMETER)
         val ext = JSONObject()
         if (o.appId != null) ext.put("appid", false)
+        prfShared?.let { (protocol, shared) ->
+            val enc = authData.extensions?.get(HMAC_SECRET) as? ByteArray ?: return@let
+            val out = protocol.decrypt(shared, enc)
+            if (out.size != 32 && out.size != 64) throw FidoError.KeyError(CtapStatus.INVALID_LENGTH)
+            val results = JSONObject().put("first", B64.enc(out.copyOf(32)))
+            if (out.size == 64) results.put("second", B64.enc(out.copyOfRange(32, 64)))
+            ext.put("prf", JSONObject().put("results", results))
+        }
         return ResponseJson.assertion(credentialId, chosen.authData, chosen.signature, chosen.userHandle, cd.json, ext)
     }
 
@@ -260,6 +279,35 @@ class FidoEngine(private val prompts: Prompts) {
         }
         return null
     }
+
+    /**
+     * hmac-secret input for the PRF extension (WebAuthn L3 §10.1.4; CTAP 2.1 §12.5), as python-fido2
+     * `HmacSecretExtension.get_assertion` / `_hmac_prepare_salts`: salt = SHA-256("WebAuthn PRF" 0x00 input),
+     * `evalByCredential` for the one credential asked for, else `eval`; salts encrypted with a fresh key agreement.
+     * Returns null when no PRF was asked for or the key has no hmac-secret.
+     */
+    private fun prfInput(
+        ctap: CtapClient, info: AuthenticatorInfo, protocol: PinUvAuthProtocol, o: GetOptions, allow: List<CredentialDescriptor>,
+    ): Pair<Map<Int, Any>, ByteArray>? {
+        val prf = o.prf ?: return null
+        if (HMAC_SECRET !in info.extensions) return null
+        val byCred = prf.optJSONObject("evalByCredential")
+        if (byCred != null && byCred.length() > 0) {
+            if (allow.isEmpty()) throw FidoError.NotSupported("prf.evalByCredential needs allowCredentials")
+            val ids = allow.map { B64.enc(it.id) }.toSet()
+            if (!byCred.keys().asSequence().all { it in ids }) throw FidoError.NotSupported("prf.evalByCredential names an unknown credential")
+        }
+        val values = allow.singleOrNull()?.let { byCred?.optJSONObject(B64.enc(it.id)) } ?: prf.optJSONObject("eval") ?: return null
+        val salt1 = prfSalt(B64.dec(values.getString("first")))
+        val salt2 = values.optString("second").takeIf { it.isNotEmpty() }?.let { prfSalt(B64.dec(it)) } ?: ByteArray(0)
+        val (platformKey, shared) = ClientPin(ctap, info).keyAgreement()
+        val saltEnc = protocol.encrypt(shared, salt1 + salt2)
+        val input = mutableMapOf<Int, Any>(1 to platformKey, 2 to saltEnc, 3 to protocol.authenticate(shared, saltEnc))
+        if (protocol.version != 1) input[4] = protocol.version
+        return input to shared
+    }
+
+    private fun prfSalt(input: ByteArray): ByteArray = sha256("WebAuthn PRF".toByteArray() + byteArrayOf(0) + input)
 
     // ---------------------------------------------------------------- PIN / UV
 
@@ -442,6 +490,7 @@ class FidoEngine(private val prompts: Prompts) {
     private fun <T> u2fCall(f: () -> T): T = try { f() } catch (e: ApduException) { throw FidoError.KeyError(e.sw) }
 
     private companion object {
+        const val HMAC_SECRET = "hmac-secret"
         const val PIN_CHANGE_REQUIRED = "the security key requires a PIN change first (use the key maker's tool)"
     }
 

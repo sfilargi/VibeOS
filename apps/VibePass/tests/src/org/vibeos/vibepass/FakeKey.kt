@@ -42,6 +42,8 @@ class FakeKey(
     val forcePinChange: Boolean = false,
     /** Answer getInfo with bytes that are not CBOR. */
     val malformedGetInfo: Boolean = false,
+    /** Lists and implements the hmac-secret extension (CTAP 2.1 §12.5). */
+    val hmacSecret: Boolean = true,
 ) : ApduIo {
     /** Throw (tag lost) right after the next PIN check was processed by the key. */
     var loseTagAfterPinCheck = false
@@ -60,7 +62,9 @@ class FakeKey(
     var tokenProtocol = 0
         private set
 
-    class Cred(val id: ByteArray, val rpId: String, val userId: ByteArray, val userName: String?, val keys: KeyPair, val rk: Boolean, val credProtect: Int = 1, var counter: Int = 0)
+    class Cred(val id: ByteArray, val rpId: String, val userId: ByteArray, val userName: String?, val keys: KeyPair, val rk: Boolean, val credProtect: Int = 1, var counter: Int = 0,
+               /** hmac-secret CredRandomWithUV / WithoutUV (CTAP 2.1 §12.5), when made with the extension. */
+               val credRandom: Pair<ByteArray, ByteArray>? = null)
 
     /** Key removed and put back: volatile PIN state is reset (CTAP 2.3 §6.5.5.7.2, PIN_AUTH_BLOCKED). */
     fun powerCycle() { wrongInRow = 0; token = null; agreement = newKeyPair() }
@@ -166,7 +170,7 @@ class FakeKey(
         options["makeCredUvNotRqd"] = makeCredUvNotRqd
         val m = mutableMapOf<Int, Any?>(
             1 to listOf("U2F_V2", "FIDO_2_0", "FIDO_2_1"),
-            2 to (if (credProtect) listOf("credProtect", "hmac-secret") else listOf("hmac-secret")),
+            2 to (listOf("credProtect").filter { credProtect } + listOf("hmac-secret").filter { hmacSecret }),
             3 to aaguid,
             4 to options,
             5 to 1200,
@@ -254,12 +258,15 @@ class FakeKey(
         val id = ByteArray(48).also { rnd.nextBytes(it) }
         val userId = user["id"] as ByteArray
         if (rk) creds.removeAll { it.rk && it.rpId == rpId && it.userId.contentEquals(userId) }
-        creds += Cred(id, rpId, userId, user["name"] as String?, keys, rk, if (credProtect) cp else 1)
+        val hmacSecret = lastExtensions?.get("hmac-secret") == true
+        val credRandom = if (hmacSecret) ByteArray(32).also { rnd.nextBytes(it) } to ByteArray(32).also { rnd.nextBytes(it) } else null
+        creds += Cred(id, rpId, userId, user["name"] as String?, keys, rk, if (credProtect) cp else 1, credRandom = credRandom)
         val pub = keys.public as ECPublicKey
         val cose = Cbor.encode(mapOf(1 to 2, 3 to -7, -1 to 1, -2 to fixed(pub.w.affineX), -3 to fixed(pub.w.affineY)))
-        val flags = 0x41 or (if (uv) 0x04 else 0)
+        val flags = 0x41 or (if (uv) 0x04 else 0) or (if (hmacSecret) 0x80 else 0)
         val authData = sha(rpId.toByteArray()) + byteArrayOf(flags.toByte(), 0, 0, 0, 0) + aaguid +
-            byteArrayOf((id.size shr 8).toByte(), id.size.toByte()) + id + cose
+            byteArrayOf((id.size shr 8).toByte(), id.size.toByte()) + id + cose +
+            (if (hmacSecret) Cbor.encode(mapOf("hmac-secret" to true)) else ByteArray(0))
         val sig = Signature.getInstance("SHA256withECDSA").run { initSign(keys.private); update(authData); update(cdh); sign() }
         return mapOf(1 to "packed", 2 to authData, 3 to mapOf("alg" to -7, "sig" to sig))
     }
@@ -277,10 +284,12 @@ class FakeKey(
                        else creds.filter { it.rpId == rpId && it.rk })
             .filter { c -> uv || c.credProtect == 1 || (c.credProtect == 2 && allow != null) }
         if (matches.isEmpty()) throw Err(0x2E)
-        val flags = (if (up) 0x01 else 0) or (if (uv) 0x04 else 0)
+        val hmacIn = (p[4L] as Map<*, *>?)?.get("hmac-secret") as Map<*, *>?
         val results = matches.map { c ->
             c.counter++
-            val authData = sha(rpId.toByteArray()) + byteArrayOf(flags.toByte(), 0, 0, 0, c.counter.toByte())
+            val ext = if (hmacIn != null && c.credRandom != null) Cbor.encode(mapOf("hmac-secret" to hmacSecret(hmacIn, c, uv))) else null
+            val flags = (if (up) 0x01 else 0) or (if (uv) 0x04 else 0) or (if (ext != null) 0x80 else 0)
+            val authData = sha(rpId.toByteArray()) + byteArrayOf(flags.toByte(), 0, 0, 0, c.counter.toByte()) + (ext ?: ByteArray(0))
             val sig = Signature.getInstance("SHA256withECDSA").run { initSign(c.keys.private); update(authData); update(cdh); sign() }
             val m = mutableMapOf<Int, Any?>(1 to mapOf("id" to c.id, "type" to "public-key"), 2 to authData, 3 to sig)
             if (c.rk) m[4] = mapOf("id" to c.userId, "name" to c.userName).filterValues { it != null }
@@ -289,6 +298,21 @@ class FakeKey(
         if (allow == null && results.size > 1) results[0][5] = results.size
         pending = ArrayDeque(results.drop(1))
         return results[0]
+    }
+
+    /** hmac-secret output (CTAP 2.1 §12.5): HMAC-SHA-256(CredRandom, salt1) [‖ salt2], encrypted to the platform. */
+    private fun hmacSecret(input: Map<*, *>, c: Cred, uv: Boolean): ByteArray {
+        val proto = ((input[4L] as Long?) ?: 1L).toInt()
+        val shared = shared(proto, input[1L] as Map<*, *>)
+        val saltEnc = input[2L] as ByteArray
+        val auth = hmac(if (proto == 1) shared else shared.copyOf(32), saltEnc).let { if (proto == 1) it.copyOf(16) else it }
+        if (!auth.contentEquals(input[3L] as ByteArray)) throw Err(0x33)
+        val salts = dec(proto, shared, saltEnc)
+        if (salts.size != 32 && salts.size != 64) throw Err(0x03)
+        val random = if (uv) c.credRandom!!.first else c.credRandom!!.second
+        var out = hmac(random, salts.copyOf(32))
+        if (salts.size == 64) out += hmac(random, salts.copyOfRange(32, 64))
+        return enc(proto, shared, out)
     }
 
     // ------------------------------------------------------------------ U2F
