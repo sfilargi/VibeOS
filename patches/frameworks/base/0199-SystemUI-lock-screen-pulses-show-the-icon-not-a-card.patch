@@ -1,0 +1,286 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 11:07:22 -0800
+Subject: [PATCH 199/199] SystemUI: lock-screen pulses show the icon, not a
+ card; personal only
+
+VibeOS owner, 2026-12-24: "Disable toasts when phone is locked. Just
+pulsate the icon under the clock", "Only notification with an icon are
+allowed".
+
+- PulsePersonalNotificationsOnlySuppressor
+  (config_pulsePersonalNotificationsOnly, default false), next to
+  PeekCallsAndAlarmsOnlySuppressor: only notifications the VibeOS lock
+  screen shows as icons may PULSE the dozing screen, by the lock
+  screen's own rule (VibeLockscreenLogic.isHumanNotification:
+  ZenModeFiltering.isCall / isMessage / isConversation,
+  CATEGORY_MISSED_CALL, CATEGORY_EMAIL).
+- NotificationScrollViewModel.isPulsing is false under the VibeOS UI,
+  which places no notification cards on the lock screen: the doze pulse
+  still wakes the screen (DozeTriggers, timeout and proximity unchanged)
+  but NSSL draws no heads-up card.
+- VibeLockscreenHost marks the apps whose notifications are pulsing
+  (KeyguardInteractor.isPulsing + HeadsUpNotificationInteractor
+  .activeHeadsUpRowKeys); the VibeOS lock screen pulses their icons.
+
+Tests: VisualInterruptionDecisionProviderImplTest testPulsePersonalOnly_*
+(SystemUiRoboTests, 100/100 on the host).
+
+Change-Id: I39efd7587fa18c53f3b41a3b82c8b33720a354cc
+---
+ ...ualInterruptionDecisionProviderImplTest.kt | 46 +++++++++++++++++++
+ packages/SystemUI/res/values/config.xml       |  4 ++
+ .../CommonVisualInterruptionSuppressors.kt    | 40 ++++++++++++++++
+ .../VisualInterruptionDecisionProviderImpl.kt |  1 +
+ .../viewmodel/NotificationScrollViewModel.kt  |  9 +++-
+ .../systemui/vibe/VibeLockscreenHost.kt       | 36 +++++++++++++--
+ 6 files changed, 132 insertions(+), 4 deletions(-)
+
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImplTest.kt b/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImplTest.kt
+index 84905407c..a0524e0de 100644
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImplTest.kt
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImplTest.kt
+@@ -21,8 +21,10 @@ import android.app.Notification.CATEGORY_ALARM
+ import android.app.Notification.CATEGORY_CALL
+ import android.app.Notification.CATEGORY_CAR_EMERGENCY
+ import android.app.Notification.CATEGORY_CAR_WARNING
++import android.app.Notification.CATEGORY_EMAIL
+ import android.app.Notification.CATEGORY_EVENT
+ import android.app.Notification.CATEGORY_MESSAGE
++import android.app.Notification.CATEGORY_MISSED_CALL
+ import android.app.Notification.CATEGORY_REMINDER
+ import android.app.NotificationManager
+ import android.content.pm.PackageManager.PERMISSION_DENIED
+@@ -573,6 +575,50 @@ class VisualInterruptionDecisionProviderImplTest : VisualInterruptionDecisionPro
+         }
+     }
+ 
++    @Test
++    fun testPulsePersonalOnly_suppressesNotificationsWithoutALockScreenIcon() {
++        context.orCreateTestableResources.addOverride(
++            R.bool.config_pulsePersonalNotificationsOnly,
++            true,
++        )
++        try {
++            ensurePulseState()
++            assertShouldNotHeadsUp(buildPulseEntry())
++            assertShouldNotHeadsUp(buildPulseEntry { category = CATEGORY_REMINDER })
++            assertPeekNotSuppressed()
++        } finally {
++            context.orCreateTestableResources.removeOverride(
++                R.bool.config_pulsePersonalNotificationsOnly
++            )
++        }
++    }
++
++    @Test
++    fun testPulsePersonalOnly_allowsCallsMessagesConversationsAndMail() {
++        context.orCreateTestableResources.addOverride(
++            R.bool.config_pulsePersonalNotificationsOnly,
++            true,
++        )
++        try {
++            ensurePulseState()
++            assertShouldHeadsUp(buildPulseEntry { category = CATEGORY_CALL })
++            assertShouldHeadsUp(buildPulseEntry { category = CATEGORY_MISSED_CALL })
++            assertShouldHeadsUp(buildPulseEntry { category = CATEGORY_MESSAGE })
++            assertShouldHeadsUp(buildPulseEntry { category = CATEGORY_EMAIL })
++            assertShouldHeadsUp(buildPulseEntry { isConversation = true })
++        } finally {
++            context.orCreateTestableResources.removeOverride(
++                R.bool.config_pulsePersonalNotificationsOnly
++            )
++        }
++    }
++
++    @Test
++    fun testPulsePersonalOnly_disabledByDefaultAllowsPlainPulse() {
++        ensurePulseState()
++        assertShouldHeadsUp(buildPulseEntry())
++    }
++
+     private fun assertPeekSuppressed() {
+         ensurePeekState()
+         assertShouldNotHeadsUp(buildPeekEntry())
+diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
+index b4522cbbc..597c77e18 100644
+--- a/packages/SystemUI/res/values/config.xml
++++ b/packages/SystemUI/res/values/config.xml
+@@ -1348,4 +1348,8 @@
+     <!-- When true, suppress heads-up (PEEK) notifications except calls, alarms, and
+          full-screen intents (incoming calls, ringing alarms). PULSE and BUBBLE are unchanged. -->
+     <bool name="config_headsUpCallsAndAlarmsOnly">false</bool>
++
++    <!-- When true, only notifications the VibeOS lock screen shows as icons (calls, missed calls,
++         messages, conversations, mail) may wake the dozing screen (PULSE). -->
++    <bool name="config_pulsePersonalNotificationsOnly">false</bool>
+ </resources>
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/CommonVisualInterruptionSuppressors.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/CommonVisualInterruptionSuppressors.kt
+index 3d172f169..2650a26ae 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/CommonVisualInterruptionSuppressors.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/CommonVisualInterruptionSuppressors.kt
+@@ -31,6 +31,10 @@ import android.app.NotificationManager.IMPORTANCE_DEFAULT
+ import android.app.NotificationManager.IMPORTANCE_HIGH
+ import android.app.PendingIntent
+ import android.content.Context
++import android.telecom.TelecomManager
++import com.android.internal.util.NotificationMessagingUtil
++import org.vibeos.systemui.keyguard.VibeLockNotificationFacts
++import org.vibeos.systemui.keyguard.VibeLockscreenLogic
+ import android.content.Intent
+ import android.content.pm.PackageManager
+ import android.content.pm.PackageManager.PERMISSION_GRANTED
+@@ -563,3 +567,39 @@ class PeekCallsAndAlarmsOnlySuppressor(private val context: Context) :
+         return true
+     }
+ }
++
++/**
++ * When `R.bool.config_pulsePersonalNotificationsOnly` is true, only the notifications the VibeOS
++ * lock screen shows as icons may wake the dozing screen (`PULSE`): calls, missed calls, messages,
++ * conversations and mail, by the lock screen's own rule ([VibeLockscreenLogic.isHumanNotification],
++ * itself Do Not Disturb's `ZenModeFiltering.isCall` / `isMessage` / `isConversation` plus
++ * `CATEGORY_MISSED_CALL` and `CATEGORY_EMAIL`). Others stay in the shade (owner 2026-12-24: "Only
++ * notification with an icon are allowed"). `PEEK` and `BUBBLE` are unchanged.
++ */
++class PulsePersonalNotificationsOnlySuppressor(private val context: Context) :
++    VisualInterruptionFilter(
++        types = setOf(PULSE),
++        reason = "pulse restricted to notifications shown as lock screen icons",
++    ) {
++    private val messagingUtil by lazy { NotificationMessagingUtil(context, null) }
++
++    override fun shouldSuppress(entry: NotificationEntry): Boolean {
++        if (
++            !context.resources.getBoolean(
++                com.android.systemui.res.R.bool.config_pulsePersonalNotificationsOnly
++            )
++        ) {
++            return false
++        }
++        val sbn = entry.sbn
++        val defaultDialer = context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
++        return !VibeLockscreenLogic.isHumanNotification(
++            VibeLockNotificationFacts(
++                category = sbn.notification.category,
++                isMessaging = messagingUtil.isMessaging(sbn),
++                isConversation = entry.ranking.isConversation,
++                isFromDefaultPhoneApp = sbn.packageName == defaultDialer,
++            )
++        )
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt
+index 07a420180..d089c366d 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt
+@@ -187,6 +187,7 @@ constructor(
+             )
+         )
+         addFilter(PeekCallsAndAlarmsOnlySuppressor(context))
++        addFilter(PulsePersonalNotificationsOnlySuppressor(context))
+         avalancheProvider.register()
+         started = true
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewmodel/NotificationScrollViewModel.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewmodel/NotificationScrollViewModel.kt
+index 6a571476f..b443b1ecb 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewmodel/NotificationScrollViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/ui/viewmodel/NotificationScrollViewModel.kt
+@@ -611,10 +611,17 @@ constructor(
+         }
+     }
+ 
+-    /** Whether the notification stack is displayed in pulsing mode. */
++    /**
++     * Whether the notification stack is displayed in pulsing mode. Never under the VibeOS lock
++     * screen, which shows no notification cards (owner 2026-12-19): a pulse wakes the screen to
++     * the lock screen, where the notification's icon under the clock pulses instead (owner
++     * 2026-12-24: "Disable toasts when phone is locked. Just pulsate the icon under the clock").
++     */
+     val isPulsing: Flow<Boolean> by lazy {
+         if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) {
+             flowOf(false)
++        } else if (com.android.systemui.vibe.VibeUiConfig.isEnabled(context)) {
++            flowOf(false)
+         } else {
+             keyguardInteractor.get().isPulsing.dumpWhileCollecting("isPulsing")
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
+index e797fe80f..63ff2aa95 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
+@@ -42,6 +42,7 @@ import com.android.systemui.settings.UserTracker
+ import com.android.systemui.statusbar.NotificationLockscreenUserManager
+ import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
+ import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
++import com.android.systemui.statusbar.notification.domain.interactor.HeadsUpNotificationInteractor
+ import dagger.Lazy
+ import java.util.concurrent.Executor
+ import javax.inject.Inject
+@@ -85,6 +86,7 @@ constructor(
+     private val colorExtractor: SysuiColorExtractor,
+     private val keyguardInteractor: KeyguardInteractor,
+     private val falsingInteractor: FalsingInteractor,
++    private val headsUpNotificationInteractor: HeadsUpNotificationInteractor,
+ ) {
+     @Composable
+     fun Content(modifier: Modifier = Modifier) {
+@@ -212,9 +214,31 @@ constructor(
+         val allNotifications by
+             activeNotificationsInteractor.allRepresentativeNotifications
+                 .collectAsStateWithLifecycle(initialValue = emptyMap())
++        // A doze pulse shows no notification card under the VibeOS lock screen
++        // (NotificationScrollViewModel.isPulsing); the pulsing notification's app icon pulses
++        // instead (owner 2026-12-24). While pulsing, the alerting entries are the active heads-up.
++        val isPulsing by keyguardInteractor.isPulsing.collectAsStateWithLifecycle(initialValue = false)
++        val activeHeadsUp by
++            headsUpNotificationInteractor.activeHeadsUpRowKeys
++                .collectAsStateWithLifecycle(initialValue = emptySet())
++        val pulsingUids =
++            remember(isPulsing, activeHeadsUp) {
++                if (!isPulsing) {
++                    emptySet()
++                } else {
++                    activeHeadsUp
++                        .mapNotNull { row ->
++                            notifCollection
++                                .getEntry(headsUpNotificationInteractor.notificationKey(row))
++                                ?.sbn
++                                ?.uid
++                        }
++                        .toSet()
++                }
++            }
+         val notificationIcons =
+-            remember(topLevelNotifications, allNotifications) {
+-                humanNotificationIcons(topLevelNotifications, allNotifications.values)
++            remember(topLevelNotifications, allNotifications, pulsingUids) {
++                humanNotificationIcons(topLevelNotifications, allNotifications.values, pulsingUids)
+             }
+ 
+         val isDozing by keyguardInteractor.isDozing.collectAsStateWithLifecycle()
+@@ -278,6 +302,7 @@ constructor(
+     private fun humanNotificationIcons(
+         topLevel: List<ActiveNotificationModel>,
+         all: Collection<ActiveNotificationModel>,
++        pulsingUids: Set<Int>,
+     ): List<VibeLockNotificationIcon> {
+         val defaultDialer = telecomManager?.defaultDialerPackage
+         fun isHuman(model: ActiveNotificationModel): Boolean {
+@@ -302,7 +327,12 @@ constructor(
+         return VibeLockscreenLogic.oneIconPerApp(shown) { it.uid }
+             .mapNotNull { model ->
+                 val icon = model.aodIcon ?: model.statusBarIcon ?: return@mapNotNull null
+-                VibeLockNotificationIcon(key = model.key, appName = model.appName, icon = icon)
++                VibeLockNotificationIcon(
++                    key = model.key,
++                    appName = model.appName,
++                    icon = icon,
++                    pulsing = model.uid in pulsingUids,
++                )
+             }
+     }
+ 
+-- 
+2.47.3
+

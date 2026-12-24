@@ -152,6 +152,34 @@ class VibeLockscreenRoboTest {
     }
 
     @Test
+    fun aPulsingAppIconIsShownFirstWhileDozing() {
+        // A doze pulse for app 5's mail: no card, its icon pulses in the first slot.
+        val icons = (1..5).map {
+            VibeLockNotificationIcon(
+                "k$it",
+                "App $it",
+                Icon.createWithResource("android", android.R.drawable.stat_notify_chat),
+                pulsing = it == 5,
+            )
+        }
+        screenshotRule.captureScreen("lockscreen-v5-icons-pulsing") {
+            VibeLockscreen(
+                state = VibeLockscreenUiState(
+                    time = "9:41",
+                    date = "Fri, Dec 18",
+                    notificationIcons = icons,
+                    isDozing = true,
+                ),
+                onToggleTorch = {},
+                onOpenCamera = {},
+                onUnlock = {},
+            )
+        }
+        screenshotRule.composeRule.onNodeWithTag(VibeLockscreenTags.NOTIFICATION_ICONS)
+            .assertContentDescriptionEquals("Notifications from App 1, App 2, App 3, App 4, App 5")
+    }
+
+    @Test
     fun armedUdfpsDrawsV5DashedRingCenteredOnHalSensorAndHidesShortcutsOnAod() {
         val sensor = UdfpsSensorPixels(centerXPx = 636f, centerYPx = 2089f, radiusPx = 98f)
         val armedState = VibeLockscreenUiState(

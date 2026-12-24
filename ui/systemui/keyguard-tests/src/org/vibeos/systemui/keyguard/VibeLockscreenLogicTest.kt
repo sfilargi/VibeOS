@@ -34,6 +34,16 @@ class VibeLockscreenLogicTest {
     }
 
     @Test
+    fun pulsingIconsComeFirstSoTheyAreNeverBehindTheOverflowDot() {
+        val icons = listOf("a" to false, "b" to false, "c" to false, "mail" to true, "e" to false)
+        assertEquals(
+            listOf("mail" to true, "a" to false, "b" to false, "c" to false, "e" to false),
+            VibeLockscreenLogic.pulsingFirst(icons) { it.second },
+        )
+        assertEquals(icons.take(2), VibeLockscreenLogic.pulsingFirst(icons.take(2)) { it.second })
+    }
+
+    @Test
     fun onlyCallsMessagesConversationsAndMailAreHumanNotifications() {
         fun facts(
             category: String? = null,

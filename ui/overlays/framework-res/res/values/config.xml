@@ -29,6 +29,10 @@
 
     <!-- Owner decision (2026-12-20): disable toasts everywhere, system toasts included. -->
     <bool name="config_enableToasts">false</bool>
+    <!-- Owner 2026-12-24: "Only notifications with an icon should make sounds too. Rest only add a
+         dot in their app icon." Calls, messages, conversations and mail (the VibeOS lock screen's
+         icons) alert; others post silently. Alarms and full-screen intents always alert. -->
+    <bool name="config_notificationAlertPersonalOnly">true</bool>
 
     <!-- Owner decision (2026-12-20): notification dots off by default (user can still enable
          in Settings; SettingsProvider reads this when Settings.Secure.NOTIFICATION_BADGING

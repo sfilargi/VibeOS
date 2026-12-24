@@ -34,6 +34,8 @@
          alarms, and full-screen intents (incoming calls, ringing alarms). PULSE and BUBBLE
          remain unchanged. -->
     <bool name="config_headsUpCallsAndAlarmsOnly">true</bool>
+    <!-- Owner 2026-12-24: "Only notification with an icon are allowed" to wake the locked screen. -->
+    <bool name="config_pulsePersonalNotificationsOnly">true</bool>
 
     <!-- Owner decision (DECISION-4=A): expanded notification group stays inside one 24 dp
          outlined outer card with 1 dp #59F4ECDB hairlines separating children (no doubled

@@ -6,7 +6,14 @@ package org.vibeos.systemui.keyguard
 
 import android.util.Log
 import androidx.compose.foundation.Image
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.drawable.toBitmap
@@ -98,12 +105,17 @@ data class VibeLockWeather(
     val condition: String,
 )
 
-/** One lock-screen notification icon: the app's own status-bar icon, drawn in the v5 accent. */
+/**
+ * One lock-screen notification icon: the app's own status-bar icon, drawn in the v5 accent.
+ * [pulsing]: the app's notification is waking the dozing screen (a doze pulse); its icon pulses
+ * instead of a notification card (owner 2026-12-24).
+ */
 @Immutable
 data class VibeLockNotificationIcon(
     val key: String,
     val appName: String,
     val icon: android.graphics.drawable.Icon,
+    val pulsing: Boolean = false,
 )
 
 /**
@@ -347,7 +359,8 @@ private fun BoxScope.LockGlanceContent(state: VibeLockscreenUiState) {
  */
 @Composable
 private fun LockNotificationIcons(icons: List<VibeLockNotificationIcon>, modifier: Modifier = Modifier) {
-    val shown = icons.take(VibeLockscreenLogic.MAX_LOCK_NOTIFICATION_ICONS)
+    val shown = VibeLockscreenLogic.pulsingFirst(icons) { it.pulsing }
+        .take(VibeLockscreenLogic.MAX_LOCK_NOTIFICATION_ICONS)
     val accent = VibeTheme.colors.accent
     Row(
         modifier = modifier
@@ -382,10 +395,42 @@ private fun LockNotificationIcon(item: VibeLockNotificationIcon, tint: Color) {
             bitmap = bitmap,
             contentDescription = null,
             colorFilter = ColorFilter.tint(tint),
-            modifier = Modifier.size(LockNotificationIconSize),
+            modifier = Modifier
+                .size(LockNotificationIconSize)
+                .then(if (item.pulsing) Modifier.lockIconPulse() else Modifier),
         )
     }
 }
+
+/**
+ * The slow breathing of a pulsing notification's icon for as long as the pulse keeps the screen
+ * on: scale and alpha eased up and down ([rememberInfiniteTransition], reversing), the way AOSP's
+ * always-on display grows and fades in a new notification's icon (`NotificationIconContainer`
+ * appear animation), repeated.
+ */
+@Composable
+private fun Modifier.lockIconPulse(): Modifier {
+    val transition = rememberInfiniteTransition(label = "lockIconPulse")
+    val t by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(LOCK_ICON_PULSE_HALF_PERIOD_MS, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "lockIconPulseProgress",
+    )
+    return graphicsLayer {
+        val scale = 1f + (LOCK_ICON_PULSE_MAX_SCALE - 1f) * t
+        scaleX = scale
+        scaleY = scale
+        alpha = 1f - (1f - LOCK_ICON_PULSE_MIN_ALPHA) * t
+    }
+}
+
+private const val LOCK_ICON_PULSE_HALF_PERIOD_MS = 900
+private const val LOCK_ICON_PULSE_MAX_SCALE = 1.35f
+private const val LOCK_ICON_PULSE_MIN_ALPHA = 0.45f
 
 /** AOSP's status-bar notification icon size (`status_bar_icon_size_sp`, 17 sp) at v5's 20 dp line. */
 private val LockNotificationIconSize = 20.dp

@@ -1,0 +1,247 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 11:07:22 -0800
+Subject: [PATCH 198/199] NotificationAttentionHelper: only personal
+ notifications alert (config)
+
+VibeOS owner, 2026-12-24: "Only notifications with an icon should make
+sounds too. Rest only add a dot in their app icon." The icons are the
+VibeOS lock screen's: calls, messages, conversations and mail.
+
+config_notificationAlertPersonalOnly (default false) adds
+MUTE_REASON_NOT_PERSONAL to shouldMuteNotificationLocked, next to
+MUTE_REASON_DND. With it on, a notification makes no sound and no
+vibration unless it is a call (the default phone app, as
+ZenModeFiltering.isCall, or CATEGORY_CALL), a missed call
+(CATEGORY_MISSED_CALL), a message (CATEGORY_MESSAGE or
+NotificationMessagingUtil.isMessaging, as ZenModeFiltering.isMessage),
+a conversation (NotificationRecord.isConversation, as
+ZenModeFiltering.isConversation) or mail (CATEGORY_EMAIL). Alarms (as
+ZenModeFiltering.isAlarm) and full-screen intents (ringing calls,
+alarms) are never silenced. Muted notifications still post: the shade
+and launcher dots are unchanged.
+
+Tests: NotificationAttentionHelperTest testAlertPersonalOnly_*.
+
+Change-Id: I2422316c25ca14e0f63181e0f7f6bbaebce268ea
+---
+ core/res/res/values/config.xml                |  5 ++
+ core/res/res/values/symbols.xml               |  1 +
+ .../NotificationAttentionHelper.java          | 45 +++++++++++++
+ .../NotificationAttentionHelperTest.java      | 66 +++++++++++++++++++
+ 4 files changed, 117 insertions(+)
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 5d1a0cb6d..a23d75369 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -8641,6 +8641,11 @@
+     <!-- Whether to allow toasts (including system toasts) to be enqueued and shown. -->
+     <bool name="config_enableToasts">true</bool>
+ 
++    <!-- Whether only personal notifications alert by sound or vibration: calls, missed calls,
++         messages, conversations and mail, plus alarms and full-screen intents. Others post
++         silently (shade, app icon dots). -->
++    <bool name="config_notificationAlertPersonalOnly">false</bool>
++
+     <!-- Whether to apply VibeOS v5 notification palette, opacity hierarchy, and outlined badges. -->
+     <bool name="config_vibeNotificationStyle">false</bool>
+ 
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index ffe836617..4f9ef56ad 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -6933,6 +6933,7 @@
+ 
+   <!-- Whether to allow toasts (including system toasts) to be enqueued and shown. -->
+   <java-symbol type="bool" name="config_enableToasts" />
++  <java-symbol type="bool" name="config_notificationAlertPersonalOnly" />
+ 
+   <!-- Whether to apply VibeOS v5 notification palette, opacity hierarchy, and outlined badges. -->
+   <java-symbol type="bool" name="config_vibeNotificationStyle" />
+diff --git a/services/core/java/com/android/server/notification/NotificationAttentionHelper.java b/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
+index 6acfc3daf..feff86ad8 100644
+--- a/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
++++ b/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
+@@ -18,7 +18,11 @@ package com.android.server.notification;
+ 
+ import static android.app.Flags.messagingLights;
+ import static android.app.Flags.nmContextualDisplayLaunch;
++import static android.app.Notification.CATEGORY_ALARM;
++import static android.app.Notification.CATEGORY_CALL;
++import static android.app.Notification.CATEGORY_EMAIL;
+ import static android.app.Notification.CATEGORY_MESSAGE;
++import static android.app.Notification.CATEGORY_MISSED_CALL;
+ import static android.app.Notification.FLAG_INSISTENT;
+ import static android.app.Notification.FLAG_ONLY_ALERT_ONCE;
+ import static android.app.NotificationManager.IMPORTANCE_MIN;
+@@ -87,6 +91,7 @@ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.logging.MetricsLogger;
+ import com.android.internal.logging.nano.MetricsProto;
+ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
++import com.android.internal.util.NotificationMessagingUtil;
+ import com.android.internal.util.VibrationStatsWriter;
+ import com.android.server.EventLogTags;
+ import com.android.server.LocalServices;
+@@ -152,6 +157,7 @@ public final class NotificationAttentionHelper {
+     static final int MUTE_REASON_SUPPRESSED_BUBBLE = 1 << 14;
+     static final int MUTE_REASON_COOLDOWN = 1 << 15;
+     static final int MUTE_REASON_AGENT_TASK = 1 << 16;
++    static final int MUTE_REASON_NOT_PERSONAL = 1 << 17;
+ 
+     @IntDef(prefix = { "MUTE_REASON_" }, value = {
+         MUTE_REASON_NOT_MUTED,
+@@ -167,6 +173,7 @@ public final class NotificationAttentionHelper {
+         MUTE_REASON_SUPPRESSED_BUBBLE,
+         MUTE_REASON_COOLDOWN,
+         MUTE_REASON_AGENT_TASK,
++        MUTE_REASON_NOT_PERSONAL,
+     })
+     @Retention(RetentionPolicy.SOURCE)
+     @interface MuteReason {}
+@@ -269,6 +276,9 @@ public final class NotificationAttentionHelper {
+     private final SettingsObserver mSettingsObserver;
+ 
+     private boolean mIsAutomotive;
++    // config_notificationAlertPersonalOnly: only calls, messages, conversations and mail alert.
++    private final boolean mAlertPersonalOnly;
++    private NotificationMessagingUtil mMessagingUtil;
+     private boolean mNotificationEffectsEnabledForAutomotive;
+     private boolean mDisableNotificationEffects;
+     private int mCallState;
+@@ -338,6 +348,7 @@ public final class NotificationAttentionHelper {
+         }
+ 
+         Resources resources = context.getResources();
++        mAlertPersonalOnly = resources.getBoolean(R.bool.config_notificationAlertPersonalOnly);
+         mHasNotificationLight =
+                 resources.getBoolean(com.android.internal.R.bool.config_intrusiveNotificationLed);
+         mEnableNotificationAccessibilityEvents =
+@@ -920,6 +931,11 @@ public final class NotificationAttentionHelper {
+             return MUTE_REASON_DND;
+         }
+ 
++        // Only personal notifications make sound or vibrate (config_notificationAlertPersonalOnly)
++        if (mAlertPersonalOnly && !isPersonalOrUrgent(record)) {
++            return MUTE_REASON_NOT_PERSONAL;
++        }
++
+         // Suppressed because another notification in its group handles alerting
+         if (record.getSbn().isGroup()) {
+             if (notification.suppressAlertingDueToGrouping()) {
+@@ -1565,6 +1581,35 @@ public final class NotificationAttentionHelper {
+         return null;
+     }
+ 
++    /**
++     * Whether [record] may alert under config_notificationAlertPersonalOnly: calls (the default
++     * phone app or CATEGORY_CALL, as ZenModeFiltering.isCall), missed calls, messages
++     * (CATEGORY_MESSAGE or NotificationMessagingUtil.isMessaging, as ZenModeFiltering.isMessage),
++     * conversations (as ZenModeFiltering.isConversation) and mail (CATEGORY_EMAIL); and, never
++     * silenced, alarms (as ZenModeFiltering.isAlarm) and full-screen intents (ringing calls and
++     * alarms).
++     */
++    private boolean isPersonalOrUrgent(NotificationRecord record) {
++        final Notification n = record.getNotification();
++        if (record.isCategory(CATEGORY_ALARM)
++                || record.isAudioAttributesUsage(AudioAttributes.USAGE_ALARM)
++                || n.fullScreenIntent != null) {
++            return true;
++        }
++        if (isCall(record.getSbn().getPackageName())
++                || record.isCategory(CATEGORY_CALL)
++                || record.isCategory(CATEGORY_MISSED_CALL)
++                || record.isCategory(CATEGORY_MESSAGE)
++                || record.isCategory(CATEGORY_EMAIL)
++                || record.isConversation()) {
++            return true;
++        }
++        if (mMessagingUtil == null) {
++            mMessagingUtil = new NotificationMessagingUtil(mContext, null);
++        }
++        return mMessagingUtil.isMessaging(record.getSbn());
++    }
++
+     private boolean isCall(String pkg) {
+         if (mDefaultPhoneApp == null) {
+             final TelecomManager telecomm =
+diff --git a/services/tests/uiservicestests/src/com/android/server/notification/NotificationAttentionHelperTest.java b/services/tests/uiservicestests/src/com/android/server/notification/NotificationAttentionHelperTest.java
+index 0c0611221..6f9bfed23 100644
+--- a/services/tests/uiservicestests/src/com/android/server/notification/NotificationAttentionHelperTest.java
++++ b/services/tests/uiservicestests/src/com/android/server/notification/NotificationAttentionHelperTest.java
+@@ -689,6 +689,72 @@ public class NotificationAttentionHelperTest extends UiServiceTestCase {
+                 eq(NotificationAttentionHelper.LIGHT_REASON_OK), anyInt()));
+     }
+ 
++    private void enableAlertPersonalOnly() {
++        mContext.getOrCreateTestableResources().addOverride(
++                com.android.internal.R.bool.config_notificationAlertPersonalOnly, true);
++        initAttentionHelper();
++    }
++
++    @Test
++    public void testAlertPersonalOnly_otherNotificationsPostSilently() throws Exception {
++        enableAlertPersonalOnly();
++        NotificationRecord r = getBuzzyBeepyNotification();
++
++        int result = mAttentionHelper.buzzBeepBlinkLocked(r, DEFAULT_SIGNALS);
++
++        assertThat(result & (ALERT_BUZZ | ALERT_BEEP)).isEqualTo(0);
++        verifyNeverBeep();
++        verifyNeverVibrate();
++    }
++
++    @Test
++    public void testAlertPersonalOnly_messageAlerts() throws Exception {
++        enableAlertPersonalOnly();
++        NotificationRecord r = getBeepyNotification();
++        r.getNotification().category = Notification.CATEGORY_MESSAGE;
++
++        int result = mAttentionHelper.buzzBeepBlinkLocked(r, DEFAULT_SIGNALS);
++
++        assertThat(result & ALERT_BEEP).isEqualTo(ALERT_BEEP);
++        verifyBeepUnlooped();
++    }
++
++    @Test
++    public void testAlertPersonalOnly_mailAlerts() throws Exception {
++        enableAlertPersonalOnly();
++        NotificationRecord r = getBeepyNotification();
++        r.getNotification().category = Notification.CATEGORY_EMAIL;
++
++        int result = mAttentionHelper.buzzBeepBlinkLocked(r, DEFAULT_SIGNALS);
++
++        assertThat(result & ALERT_BEEP).isEqualTo(ALERT_BEEP);
++        verifyBeepUnlooped();
++    }
++
++    @Test
++    public void testAlertPersonalOnly_missedCallAlerts() throws Exception {
++        enableAlertPersonalOnly();
++        NotificationRecord r = getBeepyNotification();
++        r.getNotification().category = Notification.CATEGORY_MISSED_CALL;
++
++        int result = mAttentionHelper.buzzBeepBlinkLocked(r, DEFAULT_SIGNALS);
++
++        assertThat(result & ALERT_BEEP).isEqualTo(ALERT_BEEP);
++        verifyBeepUnlooped();
++    }
++
++    @Test
++    public void testAlertPersonalOnly_alarmsAreNeverSilenced() throws Exception {
++        enableAlertPersonalOnly();
++        NotificationRecord r = getBeepyNotification();
++        r.getNotification().category = Notification.CATEGORY_ALARM;
++
++        int result = mAttentionHelper.buzzBeepBlinkLocked(r, DEFAULT_SIGNALS);
++
++        assertThat(result & ALERT_BEEP).isEqualTo(ALERT_BEEP);
++        verifyBeepUnlooped();
++    }
++
+     @Test
+     public void testBeep() throws Exception {
+         NotificationRecord r = getBeepyNotification();
+-- 
+2.47.3
+

@@ -114,6 +114,13 @@ object VibeLockscreenLogic {
     fun <T> oneIconPerApp(items: List<T>, appOf: (T) -> Int): List<T> = items.distinctBy(appOf)
 
     /**
+     * Icons of apps whose notification is pulsing (waking the dozing screen) come first, so the
+     * pulsing icon is never the one hidden behind the overflow dot; otherwise shade order.
+     */
+    fun <T> pulsingFirst(items: List<T>, isPulsing: (T) -> Boolean): List<T> =
+        items.filter(isPulsing) + items.filterNot(isPulsing)
+
+    /**
      * `Notification.CATEGORY_CALL`, `CATEGORY_MISSED_CALL`, `CATEGORY_MESSAGE`, `CATEGORY_EMAIL`
      * (values written out: this file also compiles for the pure-JVM keyguard tests; the
      * keyguard Robolectric test checks them against android.app.Notification).
