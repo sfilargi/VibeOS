@@ -55,19 +55,24 @@ Each credential (a phone's sign-in key or a YubiKey) has a slot holding K. The s
 `RotateableKeySet`, so any phone holding K can replace K for every slot without the other phones or the YubiKeys:
 
 * Each credential c has an X-Wing key pair (pk_c, sk_c) (ML-KEM-768 + X25519; Conscrypt `KeyPairGenerator.XWING`).
+  Both are stored in Conscrypt's encodings (`Key.getEncoded()`): pk_c as X.509 SubjectPublicKeyInfo, sk_c as
+  PKCS#8 (which holds the 32-byte X-Wing seed), read back with `KeyFactory.getInstance("XWING")`.
 * `encapsulated_key` = HPKE base mode (RFC 9180), suite X-Wing / HKDF-SHA256 / AES-256-GCM
   (`android.crypto.hpke.Hpke.getInstance("XWING/HKDF_SHA256/AES_256_GCM")`), to pk_c,
-  info `"vibepass/sync/v1 slot"`, aad `credential id ‖ u64(epoch)`, plaintext K. Stored as enc ‖ ciphertext.
+  info `"vibepass/sync/v1 slot"`, aad `credential id ‖ u64(epoch)`, plaintext K. Stored as enc ‖ ciphertext
+  (X-Wing's enc is 1120 bytes).
 * `encrypted_public_key` = nonce ‖ AES-256-GCM(HKDF-Expand(K, "vibepass/sync/v1 slot public key", 32), pk_c,
   aad `credential id`). The server cannot swap in a public key of its own: a rotating phone opens this with the
   current K before sealing the new K to it.
-* `encrypted_private_key` = nonce ‖ AES-256-GCM(U_c, sk_c (the 32-byte X-Wing seed), aad `credential id`), with
+* `encrypted_private_key` = nonce ‖ AES-256-GCM(U_c, sk_c (PKCS#8, see above), aad `credential id`), with
   U_c the credential's own key:
   * phone: an AES-256-GCM key in StrongBox that needs the owner's fingerprint or PIN;
   * YubiKey: `HKDF-Expand(hmac-secret output, "vibepass/sync/v1 key slot", 32)`, hmac-secret with
     `salt1 = SHA-256("WebAuthn PRF" 0x00 "vibepass/sync/v1 slot")`. That is the salt WebAuthn's PRF extension
     gives the authenticator for the input "vibepass/sync/v1 slot" (WebAuthn L3 §10.1.4), so the same slot opens
     through the platform's PRF too. The salt is fixed, as Bitwarden's PRF unlock uses a fixed input.
+    The PRF output never goes to the server: clients remove `clientExtensionResults.prf` from the assertion and
+    the attestation they send (the server also refuses extension outputs it did not ask for).
 
 sk_c never changes; a rotation replaces `encapsulated_key` and `encrypted_public_key` of every slot.
 

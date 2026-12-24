@@ -53,6 +53,7 @@ import org.vibeos.vibepass.vault.VaultItem
 import org.vibeos.vibepass.vault.VaultKeys
 import org.vibeos.vibepass.vault.VaultSession
 import org.vibeos.vibepass.vault.VaultSettings
+import org.vibeos.vibepass.sync.SyncManager
 import org.vibeos.vibepass.vault.VaultUnlock
 import org.vibeos.vibepass.importer.BitwardenImport
 import org.vibeos.vibepass.importer.BitwardenCrypto
@@ -72,6 +73,7 @@ class MainActivity : ComponentActivity() {
         data object Settings : Screen
         data object Scan : Screen
         data object Import : Screen
+        data object Sync : Screen
     }
 
     private val stack = mutableStateListOf<Screen>(Screen.Home)
@@ -91,6 +93,7 @@ class MainActivity : ComponentActivity() {
     private var settingsUi by mutableStateOf(VaultSettingsUi(false, VaultSettings.DEFAULT_LOCK_MINUTES, true, NfcState.MISSING))
     private val words by lazy { resources.openRawResource(R.raw.eff_large_wordlist).bufferedReader().readLines() }
     private var scanView: BarcodeView? = null
+    private val sync by lazy { SyncController(this) }
 
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) scanStatus = getString(R.string.scan_no_camera)
@@ -157,6 +160,11 @@ class MainActivity : ComponentActivity() {
             }
         }
         BackHandler(enabled = stack.size > 1) { pop() }
+        if (top == Screen.Sync) {
+            val syncStatus by SyncManager.status.collectAsState()
+            SyncScreen(sync, syncStatus, onBack = { pop(); refreshSettings() })
+            return
+        }
         if (top == Screen.Settings) {
             SettingsScreen(
                 s = settingsUi.copy(autofillOn = autofillOn, nfc = nfc),
@@ -171,6 +179,7 @@ class MainActivity : ComponentActivity() {
                 onLockOnScreenOff = { settings.lockOnScreenOff = it; refreshSettings() },
                 onNfcSettings = { startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) },
                 onImport = ::chooseImport,
+                onSync = ::openSync,
             )
             return
         }
@@ -269,7 +278,7 @@ class MainActivity : ComponentActivity() {
                 },
               )
             }
-            Screen.Settings -> Unit
+            Screen.Settings, Screen.Sync -> Unit
             Screen.Import -> {
                 BackHandler { closeImport() }
                 ImportScreen(importUi, importPassword, ::openImport, { runImport(vault) }, ::deleteImportFile, ::closeImport)
@@ -389,6 +398,16 @@ class MainActivity : ComponentActivity() {
             cameraPermission.launch(Manifest.permission.CAMERA)
         }
         push(Screen.Scan)
+    }
+
+    /** Settings → Sync: its flows need the vault open. */
+    private fun openSync() {
+        val go = { sync.open(); push(Screen.Sync) }
+        if (VaultSession.unlocked.value) {
+            go()
+        } else {
+            VaultUnlock.start(this) { f -> if (f == null) go() else failure = f.takeIf { it != UnlockFailure.CANCELLED } }
+        }
     }
 
     /** Settings → Import from Bitwarden: the vault must be open, then the export file is chosen. */
@@ -596,7 +615,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshSettings() {
-        settingsUi = VaultSettingsUi(autofillOn, settings.lockMinutes, settings.lockOnScreenOff, nfc)
+        settingsUi = VaultSettingsUi(autofillOn, settings.lockMinutes, settings.lockOnScreenOff, nfc, SyncManager.isOn())
     }
 
     /** The system screen that picks the autofill service, pre-selecting VibePass (AutofillManager docs). */

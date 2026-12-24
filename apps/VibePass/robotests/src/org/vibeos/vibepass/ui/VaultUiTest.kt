@@ -8,6 +8,8 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -97,7 +99,7 @@ class VaultUiTest {
         compose.onNodeWithText("3 passkeys").assertIsDisplayed()
         compose.onNodeWithText("4 secure notes").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("1 passkey VibePass can't use").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Import").performClick()
+        compose.onNode(hasText("Import") and hasClickAction()).performClick() // the title says "Import" too
         assertEquals(1, imported)
     }
 

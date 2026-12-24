@@ -55,6 +55,8 @@ import org.vibeos.vibepass.nfc.NfcTransport
 import org.vibeos.vibepass.provider.Caller
 import org.vibeos.vibepass.provider.CallerRejected
 import org.vibeos.vibepass.provider.WebAuthnRequest
+import org.vibeos.vibepass.sync.KeyTaskError
+import org.vibeos.vibepass.sync.KeyTasks
 import org.vibeos.vibepass.webauthn.ClientData
 import org.vibeos.vibepass.webauthn.CreateOptions
 import org.vibeos.vibepass.webauthn.GetOptions
@@ -65,7 +67,8 @@ import kotlin.coroutines.resume
 /**
  * Handles one Credential Manager request selected by the user: verifies the caller, waits for an NFC tap (reader mode),
  * runs [FidoEngine] (PIN / account prompts inline in [SecurityKeyRequestScreen]) and returns the WebAuthn response
- * JSON to the framework.
+ * JSON to the framework. With [ACTION_KEY_TASK] it runs one of VibePass's own key operations instead (sync,
+ * [KeyTasks]), with the same tap, PIN and error handling.
  */
 class NfcRequestActivity : ComponentActivity(), Prompts {
 
@@ -84,6 +87,7 @@ class NfcRequestActivity : ComponentActivity(), Prompts {
     private lateinit var clientData: ClientData
     private var createOptions: CreateOptions? = null
     private var getOptions: GetOptions? = null
+    private var keyTask: KeyTasks.Pending? = null
 
     /** Screen state; the PIN text lives only in [pinField] and is cleared as soon as it is read. */
     private var ui by mutableStateOf(RequestUi())
@@ -125,6 +129,16 @@ class NfcRequestActivity : ComponentActivity(), Prompts {
         })
 
         isCreate = intent.action == ACTION_CREATE
+        if (intent.action == ACTION_KEY_TASK) {
+            val p = KeyTasks.take()
+            if (p == null) { finish(); return } // recreated after the app's process ended: nothing to run
+            keyTask = p
+            ready = true
+            ui = ui.copy(heading = p.task.heading)
+            nfc = NfcAdapter.getDefaultAdapter(this)
+            if (nfc == null) fail(FidoError.NotSupported(getString(R.string.error_no_nfc)))
+            return
+        }
         try {
             parseRequest()
         } catch (e: CallerRejected) {
@@ -182,6 +196,7 @@ class NfcRequestActivity : ComponentActivity(), Prompts {
     override fun onDestroy() {
         super.onDestroy()
         scope.cancel()
+        keyTask?.done?.completeExceptionally(FidoError.Cancelled())
     }
 
     private fun startReader() {
@@ -212,17 +227,25 @@ class NfcRequestActivity : ComponentActivity(), Prompts {
                 // Keep-alive status 2 = STATUS_UPNEEDED, the key waits for a touch (CTAP 2.3 §11.3.5.2).
                 transport.framer.onKeepAlive = { s -> if (s == 2) runOnUiThread { status(R.string.status_touch) } }
                 val conn = KeyConnection(transport.framer, transport.selectReply)
-                val json = runOnIo {
-                    if (isCreate) engine.create(conn, createOptions!!, rpId, clientData)
-                    else engine.get(conn, getOptions!!, rpId, clientData)
+                val task = keyTask
+                if (task != null) {
+                    runOnIo { task.task.run(conn, engine) }
+                    succeed("")
+                } else {
+                    val json = runOnIo {
+                        if (isCreate) engine.create(conn, createOptions!!, rpId, clientData)
+                        else engine.get(conn, getOptions!!, rpId, clientData)
+                    }
+                    succeed(json)
                 }
-                succeed(json)
             } catch (e: NfcTransport.Companion.NotFidoException) {
                 status(R.string.status_not_fido)
             } catch (e: FidoError.PinAuthBlocked) {
                 status(R.string.status_pin_auth_blocked)
             } catch (e: FidoError) {
                 fail(e)
+            } catch (e: KeyTaskError) {
+                fail(FidoError.NotAllowed(e.message ?: ""))
             } catch (e: IOException) {
                 Log.i(TAG, "tag lost / IO error", e)
                 status(if (engine.pinPending) R.string.status_tap_after_pin else R.string.status_tap_again)
@@ -326,6 +349,7 @@ class NfcRequestActivity : ComponentActivity(), Prompts {
     private fun succeed(json: String) {
         if (finished) return
         finished = true
+        keyTask?.let { it.done.complete(Unit); finish(); return }
         val result = Intent()
         if (isCreate) PendingIntentHandler.setCreateCredentialResponse(result, CreatePublicKeyCredentialResponse(json))
         else PendingIntentHandler.setGetCredentialResponse(result, GetCredentialResponse(PublicKeyCredential(json)))
@@ -355,6 +379,7 @@ class NfcRequestActivity : ComponentActivity(), Prompts {
     private fun deliver(e: FidoError, security: Boolean) {
         if (finished) return
         finished = true
+        keyTask?.let { it.done.completeExceptionally(e); finish(); return }
         val msg = e.message
         val result = Intent()
         if (isCreate) {
@@ -381,5 +406,7 @@ class NfcRequestActivity : ComponentActivity(), Prompts {
         private const val TAG = "NfcRequestActivity"
         const val ACTION_CREATE = "org.vibeos.vibepass.CREATE"
         const val ACTION_GET = "org.vibeos.vibepass.GET"
+        /** VibePass's own key operation ([KeyTasks]); only from this app (the activity is not exported). */
+        const val ACTION_KEY_TASK = "org.vibeos.vibepass.KEY_TASK"
     }
 }

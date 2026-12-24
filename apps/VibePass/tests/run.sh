@@ -94,12 +94,18 @@ srcs=(
     "$app/src/org/vibeos/vibepass/autofill/FieldParser.kt"
     "$app/src/org/vibeos/vibepass/importer/BitwardenCrypto.kt"
     "$app/src/org/vibeos/vibepass/importer/BitwardenImport.kt"
+    "$app/src/org/vibeos/vibepass/sync/SyncCrypto.kt"
+    "$app/src/org/vibeos/vibepass/sync/SyncApi.kt"
+    "$app/src/org/vibeos/vibepass/sync/SyncEngine.kt"
+    "$app/src/org/vibeos/vibepass/sync/SyncClient.kt"
+    "$app/src/org/vibeos/vibepass/sync/PhoneCredential.kt"
     "$app/tests/src/org/vibeos/vibepass/FakeKey.kt"
     "$app/tests/src/org/vibeos/vibepass/UnitTests.kt"
     "$app/tests/src/org/vibeos/vibepass/EngineTest.kt"
     "$app/tests/src/org/vibeos/vibepass/VaultTests.kt"
     "$app/tests/src/org/vibeos/vibepass/PasskeyTests.kt"
     "$app/tests/src/org/vibeos/vibepass/ImportTests.kt"
+    "$app/tests/src/org/vibeos/vibepass/SyncTests.kt"
 )
 
 JAVA_HOME="$jdk" "$kotlinc" \
@@ -134,3 +140,11 @@ JAVA_HOME="$jdk" "$kotlinc" \
     org.vibeos.vibepass.BitwardenCryptoTest \
     org.vibeos.vibepass.BitwardenImportTest \
     org.vibeos.vibepass.ImportVaultTest
+
+# Sync: the client against the real sync server (services/vibepass-sync, built here with the tree's Go), X-Wing slots
+# through Conscrypt's HPKE as on the phone.
+"$top/vendor/vibeos/services/vibepass-sync/build.sh" server "$out/vibepass-sync"
+"$jdk25/bin/java" -Djava.library.path="$conscrypt_jni_dir" -Dvibepass.syncserver="$out/vibepass-sync" -cp "$run_cp:$conscrypt" \
+    org.junit.runner.JUnitCore \
+    org.vibeos.vibepass.SyncCryptoTest \
+    org.vibeos.vibepass.SyncFlowTest

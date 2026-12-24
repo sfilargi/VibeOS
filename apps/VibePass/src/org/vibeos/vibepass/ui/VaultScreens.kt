@@ -597,6 +597,7 @@ data class VaultSettingsUi(
     val lockMinutes: Int,
     val lockOnScreenOff: Boolean,
     val nfc: NfcState,
+    val syncOn: Boolean = false,
 )
 
 @Composable
@@ -609,6 +610,7 @@ fun SettingsScreen(
     onLockOnScreenOff: (Boolean) -> Unit,
     onNfcSettings: () -> Unit,
     onImport: () -> Unit = {},
+    onSync: () -> Unit = {},
 ) {
     ListScreen(header = { ScreenHeader(title = stringResource(R.string.settings_title), nav = HeaderNav.back(onBack)) }) {
         SectionLabel(stringResource(R.string.settings_filling))
@@ -632,6 +634,13 @@ fun SettingsScreen(
             leading = { IconBadge(VibeIcons.Clock) },
         )
         SwitchRow(stringResource(R.string.settings_lock_screen_off), s.lockOnScreenOff, onLockOnScreenOff, leading = { IconBadge(VibeIcons.Lock) })
+        SectionLabel(stringResource(R.string.settings_sync_section))
+        ListRow(
+            title = stringResource(R.string.settings_sync),
+            subtitle = stringResource(if (s.syncOn) R.string.settings_sync_on else R.string.settings_sync_off),
+            onClick = onSync,
+            leading = { IconBadge(VibeIcons.RotateCw) },
+        )
         SectionLabel(stringResource(R.string.main_nfc_section))
         ListRow(
             title = stringResource(R.string.main_nfc_title),

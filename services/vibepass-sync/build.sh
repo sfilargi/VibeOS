@@ -4,6 +4,7 @@
 # go.sum (checked against sum.golang.org), nothing installed.
 #   build.sh test     gofmt, go vet, go test
 #   build.sh binary   static linux/amd64 binary into /src/out/vibepass-sync/image/
+#   build.sh server F the same binary as file F only (VibePass's host tests run the client against it)
 set -eu
 cd "$(dirname "$0")"
 export PATH=/src/prebuilts/go/linux-x86/bin:$PATH GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=0
@@ -19,5 +20,8 @@ case "${1:-}" in
       -ldflags "-s -w -buildid= -X main.version=$(cat VERSION)" -o "$out/vibepass-sync" .
     cp Dockerfile "$out/"
     sha256sum "$out/vibepass-sync" ;;
-  *) echo "usage: build.sh test|binary" >&2; exit 2 ;;
+  server)
+    [ -n "${2:-}" ] || { echo "usage: build.sh server FILE" >&2; exit 2; }
+    go build -trimpath -buildvcs=false -ldflags "-X main.version=$(cat VERSION)" -o "$2" . ;;
+  *) echo "usage: build.sh test|binary|server FILE" >&2; exit 2 ;;
 esac

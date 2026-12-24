@@ -36,6 +36,48 @@ object VaultUnlock {
     private const val TAG = "VibePassUnlock"
 
     /**
+     * The owner's fingerprint or PIN for a sync step: opens the time window of the sync keys
+     * ([org.vibeos.vibepass.sync.SyncKeys.AUTH_SECONDS]) and, with [encrypt] = true, also authorizes a fresh
+     * [VaultKeys.encryptCipher] for one use (a new vault key to store). [onResult] gets that cipher, or the failure.
+     */
+    fun confirm(activity: Activity, title: String, subtitle: String, encrypt: Boolean, onResult: (Cipher?, UnlockFailure?) -> Unit) {
+        val cipher = if (!encrypt) null else try {
+            VaultKeys.encryptCipher()
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            Log.w(TAG, "vault key invalidated", e)
+            onResult(null, UnlockFailure.KEY_LOST)
+            return
+        } catch (e: GeneralSecurityException) {
+            Log.e(TAG, "cannot prepare the vault key", e)
+            onResult(null, UnlockFailure.ERROR)
+            return
+        }
+        val prompt = BiometricPrompt.Builder(activity)
+            .setTitle(title)
+            .setSubtitle(subtitle)
+            .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+            .build()
+        val callback = object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                onResult(result.cryptoObject?.cipher ?: cipher, null)
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                Log.i(TAG, "prompt ended: $errorCode")
+                onResult(
+                    null,
+                    when (errorCode) {
+                        BiometricPrompt.BIOMETRIC_ERROR_CANCELED, BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED -> UnlockFailure.CANCELLED
+                        else -> UnlockFailure.ERROR
+                    },
+                )
+            }
+        }
+        if (cipher != null) prompt.authenticate(BiometricPrompt.CryptoObject(cipher), CancellationSignal(), activity.mainExecutor, callback)
+        else prompt.authenticate(CancellationSignal(), activity.mainExecutor, callback)
+    }
+
+    /**
      * [title] / [subtitle] replace the unlock wording when the prompt also confirms something else, such as signing in
      * with a passkey (each passkey use asks for the fingerprint or PIN: user verification).
      */

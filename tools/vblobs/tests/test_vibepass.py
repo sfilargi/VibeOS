@@ -233,10 +233,12 @@ class VibePassIntegrationTest(unittest.TestCase):
         )
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertRegex(r.stdout, r"OK \((9[6-9]|1\d\d) tests\)")
-        # Two JUnit runs: the unit tests, then the passkey tests (Conscrypt signs, JDK 25 ML-DSA / SunEC verify).
+        # Three JUnit runs: the unit tests, the passkey tests (Conscrypt signs, JDK 25 ML-DSA / SunEC verify), then
+        # sync (Conscrypt X-Wing, against the real vibepass-sync server binary).
         runs = [int(n) for n in re.findall(r"^OK \((\d+) tests\)", r.stdout, re.M)]
-        self.assertEqual(len(runs), 2, r.stdout)
+        self.assertEqual(len(runs), 3, r.stdout)
         self.assertGreaterEqual(runs[1], 15)
+        self.assertGreaterEqual(runs[2], 8)
 
 
     @unittest.skipUnless(

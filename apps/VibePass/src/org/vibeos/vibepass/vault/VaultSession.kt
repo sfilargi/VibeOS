@@ -43,8 +43,52 @@ object VaultSession {
         return v
     }
 
+    /** After a change made here (an edit, a save, an import): screens refresh and sync uploads it. */
     @Synchronized
-    fun changed() { _revision.value++ }
+    fun changed() {
+        _revision.value++
+        listener?.changed()
+    }
+
+    /** After a change that came from sync: screens refresh only. */
+    @Synchronized
+    fun refreshed() { _revision.value++ }
+
+    /** Told about unlocks, locks and local changes ([org.vibeos.vibepass.sync.SyncManager]). */
+    interface Listener {
+        fun unlocked()
+        fun locked()
+        fun changed()
+    }
+
+    @Volatile var listener: Listener? = null
+
+    /** The unlocked vault without counting as use: for sync in the background, which must not keep it open. */
+    @Synchronized
+    fun vaultForSync(): Vault? = vault
+
+    /** A copy of the vault key while unlocked; sync derives its keys from it. */
+    @Synchronized
+    fun keyBytes(): ByteArray? = keyBytes?.copyOf()
+
+    /**
+     * Stores the vault under [raw] from now on (sync: a phone joining, or a vault key replaced on another phone):
+     * the new key wrapped by [cipher] ([VaultKeys.encryptCipher], after the owner's fingerprint or PIN) and every
+     * record sealed again, in one transaction, so the file never holds records and a key that do not match.
+     */
+    @Synchronized
+    fun replaceKey(context: Context, cipher: Cipher, raw: ByteArray) {
+        val v = vault ?: throw IllegalStateException("the vault is locked")
+        val wrapped = cipher.doFinal(raw)
+        val d = db(context)
+        d.transaction {
+            d.putMeta(mapOf(VaultDb.META_WRAPPED to wrapped, VaultDb.META_IV to cipher.iv))
+            v.rekey(SecretKeySpec(raw, "AES"))
+        }
+        keyBytes?.fill(0)
+        keyBytes = raw.copyOf()
+        _revision.value++
+    }
 
     /** Setup, after the owner authenticated [cipher] (encrypt mode): makes and stores a new vault key. */
     @Synchronized
@@ -62,6 +106,7 @@ object VaultSession {
     @Synchronized
     fun finishUnlock(context: Context, cipher: Cipher) {
         open(context, cipher.doFinal(db(context).meta(VaultDb.META_WRAPPED)))
+        listener?.unlocked()
     }
 
     fun unlockCipher(context: Context): Cipher = VaultKeys.decryptCipher(db(context).meta(VaultDb.META_IV)!!)
@@ -74,6 +119,7 @@ object VaultSession {
         handler.removeCallbacks(lockRunnable)
         _unlocked.value = false
         _revision.value++
+        listener?.locked()
     }
 
     fun onScreenOff(context: Context) {

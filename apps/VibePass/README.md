@@ -132,11 +132,42 @@ pin_key.rs, `bitwarden-fido` string_to_guid_bytes), Bitwarden clients importers 
   KeePassXC's Argon2id sample (64 MiB; about 3 s): wrong password refused, logins, codes (TOTP and Steam), history,
   app links, custom fields, passkey, skipped items, file deleted.
 
+## Sync
+
+Owner 2026-12-22/23: the vault is the same on every phone through our own server at home
+(`https://vault.lan.stavros.fi`, `services/vibepass-sync`, reached at home or over the VPN). The server only stores
+sealed records and slots (protocol: `services/vibepass-sync/PROTOCOL.md`); phones sign in with a P-256 key in
+StrongBox, and the four YubiKeys bring a new or replaced phone in (no printed recovery codes).
+References: Bitwarden `RotateableKeySet` and PRF unlock, python-fido2 `HmacSecretExtension`, yubikit-android,
+CTAP 2.1 §12.5, WebAuthn L3 §10.1.4.
+
+- Settings → Sync (`ui/SyncScreens.kt`): Set up sync (first phone, the setup code from the server's log), Join with a
+  YubiKey (any other phone), the phones and keys with Add a YubiKey and tap-to-remove, Sync now, Turn off sync on
+  this phone. Every step asks for the fingerprint or PIN first.
+- When: while the vault is unlocked (the vault key is only in memory then): on unlock, 3 s after a change, every
+  5 minutes. A locked vault does not sync.
+- Keys (`sync/SyncKeys.kt`): the sign-in key and U_c (seals this phone's slot private key) in StrongBox, usable for
+  60 s after the fingerprint or PIN, only while the phone is unlocked; the vault unlock counts. X-Wing through
+  `android.crypto.hpke.Hpke` (`sync/SyncKeys.kt` `AndroidSlotKem`).
+- YubiKeys (`sync/SyncKeyTasks.kt`): the NFC tap screen runs VibePass's own key tasks (`KeyTasks`,
+  `ACTION_KEY_TASK`, not exported). Adding a key = registration with PRF (`hmac-secret`), then a sign-in that reads
+  the slot's PRF output; a key without hmac-secret is refused. `FidoEngine` maps WebAuthn PRF to CTAP
+  hmac-secret for websites too. The PRF output never leaves the phone.
+- Vault key changes: joining stores the vault under the shared key; removing a phone or key replaces the vault key
+  (every record sealed again, slots reissued); a phone whose key was replaced elsewhere takes the new one from its
+  own slot. Each asks for the fingerprint or PIN, and `VaultSession.replaceKey` stores the new wrapped key and the
+  resealed records in one transaction.
+- Local state (`vault/VaultDb.kt` version 2): `outbox` (what to upload), meta `sync_*` (server, credential, epoch,
+  seq, last sync, set-up not finished). A set-up stopped after the server registered the phone finishes on the next
+  sync (`SyncClient.finishSetUp`).
+- Tests: `tests/src/org/vibeos/vibepass/SyncTests.kt` runs the whole life of a synced vault against the real server
+  binary (three phones, a YubiKey with a PIN, conflicts, removal and two key replacements).
+
 ## Layout
 
 | Path | What |
 |---|---|
-| `src/org/vibeos/vibepass/` | `vault/` (records, crypto, StrongBox key, session), `otp/`, `match/`, `gen/` (generator), `autofill/`, `cbor/`, `ctap/` (CTAP2, PIN/UV auth, U2F), `nfc/` (ISO 7816 framing over `IsoDep`), `webauthn/`, `core/FidoEngine.kt`, `provider/` (`VibePassCredentialService`, `CallerVerifier`, `PasswordProvider`), `ui/` |
+| `src/org/vibeos/vibepass/` | `vault/` (records, crypto, StrongBox key, session), `otp/`, `match/`, `gen/` (generator), `autofill/`, `cbor/`, `ctap/` (CTAP2, PIN/UV auth, U2F), `nfc/` (ISO 7816 framing over `IsoDep`), `webauthn/`, `core/FidoEngine.kt`, `sync/` (crypto, server API, engine, StrongBox keys, YubiKey tasks, `SyncManager`), `provider/` (`VibePassCredentialService`, `CallerVerifier`, `PasswordProvider`), `ui/` |
 | `res/` | strings, `raw/privileged_apps.json` (browser allowlist), `raw/eff_large_wordlist.txt` (EFF, CC BY 3.0 US, via Bitwarden's sdk wordlist.rs), `xml/provider.xml`, `xml/autofill_service.xml`, icons (`VibeIcons.Key`) |
 | `overlay/framework-res/` | static RRO `org.vibeos.overlay.vibepass.android` (priority 955): default enabled + primary provider, Work Profile retention |
 | `sysconfig-org.vibeos.vibepass.xml` | not stopped at first boot, so the providers answer before the app is first opened |
@@ -195,7 +226,7 @@ relying party by Digital Asset Links (`android:apk-key-hash`, fetched directly f
 
 ```sh
 ./vendor/vibeos/vos test                                    # includes tools/vblobs/tests/test_vibepass.py
-./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/tests/run.sh           # 96 unit + 38 passkey/import tests
+./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/tests/run.sh           # unit, passkey/import, sync (+ server)
 ./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/tests/upgrade/run.sh   # upgrade + rename tests
 flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./vos build VibePassRoboTests
 ./vendor/vibeos/vos shell sh -c vendor/vibeos/apps/VibePass/robotests/run.sh       # screens
@@ -205,7 +236,7 @@ flock ~/.cache/vibeos/build.lock env VIBEOS_LUNCH=vibeos_macan-cp4a-userdebug ./
 
 ```sh
 adb shell dumpsys package org.vibeos.vibepass | grep -E "codePath=|versionName=|stopped=|NFC: granted"
-#   codePath=/product/app/VibePass  versionName=0.5.0  stopped=false
+#   codePath=/product/app/VibePass  versionName=0.6.0  stopped=false
 adb shell pm list packages org.stavkey.fido2              # nothing: the old package is gone
 adb shell cmd overlay list android | grep vibepass        # [x] org.vibeos.overlay.vibepass.android
 adb shell settings get secure credential_service          # ...Bitwarden...:org.vibeos.vibepass/...VibePassCredentialService

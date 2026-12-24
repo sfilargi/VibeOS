@@ -35,12 +35,30 @@ data class HistoryEntry(val field: String, val value: String, val millis: Long)
 /** One stored field value: the unit of storage and of sync. [sealed] is [FieldCrypto] output. */
 class Record(val item: String, val field: String, val hlc: String, val sealed: ByteArray)
 
-/** Persistence for records. [VaultDb] on the phone; an in-memory one in the tests. */
+/** A change waiting for upload (sync outbox): the record of (item, field) written at [hlc], or a history entry. */
+data class Outgoing(val history: Boolean, val item: String, val field: String, val hlc: String)
+
+/**
+ * Persistence for records. [VaultDb] on the phone; an in-memory one in the tests. While [queueing] (sync is set up),
+ * every write with `outgoing = true` also goes to the outbox in the same transaction, so nothing written is lost
+ * before it is uploaded (an outbox as Standard Notes and Etebase clients keep one).
+ */
 interface RecordStore {
     fun records(): List<Record>
-    fun put(record: Record)
+    fun record(item: String, field: String): Record?
+    fun put(record: Record, outgoing: Boolean = true)
     fun history(item: String): List<Record>
-    fun addHistory(record: Record)
+    fun allHistory(): List<Record>
+    fun historyEntry(item: String, field: String, hlc: String): Record?
+    fun addHistory(record: Record, outgoing: Boolean = true)
+    /** Replaces every record and history entry (the vault under a new key); the outbox stays. */
+    fun replaceAll(records: List<Record>, history: List<Record>)
+    var queueing: Boolean
+    fun outbox(limit: Int): List<Outgoing>
+    /** Removes uploaded entries from the outbox. */
+    fun sent(done: List<Outgoing>)
+    /** Queues every record and history entry (a vault that starts syncing). */
+    fun queueAll()
     fun <T> transaction(block: () -> T): T
 }
 
@@ -49,7 +67,7 @@ interface RecordStore {
  * that changed. A replaced or losing password goes to the item's history (append-only, so merges keep it), as
  * Bitwarden keeps password history. Deletion is a tombstone field, so it syncs like any other edit.
  */
-class Vault(private val store: RecordStore, private val key: SecretKey, private val clock: HlcClock) {
+class Vault(private val store: RecordStore, private var key: SecretKey, private val clock: HlcClock) {
 
     private val values = HashMap<String, HashMap<String, String>>()
     private val stamps = HashMap<String, HashMap<String, Hlc>>()
@@ -183,7 +201,7 @@ class Vault(private val store: RecordStore, private val key: SecretKey, private 
                     val h = mine.encode()
                     store.addHistory(Record(r.item, r.field, h, FieldCrypto.seal(key, r.item, r.field, h, old)))
                 }
-                store.put(r)
+                store.put(r, outgoing = false)
                 values.getOrPut(r.item) { HashMap() }[r.field] = value
                 stamps.getOrPut(r.item) { HashMap() }[r.field] = hlc
                 changed++
@@ -193,8 +211,38 @@ class Vault(private val store: RecordStore, private val key: SecretKey, private 
         return changed
     }
 
+    /**
+     * Adds history entries from another copy. Each must open with the vault key (so nothing foreign is stored);
+     * entries already held are ignored. Returns how many were checked.
+     */
+    @Synchronized
+    fun mergeHistory(remote: List<Record>): Int {
+        for (r in remote) FieldCrypto.open(key, r.item, r.field, r.hlc, r.sealed)
+        store.transaction { for (r in remote) store.addHistory(r, outgoing = false) }
+        return remote.size
+    }
+
     /** Every stored record, sealed (what a sync would upload). */
     fun records(): List<Record> = store.records()
+
+    /** Every record and history entry sealed again under [newKey], same timestamps (a vault-key replacement). */
+    @Synchronized
+    fun resealed(newKey: SecretKey): Pair<List<Record>, List<Record>> {
+        fun again(r: Record) = Record(r.item, r.field, r.hlc, FieldCrypto.seal(newKey, r.item, r.field, r.hlc, FieldCrypto.open(key, r.item, r.field, r.hlc, r.sealed)))
+        return store.records().map(::again) to store.allHistory().map(::again)
+    }
+
+    /**
+     * Stores the vault under [newKey] from now on: every record and history entry is sealed again in one transaction.
+     * The caller stores the new wrapped key in the same transaction ([VaultSession.replaceKey]).
+     */
+    @Synchronized
+    fun rekey(newKey: SecretKey) {
+        val (records, history) = resealed(newKey)
+        store.transaction { store.replaceAll(records, history) }
+        key = newKey
+        cache = null
+    }
 
     private fun write(id: String, field: String, value: String, hlc: Hlc) {
         val h = hlc.encode()
@@ -269,11 +317,33 @@ class Vault(private val store: RecordStore, private val key: SecretKey, private 
 class MemoryRecordStore : RecordStore {
     private val recs = LinkedHashMap<Pair<String, String>, Record>()
     private val hist = ArrayList<Record>()
+    private val out = LinkedHashSet<Outgoing>()
+    override var queueing = false
     override fun records() = recs.values.toList()
-    override fun put(record: Record) { recs[record.item to record.field] = record }
+    override fun record(item: String, field: String) = recs[item to field]
+    override fun put(record: Record, outgoing: Boolean) {
+        recs[record.item to record.field] = record
+        if (outgoing && queueing) out += Outgoing(false, record.item, record.field, record.hlc)
+    }
     override fun history(item: String) = hist.filter { it.item == item }
-    override fun addHistory(record: Record) {
-        if (hist.none { it.item == record.item && it.field == record.field && it.hlc == record.hlc }) hist += record
+    override fun allHistory() = hist.toList()
+    override fun historyEntry(item: String, field: String, hlc: String) =
+        hist.firstOrNull { it.item == item && it.field == field && it.hlc == hlc }
+    override fun addHistory(record: Record, outgoing: Boolean) {
+        if (historyEntry(record.item, record.field, record.hlc) != null) return
+        hist += record
+        if (outgoing && queueing) out += Outgoing(true, record.item, record.field, record.hlc)
+    }
+    override fun replaceAll(records: List<Record>, history: List<Record>) {
+        recs.clear(); hist.clear()
+        for (r in records) recs[r.item to r.field] = r
+        hist += history
+    }
+    override fun outbox(limit: Int) = out.take(limit)
+    override fun sent(done: List<Outgoing>) { out.removeAll(done.toSet()) }
+    override fun queueAll() {
+        for (r in recs.values) out += Outgoing(false, r.item, r.field, r.hlc)
+        for (r in hist) out += Outgoing(true, r.item, r.field, r.hlc)
     }
     override fun <T> transaction(block: () -> T): T = block()
 }
