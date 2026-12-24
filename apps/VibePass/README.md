@@ -17,8 +17,10 @@ Owner 2026-12-22/23: VibePass becomes VibeOS's password manager and replaces Bit
 too fat"). Order: (1) vault, autofill, Credential Manager passwords and one-time codes (owner "Go go go on
 all", 2026-12-23); (2) passkeys in the vault, post-quantum where the site allows (owner "1B", "we should use PQC
 keys", 2026-12-23; moved ahead of the import); (3) Bitwarden import, passkeys included; (4) the home sync server
-(VPN only, zero-knowledge, recovery by the phones and four YubiKey 5s); (5) remove Bitwarden. (1)-(3) are done.
-Until (5) Bitwarden stays installed and stays the main provider; VibePass's autofill is switched on by hand.
+(VPN only, zero-knowledge, recovery by the phones and four YubiKey 5s); (5) remove Bitwarden. All five are done:
+Bitwarden is not shipped since 2026-12-24 (owner), and VibePass is the default Autofill service and primary
+passkey provider (overlay/framework-res; devices already set up move over once by SettingsProvider
+CredentialServiceDefaultUpgrade v4).
 
 ## Vault
 

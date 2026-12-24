@@ -13,6 +13,13 @@
          out of the box (AOSP 17 hides the Additional services list whenever
          topProvider is null). Users can still switch to "None" or any
          installed password manager and toggle VibePass independently. -->
+    <!-- VibePass is the default Autofill service on first boot and for new users
+         (SettingsProvider DB upgrade v144 reads config_defaultAutofillService when
+         Settings.Secure.AUTOFILL_SERVICE is null); it replaced Passwords (Bitwarden), which
+         VibeOS stopped shipping on 2026-12-24 (devices already set up: SettingsProvider
+         CredentialServiceDefaultUpgrade v4). -->
+    <string name="config_defaultAutofillService" translatable="false">org.vibeos.vibepass/org.vibeos.vibepass.autofill.VibePassAutofillService</string>
+
     <string-array name="config_enabledCredentialProviderService" translatable="false">
         <item>org.vibeos.vibepass/org.vibeos.vibepass.provider.VibePassCredentialService</item>
     </string-array>

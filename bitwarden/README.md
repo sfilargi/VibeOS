@@ -1,5 +1,10 @@
 # Passwords (Bitwarden Android) in VibeOS
 
+**Not shipped since 2026-12-24 (owner):** VibePass (`apps/VibePass`) replaced it as the password and
+passkey manager and the Autofill service. No product inherits `bitwarden.mk` and `vos release build` no
+longer stages it; phones that had it move their settings to VibePass once (SettingsProvider
+`CredentialServiceDefaultUpgrade` v4). The recipe below is kept for reference.
+
 VibeOS builds the Bitwarden Android password manager (`com.x8bit.bitwarden`, GPL-3.0-only) from pinned upstream source in a container, strips Google services and telemetry, brands it as **Passwords** with a VibeOS v5 adaptive icon (`VibeIcons.Key`), restyles its UI layer in the VibeOS v5 look (pure black canvas, cream ink/outlines, orange accent, Inter typography, `VibeIcons`), and wires it as the default password manager, passkey manager, and Autofill service (keeping `stavfido2` enabled for NFC security keys).
 
 ## Upstream pin & recipe

@@ -6,8 +6,7 @@
      (gitlab.com/MindTheGapps/vendor_gapps cinnamonbun, overlay/GmsOverlay/res/values/
      config.xml). Its entries for apps VibeOS does not ship (Google app, Wellbeing,
      Android Auto, TalkBack, Google TTS, CloudDPC, contextual search) are left out, and so
-     are its credential provider defaults: VibeOS's are Bitwarden's and VibePass's
-     (bitwarden/, apps/VibePass/). -->
+     are its credential provider defaults: VibeOS's are VibePass's (apps/VibePass/). -->
 <resources>
     <!-- AOSP's two entries, then Play Store and Play services. -->
     <string-array name="config_forceQueryablePackages" translatable="false">

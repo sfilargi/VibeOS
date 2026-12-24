@@ -116,5 +116,6 @@ PRODUCT_PACKAGES += \
     VibeOSUpdater \
     VibeOSBrowser
 
-$(call inherit-product, vendor/vibeos/bitwarden/bitwarden.mk)
+# Passwords (Bitwarden) is not shipped since 2026-12-24 (owner): VibePass is the password and
+# passkey manager and the Autofill service (apps/VibePass, config/common.mk).
 $(call inherit-product, vendor/vibeos/ui/vibe.mk)

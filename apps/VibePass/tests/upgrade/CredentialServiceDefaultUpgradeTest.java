@@ -581,6 +581,51 @@ public class CredentialServiceDefaultUpgradeTest {
         }
     }
 
+    private static final String BITWARDEN_SHIPPED =
+            "com.x8bit.bitwarden/com.x8bit.bitwarden.Autofill.CredentialProviderService";
+    private static final String VIBEPASS_AUTOFILL =
+            "org.vibeos.vibepass/org.vibeos.vibepass.autofill.VibePassAutofillService";
+
+    @Test
+    public void removedPasswords_macanStateDropsBitwardenAndKeepsVibePass() {
+        // macan 2026-12-24: Bitwarden enabled next to VibePass, VibePass primary and Autofill.
+        assertEquals(VIBEPASS, CredentialServiceDefaultUpgrade.replaceRemovedPasswordsProvider(
+                BITWARDEN_SHIPPED + ":" + VIBEPASS));
+        assertNull(CredentialServiceDefaultUpgrade.replaceRemovedPasswordsProvider(VIBEPASS));
+        assertNull(CredentialServiceDefaultUpgrade.replaceRemovedPasswordsAutofill(VIBEPASS_AUTOFILL));
+    }
+
+    @Test
+    public void removedPasswords_bitwardenDefaultsBecomeVibePass() {
+        // The shipped defaults (bitwarden/framework-res): Bitwarden primary, enabled and Autofill.
+        assertEquals(VIBEPASS,
+                CredentialServiceDefaultUpgrade.replaceRemovedPasswordsProvider(BITWARDEN_SHIPPED));
+        assertEquals(VIBEPASS_AUTOFILL,
+                CredentialServiceDefaultUpgrade.replaceRemovedPasswordsAutofill(BITWARDEN_AUTOFILL));
+        // Any Bitwarden component name, by package.
+        assertEquals(VIBEPASS + ":" + KEEPASS,
+                CredentialServiceDefaultUpgrade.replaceRemovedPasswordsProvider(
+                        BITWARDEN + ":" + KEEPASS));
+    }
+
+    @Test
+    public void removedPasswords_leavesOtherChoicesAlone() {
+        assertNull(CredentialServiceDefaultUpgrade.replaceRemovedPasswordsProvider(null));
+        assertNull(CredentialServiceDefaultUpgrade.replaceRemovedPasswordsProvider(""));
+        assertNull(CredentialServiceDefaultUpgrade.replaceRemovedPasswordsProvider(KEEPASS));
+        assertNull(CredentialServiceDefaultUpgrade.replaceRemovedPasswordsAutofill(null));
+        assertNull(CredentialServiceDefaultUpgrade.replaceRemovedPasswordsAutofill(""));
+        assertNull(CredentialServiceDefaultUpgrade.replaceRemovedPasswordsAutofill(
+                "com.kunzisoft.keepass.free/com.kunzisoft.keepass.autofill.KeeAutofillService"));
+    }
+
+    @Test
+    public void removedPasswords_neverListsVibePassTwice() {
+        assertEquals(VIBEPASS + ":" + KEEPASS,
+                CredentialServiceDefaultUpgrade.replaceRemovedPasswordsProvider(
+                        VIBEPASS + ":" + BITWARDEN_SHIPPED + ":" + KEEPASS));
+    }
+
     @Test
     public void rename_rewritesTheOldComponentInPlaceAndKeepsEverythingElse() {
         assertEquals(VIBEPASS, CredentialServiceDefaultUpgrade.renameLegacyProvider(LEGACY_STAVFIDO2));

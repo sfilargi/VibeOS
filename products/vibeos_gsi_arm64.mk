@@ -32,8 +32,8 @@ $(call inherit-product, vendor/vibeos/config/common.mk)
 # arm64 only).
 PRODUCT_PACKAGES += VibeOSBrowser
 
-# Passwords (Bitwarden Android, GPL-3.0-only, prebuilts/bitwarden.txt; arm64 only).
-$(call inherit-product, vendor/vibeos/bitwarden/bitwarden.mk)
+# Passwords (Bitwarden) is not shipped since 2026-12-24 (owner): VibePass is the password and
+# passkey manager and the Autofill service (apps/VibePass, config/common.mk).
 
 PRODUCT_NAME := vibeos_gsi_arm64
 PRODUCT_DEVICE := generic_arm64

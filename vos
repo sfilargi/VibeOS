@@ -354,7 +354,7 @@ cmd_release() {
       run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from fonts.__main__ import main; sys.exit(main(sys.argv[1:]))' \
         fetch || die "fonts fetch failed"
       cmd_browser stage
-      cmd_bitwarden stage
+      # Passwords (Bitwarden) is no longer shipped (2026-12-24), so it is not staged.
       # Start from empty staging directories (out/target/product/<dev>/system,
       # system_ext, product, ...), as `m installclean` is meant for and as
       # LineageOS build bots do before every build: files staged there by
