@@ -69,6 +69,7 @@ data class VibeLockscreenSystemState(
  *  - `NotificationLockscreenUserManager` authoritative lockscreen notification privacy flags;
  *  - `KeyguardOcclusionInteractor` / `CameraGestureHelper` secure camera launch (`Scenes.Occluded`);
  *  - `ActiveNotificationsInteractor` aggregate notification counts (zero PII);
+ *  - `KeyguardUpdateMonitorCallback.onTimeChanged` time updates ([timeUpdates]);
  *  - Flexiglass `Overlays.Bouncer` unlock transition callback.
  */
 @Immutable
@@ -83,6 +84,14 @@ data class VibeLockscreenBridgeState(
     val supportsDarkText: Boolean? = null,
     val isDozing: Boolean = false,
     val isBouncerOpen: Boolean = false,
+    /**
+     * Counts AOSP keyguard time updates (`KeyguardUpdateMonitorCallback.onTimeChanged`): the
+     * minute tick and `KeyguardUpdateMonitor.triggerTimeUpdate()`, which `KeyguardService` calls
+     * when the screen turns on, a doze pulse included. `ACTION_TIME_TICK` is not delivered while
+     * the device sleeps, so without this the clock shows the time it fell asleep with until the
+     * next tick. Every change refreshes the clock, as AOSP's `ClockEventController` does.
+     */
+    val timeUpdates: Int = 0,
     val onToggleTorch: (() -> Unit)? = null,
     val onOpenCamera: (() -> Unit)? = null,
     val onUnlock: () -> Unit = {},

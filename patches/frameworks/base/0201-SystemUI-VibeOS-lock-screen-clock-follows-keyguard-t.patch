@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 14:57:20 -0800
+Subject: [PATCH] SystemUI: VibeOS lock screen clock follows keyguard time
+ updates
+
+Found on macan: during a doze pulse the VibeOS lock screen clock could be
+a minute behind (2:24 shown at 14:25:50). Its controller refreshed only on
+ACTION_TIME_TICK, which is not delivered while the device sleeps (AOD off:
+DozeUi unschedules the doze time tick in DOZE).
+
+AOSP's keyguard clock also refreshes on
+KeyguardUpdateMonitorCallback.onTimeChanged (ClockEventController), which
+KeyguardUpdateMonitor.triggerTimeUpdate() sends when
+KeyguardService.onScreenTurningOn/onScreenTurnedOn runs; a pulse goes
+through it ("Window Manager Policy screenTurningOn complete" in
+DisplayPowerController on macan). VibeLockscreenHost now registers the
+same callback and passes a counter to the VibeOS lock screen
+(VibeLockscreenBridgeState.timeUpdates), which refreshes its clock on
+every change.
+
+Test: VibeLockscreenRoboTest keyguardTimeUpdateRefreshesTheClock
+(vendor/vibeos keyguard-robotests, 13 OK).
+
+Change-Id: I98dd7cfd93d7cbfafd0303c48d6457ee9ecfa426
+---
+ .../systemui/vibe/VibeLockscreenHost.kt        | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt b/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
+index 63ff2aa95..b1bc1a782 100644
+--- a/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
++++ b/packages/SystemUI/src/com/android/systemui/vibe/VibeLockscreenHost.kt
+@@ -22,6 +22,8 @@ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Modifier
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import com.android.internal.colorextraction.ColorExtractor
++import com.android.keyguard.KeyguardUpdateMonitor
++import com.android.keyguard.KeyguardUpdateMonitorCallback
+ import com.android.systemui.auth.biometrics.fingerprint.udfps.interactor.DeviceEntryUdfpsInteractor
+ import com.android.systemui.biometrics.domain.interactor.UdfpsOverlayInteractor
+ import com.android.systemui.keyguard.ui.view.DeviceEntryIconView
+@@ -87,6 +89,7 @@ constructor(
+     private val keyguardInteractor: KeyguardInteractor,
+     private val falsingInteractor: FalsingInteractor,
+     private val headsUpNotificationInteractor: HeadsUpNotificationInteractor,
++    private val keyguardUpdateMonitor: KeyguardUpdateMonitor,
+ ) {
+     @Composable
+     fun Content(modifier: Modifier = Modifier) {
+@@ -154,6 +157,20 @@ constructor(
+             onDispose { userTracker.removeCallback(callback) }
+         }
+ 
++        // AOSP keyguard time updates (minute tick, and triggerTimeUpdate() when the screen turns
++        // on, doze pulses included), as ClockEventController refreshes the stock clock.
++        var timeUpdates by remember { mutableIntStateOf(0) }
++        DisposableEffect(keyguardUpdateMonitor) {
++            val callback =
++                object : KeyguardUpdateMonitorCallback() {
++                    override fun onTimeChanged() {
++                        timeUpdates++
++                    }
++                }
++            keyguardUpdateMonitor.registerCallback(callback)
++            onDispose { keyguardUpdateMonitor.removeCallback(callback) }
++        }
++
+         var policyTick by remember { mutableIntStateOf(0) }
+         DisposableEffect(lockscreenUserManager) {
+             val listener =
+@@ -267,6 +284,7 @@ constructor(
+                 supportsDarkText = supportsDarkText,
+                 isDozing = isDozing,
+                 isBouncerOpen = isBouncerOpen,
++                timeUpdates = timeUpdates,
+                 onToggleTorch = { flashlightInteractor.setEnabled(!torchOn) },
+                 onOpenCamera = {
+                     cameraGestureHelper
+-- 
+2.47.3
+

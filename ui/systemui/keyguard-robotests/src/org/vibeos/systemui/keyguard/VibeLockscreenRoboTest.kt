@@ -584,6 +584,44 @@ class VibeLockscreenRoboTest {
         }
     }
 
+    @Test
+    fun keyguardTimeUpdateRefreshesTheClock() {
+        // A doze pulse wakes the screen: ACTION_TIME_TICK was not delivered while asleep, but
+        // KeyguardService.onScreenTurningOn -> KeyguardUpdateMonitor.triggerTimeUpdate ->
+        // onTimeChanged reaches the bridge as timeUpdates.
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        var now = LocalDateTime.of(2026, 12, 24, 14, 24)
+        val controller = VibeLockscreenController(
+            context = ctx,
+            clockNow = { now },
+            epochMillisNow = { now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() },
+            localeProvider = { Locale.UK },
+            isUserUnlockedProvider = { false },
+            hasReadCalendarPermissionProvider = { false },
+            ioExecutor = syncExecutor,
+        )
+        controller.start()
+        try {
+            var timeUpdates by mutableStateOf(0)
+            screenshotRule.composeRule.setContent {
+                LiveVibeLockscreen(
+                    bridge = VibeLockscreenBridgeState(isDozing = true, timeUpdates = timeUpdates),
+                    locale = Locale.UK,
+                    controller = controller,
+                )
+            }
+            screenshotRule.composeRule.waitForIdle()
+            screenshotRule.composeRule.onNodeWithText(VibeLockscreenLogic.formatV5Clock(now)).assertExists()
+
+            now = LocalDateTime.of(2026, 12, 24, 14, 25)
+            timeUpdates++
+            screenshotRule.composeRule.waitForIdle()
+            screenshotRule.composeRule.onNodeWithText(VibeLockscreenLogic.formatV5Clock(now)).assertExists()
+        } finally {
+            controller.stop()
+        }
+    }
+
     private fun countCreamPixelsInAnnulus(
         bitmap: Bitmap,
         cx: Int,

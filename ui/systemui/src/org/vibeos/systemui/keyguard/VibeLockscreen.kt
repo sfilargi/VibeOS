@@ -631,6 +631,9 @@ fun LiveVibeLockscreen(
             allowPrivateNotifications = bridge.allowPrivateNotifications,
         )
     }
+    LaunchedEffect(activeController, bridge.timeUpdates) {
+        if (bridge.timeUpdates != 0) activeController.refreshClock()
+    }
     val systemState by activeController.state.collectAsStateWithLifecycle()
 
     val effectiveShowNotifications =
