@@ -1,0 +1,99 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 13:10:28 -0800
+Subject: [PATCH] SystemUI: no heads-up card on the VibeOS lock screen
+
+Found on macan with 0199: a doze pulse could still draw the pulsing
+notification as a card at the top of the VibeOS lock screen. The VibeOS
+lock screen composes no stack placeholders, but the scene is still
+Lockscreen, so AmbientState.isShowingStackOnLockscreen() is true and
+StackScrollAlgorithm.updateAlphaState keeps a heads-up row at
+1 - hideAmount ("Pulsing HUN should be visible on AOD"). Whether it was
+seen depended on the row's laid-out height: 0 for a lone notification,
+241 px once the app's notifications were auto-grouped (reproduced with
+three notifications from one app, dumpsys: alpha 1.0 "keyguard hun").
+
+Under the VibeOS UI a heads-up row on the lock screen gets alpha 0 and is
+hidden: that lock screen places no notification cards, and the pulse
+shows as the notification's icon pulsing under the clock (owner
+2026-12-24: "Disable toasts when phone is locked. Just pulsate the icon
+under the clock"). Stock path unchanged.
+
+Test: StackScrollAlgorithmTest
+resetViewStates_vibeLockscreen_headsUpRowOnLockscreenIsNotDrawn
+(SystemUiRoboTests, with VisualInterruptionDecisionProviderImplTest:
+564 OK).
+
+Change-Id: Icd735d054eb866c6bcea4ed3d567435b01ca7f98
+---
+ .../stack/StackScrollAlgorithmTest.kt            | 16 ++++++++++++++++
+ .../notification/stack/StackScrollAlgorithm.java | 12 +++++++++++-
+ 2 files changed, 27 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithmTest.kt b/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithmTest.kt
+index 5e09f1897..4696acf37 100644
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithmTest.kt
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithmTest.kt
+@@ -1066,6 +1066,22 @@ class StackScrollAlgorithmTest(flags: FlagsParameterization) : SysuiTestCase() {
+         assertThat(notificationRow.viewState.alpha).isEqualTo(1f - ambientState.hideAmount)
+     }
+ 
++    @Test
++    @EnableSceneContainer
++    fun resetViewStates_vibeLockscreen_headsUpRowOnLockscreenIsNotDrawn() {
++        overrideResource(R.bool.config_vibeosVibeUiEnabled, true)
++        ambientState.fakeShowingStackOnLockscreen()
++        ambientState.hideAmount = 0f
++        whenever(notificationRow.isHeadsUpState).thenReturn(true)
++
++        stackScrollAlgorithm.initView(context)
++
++        stackScrollAlgorithm.resetViewStates(ambientState)
++
++        assertThat(notificationRow.viewState.alpha).isEqualTo(0f)
++        assertThat(notificationRow.viewState.hidden).isTrue()
++    }
++
+     @Test
+     @EnableSceneContainer
+     fun resetViewStates_shadeCollapsed_footerViewBecomesTransparent() {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithm.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithm.java
+index c269f2964..9966dee87 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithm.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithm.java
+@@ -86,6 +86,8 @@ public class StackScrollAlgorithm {
+     private int mHeadsUpCyclingPadding;
+     // mFullQsHeadsUpTop is only valid when SceneContainerFlag is on.
+     private float mFullQsHeadsUpTop = -1;
++    // The VibeOS lock screen places no notification cards on the lock screen.
++    private boolean mVibeLockscreen;
+ 
+     public StackScrollAlgorithm(
+             Context context,
+@@ -107,6 +109,7 @@ public class StackScrollAlgorithm {
+         mCollapsedSize = res.getDimensionPixelSize(R.dimen.notification_min_height);
+         mEnableNotificationClipping = res.getBoolean(R.bool.notification_enable_clipping);
+         mClipNotificationScrollToTop = res.getBoolean(R.bool.config_clipNotificationScrollToTop);
++        mVibeLockscreen = com.android.systemui.vibe.VibeUiConfig.isEnabled(context);
+         int statusBarHeight = SystemBarUtils.getStatusBarHeight(context);
+         mHeadsUpInset = statusBarHeight + res.getDimensionPixelSize(
+                 R.dimen.heads_up_status_bar_padding);
+@@ -198,7 +201,14 @@ public class StackScrollAlgorithm {
+             } else if (SceneContainerFlag.isEnabled()
+                             && ambientState.isShowingStackOnLockscreen()) {
+                     // Adjust alpha for wakeup to lockscreen.
+-                if (view.isHeadsUpState()) {
++                if (view.isHeadsUpState() && mVibeLockscreen) {
++                    // The VibeOS lock screen places no notification cards on the lock screen
++                    // (its icons stand for them); a doze pulse shows as the notification's icon
++                    // pulsing under the clock (VibeOS owner 2026-12-24), so the pulsing HUN is
++                    // not drawn here either.
++                    viewState.setAlpha(0f, "vibeos lockscreen hun");
++                    viewState.hidden = true;
++                } else if (view.isHeadsUpState()) {
+                     // Pulsing HUN should be visible on AOD and stay visible during
+                     // AOD=>lockscreen transition
+                     viewState.setAlpha(1f - ambientState.getHideAmount(), "keyguard hun");
+-- 
+2.47.3
+
