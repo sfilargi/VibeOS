@@ -2,7 +2,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- System UID (dedicated SELinux domain vibeos_touch_app), persistent and directBootAware:
      thin hardware shim bridging AOSP DOUBLE_TAP_TO_WAKE / DOZE_TAP_SCREEN_GESTURE to
-     IOplusTouch and AOSP DISPLAY_COLOR_MODE to IDisplayPanelFeature. -->
+     IOplusTouch, AOSP DISPLAY_COLOR_MODE to IDisplayPanelFeature, and AOSP DOZE_PICK_UP_GESTURE
+     to the OnePlus pickup sensor (PickupToWake). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.vibeos.macan.touch"
     android:sharedUserId="android.uid.system">

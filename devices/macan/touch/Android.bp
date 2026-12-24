@@ -5,6 +5,8 @@
 // - TapToWake binds standard AOSP Settings.Secure.DOUBLE_TAP_TO_WAKE and
 //   DOZE_TAP_SCREEN_GESTURE to IOplusTouch nodes 1 and 21 with proximity guard.
 // - PanelSeed syncs AOSP DISPLAY_COLOR_MODE to IDisplayPanelFeature seed register.
+// - PickupToWake wakes on the OnePlus pickup sensor (tilt_detector "pick_up_motion") under
+//   AOSP DOZE_PICK_UP_GESTURE ("Lift to check phone"), as LineageOS OplusDoze PickupSensor.
 
 android_app {
     name: "VibeOSMacanTouch",

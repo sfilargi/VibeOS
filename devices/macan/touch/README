@@ -27,7 +27,22 @@ VibeOS:
   `vos blobs touchconfig macan` into TouchContract.java.
 
 Not done, unlike stock: the pocket "prevent mode" and Oplus face unlock's wake
-variant. (Drawn screen-off gestures W4.5 are ported in this app; see
+variant.
+
+Wake on pickup (PickupToWake.java, core PickupToWakeLogic.java; restored 2026-12-23
+after the v37 trim removed the OnePlus port with its OplusGestureUI settings):
+- Sensor: OnePlus pick_up_motion (sensors.qsh.so, ADSP pickup_detect_algo), wake-up,
+  type 22 android.sensor.tilt_detector; values[0] 0.0 = lifted, 1.0 = put down (stock
+  ScreenOffGestureService; review/fix16-liftwake-spec-2026-12-14.md). Its sensitivity is
+  the firmware's; stock has no setting for it. Stock uses amd_oplus only for gyroscope
+  calibration (OplusGestureEngineService), never to wake.
+- Switch: AOSP Settings.Secure.DOZE_PICK_UP_GESTURE ("Lift to check phone", default
+  config_dozePickupGestureEnabled). AOSP's own pickup paths need TYPE_WAKE_GESTURE or
+  TYPE_PICK_UP_GESTURE, which macan does not have.
+- Behaviour as LineageOS hardware/oplus packages/Doze PickupSensor: registered while the
+  screen is off, at most one wake per 2.5 s; 500 ms proximity check first (gesture_prox,
+  as TapToWake; AOSP DozeTriggers.proximityCheckThenCall), then PowerManager.wakeUp with
+  WAKE_REASON_LIFT. Tested on macan 2026-12-23 (bind mount): three lifts, three wakes. (Drawn screen-off gestures W4.5 are ported in this app; see
 ../drawn-gestures/README. AOD single tap/swipe up W4.6, lift to wake W4.7, and
 palm over lock screen to sleep W4.9 are also ported in this app; see
 ../gestures/README.)

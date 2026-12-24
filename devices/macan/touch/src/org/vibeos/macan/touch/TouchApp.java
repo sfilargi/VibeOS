@@ -19,6 +19,7 @@ public final class TouchApp extends Application {
             return;
         }
         new TapToWake(this).start();
+        new PickupToWake(this).start();
         new PanelSeed(this).start();
     }
 }
