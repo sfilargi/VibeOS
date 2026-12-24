@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -198,8 +199,9 @@ internal fun WithKeyCapFontScale(
  * - Four full-width rows of 58 dp rounded-10dp keys spaced 6 dp vertically and 3 dp horizontally
  *   with 0 dp outer edge margin (`Plain` tinted `10%` cream caps, `Special` caps with no fill or
  *   outline (owner 2026-12-19), filled cream `Enter` cap with black icon). English 9-key row 2
- *   expands edge keys `a` and `l` to weight `1.5f` so every row spans `0..width` while preserving
- *   QWERTY stagger, with gap-free [KeyHitArea] nearest-key touch routing, multi-touch rollover,
+ *   is set in half a key at each side with keys as wide as row 1's (AOSP `rows_qwerty.xml`); the
+ *   touch boxes of `a` and `l` reach the screen edges (AOSP `Key.markAsLeftEdge`/`markAsRightEdge`),
+ *   with gap-free [KeyHitArea] nearest-key touch routing, multi-touch rollover,
  *   repeating `Erase`, and key-press previews.
  * - For [InputMode.Number] and [InputMode.Phone], renders [NumericKeyboard] in the v5 palette.
  */
@@ -555,13 +557,13 @@ fun VibeKeyboardTray(
         }
     }
 
-    fun letterKeySpec(ch: Char, weight: Float = 1f): KeySpec {
+    fun letterKeySpec(ch: Char): KeySpec {
         val raw = ch.toString()
         val display = if (upper) KeyboardLayouts.applyCase(raw, true) else raw
         return KeySpec(
             look = KeyLook.Plain,
             description = display,
-            weight = weight,
+            weight = 1f,
             previewLabel = display,
             onTap = { onType(raw) },
             content = { ink -> KeyText(display, 21.sp, ink) },
@@ -924,14 +926,9 @@ fun VibeKeyboardTray(
                                             onPreviewChanged = handlePreviewChange,
                                         )
                                         VibeKeyRow(
-                                            specs = rows[1].mapIndexed { index, ch ->
-                                                val weight = if (rows[1].length == 9 && (index == 0 || index == rows[1].lastIndex)) {
-                                                    1.5f
-                                                } else {
-                                                    1f
-                                                }
-                                                letterKeySpec(ch, weight = weight)
-                                            },
+                                            specs = rows[1].map(::letterKeySpec),
+                                            // AOSP rows_qwerty.xml: the 9-key row starts half a key in.
+                                            edgeIndent = if (rows[1].length == 9) 0.5f else 0f,
                                             trayTopLeftInRoot = trayTopLeftInRoot,
                                             onPreviewChanged = handlePreviewChange,
                                         )
@@ -1019,6 +1016,11 @@ private fun eraseKeySpec(onDelete: () -> Unit): KeySpec = KeySpec(
  * `rows_qwerty.xml:40-51` and `row_qwerty4.xml:25-39`, without the former CSS border-box bonus
  * since Special keys no longer have an outline). First key starts at `0` and last key ends at
  * `totalWidth` so keys take all horizontal space with gap-free [KeyHitArea] touch routing.
+ *
+ * [edgeIndent] (in keys) sets the drawn keys in at both sides, as AOSP `rows_qwerty.xml` does for
+ * the 9-key row (`keyXPos` half a key), so its keys are exactly as wide as a 10-key row's. The
+ * first and last keys still own the indent for touch and accessibility, as AOSP
+ * `Key.markAsLeftEdge`/`markAsRightEdge` extend their hit boxes to the keyboard edge.
  */
 @Composable
 private fun VibeKeyRow(
@@ -1026,17 +1028,25 @@ private fun VibeKeyRow(
     trayTopLeftInRoot: Offset,
     onPreviewChanged: (KeyPreview?, String) -> Unit,
     horizontalPadding: Dp = VibeEdgePad,
+    edgeIndent: Float = 0f,
 ) {
     Layout(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding),
         content = {
-            specs.forEach { spec ->
+            specs.forEachIndexed { i, spec ->
                 VibeKeyCap(
                     spec = spec,
                     trayTopLeftInRoot = trayTopLeftInRoot,
                     onPreviewChanged = onPreviewChanged,
+                    edge = when {
+                        edgeIndent <= 0f -> KeyEdge.None
+                        i == 0 -> KeyEdge.Start
+                        i == specs.lastIndex -> KeyEdge.End
+                        else -> KeyEdge.None
+                    },
+                    edgeIndent = edgeIndent,
                 )
             }
         },
@@ -1045,10 +1055,10 @@ private fun VibeKeyRow(
         val keyHeight = VibeKeyHeight.roundToPx()
         val gapPx = VibeKeyGap.roundToPx()
         val totalGap = gapPx * (specs.size - 1).coerceAtLeast(0)
-        val totalWeight = specs.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
-        val freeSpace = (totalWidth - totalGap).coerceAtLeast(0).toFloat()
+        val totalWeight = (specs.sumOf { it.weight.toDouble() }.toFloat() + 2 * edgeIndent).coerceAtLeast(1f)
+        val freeSpace = (totalWidth - totalGap - 2 * edgeIndent * gapPx).coerceAtLeast(0f)
 
-        var cursorF = 0f
+        var cursorF = edgeIndent * (freeSpace / totalWeight + gapPx)
         val xs = IntArray(specs.size)
         val ws = IntArray(specs.size)
         for (i in specs.indices) {
@@ -1071,11 +1081,30 @@ private fun VibeKeyRow(
     }
 }
 
+/** Which side of a [VibeKeyRow] with an `edgeIndent` this key's touch box extends to. */
+private enum class KeyEdge { None, Start, End }
+
+/**
+ * Draws an edge key's cap at its row's key width inside its wider touch box. The box is
+ * `indent * (cap + gap) + cap` wide (see [VibeKeyRow]), so `cap = (box - indent * gap) / (1 + indent)`.
+ */
+private fun Modifier.capInsideEdgeBox(edge: KeyEdge, indent: Float, gapPx: Int): Modifier =
+    if (edge == KeyEdge.None) this else layout { measurable, constraints ->
+        val box = constraints.maxWidth
+        val cap = ((box - indent * gapPx) / (1f + indent)).roundToInt().coerceIn(0, box)
+        val placeable = measurable.measure(Constraints.fixed(cap, constraints.maxHeight))
+        layout(box, constraints.maxHeight) {
+            placeable.place(if (edge == KeyEdge.Start) box - cap else 0, 0)
+        }
+    }
+
 @Composable
 private fun VibeKeyCap(
     spec: KeySpec,
     trayTopLeftInRoot: Offset,
     onPreviewChanged: (KeyPreview?, String) -> Unit,
+    edge: KeyEdge = KeyEdge.None,
+    edgeIndent: Float = 0f,
 ) {
     val colors = VibeTheme.colors
     val press = remember { Animatable(0f) }
@@ -1116,20 +1145,11 @@ private fun VibeKeyCap(
         KeyLook.Enter -> colors.onContent
     }
 
+    val gapPx = with(LocalDensity.current) { VibeKeyGap.roundToPx() }
+    // Touch box and accessibility node: the whole slot (for an edge key, out to the screen edge).
     Box(
         Modifier
             .fillMaxSize()
-            .onGloballyPositioned { coords ->
-                val rootPos = coords.positionInRoot()
-                boundsInTray = Pair(
-                    Offset(rootPos.x - trayTopLeftInRoot.x, rootPos.y - trayTopLeftInRoot.y),
-                    Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
-                )
-            }
-            .clip(VibeKeyShape)
-            // Special keys (shift, ?123, backspace, language) have no outline: owner 2026-12-19,
-            // "remove the highlighted border". Widths use pure proportional weights like AOSP.
-            .background(bg)
             .clearAndSetSemantics {
                 contentDescription = spec.description
                 role = Role.Button
@@ -1141,11 +1161,29 @@ private fun VibeKeyCap(
                 haptic = HapticFeedbackConstants.KEYBOARD_TAP,
                 onTap = { tap() },
             ),
-        contentAlignment = Alignment.Center,
     ) {
-        spec.content(ink)
-        if (spec.dot) {
-            AccentDot(Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 6.dp), size = 6.dp)
+        // The drawn cap, which the key preview is centred on.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .capInsideEdgeBox(edge, edgeIndent, gapPx)
+                .onGloballyPositioned { coords ->
+                    val rootPos = coords.positionInRoot()
+                    boundsInTray = Pair(
+                        Offset(rootPos.x - trayTopLeftInRoot.x, rootPos.y - trayTopLeftInRoot.y),
+                        Size(coords.size.width.toFloat(), coords.size.height.toFloat()),
+                    )
+                }
+                .clip(VibeKeyShape)
+                // Special keys (shift, ?123, backspace, language) have no outline: owner 2026-12-19,
+                // "remove the highlighted border". Widths use pure proportional weights like AOSP.
+                .background(bg),
+            contentAlignment = Alignment.Center,
+        ) {
+            spec.content(ink)
+            if (spec.dot) {
+                AccentDot(Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 6.dp), size = 6.dp)
+            }
         }
     }
 }

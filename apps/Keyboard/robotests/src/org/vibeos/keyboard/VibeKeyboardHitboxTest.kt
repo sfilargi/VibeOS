@@ -908,12 +908,18 @@ class VibeKeyboardHitboxTest {
                 "Numbers and symbols" to "Enter",
             ),
         )
-        // Row-2 edge keys 'a' and 'l' absorb the former indent (1.5x weight vs inner 's').
-        val aWidth = composeRule.onNodeWithContentDescription("a").fetchSemanticsNode().boundsInRoot.width
-        val sWidth = composeRule.onNodeWithContentDescription("s").fetchSemanticsNode().boundsInRoot.width
-        val lWidth = composeRule.onNodeWithContentDescription("l").fetchSemanticsNode().boundsInRoot.width
-        assertEquals("Row-2 'a' must be 1.5x inner key width", sWidth * 1.5f, aWidth, 2f)
-        assertEquals("Row-2 'l' must be 1.5x inner key width", sWidth * 1.5f, lWidth, 2f)
+        // Row 2 is set in half a key (AOSP rows_qwerty.xml): its keys are as wide as row 1's, and
+        // the touch boxes of 'a' and 'l' take the indent out to the screen edges (AOSP
+        // Key.markAsLeftEdge/markAsRightEdge), so they are half a key plus half a gap wider.
+        fun width(desc: String) = composeRule.onNodeWithContentDescription(desc).fetchSemanticsNode().boundsInRoot.width
+        val qWidth = width("q")
+        val sWidth = width("s")
+        val gap = composeRule.onNodeWithContentDescription("w").fetchSemanticsNode().boundsInRoot.left -
+            composeRule.onNodeWithContentDescription("q").fetchSemanticsNode().boundsInRoot.right
+        assertEquals("Row-2 's' must be as wide as row-1 'q'", qWidth, sWidth, 1.5f)
+        val edgeBox = sWidth + 0.5f * (sWidth + gap)
+        assertEquals("Row-2 'a' touch box must reach the left edge", edgeBox, width("a"), 2f)
+        assertEquals("Row-2 'l' touch box must reach the right edge", edgeBox, width("l"), 2f)
     }
 
     @Test
