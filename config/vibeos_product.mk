@@ -18,13 +18,13 @@
 $(call inherit-product, $(SRC_TARGET_DIR)/product/media_product.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/telephony_product.mk)
 
-# Default AOSP sounds
-$(call inherit-product-if-exists, frameworks/base/data/sounds/AllAudio.mk)
+# Phone sounds: the owner's Samsung sounds and sound themes, AOSP alarms (sounds/sounds.mk,
+# in place of frameworks/base/data/sounds/AllAudio.mk; it sets the default ringtone and
+# notification sound that aosp_product.mk:26-27 would).
+$(call inherit-product, vendor/vibeos/sounds/sounds.mk)
 
 # Additional settings used in AOSP phone products (aosp_product.mk:25-28)
 PRODUCT_PRODUCT_PROPERTIES += \
-    ro.config.ringtone?=Ring_Synth_04.ogg \
-    ro.config.notification_sound?=pixiedust.ogg \
     ro.com.android.dataroaming?=true
 
 # Retained non-overridden /product packages from handheld_product.mk and

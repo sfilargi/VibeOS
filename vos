@@ -19,6 +19,7 @@
 #                              static binary + container image saved to out/vibepass-sync/
 #   vos apks fetch|index       prebuilt apps (prebuilts/apks.txt): stage verified / check vs F-Droid's index
 #   vos fonts fetch|verify     system Inter 4.1 fonts (prebuilts/fonts.txt): fetch verified / verify staged
+#   vos sounds fetch|verify    phone sounds (prebuilts/sounds.txt, private copy): stage verified / verify staged
 #   vos maps list|fetch|build|verify|publish [region]   offline OpenStreetMap packs for VibeMaps (ODbL)
 #   vos git <args>             git in the VibeOS repo checkout (uses the container HOME's .gitconfig)
 #   vos push [git push args]   push vendor/vibeos to GitHub (deploy key from OpenBao)
@@ -353,6 +354,9 @@ cmd_release() {
       # System Inter 4.1 fonts (prebuilts/fonts.txt), re-checked and staged before every release.
       run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from fonts.__main__ import main; sys.exit(main(sys.argv[1:]))' \
         fetch || die "fonts fetch failed"
+      # Phone sounds (prebuilts/sounds.txt, the owner's private copy), re-checked and staged before every release.
+      run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from sounds.__main__ import main; sys.exit(main(sys.argv[1:]))' \
+        fetch || die "sounds fetch failed"
       cmd_browser stage
       # Passwords (Bitwarden) is no longer shipped (2026-12-24), so it is not staged.
       # Start from empty staging directories (out/target/product/<dev>/system,
@@ -526,6 +530,8 @@ case "$c" in
         run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from apks.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@" ;;
   fonts) [ $# -eq 1 ] || die "usage: vos fonts fetch|verify"
          run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from fonts.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@" ;;
+  sounds) [ $# -eq 1 ] || die "usage: vos sounds fetch|verify"
+         run python3 -I -c 'import sys; sys.path.insert(0, "/src/vendor/vibeos/tools"); from sounds.__main__ import main; sys.exit(main(sys.argv[1:]))' "$@" ;;
   maps) [ $# -ge 1 ] || die "usage: vos maps list|fetch|build|verify|publish [region]"
         if [ "$1" = publish ]; then
           bao secret/data/vibeos/apps1-upload-key | run bash "$RELEASE_TOOLS/publish-maps.sh"; exit

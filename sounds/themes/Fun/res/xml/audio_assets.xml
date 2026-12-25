@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0 -->
+<!-- Fun sound theme: the same effects as the framework's audio_assets.xml, with Samsung's
+     Fun files (touch TW_Touch, back S_HW_Touch, keys TW_SIP, space and return SIP_Modifier,
+     delete S_SIP_Backspace). Samsung has no invalid-key sound, so AOSP's stays. -->
+<audio_assets version="1.0">
+    <asset id="FX_KEY_CLICK" file="TW_Touch_Fun.ogg"/>
+    <asset id="FX_FOCUS_NAVIGATION_UP" file="TW_Touch_Fun.ogg"/>
+    <asset id="FX_FOCUS_NAVIGATION_DOWN" file="TW_Touch_Fun.ogg"/>
+    <asset id="FX_FOCUS_NAVIGATION_LEFT" file="TW_Touch_Fun.ogg"/>
+    <asset id="FX_FOCUS_NAVIGATION_RIGHT" file="TW_Touch_Fun.ogg"/>
+    <asset id="FX_KEYPRESS_STANDARD" file="TW_SIP_Fun.ogg"/>
+    <asset id="FX_KEYPRESS_SPACEBAR" file="SIP_Modifier_Fun.ogg"/>
+    <asset id="FX_KEYPRESS_DELETE" file="S_SIP_Backspace_Fun.ogg"/>
+    <asset id="FX_KEYPRESS_RETURN" file="SIP_Modifier_Fun.ogg"/>
+    <asset id="FX_KEYPRESS_INVALID" file="KeypressInvalid.ogg"/>
+    <asset id="FX_BACK" file="S_HW_Touch_Fun.ogg"/>
+</audio_assets>

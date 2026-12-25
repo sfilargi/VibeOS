@@ -1,0 +1,47 @@
+// Copyright (C) 2026 The VibeOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Sound themes, like Samsung's (owner decision 2026-12-24): one overlay of the framework's
+// touch and keyboard sounds (core/res/res/xml/audio_assets.xml, "Modify this file to override
+// default sound assets") per theme, all in one category so exactly one is on at a time, the
+// way AOSP's theme customization overlays work (e.g. FontNotoSerifSourceOverlay, category
+// android.theme.customization.font). Settings > Sound and vibration > Sound theme switches
+// them with OverlayManager.setEnabledExclusiveInCategory; Galaxy is on by default
+// (sounds/sounds.mk ro.boot.vendor.overlay.theme). The files are Samsung's theme variants
+// (prebuilts/sounds.txt, /product/media/audio/ui/).
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+runtime_resource_overlay {
+    name: "VibeOSSoundThemeGalaxy",
+    manifest: "Galaxy/AndroidManifest.xml",
+    resource_dirs: ["Galaxy/res"],
+    product_specific: true,
+    certificate: "platform",
+}
+
+runtime_resource_overlay {
+    name: "VibeOSSoundThemeCalm",
+    manifest: "Calm/AndroidManifest.xml",
+    resource_dirs: ["Calm/res"],
+    product_specific: true,
+    certificate: "platform",
+}
+
+runtime_resource_overlay {
+    name: "VibeOSSoundThemeFun",
+    manifest: "Fun/AndroidManifest.xml",
+    resource_dirs: ["Fun/res"],
+    product_specific: true,
+    certificate: "platform",
+}
+
+runtime_resource_overlay {
+    name: "VibeOSSoundThemeRetro",
+    manifest: "Retro/AndroidManifest.xml",
+    resource_dirs: ["Retro/res"],
+    product_specific: true,
+    certificate: "platform",
+}

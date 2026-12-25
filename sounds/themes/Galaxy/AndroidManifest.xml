@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 The VibeOS Project
+     SPDX-License-Identifier: Apache-2.0 -->
+<!-- Galaxy sound theme (sounds/themes/Android.bp). Not static: Settings switches it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.vibeos.overlay.soundtheme.galaxy">
+    <overlay android:targetPackage="android"
+        android:category="org.vibeos.theme.sound"
+        android:priority="1" />
+    <application android:label="Galaxy" android:hasCode="false" />
+</manifest>

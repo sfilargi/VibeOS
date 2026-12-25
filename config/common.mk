@@ -19,9 +19,10 @@ PRODUCT_PACKAGES += vibeos-removed-apps
 # is enabled, so it applies to new and already set-up devices alike until the user
 # picks a mode in Settings, and never overrides that choice. The overlay-config
 # alternative (product/overlay/config/config.xml) would turn every static overlay
-# in /product off unless listed there.
+# in /product off unless listed there. Optional (?=): products with sound themes set
+# the full list in vendor/vibeos/sounds/sounds.mk.
 PRODUCT_PRODUCT_PROPERTIES += \
-    ro.boot.vendor.overlay.theme=com.android.internal.systemui.navbar.gestural
+    ro.boot.vendor.overlay.theme?=com.android.internal.systemui.navbar.gestural
 
 # Bring-up: trust the developer machine's adb key on userdebug/eng builds, so a
 # freshly wiped device is reachable over adb without an on-screen prompt.

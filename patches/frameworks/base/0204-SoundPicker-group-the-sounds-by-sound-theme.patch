@@ -1,0 +1,559 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 20:29:26 -0800
+Subject: [PATCH 204/204] SoundPicker: group the sounds by sound theme
+
+VibeOS ships the ringtones and notification sounds in theme folders
+(/product/media/audio/<type>/SoundTheme/<Theme>/, vendor/vibeos/sounds), like
+Samsung's sound themes. The picker now lists them in sections, one per theme
+(Galaxy, Calm, Fun, Retro, then any other by name), then "Device sounds" (other
+sounds of the device) and "Your sounds" (sounds the user added), with a header
+row per section, as AOSP DeskClock's ringtone picker groups "Your sounds" and
+"Device sounds". Within a section the order stays RingtoneManager's. Without
+any theme sound (the alarm list) the list is unchanged.
+
+SoundSections lays out the rows and maps list rows to RingtoneManager cursor
+positions both ways; the theme comes from the file path (_data) of the
+internal volume's sounds, since RingtoneManager's cursor has none. Header rows
+are disabled, so they can be neither clicked nor checked. Every position
+mapping of the activity goes through the sections.
+
+Test: SoundPickerSectionsTests (host), 5 tests.
+
+Change-Id: Ia1634b951315e8d40a286de9b34120068027beec
+---
+ packages/SoundPicker/Android.bp               |  13 ++
+ .../res/layout/soundpicker_section_header.xml |  18 +++
+ packages/SoundPicker/res/values/strings.xml   |   6 +
+ .../soundpicker/RingtonePickerActivity.java   | 147 +++++++++++++++++-
+ .../android/soundpicker/SoundSections.java    | 134 ++++++++++++++++
+ .../soundpicker/SoundSectionsTest.java        |  87 +++++++++++
+ 6 files changed, 400 insertions(+), 5 deletions(-)
+ create mode 100644 packages/SoundPicker/res/layout/soundpicker_section_header.xml
+ create mode 100644 packages/SoundPicker/src/com/android/soundpicker/SoundSections.java
+ create mode 100644 packages/SoundPicker/tests/src/com/android/soundpicker/SoundSectionsTest.java
+
+diff --git a/packages/SoundPicker/Android.bp b/packages/SoundPicker/Android.bp
+index 8a3c7d71c..b6e9c70bc 100644
+--- a/packages/SoundPicker/Android.bp
++++ b/packages/SoundPicker/Android.bp
+@@ -27,3 +27,16 @@ android_app {
+     certificate: "media",
+     privileged: true,
+ }
++
++// VibeOS: host test of the picker's theme sections (SoundSections).
++java_test_host {
++    name: "SoundPickerSectionsTests",
++    srcs: [
++        "src/com/android/soundpicker/SoundSections.java",
++        "tests/src/**/*.java",
++    ],
++    static_libs: ["junit"],
++    test_options: {
++        unit_test: true,
++    },
++}
+diff --git a/packages/SoundPicker/res/layout/soundpicker_section_header.xml b/packages/SoundPicker/res/layout/soundpicker_section_header.xml
+new file mode 100644
+index 000000000..3355cccbd
+--- /dev/null
++++ b/packages/SoundPicker/res/layout/soundpicker_section_header.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<!-- A sound theme section of the list (SoundSections): v5 SectionLabel, 13 / 18, +0.4, Muted. -->
++<TextView xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@android:id/title"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:paddingStart="24dp"
++    android:paddingEnd="24dp"
++    android:paddingTop="28dp"
++    android:paddingBottom="8dp"
++    android:textSize="13sp"
++    android:lineHeight="18sp"
++    android:letterSpacing="0.03"
++    android:fontFamily="sans-serif-light"
++    android:textColor="@color/vibe_theme_cream_70"
++    android:accessibilityHeading="true" />
+diff --git a/packages/SoundPicker/res/values/strings.xml b/packages/SoundPicker/res/values/strings.xml
+index 04a2c2bb8..25a97ec80 100644
+--- a/packages/SoundPicker/res/values/strings.xml
++++ b/packages/SoundPicker/res/values/strings.xml
+@@ -37,6 +37,12 @@
+     <string name="unable_to_add_ringtone">Unable to add custom ringtone</string>
+     <!-- Text for the Toast displayed when deleting a custom ringtone fails. -->
+     <string name="unable_to_delete_ringtone">Unable to delete custom ringtone</string>
++    <!-- VibeOS: section of the picker list with the device's sounds that are in no sound theme
++         (as AOSP DeskClock's ringtone picker names it). -->
++    <string name="device_sounds">Device sounds</string>
++    <!-- VibeOS: section of the picker list with the sounds the user added
++         (as AOSP DeskClock's ringtone picker names it). -->
++    <string name="your_sounds">Your sounds</string>
+ 
+     <!-- Text for the name of the app. [CHAR LIMIT=12] -->
+     <string name="app_label">Sounds</string>
+diff --git a/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java b/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
+index e1c31e05a..3447a38a4 100644
+--- a/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
++++ b/packages/SoundPicker/src/com/android/soundpicker/RingtonePickerActivity.java
+@@ -17,6 +17,7 @@
+ package com.android.soundpicker;
+ 
+ import android.content.ContentProvider;
++import android.content.ContentUris;
+ import android.content.Context;
+ import android.content.DialogInterface;
+ import android.content.Intent;
+@@ -24,6 +25,7 @@ import android.content.res.Resources;
+ import android.content.res.Resources.NotFoundException;
+ import android.database.Cursor;
+ import android.database.CursorWrapper;
++import android.database.DataSetObserver;
+ import android.media.AudioAttributes;
+ import android.media.Ringtone;
+ import android.media.RingtoneManager;
+@@ -43,6 +45,7 @@ import android.view.LayoutInflater;
+ import android.view.View;
+ import android.view.ViewGroup;
+ import android.widget.AdapterView;
++import android.widget.BaseAdapter;
+ import android.widget.Button;
+ import android.widget.CursorAdapter;
+ import android.widget.ImageView;
+@@ -54,6 +57,8 @@ import com.android.internal.app.AlertActivity;
+ import com.android.internal.app.AlertController;
+ 
+ import java.io.IOException;
++import java.util.HashMap;
++import java.util.Map;
+ import java.util.regex.Pattern;
+ 
+ /**
+@@ -105,6 +110,9 @@ public final class RingtonePickerActivity extends AlertActivity implements
+     /** The number of static items in the list. */
+     private int mStaticItemCount;
+ 
++    /** The ringtones in sound theme sections (SoundSections), as the list shows them. */
++    private ThemeSectionsAdapter mSectionsAdapter;
++
+     /** Whether this list has the 'Default' item. */
+     private boolean mHasDefaultItem;
+ 
+@@ -152,7 +160,7 @@ public final class RingtonePickerActivity extends AlertActivity implements
+                  * On item clicked
+                  */
+                 public void onClick(DialogInterface dialog, int which) {
+-                    if (which == mCursor.getCount() + mStaticItemCount) {
++                    if (which == mSectionsAdapter.getCount() + mStaticItemCount) {
+                         // The "Add new ringtone" item was clicked. Start a file picker intent to select
+                         // only audio files (MIME type "audio/*")
+                         final Intent chooseFile = getMediaFilePickerIntent();
+@@ -227,12 +235,13 @@ public final class RingtonePickerActivity extends AlertActivity implements
+         // Create the list of ringtones and hold on to it so we can update later.
+         mAdapter = new BadgedRingtoneAdapter(this, mCursor,
+                 /* isManagedProfile = */ UserManager.get(this).isManagedProfile(mPickerUserId));
++        mSectionsAdapter = new ThemeSectionsAdapter(mAdapter);
+         if (savedInstanceState != null) {
+             setCheckedItem(savedInstanceState.getInt(SAVE_CLICKED_POS, POS_UNKNOWN));
+         }
+ 
+         final AlertController.AlertParams p = mAlertParams;
+-        p.mAdapter = mAdapter;
++        p.mAdapter = mSectionsAdapter;
+         p.mOnClickListener = mRingtoneClickListener;
+         p.mLabelColumn = COLUMN_LABEL;
+         p.mIsSingleChoice = true;
+@@ -556,7 +565,7 @@ public final class RingtonePickerActivity extends AlertActivity implements
+      */
+     public void onItemSelected(AdapterView parent, View view, int position, long id) {
+         // footer view
+-        if (position >= mCursor.getCount() + mStaticItemCount) {
++        if (position >= mSectionsAdapter.getCount() + mStaticItemCount) {
+             return;
+         }
+ 
+@@ -678,7 +687,10 @@ public final class RingtonePickerActivity extends AlertActivity implements
+     }
+ 
+     private int getRingtoneManagerPosition(int listPos) {
+-        return listPos - mStaticItemCount;
++        final int row = listPos - mStaticItemCount;
++        // Static items keep AOSP's negative positions; a section header is no ringtone.
++        if (row < 0) return row;
++        return mSectionsAdapter.getSections().getPosition(row);
+     }
+ 
+     private int getListPosition(int ringtoneManagerPos) {
+@@ -686,7 +698,132 @@ public final class RingtonePickerActivity extends AlertActivity implements
+         // If the manager position is -1 (for not found), return that
+         if (ringtoneManagerPos < 0) return ringtoneManagerPos;
+ 
+-        return ringtoneManagerPos + mStaticItemCount;
++        final int row = mSectionsAdapter.getSections().getRow(ringtoneManagerPos);
++        return row < 0 ? POS_UNKNOWN : row + mStaticItemCount;
++    }
++
++    /**
++     * The device sounds of each section, by MediaStore id of the internal volume: those in a
++     * sound theme folder (SoundSections.themeOf). The picker lists RingtoneManager's cursor,
++     * which has no file path.
++     */
++    private Map<Long, String> queryThemedDeviceSounds() {
++        final Map<Long, String> themes = new HashMap<>();
++        try (Cursor c = getContentResolver().query(MediaStore.Audio.Media.INTERNAL_CONTENT_URI,
++                new String[] {MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATA},
++                MediaStore.Audio.Media.DATA + " LIKE ?", new String[] {"%/SoundTheme/%"},
++                null)) {
++            while (c != null && c.moveToNext()) {
++                final String theme = SoundSections.themeOf(c.getString(1));
++                if (theme != null) themes.put(c.getLong(0), theme);
++            }
++        }
++        return themes;
++    }
++
++    /** Sections of the sounds at RingtoneManager's positions. */
++    private SoundSections computeSections(int count) {
++        final Map<Long, String> themed = queryThemedDeviceSounds();
++        final String internal = MediaStore.Audio.Media.INTERNAL_CONTENT_URI.toString();
++        final String[] themes = new String[count];
++        final boolean[] onDevice = new boolean[count];
++        for (int i = 0; i < count; i++) {
++            final Uri uri = ContentProvider.getUriWithoutUserId(mRingtoneManager.getRingtoneUri(i));
++            onDevice[i] = uri.toString().startsWith(internal + "/");
++            themes[i] = onDevice[i] ? themed.get(ContentUris.parseId(uri)) : null;
++        }
++        return SoundSections.of(themes, onDevice, getString(R.string.device_sounds),
++                getString(R.string.your_sounds));
++    }
++
++    /**
++     * The list: BadgedRingtoneAdapter's rows in SoundSections order, with a header row per
++     * section, as DeskClock's ringtone picker lists its sections. Header rows are not enabled, so
++     * they can be neither clicked nor checked.
++     */
++    private class ThemeSectionsAdapter extends BaseAdapter {
++        private static final int TYPE_SOUND = 0;
++        private static final int TYPE_HEADER = 1;
++
++        private final BadgedRingtoneAdapter mSounds;
++        private SoundSections mSections;
++
++        ThemeSectionsAdapter(BadgedRingtoneAdapter sounds) {
++            mSounds = sounds;
++            mSections = computeSections(sounds.getCount());
++            sounds.registerDataSetObserver(new DataSetObserver() {
++                @Override
++                public void onChanged() {
++                    mSections = computeSections(mSounds.getCount());
++                    notifyDataSetChanged();
++                }
++
++                @Override
++                public void onInvalidated() {
++                    mSections = computeSections(0);
++                    notifyDataSetInvalidated();
++                }
++            });
++        }
++
++        SoundSections getSections() {
++            return mSections;
++        }
++
++        @Override
++        public int getCount() {
++            return mSections.getRowCount();
++        }
++
++        @Override
++        public Object getItem(int row) {
++            return mSections.isHeader(row)
++                    ? mSections.getHeader(row) : mSounds.getItem(mSections.getPosition(row));
++        }
++
++        @Override
++        public long getItemId(int row) {
++            // Header ids stay clear of MediaStore ids and of the static items' negative ids.
++            return mSections.isHeader(row)
++                    ? Long.MIN_VALUE + row : mSounds.getItemId(mSections.getPosition(row));
++        }
++
++        @Override
++        public boolean hasStableIds() {
++            return mSounds.hasStableIds();
++        }
++
++        @Override
++        public boolean areAllItemsEnabled() {
++            return false;
++        }
++
++        @Override
++        public boolean isEnabled(int row) {
++            return !mSections.isHeader(row);
++        }
++
++        @Override
++        public int getViewTypeCount() {
++            return 2;
++        }
++
++        @Override
++        public int getItemViewType(int row) {
++            return mSections.isHeader(row) ? TYPE_HEADER : TYPE_SOUND;
++        }
++
++        @Override
++        public View getView(int row, View convertView, ViewGroup parent) {
++            if (!mSections.isHeader(row)) {
++                return mSounds.getView(mSections.getPosition(row), convertView, parent);
++            }
++            final TextView header = convertView != null ? (TextView) convertView
++                    : (TextView) getLayoutInflater().inflate(
++                            R.layout.soundpicker_section_header, parent, false);
++            header.setText(mSections.getHeader(row));
++            return header;
++        }
+     }
+ 
+     private Intent getMediaFilePickerIntent() {
+diff --git a/packages/SoundPicker/src/com/android/soundpicker/SoundSections.java b/packages/SoundPicker/src/com/android/soundpicker/SoundSections.java
+new file mode 100644
+index 000000000..ad5b888da
+--- /dev/null
++++ b/packages/SoundPicker/src/com/android/soundpicker/SoundSections.java
+@@ -0,0 +1,134 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.soundpicker;
++
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.List;
++
++/**
++ * Groups the picker's sounds into sections, as AOSP DeskClock's ringtone picker groups "Your
++ * sounds" and "Device sounds" with header rows. VibeOS ships its sounds in theme folders
++ * ({@code /product/media/audio/<type>/SoundTheme/<Theme>/}, vendor/vibeos/sounds), so the device
++ * sounds are split by theme: one section per theme in {@link #THEME_ORDER}, then other device
++ * sounds, then the user's own. Within a section the sounds keep RingtoneManager's order (title).
++ * Without any theme sound (the alarm list) there are no sections and the list is RingtoneManager's.
++ */
++final class SoundSections {
++
++    /** Galaxy first: the default theme, as Samsung lists it. Unknown themes follow by name. */
++    static final List<String> THEME_ORDER = Arrays.asList("Galaxy", "Calm", "Fun", "Retro");
++
++    private static final String THEME_DIR = "/SoundTheme/";
++
++    /** The rows of the list: a cursor position (>= 0) or a header ({@code -1 - headerIndex}). */
++    private final int[] mRows;
++    private final String[] mHeaders;
++    /** List row of each cursor position. */
++    private final int[] mRowOfPosition;
++
++    private SoundSections(int[] rows, String[] headers) {
++        mRows = rows;
++        mHeaders = headers;
++        int positions = 0;
++        for (int row : rows) {
++            if (row >= 0) positions++;
++        }
++        mRowOfPosition = new int[positions];
++        for (int i = 0; i < rows.length; i++) {
++            if (rows[i] >= 0) mRowOfPosition[rows[i]] = i;
++        }
++    }
++
++    /**
++     * The theme folder of a sound file, or null when it is in none:
++     * {@code /product/media/audio/ringtones/SoundTheme/Galaxy/ACH_Signal.ogg} gives "Galaxy".
++     */
++    static String themeOf(String path) {
++        if (path == null) return null;
++        final int start = path.indexOf(THEME_DIR);
++        if (start < 0) return null;
++        final int nameStart = start + THEME_DIR.length();
++        final int end = path.indexOf('/', nameStart);
++        return end > nameStart ? path.substring(nameStart, end) : null;
++    }
++
++    /**
++     * Lays out the sounds at cursor positions 0..n-1.
++     *
++     * @param themes the theme of each position ({@link #themeOf}), null when none
++     * @param onDevice whether each position is a sound of the device (internal volume)
++     */
++    static SoundSections of(String[] themes, boolean[] onDevice,
++            String deviceSoundsTitle, String yourSoundsTitle) {
++        final int n = themes.length;
++        final List<String> sectionTitles = new ArrayList<>();
++        final List<String> unknownThemes = new ArrayList<>();
++        for (String theme : themes) {
++            if (theme != null && !THEME_ORDER.contains(theme) && !unknownThemes.contains(theme)) {
++                unknownThemes.add(theme);
++            }
++        }
++        boolean anyTheme = false;
++        for (String theme : themes) anyTheme |= theme != null;
++        if (!anyTheme) {
++            final int[] rows = new int[n];
++            for (int i = 0; i < n; i++) rows[i] = i;
++            return new SoundSections(rows, new String[0]);
++        }
++        unknownThemes.sort(null);
++        sectionTitles.addAll(THEME_ORDER);
++        sectionTitles.addAll(unknownThemes);
++        sectionTitles.add(deviceSoundsTitle);
++        sectionTitles.add(yourSoundsTitle);
++
++        final List<List<Integer>> members = new ArrayList<>();
++        for (int s = 0; s < sectionTitles.size(); s++) members.add(new ArrayList<>());
++        final int device = sectionTitles.size() - 2;
++        for (int i = 0; i < n; i++) {
++            final int section = themes[i] != null
++                    ? sectionTitles.indexOf(themes[i])
++                    : (onDevice[i] ? device : device + 1);
++            members.get(section).add(i);
++        }
++
++        final List<Integer> rows = new ArrayList<>();
++        final List<String> headers = new ArrayList<>();
++        for (int s = 0; s < sectionTitles.size(); s++) {
++            if (members.get(s).isEmpty()) continue;
++            headers.add(sectionTitles.get(s));
++            rows.add(-headers.size());
++            rows.addAll(members.get(s));
++        }
++        final int[] rowArray = new int[rows.size()];
++        for (int i = 0; i < rowArray.length; i++) rowArray[i] = rows.get(i);
++        return new SoundSections(rowArray, headers.toArray(new String[0]));
++    }
++
++    /** Number of rows: sounds and headers. */
++    int getRowCount() {
++        return mRows.length;
++    }
++
++    boolean isHeader(int row) {
++        return mRows[row] < 0;
++    }
++
++    /** The header's title; only for a row where {@link #isHeader} is true. */
++    String getHeader(int row) {
++        return mHeaders[-1 - mRows[row]];
++    }
++
++    /** The cursor position of a sound row, or -1 for a header or a row outside the list. */
++    int getPosition(int row) {
++        return row >= 0 && row < mRows.length && mRows[row] >= 0 ? mRows[row] : -1;
++    }
++
++    /** The row of a cursor position, or -1 when it is not in the list. */
++    int getRow(int position) {
++        return position >= 0 && position < mRowOfPosition.length ? mRowOfPosition[position] : -1;
++    }
++}
+diff --git a/packages/SoundPicker/tests/src/com/android/soundpicker/SoundSectionsTest.java b/packages/SoundPicker/tests/src/com/android/soundpicker/SoundSectionsTest.java
+new file mode 100644
+index 000000000..900b365ec
+--- /dev/null
++++ b/packages/SoundPicker/tests/src/com/android/soundpicker/SoundSectionsTest.java
+@@ -0,0 +1,87 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.soundpicker;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertNull;
++import static org.junit.Assert.assertTrue;
++
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import org.junit.runners.JUnit4;
++
++@RunWith(JUnit4.class)
++public class SoundSectionsTest {
++
++    private static final String DEVICE = "Device sounds";
++    private static final String YOURS = "Your sounds";
++
++    @Test
++    public void themeIsTheFolderUnderSoundTheme() {
++        assertEquals("Galaxy", SoundSections.themeOf(
++                "/product/media/audio/ringtones/SoundTheme/Galaxy/ACH_Signal.ogg"));
++        assertEquals("Retro", SoundSections.themeOf(
++                "/product/media/audio/notifications/SoundTheme/Retro/ACH_90s_Text.ogg"));
++        assertNull(SoundSections.themeOf("/product/media/audio/alarms/Argon.ogg"));
++        assertNull(SoundSections.themeOf("/product/media/audio/ringtones/SoundTheme/x.ogg"));
++        assertNull(SoundSections.themeOf(null));
++    }
++
++    @Test
++    public void withoutThemesTheListIsUnchanged() {
++        final SoundSections s = SoundSections.of(new String[] {null, null, null},
++                new boolean[] {true, true, false}, DEVICE, YOURS);
++        assertEquals(3, s.getRowCount());
++        for (int i = 0; i < 3; i++) {
++            assertFalse(s.isHeader(i));
++            assertEquals(i, s.getPosition(i));
++            assertEquals(i, s.getRow(i));
++        }
++    }
++
++    @Test
++    public void themesInSamsungsOrderThenDeviceThenYourSounds() {
++        // Cursor order is by title, the themes mixed.
++        final String[] themes = {"Retro", null, "Galaxy", "Calm", null, "Galaxy", "Fun"};
++        final boolean[] onDevice = {true, false, true, true, true, true, true};
++        final SoundSections s = SoundSections.of(themes, onDevice, DEVICE, YOURS);
++
++        final StringBuilder layout = new StringBuilder();
++        for (int row = 0; row < s.getRowCount(); row++) {
++            layout.append(s.isHeader(row) ? "[" + s.getHeader(row) + "]" : s.getPosition(row))
++                    .append(' ');
++        }
++        assertEquals("[Galaxy] 2 5 [Calm] 3 [Fun] 6 [Retro] 0 [Device sounds] 4 "
++                + "[Your sounds] 1 ", layout.toString());
++    }
++
++    @Test
++    public void rowsAndPositionsMapBothWays() {
++        final String[] themes = {"Fun", "Galaxy", null};
++        final SoundSections s = SoundSections.of(themes, new boolean[] {true, true, false},
++                DEVICE, YOURS);
++        for (int position = 0; position < themes.length; position++) {
++            final int row = s.getRow(position);
++            assertFalse(s.isHeader(row));
++            assertEquals(position, s.getPosition(row));
++        }
++        assertTrue(s.isHeader(0));
++        assertEquals(-1, s.getPosition(0));
++        assertEquals(-1, s.getPosition(-1));
++        assertEquals(-1, s.getPosition(s.getRowCount()));
++        assertEquals(-1, s.getRow(themes.length));
++    }
++
++    @Test
++    public void unknownThemesFollowTheKnownOnesByName() {
++        final SoundSections s = SoundSections.of(new String[] {"Zen", "Galaxy", "Aqua"},
++                new boolean[] {true, true, true}, DEVICE, YOURS);
++        assertEquals("Galaxy", s.getHeader(0));
++        assertEquals("Aqua", s.getHeader(2));
++        assertEquals("Zen", s.getHeader(4));
++    }
++}
+-- 
+2.47.3
+

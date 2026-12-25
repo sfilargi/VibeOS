@@ -130,10 +130,15 @@ class VibeUnifiedQuickstepTest(unittest.TestCase):
         }
         self.assertIn("android.intent.action.QUICKSTEP_SERVICE", actions)
 
-        # Gestural navigation remains default in common.mk.
+        # Gestural navigation remains default: in common.mk (optional, ?=), and first in the
+        # full default-overlay list of products with sound themes (sounds/sounds.mk).
         self.assertIn(
-            "ro.boot.vendor.overlay.theme=com.android.internal.systemui.navbar.gestural",
+            "ro.boot.vendor.overlay.theme?=com.android.internal.systemui.navbar.gestural",
             COMMON_MK.read_text(encoding="utf-8"),
+        )
+        self.assertIn(
+            "ro.boot.vendor.overlay.theme=com.android.internal.systemui.navbar.gestural;",
+            (COMMON_MK.parent.parent / "sounds" / "sounds.mk").read_text(encoding="utf-8"),
         )
 
     def test_removed_apps_bp_and_txt_in_sync_and_cover_decorative_aosp(self) -> None:

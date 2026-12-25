@@ -1,0 +1,378 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 20:29:26 -0800
+Subject: [PATCH 203/204] AudioService: reload sound effect assets on framework
+ overlay changes
+
+SoundEffectsHelper read the framework's audio_assets.xml once per boot, so an
+overlay of the framework that replaces it (VibeOS sound themes: one overlay per
+theme in category org.vibeos.theme.sound, switched by Settings) only took
+effect after a reboot.
+
+AudioService now listens for ACTION_OVERLAY_CHANGED on package "android" for
+all users and, when it is the current user's, asks SoundEffectsHelper to read
+the assets again; it does the same on a user switch. The receiver follows
+InputMethodDrawsNavBarResourceMonitor, which tracks a framework resource the
+same way. SoundEffectsHelper reads the assets from the user's framework
+resources (getResourcesForApplication("android") as that user), resets them on
+MSG_RELOAD_ASSETS on its worker thread, waits for a load in progress, and loads
+the effects again if they were loaded. A missing framework package is logged
+and the built-in defaults stay.
+
+Test: SoundEffectsHelperTest (AudioServiceTests), 3 tests on device.
+
+Change-Id: If8be9c542391df2726a221abc51f66f70787fae3
+---
+ .../android/server/audio/AudioService.java    |  20 +++
+ .../server/audio/SoundEffectsHelper.java      |  70 +++++++++-
+ services/tests/audio/res/xml/sfx_assets_a.xml |   8 ++
+ services/tests/audio/res/xml/sfx_assets_b.xml |   8 ++
+ .../server/audio/SoundEffectsHelperTest.java  | 121 ++++++++++++++++++
+ 5 files changed, 226 insertions(+), 1 deletion(-)
+ create mode 100644 services/tests/audio/res/xml/sfx_assets_a.xml
+ create mode 100644 services/tests/audio/res/xml/sfx_assets_b.xml
+ create mode 100644 services/tests/audio/src/com/android/server/audio/SoundEffectsHelperTest.java
+
+diff --git a/services/core/java/com/android/server/audio/AudioService.java b/services/core/java/com/android/server/audio/AudioService.java
+index f94ff4403..b76b0b659 100644
+--- a/services/core/java/com/android/server/audio/AudioService.java
++++ b/services/core/java/com/android/server/audio/AudioService.java
+@@ -251,6 +251,7 @@ import android.os.HwBinder;
+ import android.os.IBinder;
+ import android.os.Looper;
+ import android.os.Message;
++import android.os.PatternMatcher;
+ import android.os.PermissionEnforcer;
+ import android.os.PersistableBundle;
+ import android.os.PowerManager;
+@@ -2098,6 +2099,23 @@ public class AudioService extends IAudioService.Stub
+                 mBroadcastHandlerThread.getThreadHandler(),
+                 Context.RECEIVER_EXPORTED);
+ 
++        // Overlays of the framework can replace the sound assets (audio_assets.xml; VibeOS sound
++        // themes): read them again when the current user's change. The same filter as
++        // InputMethodDrawsNavBarResourceMonitor, which follows a framework resource the same way.
++        final IntentFilter overlayFilter = new IntentFilter(Intent.ACTION_OVERLAY_CHANGED);
++        overlayFilter.addDataScheme(IntentFilter.SCHEME_PACKAGE);
++        overlayFilter.addDataSchemeSpecificPart("android", PatternMatcher.PATTERN_LITERAL);
++        mContext.registerReceiverAsUser(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                final int userId = getSendingUserId();
++                if (userId == getCurrentUserIdFromCache()) {
++                    mSfxHelper.reloadSoundAssets(userId);
++                }
++            }
++        }, UserHandle.ALL, overlayFilter, null, mBroadcastHandlerThread.getThreadHandler(),
++                Context.RECEIVER_NOT_EXPORTED);
++
+         SubscriptionManager subscriptionManager = mContext.getSystemService(
+                 SubscriptionManager.class);
+         if (subscriptionManager == null) {
+@@ -12891,6 +12909,8 @@ public class AudioService extends IAudioService.Stub
+                 mUserSwitchedReceived = true;
+                 mCurrentUserId = getCurrentUserId();
+                 Slog.w(TAG, "ACTION_USER_SWITCHED CurrentUserId: " + mCurrentUserId);
++                // the sound assets come from the current user's framework overlays
++                mSfxHelper.reloadSoundAssets(mCurrentUserId);
+ 
+                 if (mSupportsMicPrivacyToggle) {
+                     mMicMuteFromPrivacyToggle = mSensorPrivacyManagerInternal
+diff --git a/services/core/java/com/android/server/audio/SoundEffectsHelper.java b/services/core/java/com/android/server/audio/SoundEffectsHelper.java
+index 6955c68cb..5094b5255 100644
+--- a/services/core/java/com/android/server/audio/SoundEffectsHelper.java
++++ b/services/core/java/com/android/server/audio/SoundEffectsHelper.java
+@@ -18,6 +18,7 @@ package com.android.server.audio;
+ 
+ import android.annotation.Hide;
+ import android.content.Context;
++import android.content.pm.PackageManager;
+ import android.content.res.Resources;
+ import android.content.res.XmlResourceParser;
+ import android.media.AudioAttributes;
+@@ -32,9 +33,11 @@ import android.os.Environment;
+ import android.os.Handler;
+ import android.os.Looper;
+ import android.os.Message;
++import android.os.UserHandle;
+ import android.util.Slog;
+ import android.util.PrintWriterPrinter;
+ 
++import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.util.XmlUtils;
+ import com.android.server.utils.EventLogger;
+ 
+@@ -49,6 +52,7 @@ import java.util.Arrays;
+ import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
++import java.util.concurrent.CountDownLatch;
+ import java.util.function.Consumer;
+ 
+ /**
+@@ -72,6 +76,10 @@ class SoundEffectsHelper {
+     private static final int MSG_UNLOAD_EFFECTS = 1;
+     private static final int MSG_PLAY_EFFECT = 2;
+     private static final int MSG_LOAD_EFFECTS_TIMEOUT = 3;
++    private static final int MSG_RELOAD_ASSETS = 4;
++
++    /** Package whose resources hold audio_assets.xml. */
++    private static final String FRAMEWORK_PACKAGE = "android";
+ 
+     interface OnEffectsLoadCompleteHandler {
+         void run(boolean success);
+@@ -107,6 +115,8 @@ class SoundEffectsHelper {
+     }
+ 
+     // All the fields below are accessed by the worker thread exclusively
++    /** User whose framework resources (with that user's overlays) give the sound assets. */
++    private int mAssetsUserId = UserHandle.USER_SYSTEM;
+     private final List<Resource> mResources = new ArrayList<Resource>();
+     private final int[] mEffects = new int[AudioManager.NUM_SOUND_EFFECTS]; // indexes in mResources
+     private SoundPool mSoundPool;
+@@ -135,6 +145,35 @@ class SoundEffectsHelper {
+         sendMsg(MSG_UNLOAD_EFFECTS, 0, 0, null, 0);
+     }
+ 
++    /**
++     * Reads the sound assets again, from the framework resources of {@code userId}, and reloads
++     * the samples if they were loaded. AudioService calls it when overlays of the framework
++     * change for the current user (a sound theme, VibeOS) and when the current user changes,
++     * since audio_assets.xml is otherwise read once per boot.
++     */
++    /*package*/ void reloadSoundAssets(int userId) {
++        sendMsg(MSG_RELOAD_ASSETS, userId, 0, null, 0);
++    }
++
++    /**
++     * The sound asset file of every effect (indexed by {@code AudioManager.FX_*}), as the next
++     * load uses them; reads the assets if they are not read yet. Runs on the worker thread.
++     */
++    @VisibleForTesting
++    String[] getEffectFileNames() throws InterruptedException {
++        final String[] names = new String[AudioManager.NUM_SOUND_EFFECTS];
++        final CountDownLatch done = new CountDownLatch(1);
++        mSfxHandler.post(() -> {
++            loadSoundAssets();
++            for (int i = 0; i < names.length; i++) {
++                names[i] = mResources.get(mEffects[i]).mFileName;
++            }
++            done.countDown();
++        });
++        done.await();
++        return names;
++    }
++
+     /*package*/ void playSoundEffect(int effect, int volume) {
+         sendMsg(MSG_PLAY_EFFECT, effect, volume, null, 0);
+     }
+@@ -232,6 +271,22 @@ class SoundEffectsHelper {
+         }
+     }
+ 
++    private void onReloadSoundAssets(int userId) {
++        if (mSoundPoolLoader != null) {
++            // Loading is ongoing: reload once it has finished.
++            mSoundPoolLoader.addHandler(success -> onReloadSoundAssets(userId));
++            return;
++        }
++        final boolean wasLoaded = mSoundPool != null;
++        onUnloadSoundEffects();
++        mAssetsUserId = userId;
++        mResources.clear();
++        logEvent("sound assets reset for user " + userId);
++        if (wasLoaded) {
++            onLoadSoundEffects(null);
++        }
++    }
++
+     void onUnloadSoundEffects() {
+         if (mSoundPool == null) {
+             return;
+@@ -357,7 +412,17 @@ class SoundEffectsHelper {
+         loadSoundAssetDefaults();
+ 
+         try {
+-            parser = mContext.getResources().getXml(com.android.internal.R.xml.audio_assets);
++            // The framework resources of the user whose overlays apply, as
++            // InputMethodDrawsNavBarResourceMonitor reads a framework resource that overlays change.
++            final Resources resources;
++            try {
++                resources = mContext.createContextAsUser(UserHandle.of(mAssetsUserId), 0)
++                        .getPackageManager().getResourcesForApplication(FRAMEWORK_PACKAGE);
++            } catch (PackageManager.NameNotFoundException e) {
++                Slog.e(TAG, "getResourcesForApplication(\"" + FRAMEWORK_PACKAGE + "\") failed", e);
++                return;
++            }
++            parser = resources.getXml(com.android.internal.R.xml.audio_assets);
+ 
+             XmlUtils.beginDocument(parser, TAG_AUDIO_ASSETS);
+             String version = parser.getAttributeValue(null, ATTR_VERSION);
+@@ -477,6 +542,9 @@ class SoundEffectsHelper {
+                 case MSG_UNLOAD_EFFECTS:
+                     onUnloadSoundEffects();
+                     break;
++                case MSG_RELOAD_ASSETS:
++                    onReloadSoundAssets(msg.arg1);
++                    break;
+                 case MSG_PLAY_EFFECT:
+                     final int effect = msg.arg1, volume = msg.arg2;
+                     onLoadSoundEffects(new OnEffectsLoadCompleteHandler() {
+diff --git a/services/tests/audio/res/xml/sfx_assets_a.xml b/services/tests/audio/res/xml/sfx_assets_a.xml
+new file mode 100644
+index 000000000..ed1e7602b
+--- /dev/null
++++ b/services/tests/audio/res/xml/sfx_assets_a.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<!-- Test sound assets for SoundEffectsHelperTest: an audio_assets.xml as an overlay gives it. -->
++<audio_assets version="1.0">
++    <asset id="FX_KEY_CLICK" file="TW_Touch.ogg"/>
++    <asset id="FX_KEYPRESS_STANDARD" file="TW_SIP.ogg"/>
++</audio_assets>
+diff --git a/services/tests/audio/res/xml/sfx_assets_b.xml b/services/tests/audio/res/xml/sfx_assets_b.xml
+new file mode 100644
+index 000000000..516905322
+--- /dev/null
++++ b/services/tests/audio/res/xml/sfx_assets_b.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 The VibeOS Project
++     SPDX-License-Identifier: Apache-2.0 -->
++<!-- Test sound assets for SoundEffectsHelperTest: an audio_assets.xml as an overlay gives it. -->
++<audio_assets version="1.0">
++    <asset id="FX_KEY_CLICK" file="TW_Touch_Calm.ogg"/>
++    <asset id="FX_KEYPRESS_STANDARD" file="TW_SIP_Calm.ogg"/>
++</audio_assets>
+diff --git a/services/tests/audio/src/com/android/server/audio/SoundEffectsHelperTest.java b/services/tests/audio/src/com/android/server/audio/SoundEffectsHelperTest.java
+new file mode 100644
+index 000000000..d4e68ca6a
+--- /dev/null
++++ b/services/tests/audio/src/com/android/server/audio/SoundEffectsHelperTest.java
+@@ -0,0 +1,121 @@
++/*
++ * Copyright (C) 2026 The VibeOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.audio;
++
++import static com.google.common.truth.Truth.assertThat;
++
++import static org.mockito.ArgumentMatchers.anyInt;
++import static org.mockito.ArgumentMatchers.eq;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++
++import android.content.Context;
++import android.content.pm.PackageManager;
++import android.content.res.Resources;
++import android.media.AudioManager;
++import android.os.UserHandle;
++
++import androidx.test.ext.junit.runners.AndroidJUnit4;
++import androidx.test.platform.app.InstrumentationRegistry;
++
++import com.android.audio.server.test.R;
++
++import org.junit.Before;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++
++/**
++ * {@link SoundEffectsHelper} reads the sound assets from the framework resources of the user it
++ * is given, and reads them again on {@link SoundEffectsHelper#reloadSoundAssets}: what makes an
++ * overlay of audio_assets.xml (a VibeOS sound theme) take effect without a reboot.
++ */
++@RunWith(AndroidJUnit4.class)
++public class SoundEffectsHelperTest {
++    private Resources mTestResources;
++    private Context mContext;
++    private Resources mUser0Framework;
++    private Resources mUser10Framework;
++
++    @Before
++    public void setUp() throws Exception {
++        mTestResources = InstrumentationRegistry.getInstrumentation().getContext().getResources();
++        mContext = mock(Context.class);
++        final Resources own = mock(Resources.class);
++        when(mContext.getResources()).thenReturn(own);
++        when(own.getInteger(com.android.internal.R.integer.config_soundEffectVolumeDb))
++                .thenReturn(-6);
++        mUser0Framework = frameworkResourcesFor(UserHandle.USER_SYSTEM);
++        mUser10Framework = frameworkResourcesFor(10);
++        assets(mUser0Framework, R.xml.sfx_assets_a);
++        assets(mUser10Framework, R.xml.sfx_assets_b);
++    }
++
++    @Test
++    public void readsTheAssetsOfTheSystemUserFirst() throws Exception {
++        final SoundEffectsHelper helper = new SoundEffectsHelper(mContext, p -> {});
++
++        final String[] files = helper.getEffectFileNames();
++
++        assertThat(files[AudioManager.FX_KEY_CLICK]).isEqualTo("TW_Touch.ogg");
++        assertThat(files[AudioManager.FX_KEYPRESS_STANDARD]).isEqualTo("TW_SIP.ogg");
++        // Effects the assets do not name keep the default.
++        assertThat(files[AudioManager.FX_BACK]).isEqualTo("Effect_Tick.ogg");
++    }
++
++    @Test
++    public void reloadReadsTheChangedOverlay() throws Exception {
++        final SoundEffectsHelper helper = new SoundEffectsHelper(mContext, p -> {});
++        assertThat(helper.getEffectFileNames()[AudioManager.FX_KEY_CLICK]).isEqualTo("TW_Touch.ogg");
++
++        // Another theme overlay is now enabled for user 0.
++        assets(mUser0Framework, R.xml.sfx_assets_b);
++        assertThat(helper.getEffectFileNames()[AudioManager.FX_KEY_CLICK])
++                .isEqualTo("TW_Touch.ogg"); // read once until told to reload
++        helper.reloadSoundAssets(UserHandle.USER_SYSTEM);
++
++        final String[] files = helper.getEffectFileNames();
++        assertThat(files[AudioManager.FX_KEY_CLICK]).isEqualTo("TW_Touch_Calm.ogg");
++        assertThat(files[AudioManager.FX_KEYPRESS_STANDARD]).isEqualTo("TW_SIP_Calm.ogg");
++    }
++
++    @Test
++    public void reloadFollowsTheGivenUser() throws Exception {
++        final SoundEffectsHelper helper = new SoundEffectsHelper(mContext, p -> {});
++        assertThat(helper.getEffectFileNames()[AudioManager.FX_KEY_CLICK]).isEqualTo("TW_Touch.ogg");
++
++        helper.reloadSoundAssets(10);
++
++        assertThat(helper.getEffectFileNames()[AudioManager.FX_KEY_CLICK])
++                .isEqualTo("TW_Touch_Calm.ogg");
++    }
++
++    private Resources frameworkResourcesFor(int userId) throws Exception {
++        final Context userContext = mock(Context.class);
++        final PackageManager pm = mock(PackageManager.class);
++        final Resources framework = mock(Resources.class);
++        when(mContext.createContextAsUser(eq(UserHandle.of(userId)), anyInt()))
++                .thenReturn(userContext);
++        when(userContext.getPackageManager()).thenReturn(pm);
++        when(pm.getResourcesForApplication("android")).thenReturn(framework);
++        return framework;
++    }
++
++    private void assets(Resources framework, int testXml) {
++        when(framework.getXml(com.android.internal.R.xml.audio_assets))
++                .thenAnswer(invocation -> mTestResources.getXml(testXml));
++    }
++}
+-- 
+2.47.3
+
