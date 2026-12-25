@@ -16,7 +16,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
-from sounds.__main__ import fetch, module_name, parse, render_android_bp, verify
+from sounds.__main__ import directories, fetch, module_name, parse, render_android_bp, verify
 
 VIBEOS_ROOT = pathlib.Path(__file__).resolve().parents[3]
 TREE_ROOT = VIBEOS_ROOT.parents[1]
@@ -138,10 +138,14 @@ class SoundsPinningAndToolTests(unittest.TestCase):
             bp = (stage / "Android.bp").read_text(encoding="utf-8")
             self.assertIn('"legacy_by_exception_only"', bp)
             self.assertIn('name: "VibeOSSounds"', bp)
-            self.assertIn('sub_dir: "audio/ringtones/SoundTheme/Calm"', bp)
-            self.assertIn('sub_dir: "audio/ui"', bp)
+            self.assertIn('relative_install_path: "audio/ringtones/SoundTheme/Calm"', bp)
+            self.assertIn('relative_install_path: "audio/ui"', bp)
             self.assertIn("product_specific: true", bp)
             self.assertEqual(bp.count("prebuilt_media {"), 2)
+            # A list of srcs, so Soong installs each file under its own name (a single `src`
+            # installs it under the module name, without .ogg: release 2026122404).
+            self.assertNotIn("    src:", bp)
+            self.assertIn('        "ui/TW_Touch.ogg",', bp)
 
             # A changed staged sound fails verification.
             (stage / "ui" / "TW_Touch.ogg").write_bytes(b"tampered")
@@ -156,11 +160,16 @@ class SoundsPinningAndToolTests(unittest.TestCase):
             (home / "snd" / "ui" / "TW_Touch.ogg").unlink()
             self.assertFalse(fetch(str(lock), str(stage), str(home)))
 
-    def test_module_names_are_unique(self) -> None:
+    def test_one_module_per_directory_listing_every_sound(self) -> None:
         spec = parse(SOUNDS_LOCK.read_text(encoding="utf-8"))
-        names = [module_name(e["path"]) for e in spec["sounds"]]
+        by_dir = directories(spec)
+        names = [module_name(d) for d in by_dir]
         self.assertEqual(len(names), len(set(names)))
-        self.assertEqual(render_android_bp(spec).count("prebuilt_media {"), len(names))
+        bp = render_android_bp(spec)
+        self.assertEqual(bp.count("prebuilt_media {"), len(by_dir))
+        self.assertNotIn("    src:", bp)
+        for e in spec["sounds"]:
+            self.assertEqual(bp.count(f'        "{e["path"]}",'), 1, e["path"])
 
     def test_staged_sounds_match_pins(self) -> None:
         self.assertTrue(SOUNDS_STAGE.is_dir(), f"{SOUNDS_STAGE} not staged; run `./vos sounds fetch`")

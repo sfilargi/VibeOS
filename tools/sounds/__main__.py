@@ -11,9 +11,11 @@ The sounds are the owner's own copy, exported from their Samsung Galaxy S26 (own
 `source` names the directory under $HOME that holds them and the Soong licence kind, and each
 `sound` pins one file by its path under that directory, which is also its path under
 /product/media/audio/ on the phone (ringtones/SoundTheme/<theme>/…, notifications/…, ui/…).
-fetch fails if a file is missing or different. Each file becomes a `prebuilt_media` module;
-the phony module VibeOSSounds requires them all, so a product lists one name and a missing
-stage fails the build.
+fetch fails if a file is missing or different. Each directory becomes one `prebuilt_media`
+module with a `srcs` list and `relative_install_path`, as AOSP's own sounds
+(frameworks/base/data/sounds/Android.bp), which installs every file under its own name; the
+phony module VibeOSSounds requires them all, so a product lists one name and a missing stage
+fails the build.
 """
 
 from __future__ import annotations
@@ -80,9 +82,17 @@ def parse(text: str) -> dict:
     return {"source": source, "sounds": sounds}
 
 
-def module_name(path: str) -> str:
-    """Soong module name of one sound: unique, derived from its path."""
-    return "vibeos_sound_" + re.sub(r"[^A-Za-z0-9]", "_", path[: -len(".ogg")])
+def module_name(directory: str) -> str:
+    """Soong module name of one sound directory: unique, derived from its path."""
+    return "vibeos_sounds_" + re.sub(r"[^A-Za-z0-9]", "_", directory)
+
+
+def directories(spec: dict) -> dict[str, list[str]]:
+    """The pinned sounds by directory, in sounds.txt order: {"ui": ["ui/TW_Touch.ogg", ...]}."""
+    by_dir: dict[str, list[str]] = {}
+    for e in spec["sounds"]:
+        by_dir.setdefault(os.path.dirname(e["path"]), []).append(e["path"])
+    return by_dir
 
 
 def _sha256_file(path: str) -> str:
@@ -114,15 +124,15 @@ def render_android_bp(spec: dict) -> str:
         f'    name: "{PHONY}",',
         "    required: [",
     ]
-    lines += [f'        "{module_name(e["path"])}",' for e in spec["sounds"]]
+    by_dir = directories(spec)
+    lines += [f'        "{module_name(d)}",' for d in by_dir]
     lines += ["    ],", "}", ""]
-    for e in spec["sounds"]:
-        sub_dir = "audio/" + os.path.dirname(e["path"])
+    for directory, paths in by_dir.items():
+        lines += ["prebuilt_media {", f'    name: "{module_name(directory)}",', "    srcs: ["]
+        lines += [f'        "{p}",' for p in paths]
         lines += [
-            "prebuilt_media {",
-            f'    name: "{module_name(e["path"])}",',
-            f'    src: "{e["path"]}",',
-            f'    sub_dir: "{sub_dir}",',
+            "    ],",
+            f'    relative_install_path: "audio/{directory}",',
             "    product_specific: true,",
             "}",
             "",
