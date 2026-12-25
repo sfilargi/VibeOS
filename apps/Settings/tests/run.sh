@@ -34,6 +34,7 @@ runtime_cp="$out/classes:$kotlinc_lib/kotlin-stdlib.jar:$junit:$hamcrest"
     "$app/src/org/vibeos/settings/NetworkSettingsLogic.kt" \
     "$app/src/org/vibeos/settings/SystemSettingsLogic.kt" \
     "$app/src/org/vibeos/settings/DeveloperSettingsLogic.kt" \
+    "$app/src/org/vibeos/settings/SoundThemes.kt" \
     "$here/src/org/vibeos/settings/SettingsLogicTest.kt" \
     "$here/src/org/vibeos/settings/NotificationSettingsLogicTest.kt" \
     "$here/src/org/vibeos/settings/DndSettingsLogicTest.kt" \
@@ -41,7 +42,8 @@ runtime_cp="$out/classes:$kotlinc_lib/kotlin-stdlib.jar:$junit:$hamcrest"
     "$here/src/org/vibeos/settings/SecuritySettingsLogicTest.kt" \
     "$here/src/org/vibeos/settings/NetworkSettingsLogicTest.kt" \
     "$here/src/org/vibeos/settings/SystemSettingsLogicTest.kt" \
-    "$here/src/org/vibeos/settings/DeveloperSettingsLogicTest.kt"
+    "$here/src/org/vibeos/settings/DeveloperSettingsLogicTest.kt" \
+    "$here/src/org/vibeos/settings/SoundThemesTest.kt"
 
 "$jdk/java" \
     -cp "$runtime_cp" \
@@ -53,4 +55,5 @@ runtime_cp="$out/classes:$kotlinc_lib/kotlin-stdlib.jar:$junit:$hamcrest"
     org.vibeos.settings.SecuritySettingsLogicTest \
     org.vibeos.settings.NetworkSettingsLogicTest \
     org.vibeos.settings.SystemSettingsLogicTest \
-    org.vibeos.settings.DeveloperSettingsLogicTest
+    org.vibeos.settings.DeveloperSettingsLogicTest \
+    org.vibeos.settings.SoundThemesTest

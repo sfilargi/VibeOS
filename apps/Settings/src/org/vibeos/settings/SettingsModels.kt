@@ -122,6 +122,7 @@ sealed interface SettingsRoute {
     data object StorageTrash : SettingsRoute
     data object Sound : SettingsRoute
     data object DND : SettingsRoute
+    data object SoundThemePicker : SettingsRoute
     data object DndPeople : SettingsRoute
     data object DndApps : SettingsRoute
     data class DndAppChannels(
@@ -355,6 +356,8 @@ data class SoundState(
     val phoneRingtoneName: String = "Default",
     val notificationSoundName: String = "Default",
     val alarmSoundName: String = "Default",
+    /** Sound theme (SoundThemes.kt): Galaxy, Calm, Fun or Retro. */
+    val soundThemeName: String = "Galaxy",
 )
 
 data class KeyboardUiState(

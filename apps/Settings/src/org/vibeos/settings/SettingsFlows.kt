@@ -339,7 +339,9 @@ object SettingsLoadingPolicy {
         SettingsRoute.BatterySaver -> SettingsDomain.BATTERY_DETAIL
         SettingsRoute.Storage -> SettingsDomain.STORAGE
         SettingsRoute.StorageTrash -> SettingsDomain.STORAGE_DETAIL
-        SettingsRoute.Sound -> SettingsDomain.SOUND
+        SettingsRoute.Sound,
+        SettingsRoute.SoundThemePicker,
+        -> SettingsDomain.SOUND
         SettingsRoute.Display,
         SettingsRoute.DisplayText,
         -> SettingsDomain.DISPLAY

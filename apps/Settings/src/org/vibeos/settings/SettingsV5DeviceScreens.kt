@@ -536,6 +536,7 @@ fun SetSoundScreen(
     onAlarmsChange: (Int) -> Unit = {},
     onOpenDnd: () -> Unit = {},
     onOpenSoundPicker: () -> Unit = {},
+    onOpenSoundTheme: () -> Unit = {},
     onPickRingtone: () -> Unit = onOpenSoundPicker,
     onPickNotificationSound: () -> Unit = onOpenSoundPicker,
     onPickAlarmSound: () -> Unit = onOpenSoundPicker,
@@ -566,6 +567,7 @@ fun SetSoundScreen(
                 onClick = onOpenDnd,
             ),
         )
+        SettingsValueRow("Sound theme", state.soundThemeName, onClick = onOpenSoundTheme)
         SettingsValueRow("Phone ringtone", state.phoneRingtoneName, onClick = onPickRingtone)
         SettingsValueRow("Default notification sound", state.notificationSoundName, onClick = onPickNotificationSound)
         SettingsValueRow("Default alarm sound", state.alarmSoundName, onClick = onPickAlarmSound)
@@ -612,6 +614,37 @@ fun SetSoundScreen(
             title = "Touch sounds",
             checked = state.keySoundsOn,
             onCheckedChange = onTouchSoundsToggle,
+        )
+    }
+}
+
+/**
+ * Settings › Sound › Sound theme (SoundThemes.kt), like Samsung's System sound theme: one theme
+ * on at a time; picking one applies it and plays its notification sound.
+ */
+@Composable
+fun SetSoundThemeScreen(
+    currentTheme: String,
+    onBack: () -> Unit = {},
+    onSelect: (SoundTheme) -> Unit = {},
+) {
+    ListScreen(
+        header = {
+            ScreenHeader(title = "Sound theme", nav = HeaderNav.back(onBack))
+        },
+    ) {
+        SectionLabel("Themes", top = 8.dp)
+        for (theme in SoundThemes.ALL) {
+            NetworkRadioRow(
+                title = theme.name,
+                subtitle = theme.summary,
+                selected = theme.name == currentTheme,
+                onClick = { onSelect(theme) },
+            )
+        }
+        SettingsFootnote(
+            "A theme changes the touch, keyboard, charging and low battery sounds, and sets the " +
+                "ringtone and notification sound shown under it. You can still pick other sounds.",
         )
     }
 }

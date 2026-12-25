@@ -35,6 +35,7 @@ else
     "org.vibeos.settings.SettingsSpeedLoadingRoboTest"
     "org.vibeos.settings.SettingsFirstFrameInsetsRoboTest"
     "org.vibeos.settings.VibeSettingsV5ScreenshotTest"
+    "org.vibeos.settings.SoundThemeSettingsRoboTest"
   )
 fi
 

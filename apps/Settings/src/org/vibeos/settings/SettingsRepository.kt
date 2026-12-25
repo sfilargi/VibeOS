@@ -24,7 +24,9 @@ import android.bluetooth.BluetoothProfile
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.Context
+import android.content.om.IOverlayManager
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -37,6 +39,7 @@ import android.icu.text.NumberingSystem
 import android.location.LocationManager
 import android.media.AudioManager
 import android.media.MediaRouter
+import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.NetworkPolicyManager
@@ -61,6 +64,7 @@ import android.os.UserHandle
 import android.os.UserManager
 import android.print.PrintJobInfo
 import android.print.PrintManager
+import android.provider.MediaStore
 import android.provider.Settings
 import android.provider.Telephony
 import android.speech.RecognitionService
@@ -822,7 +826,73 @@ open class SettingsRepository(
             phoneRingtoneName = readRingtoneTitle(RingtoneManager.TYPE_RINGTONE),
             notificationSoundName = readRingtoneTitle(RingtoneManager.TYPE_NOTIFICATION),
             alarmSoundName = readRingtoneTitle(RingtoneManager.TYPE_ALARM),
+            soundThemeName = readSoundTheme(userId)?.name ?: "None",
         )
+    }
+
+    // --- Sound themes (SoundThemes.kt) ---
+
+    private fun overlayManager(): IOverlayManager =
+        IOverlayManager.Stub.asInterface(ServiceManager.getService(Context.OVERLAY_SERVICE))
+            ?: throw IllegalStateException("OverlayManager unavailable")
+
+    /** The theme whose overlay is on for [userId], or null when none is (no theme overlays installed). */
+    private fun readSoundTheme(userId: Int): SoundTheme? = try {
+        val om = overlayManager()
+        SoundThemes.ALL.firstOrNull { om.getOverlayInfo(it.overlayPackage, userId)?.isEnabled == true }
+    } catch (e: Throwable) {
+        Log.e(TAG, "readSoundTheme failed", e)
+        null
+    }
+
+    /**
+     * Applies [theme]: its overlay (the touch and keyboard sounds; the others of the category go
+     * off), its charging and low-battery sounds, then its ringtone and notification sound. Fails
+     * without changing the sounds when the theme's files are not on the phone.
+     */
+    fun setSoundTheme(theme: SoundTheme): SettingsActionResult =
+        runWrite("Couldn’t change Sound theme", "setSoundTheme(${theme.name})") {
+            val ringtone = internalSoundUri(theme.ringtoneFile, MediaStore.Audio.AudioColumns.IS_RINGTONE)
+                ?: throw IllegalStateException("${theme.ringtoneFile} is not on the phone")
+            val notification = internalSoundUri(theme.notificationFile, MediaStore.Audio.AudioColumns.IS_NOTIFICATION)
+                ?: throw IllegalStateException("${theme.notificationFile} is not on the phone")
+            val userId = currentUserId()
+            overlayManager().setEnabledExclusiveInCategory(theme.overlayPackage, userId) &&
+                Settings.Global.putString(cr, Settings.Global.CHARGING_STARTED_SOUND, theme.chargingStartedSound) &&
+                Settings.Global.putString(cr, Settings.Global.LOW_BATTERY_SOUND, theme.lowBatterySound) &&
+                run {
+                    RingtoneManager.setActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE, ringtone)
+                    RingtoneManager.setActualDefaultRingtoneUri(context, RingtoneManager.TYPE_NOTIFICATION, notification)
+                    true
+                }
+        }
+
+    private var soundThemePreview: Ringtone? = null
+
+    /** Plays [theme]'s notification sound once, as SoundPicker previews a sound when it is picked. */
+    fun playSoundThemePreview(theme: SoundTheme) {
+        soundThemePreview?.stop()
+        val uri = internalSoundUri(theme.notificationFile, MediaStore.Audio.AudioColumns.IS_NOTIFICATION) ?: return
+        soundThemePreview = RingtoneManager.getRingtone(context, uri)?.also { it.play() }
+    }
+
+    /**
+     * A sound shipped with the system, found by file name the way RingtoneManager finds the default
+     * ringtone (computeDefaultRingtoneUri): internal volume, display name, type column = 1,
+     * canonical uri.
+     */
+    private fun internalSoundUri(file: String, typeColumn: String): android.net.Uri? {
+        val base = MediaStore.Audio.Media.INTERNAL_CONTENT_URI
+        cr.query(
+            base,
+            arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND $typeColumn=?",
+            arrayOf(file, "1"),
+            null,
+        )?.use { c ->
+            if (c.moveToFirst()) return cr.canonicalizeOrElse(ContentUris.withAppendedId(base, c.getLong(0)))
+        }
+        return null
     }
 
     open fun readKeyboardState(): KeyboardUiState = readKeyboardStateInternal(currentUserId())

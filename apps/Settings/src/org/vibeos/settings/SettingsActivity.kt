@@ -2329,6 +2329,7 @@ class SettingsActivity : ComponentActivity() {
                                 )
                             },
                             onOpenDnd = { navigateTo(SettingsRoute.DND) },
+                            onOpenSoundTheme = { navigateTo(SettingsRoute.SoundThemePicker) },
                             onPickRingtone = {
                                 launchSystemRingtonePicker(RingtoneManager.TYPE_RINGTONE, "Phone ringtone")
                             },
@@ -2357,6 +2358,15 @@ class SettingsActivity : ComponentActivity() {
                             onScreenLockSoundToggle = { on -> runAction { repo.setScreenLockSound(on) } },
                             onChargingSoundsToggle = { on -> runAction { repo.setChargingSounds(on) } },
                             onTouchSoundsToggle = { on -> runAction { repo.setKeySoundsOn(on) } },
+                        )
+                        SettingsRoute.SoundThemePicker -> SetSoundThemeScreen(
+                            currentTheme = uiState.sound.soundThemeName,
+                            onBack = { navigateBack() },
+                            onSelect = { theme ->
+                                if (runAction { repo.setSoundTheme(theme) }.isOk) {
+                                    repo.playSoundThemePreview(theme)
+                                }
+                            },
                         )
                         SettingsRoute.DND -> SetDNDScreen(
                             dndOn = uiState.silenceOn,
