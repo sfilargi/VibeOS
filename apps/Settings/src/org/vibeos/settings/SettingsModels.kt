@@ -4,234 +4,370 @@
  */
 package org.vibeos.settings
 
-/** Navigation routes inside VibeSettings (VibeOS v5). */
-sealed interface SettingsRoute {
+import android.os.Parcelable
+import kotlinx.parcelize.Parcelize
+
+/**
+ * Navigation routes inside VibeSettings (VibeOS v5). Parcelable so the back stack survives
+ * activity recreation and process death, as AOSP SettingsLib Spa's NavHost back stack does.
+ */
+sealed interface SettingsRoute : Parcelable {
+    @Parcelize
     data object Main : SettingsRoute
+    @Parcelize
     data object QuickSettings : SettingsRoute
+    @Parcelize
     data object Network : SettingsRoute
+    @Parcelize
     data object Internet : SettingsRoute
+    @Parcelize
     data class WifiConnect(
         val ssid: String,
         val secured: Boolean,
         val securityTypes: List<Int> = emptyList(),
     ) : SettingsRoute
+    @Parcelize
     data class WifiAddEdit(
         val editNetworkId: Int? = null,
         val presetSsid: String = "",
         val presetSecurityTypes: List<Int> = emptyList(),
     ) : SettingsRoute
+    @Parcelize
     data object WifiSavedNetworks : SettingsRoute
+    @Parcelize
     data class WifiDetails(
         val ssid: String,
         val networkId: Int? = null,
     ) : SettingsRoute
+    @Parcelize
     data object WifiPreferences : SettingsRoute
+    @Parcelize
     data object HotspotTethering : SettingsRoute
+    @Parcelize
     data object WifiHotspot : SettingsRoute
+    @Parcelize
     data object VpnList : SettingsRoute
+    @Parcelize
     data class VpnProfileEdit(
         val profileKey: String? = null,
     ) : SettingsRoute
+    @Parcelize
     data class VpnAppDetail(
         val packageName: String,
         val userId: Int = 0,
     ) : SettingsRoute
+    @Parcelize
     data object PrivateDns : SettingsRoute
+    @Parcelize
     data object DataSaver : SettingsRoute
+    @Parcelize
     data object UnrestrictedData : SettingsRoute
+    @Parcelize
     data object MobileSims : SettingsRoute
+    @Parcelize
     data class MobileNetworkDetail(
         val subId: Int,
     ) : SettingsRoute
+    @Parcelize
     data class ApnList(
         val subId: Int,
     ) : SettingsRoute
+    @Parcelize
     data class ApnEdit(
         val subId: Int,
         val apnId: Long? = null,
     ) : SettingsRoute
+    @Parcelize
     data object Cast : SettingsRoute
+    @Parcelize
     data object Printing : SettingsRoute
+    @Parcelize
     data class PrintServiceDetail(
         val componentName: String,
     ) : SettingsRoute
+    @Parcelize
     data object Nfc : SettingsRoute
+    @Parcelize
     data object Bluetooth : SettingsRoute
+    @Parcelize
     data object Apps : SettingsRoute
+    @Parcelize
     data object AllApps : SettingsRoute
+    @Parcelize
     data class AppInfo(
         val packageName: String,
         val userId: Int = 0,
     ) : SettingsRoute
+    @Parcelize
     data class AppStorage(
         val packageName: String,
         val userId: Int = 0,
     ) : SettingsRoute
+    @Parcelize
     data class AppDataUsage(
         val packageName: String,
         val userId: Int = 0,
     ) : SettingsRoute
+    @Parcelize
     data class AppBattery(
         val packageName: String,
         val userId: Int = 0,
     ) : SettingsRoute
+    @Parcelize
     data class AppOpenByDefault(
         val packageName: String,
         val userId: Int = 0,
     ) : SettingsRoute
+    @Parcelize
     data class AppLanguage(
         val packageName: String,
         val userId: Int = 0,
     ) : SettingsRoute
+    @Parcelize
     data object UnusedApps : SettingsRoute
+    @Parcelize
     data object SpecialAccess : SettingsRoute
+    @Parcelize
     data class SpecialAccessList(
         val type: AppsSettingsLogic.SpecialAccessType,
     ) : SettingsRoute
+    @Parcelize
     data class SpecialAccessDetail(
         val type: AppsSettingsLogic.SpecialAccessType,
         val packageName: String,
         val userId: Int = 0,
     ) : SettingsRoute
+    @Parcelize
     data object Notifications : SettingsRoute
+    @Parcelize
     data object AppNotifications : SettingsRoute
+    @Parcelize
     data class AppNotificationDetail(
         val packageName: String,
         val uid: Int = -1,
         val highlightChannelId: String? = null,
         val highlightConversationId: String? = null,
     ) : SettingsRoute
+    @Parcelize
     data class ChannelNotificationDetail(
         val packageName: String,
         val uid: Int,
         val channelId: String,
         val conversationId: String? = null,
     ) : SettingsRoute
+    @Parcelize
     data object NotificationHistory : SettingsRoute
+    @Parcelize
     data object Conversations : SettingsRoute
+    @Parcelize
     data object Bubbles : SettingsRoute
+    @Parcelize
     data class AppBubblesDetail(
         val packageName: String,
         val uid: Int,
     ) : SettingsRoute
+    @Parcelize
     data object LockScreenNotifications : SettingsRoute
+    @Parcelize
     data object Battery : SettingsRoute
+    @Parcelize
     data object BatteryUsage : SettingsRoute
+    @Parcelize
     data object BatterySaver : SettingsRoute
+    @Parcelize
     data object Storage : SettingsRoute
+    @Parcelize
     data object StorageTrash : SettingsRoute
+    @Parcelize
     data object Sound : SettingsRoute
+    @Parcelize
     data object DND : SettingsRoute
+    @Parcelize
     data object SoundThemePicker : SettingsRoute
+    @Parcelize
     data object DndPeople : SettingsRoute
+    @Parcelize
     data object DndApps : SettingsRoute
+    @Parcelize
     data class DndAppChannels(
         val packageName: String,
         val uid: Int = -1,
     ) : SettingsRoute
+    @Parcelize
     data object DndAlarms : SettingsRoute
+    @Parcelize
     data object DndSchedules : SettingsRoute
+    @Parcelize
     data class DndScheduleDetail(
         val ruleId: String? = null,
     ) : SettingsRoute
+    @Parcelize
     data object DndDuration : SettingsRoute
+    @Parcelize
     data object DndDisplayOptions : SettingsRoute
+    @Parcelize
     data object Display : SettingsRoute
+    @Parcelize
     data object DisplayText : SettingsRoute
+    @Parcelize
     data object NightLight : SettingsRoute
+    @Parcelize
     data object ScreenTimeout : SettingsRoute
+    @Parcelize
     data object Wallpaper : SettingsRoute
+    @Parcelize
     data object Accessibility : SettingsRoute
+    @Parcelize
     data object AccessibilityColorMotion : SettingsRoute
+    @Parcelize
     data object AccessibilityColorCorrection : SettingsRoute
+    @Parcelize
     data object AccessibilityColorInversion : SettingsRoute
+    @Parcelize
     data object AccessibilityMagnification : SettingsRoute
+    @Parcelize
     data object AccessibilityTiming : SettingsRoute
+    @Parcelize
     data object AccessibilityCaptions : SettingsRoute
+    @Parcelize
     data object AccessibilityAudio : SettingsRoute
+    @Parcelize
     data object AccessibilityShortcuts : SettingsRoute
+    @Parcelize
     data class AccessibilityServiceDetail(
         val componentId: String,
     ) : SettingsRoute
+    @Parcelize
     data object Security : SettingsRoute
+    @Parcelize
     data class MoreSecurityPrivacy(
         val openClearCredentialsSheet: Boolean = false,
     ) : SettingsRoute
+    @Parcelize
     data class TrustedCredentials(
         val initialUserTab: Boolean = false,
     ) : SettingsRoute
+    @Parcelize
     data object DeviceAdmins : SettingsRoute
+    @Parcelize
     data object AppPinning : SettingsRoute
+    @Parcelize
     data object TrustAgents : SettingsRoute
+    @Parcelize
     data object PrivacyDashboard : SettingsRoute
+    @Parcelize
     data object Backup : SettingsRoute
+    @Parcelize
     data object Lock : SettingsRoute
+    @Parcelize
     data class ConfirmCredential(
         val purpose: SecurityConfirmPurpose,
         val requestedMinComplexity: Int = SecuritySettingsLogic.PASSWORD_COMPLEXITY_NONE,
         val devicePasswordRequirementOnly: Boolean = false,
         val hideInsecure: Boolean = false,
     ) : SettingsRoute
+    @Parcelize
     data class ScreenLock(
         val forFingerprintSetup: Boolean = false,
         val requestedMinComplexity: Int = SecuritySettingsLogic.PASSWORD_COMPLEXITY_NONE,
         val devicePasswordRequirementOnly: Boolean = false,
         val hideInsecure: Boolean = false,
     ) : SettingsRoute
+    @Parcelize
     data class ChoosePinPassword(
         val isAlphaMode: Boolean,
         val forFingerprintSetup: Boolean = false,
         val requestedMinComplexity: Int = SecuritySettingsLogic.PASSWORD_COMPLEXITY_NONE,
         val devicePasswordRequirementOnly: Boolean = false,
     ) : SettingsRoute
+    @Parcelize
     data class ChoosePattern(
         val forFingerprintSetup: Boolean = false,
     ) : SettingsRoute
+    @Parcelize
     data object FingerprintSettings : SettingsRoute
+    @Parcelize
     data class FingerprintEnroll(
         val skipIntro: Boolean = false,
     ) : SettingsRoute
+    @Parcelize
     data object Location : SettingsRoute
+    @Parcelize
     data object LocationRecentAccess : SettingsRoute
+    @Parcelize
     data object LocationServices : SettingsRoute
+    @Parcelize
     data object Safety : SettingsRoute
+    @Parcelize
     data object Passwords : SettingsRoute
+    @Parcelize
     data object CredentialProviders : SettingsRoute
+    @Parcelize
     data object AddAccount : SettingsRoute
+    @Parcelize
     data class AccountDetail(
         val accountName: String,
         val accountType: String,
     ) : SettingsRoute
+    @Parcelize
     data object Wellbeing : SettingsRoute
+    @Parcelize
     data object System : SettingsRoute
+    @Parcelize
     data object MultipleUsers : SettingsRoute
+    @Parcelize
     data class UserDetail(
         val userId: Int,
     ) : SettingsRoute
+    @Parcelize
     data object Languages : SettingsRoute
+    @Parcelize
     data object SystemLanguages : SettingsRoute
+    @Parcelize
     data object AddLanguage : SettingsRoute
+    @Parcelize
     data object AppLanguagesList : SettingsRoute
+    @Parcelize
     data object RegionalPreferences : SettingsRoute
+    @Parcelize
     data object VoiceInput : SettingsRoute
+    @Parcelize
     data object TextToSpeech : SettingsRoute
+    @Parcelize
     data object Keyboard : SettingsRoute
+    @Parcelize
     data object ManageKeyboards : SettingsRoute
+    @Parcelize
     data object Gestures : SettingsRoute
+    @Parcelize
     data object SystemNavigation : SettingsRoute
+    @Parcelize
     data object PowerButtonHold : SettingsRoute
+    @Parcelize
     data object DateTime : SettingsRoute
+    @Parcelize
     data object DateTimeManual : SettingsRoute
+    @Parcelize
     data object TimeZonePicker : SettingsRoute
+    @Parcelize
     data object About : SettingsRoute
+    @Parcelize
     data object DeveloperOptions : SettingsRoute
+    @Parcelize
     data object WirelessDebugging : SettingsRoute
+    @Parcelize
     data object EmergencySos : SettingsRoute
+    @Parcelize
     data object ResetOptions : SettingsRoute
+    @Parcelize
     data object UsbPreferences : SettingsRoute
+    @Parcelize
     data object Hardware : SettingsRoute
+    @Parcelize
     data object Erase : SettingsRoute
+    @Parcelize
     data object Licences : SettingsRoute
+    @Parcelize
     data object Search : SettingsRoute
 }
 

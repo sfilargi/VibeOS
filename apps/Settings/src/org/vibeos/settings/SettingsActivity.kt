@@ -198,7 +198,14 @@ class SettingsActivity : ComponentActivity() {
         lifecycle.coroutineScope.launch(ioDispatcher) {
             SettingsLauncherMigration.runIfNeeded(applicationContext)
         }
-        applyIntentRoute(intent)
+        val restored = SettingsBackStackState.restore(savedInstanceState)
+        if (restored != null) {
+            backStack.clear()
+            backStack.addAll(restored.routes)
+            launchedDirectly = restored.launchedDirectly
+        } else {
+            applyIntentRoute(intent)
+        }
 
         setContent {
             BackHandler(enabled = backStack.size > 1 || launchedDirectly) {
@@ -4212,6 +4219,16 @@ class SettingsActivity : ComponentActivity() {
                         )
             else -> Unit
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        SettingsBackStackState.save(
+            outState,
+            backStack,
+            launchedDirectly,
+            needsSession = ::isPrivilegedSecurityRoute,
+        )
     }
 
     override fun onNewIntent(intent: Intent) {

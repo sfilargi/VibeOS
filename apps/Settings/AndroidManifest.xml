@@ -122,10 +122,12 @@
           Battery shortcut (ACTION_BATTERY) and the shade's Manage button (ACTION_NOTIFICATIONS).
           External android.settings.*
           deep links and FallbackHome intentionally remain served by com.android.settings.
+          assetsPaths: enabling a runtime resource overlay (Sound theme) is handled in place
+          instead of recreating the activity, as packages/apps/ThemePicker and WallpaperPicker2 do.
         -->
         <activity
             android:name=".SettingsActivity"
-            android:configChanges="orientation|keyboard|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
+            android:configChanges="assetsPaths|orientation|keyboard|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTop"
