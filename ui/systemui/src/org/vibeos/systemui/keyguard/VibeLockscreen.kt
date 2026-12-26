@@ -22,6 +22,8 @@ import android.view.KeyEvent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -91,6 +93,7 @@ object VibeLockscreenTags {
     const val FACE_SECTION = "vibe_lockscreen_face_section"
     const val NOTIFICATION_ICONS = "vibe_lockscreen_notification_icons"
     const val UDFPS_RING = "vibe_lockscreen_udfps_ring"
+    const val LOCK_ICON = "vibe_lockscreen_lock_icon"
     const val PAIR_ROW = "vibe_lockscreen_pair_row"
     const val TORCH_BUTTON = "vibe_lockscreen_torch"
     const val CAMERA_BUTTON = "vibe_lockscreen_camera"
@@ -211,6 +214,7 @@ fun VibeLockscreen(
     modifier: Modifier = Modifier,
     enableInternalSwipeUp: Boolean = true,
     onControlPointerDown: () -> Unit = {},
+    onLockIconLongPress: () -> Boolean = { false },
 ) {
     val density = LocalDensity.current.density
     val touchSlop = LocalViewConfiguration.current.touchSlop
@@ -266,6 +270,10 @@ fun VibeLockscreen(
                         udfpsState = udfps,
                         useMockupPosition = state.useMockupFingerprintPosition,
                     )
+                }
+
+                is UdfpsLockState.Locked -> {
+                    VibeLockscreenLockIcon(locked = udfps, onLongPress = onLockIconLongPress)
                 }
 
                 // Nothing to show: a swipe up anywhere unlocks.
@@ -577,6 +585,65 @@ fun VibeLockscreenUdfpsOverlay(
     }
 }
 
+/**
+ * Lock on the fingerprint sensor while fingerprint is unavailable ([UdfpsLockState.Locked]),
+ * as AOSP's `DeviceEntryIconView` (`IconType.LOCK`) on UDFPS devices: a press held for
+ * [UdfpsLockState.Locked.longPressMillis] calls [onLongPress] (AOSP `TouchHandlingView` long
+ * press -> `DeviceEntryIconViewBinder.onLongPressDetected`), with the CONFIRM haptic when it is
+ * accepted. Accessibility enters through the lock face's "enter device" action, as before.
+ */
+@Composable
+fun VibeLockscreenLockIcon(
+    locked: UdfpsLockState.Locked,
+    onLongPress: () -> Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val view = LocalView.current
+    val density = LocalDensity.current.density
+    val (xDp, yDp) = locked.sensor.ringTopLeftDp(
+        density = density,
+        ringDiameterDp = VibeLockscreenLogic.V5_FINGERPRINT_RING_DIAMETER_DP,
+    )
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = xDp.dp, y = yDp.dp)
+                .size(VibeLockscreenLogic.V5_FINGERPRINT_RING_DIAMETER_DP.dp)
+                .pointerInput(locked.longPressMillis, onLongPress) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val slop = viewConfiguration.touchSlop
+                        // Ends early (non-null) on release, on a move past the touch slop or
+                        // when another handler (a swipe) takes the pointer: no long press then,
+                        // as AOSP's TouchHandlingView cancels it.
+                        val endedEarly = withTimeoutOrNull(locked.longPressMillis) {
+                            do {
+                                val change = awaitPointerEvent().changes
+                                    .firstOrNull { it.id == down.id } ?: break
+                            } while (change.pressed && !change.isConsumed &&
+                                (change.position - down.position).getDistance() <= slop
+                            )
+                            true
+                        }
+                        if (endedEarly == null && onLongPress()) {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        }
+                    }
+                }
+                .semantics {
+                    testTag = VibeLockscreenTags.LOCK_ICON
+                    contentDescription = "Locked"
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            VibeIcon(VibeIcons.Lock, VibeLockscreenLogic.V5_LOCK_ICON_SIZE_DP.dp)
+        }
+    }
+}
+
 /** The v5 sensor mark: circle r 47.25 in a 96 box, 1.5 stroke, round caps, dashes 4 / 6.238. */
 @Composable
 internal fun VibeFingerprintRing(
@@ -685,6 +752,7 @@ fun LiveVibeLockscreen(
         modifier = modifier,
         enableInternalSwipeUp = enableInternalSwipeUp,
         onControlPointerDown = bridge.onControlPointerDown,
+        onLockIconLongPress = bridge.onLockIconLongPress,
     )
 }
 
