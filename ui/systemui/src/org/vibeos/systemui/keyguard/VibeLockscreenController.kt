@@ -96,13 +96,6 @@ data class VibeLockscreenBridgeState(
     val onOpenCamera: (() -> Unit)? = null,
     val onUnlock: () -> Unit = {},
     /**
-     * The lock icon on the sensor ([UdfpsLockState.Locked]) was long-pressed. `VibeLockscreenHost`
-     * runs AOSP's `DeviceEntryIconViewBinder.onLongPressDetected`: returns false when
-     * `FalsingManager.isFalseLongTap(LOW_PENALTY)` rejects it, else starts device entry and
-     * returns true (the lock face then plays the CONFIRM haptic).
-     */
-    val onLockIconLongPress: () -> Boolean = { false },
-    /**
      * A pointer went down on one of the lock-face swipe tracks (unlock, torch, camera).
      * `VibeLockscreenHost` maps it to `FalsingInteractor.avoidGesture()`; see [VibeLockscreen].
      */

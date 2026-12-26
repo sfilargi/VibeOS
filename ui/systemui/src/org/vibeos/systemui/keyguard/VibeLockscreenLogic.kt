@@ -81,15 +81,6 @@ data class UdfpsSensorPixels(
 sealed interface UdfpsLockState {
     data object NotArmed : UdfpsLockState
     data class Armed(val sensor: UdfpsSensorPixels) : UdfpsLockState
-
-    /**
-     * Fingerprint is not available (after a restart until the PIN is entered, lockout, trust
-     * revoked) on a UDFPS device: AOSP's `DeviceEntryIconView` shows `IconType.LOCK` on the
-     * sensor and is interactive there (`DeviceEntryIconViewModel.isInteractive`: LOCK ->
-     * isUdfpsSupported). The lock face draws a lock on [sensor]; a press held for
-     * [longPressMillis] (`config_udfpsDeviceEntryIconLongPress`) opens the bouncer.
-     */
-    data class Locked(val sensor: UdfpsSensorPixels, val longPressMillis: Long) : UdfpsLockState
 }
 
 /**
@@ -214,9 +205,6 @@ object VibeLockscreenLogic {
 
     /** Diameter in dp of the VibeOS v5 dashed fingerprint sensor ring (`Fingerprint.dc.html`). */
     const val V5_FINGERPRINT_RING_DIAMETER_DP: Float = 96f
-
-    /** Lock glyph on the sensor while fingerprint is unavailable ([UdfpsLockState.Locked]). */
-    const val V5_LOCK_ICON_SIZE_DP: Float = 32f
 
     /** Top offset in dp of the dashed fingerprint ring in mockup `Fingerprint.dc.html`. */
     const val V5_FINGERPRINT_MOCKUP_TOP_DP: Float = 494f
