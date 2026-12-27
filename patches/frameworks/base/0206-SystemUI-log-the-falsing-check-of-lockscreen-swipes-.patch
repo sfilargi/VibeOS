@@ -1,0 +1,107 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 18:15:38 -0800
+Subject: [PATCH] SystemUI: log the falsing check of lockscreen swipes
+ (VibeSwipeCheck)
+
+Owner request while chasing "the PIN screen opens when I barely touch
+it" on the Pixel 11 Pro: one logcat line per user-driven content change
+checked by falsing (from, to, interaction type, falseTouch, enforced,
+allowed) and one per DistanceClassifier verdict (event count, duration,
+down/up points, dX/dY, velocity, fling value, threshold, passed), both
+under the tag VibeSwipeCheck.
+
+Change-Id: I2aebbd9acc3cc0f70bc689f775e93268aa987006
+---
+ .../classifier/DistanceClassifier.java        | 36 ++++++++++++++++++-
+ .../ui/viewmodel/SceneContainerViewModel.kt   | 11 +++++-
+ 2 files changed, 45 insertions(+), 2 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/classifier/DistanceClassifier.java b/packages/SystemUI/src/com/android/systemui/classifier/DistanceClassifier.java
+index 9d512f97d..9133d20c1 100644
+--- a/packages/SystemUI/src/com/android/systemui/classifier/DistanceClassifier.java
++++ b/packages/SystemUI/src/com/android/systemui/classifier/DistanceClassifier.java
+@@ -33,6 +33,7 @@ import static com.android.systemui.classifier.Classifier.QS_SWIPE_NESTED;
+ import static com.android.systemui.classifier.Classifier.SHADE_DRAG;
+ 
+ import android.provider.DeviceConfig;
++import android.util.Log;
+ import android.view.MotionEvent;
+ import android.view.VelocityTracker;
+ 
+@@ -171,9 +172,42 @@ class DistanceClassifier extends FalsingClassifier {
+             return Result.passed(0);
+         }
+ 
+-        return !getPassedFlingThreshold() ? falsed(0.5, getReason()) : Result.passed(0.5);
++        boolean passedFling = getPassedFlingThreshold();
++        logVibeSwipeCheck(interactionType, passedFling);
++        return !passedFling ? falsed(0.5, getReason()) : Result.passed(0.5);
+     }
+ 
++    /**
++     * VibeOS: one line per classified swipe (tag VibeSwipeCheck) with the touch extent, the
++     * distance vectors, the fling value (dY + vY * multiplier) and the threshold it is checked
++     * against, so a swipe that opened or did not open the bouncer can be explained from logcat.
++     */
++    private void logVibeSwipeCheck(@Classifier.InteractionType int interactionType,
++            boolean passedFling) {
++        List<MotionEvent> events = getRecentMotionEvents();
++        if (events.isEmpty()) {
++            Log.i(VIBE_SWIPE_TAG, "distance: type=" + interactionType + " no motion events");
++            return;
++        }
++        MotionEvent first = getFirstMotionEvent();
++        MotionEvent last = getLastMotionEvent();
++        DistanceVectors d = getDistances();
++        boolean horizontal = isHorizontal();
++        float fling = horizontal
++                ? d.mDx + d.mVx * mVelocityToDistanceMultiplier
++                : d.mDy + d.mVy * mVelocityToDistanceMultiplier;
++        float threshold = horizontal ? mHorizontalFlingThresholdPx : mVerticalFlingThresholdPx;
++        Log.i(VIBE_SWIPE_TAG, String.format((Locale) null,
++                "distance: type=%d events=%d durationMs=%d down=(%.0f,%.0f) up=(%.0f,%.0f)"
++                        + " dX=%.1f dY=%.1f vX=%.3f vY=%.3f px/ms horizontal=%b"
++                        + " fling=%.1f threshold=%.1f passed=%b",
++                interactionType, events.size(), last.getEventTime() - first.getEventTime(),
++                first.getX(), first.getY(), last.getX(), last.getY(),
++                d.mDx, d.mDy, d.mVx, d.mVy, horizontal, fling, threshold, passedFling));
++    }
++
++    private static final String VIBE_SWIPE_TAG = "VibeSwipeCheck";
++
+     String getReason() {
+         DistanceVectors distanceVectors = getDistances();
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt b/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt
+index 8f92d1bf1..96d813e27 100644
+--- a/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt
+@@ -17,6 +17,7 @@
+ package com.android.systemui.scene.ui.viewmodel
+ 
+ import android.annotation.StringRes
++import android.util.Log
+ import android.view.MotionEvent
+ import android.view.WindowInsetsController
+ import androidx.core.view.WindowInsetsCompat
+@@ -572,7 +573,15 @@ constructor(
+         // Only enforce falsing if moving from the lockscreen scene to new content.
+         val fromLockscreenScene = currentScene == Scenes.Lockscreen
+ 
+-        return !fromLockscreenScene || !isFalseTouch
++        val allowed = !fromLockscreenScene || !isFalseTouch
++        // VibeOS: one line per user-driven content change checked by falsing; the matching
++        // DistanceClassifier line (same tag) has the measured distance and velocity.
++        Log.i(
++            "VibeSwipeCheck",
++            "scene: ${currentScene.debugName} -> ${content.debugName} type=$interactionType " +
++                "falseTouch=$isFalseTouch enforced=$fromLockscreenScene allowed=$allowed",
++        )
++        return allowed
+     }
+ 
+     /** Defines interface for classes that can handle externally-reported [MotionEvent]s. */
+-- 
+2.47.3
+
