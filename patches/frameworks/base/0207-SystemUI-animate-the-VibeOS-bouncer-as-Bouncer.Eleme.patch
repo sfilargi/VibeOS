@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 18:28:23 -0800
+Subject: [PATCH] SystemUI: animate the VibeOS bouncer as
+ Bouncer.Elements.Content
+
+BouncerOverlay placed the VibeOS bouncer with only Bouncer.Elements.Root.
+toBouncerTransition fades and translates Background and Content with the
+swipe progress but does not animate Root, so the whole VibeOS PIN pad
+was drawn at full opacity as soon as SceneTransitionLayout started the
+lockscreen -> bouncer transition (after touch slop, ~1 mm). On the Pixel
+11 Pro a 3 mm touch showed the numpad and then took it away again.
+
+Place it like AOSP's own BouncerOverlay(): Root on the container and the
+bouncer content as Bouncer.Elements.Content, so it fades and slides in
+over half the screen height of swipe and out with fromBouncerTransition.
+
+Change-Id: I384ee89dc9a0b034bc4d646200cd6632af777468
+---
+ .../bouncer/ui/composable/BouncerOverlay.kt     | 17 ++++++++++++-----
+ 1 file changed, 12 insertions(+), 5 deletions(-)
+
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/bouncer/ui/composable/BouncerOverlay.kt b/packages/SystemUI/compose/features/src/com/android/systemui/bouncer/ui/composable/BouncerOverlay.kt
+index ab357fffe..163c78ef0 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/bouncer/ui/composable/BouncerOverlay.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/bouncer/ui/composable/BouncerOverlay.kt
+@@ -125,11 +125,18 @@ constructor(
+         }
+ 
+         if (com.android.systemui.vibe.VibeUiConfig.isEnabled(LocalContext.current)) {
+-            vibeBouncerHost
+-                .get()
+-                .Content(
+-                    modifier = modifier.element(Bouncer.Elements.Root),
+-                )
++            // The VibeOS bouncer is placed like BouncerOverlay() below: everything it draws is
++            // Bouncer.Elements.Content, so toBouncerTransition fades and translates it with the
++            // swipe progress (and fromBouncerTransition on the way back). Tagged only as Root,
++            // which the lockscreen -> bouncer transition does not animate, the whole PIN pad was
++            // drawn at full opacity from the first pixel of a swipe.
++            Box(modifier.element(Bouncer.Elements.Root).fillMaxSize()) {
++                vibeBouncerHost
++                    .get()
++                    .Content(
++                        modifier = Modifier.element(Bouncer.Elements.Content).fillMaxSize(),
++                    )
++            }
+             return
+         }
+ 
+-- 
+2.47.3
+
