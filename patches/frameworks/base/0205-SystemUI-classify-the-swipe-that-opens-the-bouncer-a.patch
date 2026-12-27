@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: VibeOS <vibeos@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 17:10:02 -0800
+Subject: [PATCH] SystemUI: classify the swipe that opens the bouncer as
+ BOUNCER_UNLOCK
+
+SceneContainerViewModel checked the lockscreen -> bouncer swipe as
+BOUNCER_SWIPE, which DistanceClassifier passes unconditionally (it is
+the type for a swipe on the bouncer itself, see
+KeyguardSecurityContainer). On the Pixel 11 Pro a finger pressing flat
+at the bottom edge moves its reported position ~200 px (12 mm) upward
+without the finger moving; that passed SceneTransitionLayout's 56 dp
+threshold and opened the bouncer.
+
+Android 15 classified the same lockscreen swipe as BOUNCER_UNLOCK
+(NotificationPanelViewController.flingExpands), which must pass
+DistanceClassifier's fling threshold (1.5 in, with velocity * 30). Use
+it again. canShowOrReplaceOverlay already rejects the overlay when the
+falsing check fails, so a rejected swipe settles back on the lockscreen.
+
+Replayed with android.view.VelocityTracker on recorded touches: a 32 mm
+swipe gives 708 px (threshold 625) and passes; the 12 mm edge drift
+gives 222 px and is rejected.
+
+Change-Id: I3396bbe262c29dcffb9a866c485659e7d23ea52b
+---
+ .../scene/ui/viewmodel/SceneContainerViewModel.kt         | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt b/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt
+index 689ccc512..8f92d1bf1 100644
+--- a/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/scene/ui/viewmodel/SceneContainerViewModel.kt
+@@ -548,7 +548,13 @@ constructor(
+     private fun isInteractionAllowedByFalsing(content: ContentKey): Boolean {
+         val interactionType =
+             when (content) {
+-                Overlays.Bouncer -> Classifier.BOUNCER_SWIPE
++                // VibeOS: the swipe up that opens the bouncer is classified as BOUNCER_UNLOCK,
++                // as Android 15's NotificationPanelViewController.flingExpands did for the same
++                // lockscreen swipe. BOUNCER_SWIPE (a swipe on the bouncer itself, see
++                // KeyguardSecurityContainer) skips DistanceClassifier, so a finger pressing flat
++                // at the bottom edge, whose reported position drifts ~12 mm without moving,
++                // opened the bouncer. BOUNCER_UNLOCK needs DistanceClassifier's fling threshold.
++                Overlays.Bouncer -> Classifier.BOUNCER_UNLOCK
+                 Scenes.Communal -> Classifier.GLANCEABLE_HUB_SWIPE
+                 Scenes.Gone -> Classifier.UNLOCK
+                 Scenes.Shade -> Classifier.SHADE_DRAG
+-- 
+2.47.3
+
